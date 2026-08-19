@@ -56,6 +56,24 @@ const app = express();
 // sets Origin, not the page.
 const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || LOOPBACK_ORIGIN.test(origin)) }));
+// The Host check the origin check above cannot do, and neither is redundant.
+// DNS rebinding: a hostile page whose OWN hostname resolves to 127.0.0.1 is
+// same-origin with this server, so the browser sends no Origin, no CORS check
+// runs, and every response is readable -- including POST /api/oauth/start's nonce
+// and code challenge, which is enough for the attacker to approve that challenge
+// against THEIR OpenRouter account, navigate the victim's browser to the callback,
+// and have the victim's .env receive the attacker's key. Host is the name the
+// browser actually dialled, so requiring it to be loopback is what rejects a
+// rebound one; Origin still covers the ordinary cross-origin read from a real
+// domain. Both real consumers pass: Vite proxies without changeOrigin, so the
+// forwarded Host stays localhost:5173, and the packaged app loads 127.0.0.1:<port>.
+// share.js is its own http server, not an Express route, so the tunnel -- which
+// must answer a public hostname -- is untouched by this.
+const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+app.use((req, res, next) => {
+  if (LOOPBACK_HOST.test(req.headers.host || '')) return next();
+  res.status(403).json({ error: 'Unframed answers only requests addressed to localhost.' });
+});
 // References are sent as base64 data URLs. Video is the sizing case: the client
 // caps a clip at 25MB raw, which is ~33MB as base64, plus prompt and images.
 app.use(express.json({ limit: '60mb' }));
@@ -305,6 +323,10 @@ app.delete('/api/oauth/pending', (req, res) => {
 const AUTH_KEYS_URL =
   process.env.UNFRAMED_TEST_AUTH_KEYS_URL || 'https://openrouter.ai/api/v1/auth/keys';
 
+// Same pattern, for the key-info route /api/oauth/status reads. Unset, and
+// therefore inert, in every real environment.
+const KEY_INFO_URL = process.env.UNFRAMED_TEST_KEY_URL || 'https://openrouter.ai/api/v1/key';
+
 // The callback lands in a browser tab, so every branch answers with a readable
 // page rather than JSON. Self-contained on purpose: this server does not know
 // where the canvas lives -- :5173 in a clone, its own port in the packaged app --
@@ -399,7 +421,7 @@ app.get('/api/oauth/callback/:nonce', async (req, res) => {
 app.get('/api/oauth/status', async (req, res) => {
   if (!API_KEY) return res.json({ hasKey: false });
   try {
-    const orRes = await fetch('https://openrouter.ai/api/v1/key', {
+    const orRes = await fetch(KEY_INFO_URL, {
       headers: { Authorization: `Bearer ${API_KEY}` },
       signal: AbortSignal.timeout(10_000),
     });
@@ -698,7 +720,13 @@ app.post('/api/text', async (req, res) => {
   }
 
   if (!orRes.ok) {
-    const msg = data?.error?.message || data?.error || raw.slice(0, 300);
+    // Guarded rather than a bare `||`: an object-shaped upstream error would
+    // otherwise render as [object Object] inside the sentences below. Same
+    // guard as the OAuth callback route.
+    const msg =
+      (typeof data?.error?.message === 'string' && data.error.message) ||
+      (typeof data?.error === 'string' && data.error) ||
+      raw.slice(0, 300);
     // is_free_tier (in /api/oauth/status) doesn't catch a user who paid once and
     // ran dry, so it still needs naming here where it actually happens: the 402.
     // OpenRouter also answers 402 for a key's own spending cap -- the same one
@@ -1080,7 +1108,13 @@ app.post('/api/video', async (req, res) => {
   }
   if (!orRes.ok) {
     for (const t of mintedTokens) revokeShare(t);
-    const msg = data?.error?.message || data?.error || raw.slice(0, 300);
+    // Guarded rather than a bare `||`: an object-shaped upstream error would
+    // otherwise render as [object Object] inside the sentences below. Same
+    // guard as the OAuth callback route.
+    const msg =
+      (typeof data?.error?.message === 'string' && data.error.message) ||
+      (typeof data?.error === 'string' && data.error) ||
+      raw.slice(0, 300);
     if (orRes.status === 402) {
       return res.status(402).json({
         error: `OpenRouter says this account is out of credit. Add some at openrouter.ai/credits. (${msg})`,
@@ -1671,7 +1705,13 @@ app.post('/api/generate', async (req, res) => {
   }
 
   if (!orRes.ok) {
-    const msg = data?.error?.message || data?.error || raw.slice(0, 300);
+    // Guarded rather than a bare `||`: an object-shaped upstream error would
+    // otherwise render as [object Object] inside the sentences below. Same
+    // guard as the OAuth callback route.
+    const msg =
+      (typeof data?.error?.message === 'string' && data.error.message) ||
+      (typeof data?.error === 'string' && data.error) ||
+      raw.slice(0, 300);
     if (orRes.status === 402) {
       return res.status(402).json({
         error: `OpenRouter says this account is out of credit. Add some at openrouter.ai/credits. (${msg})`,
