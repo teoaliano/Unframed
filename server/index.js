@@ -69,7 +69,7 @@ app.use(cors({ origin: (origin, cb) => cb(null, !origin || LOOPBACK_ORIGIN.test(
 // forwarded Host stays localhost:5173, and the packaged app loads 127.0.0.1:<port>.
 // share.js is its own http server, not an Express route, so the tunnel -- which
 // must answer a public hostname -- is untouched by this.
-const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 app.use((req, res, next) => {
   if (LOOPBACK_HOST.test(req.headers.host || '')) return next();
   res.status(403).json({ error: 'Unframed answers only requests addressed to localhost.' });
@@ -441,7 +441,8 @@ app.get('/api/oauth/status', async (req, res) => {
       // setting a cap is documented only on the management routes.
       limit: d.limit ?? null,
       limitRemaining: d.limit_remaining ?? null,
-      limitReset: d.limit_reset ?? null,
+      // No `limit_reset`: an undocumented upstream string, in whatever shape and
+      // units OpenRouter happens to send, is not something to put in a sentence.
       isFreeTier: Boolean(d.is_free_tier),
     });
   } catch (err) {
@@ -1108,9 +1109,7 @@ app.post('/api/video', async (req, res) => {
   }
   if (!orRes.ok) {
     for (const t of mintedTokens) revokeShare(t);
-    // Guarded rather than a bare `||`: an object-shaped upstream error would
-    // otherwise render as [object Object] inside the sentences below. Same
-    // guard as the OAuth callback route.
+    // Same [object Object] guard as /api/text, above.
     const msg =
       (typeof data?.error?.message === 'string' && data.error.message) ||
       (typeof data?.error === 'string' && data.error) ||
@@ -1705,9 +1704,7 @@ app.post('/api/generate', async (req, res) => {
   }
 
   if (!orRes.ok) {
-    // Guarded rather than a bare `||`: an object-shaped upstream error would
-    // otherwise render as [object Object] inside the sentences below. Same
-    // guard as the OAuth callback route.
+    // Same [object Object] guard as /api/text, above.
     const msg =
       (typeof data?.error?.message === 'string' && data.error.message) ||
       (typeof data?.error === 'string' && data.error) ||

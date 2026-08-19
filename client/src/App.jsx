@@ -1719,16 +1719,13 @@ function Canvas() {
                 {/* No `label`: the only value ever observed for it is a truncated
                     display form of the key itself, so "Connected as
                     sk-or-v1-abc...123" says nothing and puts key material on
-                    screen. `limitReset` is skipped for its own reason -- an
-                    undocumented upstream string, in whatever shape and units
-                    OpenRouter happens to send, is not something to drop into a
-                    sentence. */}
+                    screen. */}
                 <Text type="supporting" as="p">
                   {`Connected to OpenRouter. $${(Number(orStatus.usage) || 0).toFixed(2)} spent with this key`}
                   {orStatus.limit != null
-                    ? `, of a $${orStatus.limit.toFixed(2)} cap${
+                    ? `, of a $${(Number(orStatus.limit) || 0).toFixed(2)} cap${
                         orStatus.limitRemaining != null
-                          ? ` — $${orStatus.limitRemaining.toFixed(2)} still available`
+                          ? ` — $${(Number(orStatus.limitRemaining) || 0).toFixed(2)} still available`
                           : ''
                       }`
                     : ''}

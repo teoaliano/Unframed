@@ -215,7 +215,11 @@ try {
   assert.equal((await withHost('localhost:5173')).status, 200, 'the dev proxy passes');
   assert.equal((await withHost(`127.0.0.1:${ready.port}`)).status, 200, 'the packaged app passes');
   assert.equal((await withHost('[::1]')).status, 200);
+  // DNS is case-insensitive, so LOCALHOST is the same host a browser would dial.
+  assert.equal((await withHost('LOCALHOST:5173')).status, 200, 'the name is matched case-insensitively');
   assert.equal((await withHost('rebound.evil.example')).status, 403);
+  // The suffix trick the anchors exist to stop, spelled to survive the `i` flag.
+  assert.equal((await withHost('LOCALHOST.evil.example')).status, 403);
 
   // A request with NO Host at all, which http.request will not send -- it
   // substitutes the address it dialled -- so this one goes down a raw socket.

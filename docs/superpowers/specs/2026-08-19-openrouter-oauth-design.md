@@ -157,7 +157,7 @@ user's credit balance.** The display is built from what is reachable:
 | Field | Shown as | When |
 | --- | --- | --- |
 | `usage` | "$1.34 spent with this key" | always |
-| `limit` / `limit_remaining` / `limit_reset` | "$3.66 of $5.00 remaining" | when `limit` is non-null |
+| `limit` / `limit_remaining` | "$3.66 of $5.00 remaining" | when `limit` is non-null |
 | `is_free_tier` | "Add credit before generating", with a link | when true |
 | 401 from the endpoint | "This key no longer works at OpenRouter — reconnect" | on revocation |
 
