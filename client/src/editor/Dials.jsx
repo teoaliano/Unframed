@@ -6,6 +6,7 @@ import { HStack, VStack, StackItem } from '@astryxdesign/core/Stack';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { SlidersHorizontal, Sparkles } from 'lucide-react';
 import { createDialRoot, createDialKit } from 'dialkit/vanilla';
+import { clipDialConfig, clipEditFromDials } from './lanes.js';
 import 'dialkit/vanilla/styles.css';
 
 // The editor's Parameters column: the controls an artifact exposed, hosted here rather
@@ -41,7 +42,7 @@ const ASK = (title, kind, wanted) =>
     'Keep every parameter it already has, and change nothing else about it.',
   ].join(' ');
 
-export default function Dials({ project, node, dials, onChange, onAsk, frameRef }) {
+export default function Dials({ project, node, dials, onChange, onAsk, frameRef, clip, windowDuration, onTimeline }) {
   const host = useRef(null);
   const root = useRef(null);
   const kit = useRef(null);
@@ -134,6 +135,69 @@ export default function Dials({ project, node, dials, onChange, onAsk, frameRef 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panel, frameRef]);
 
+  // ---- the selected clip's own controls ----
+  // Registered into the SAME DialKit root as the artifact's parameters, not a second
+  // one: a root renders every kit registered with it, so two roots would each show both
+  // panels. Which is also why this lives here rather than in its own component.
+  //
+  // What it edits is the clip's timing and its endpoints -- not its curve. DialKit edits
+  // curves as cubic-beziers and springs it samples itself; GSAP parses neither, so a
+  // curve the editor could drag but the render would not honour is worse than no curve
+  // control at all (server/timeline.js says the same from the other side).
+  const notifyTimeline = useRef(onTimeline);
+  useEffect(() => {
+    notifyTimeline.current = onTimeline;
+  }, [onTimeline]);
+  // The node's other clips, so a write for this one does not drop them.
+  const others = useRef(node.data?.timeline ?? null);
+  useEffect(() => {
+    others.current = node.data?.timeline ?? null;
+  }, [node.data?.timeline]);
+  const clipTimer = useRef(null);
+  const clipLatest = useRef(null);
+
+  useEffect(() => {
+    if (!clip || !host.current) return undefined;
+    if (!root.current) root.current = createDialRoot({ target: host.current, mode: 'inline', theme: 'dark' });
+    const key = clip.key;
+    const controller = createDialKit(`Clip · ${clip.label}`, clipDialConfig(clip, windowDuration), { id: `unframed-clip-${key}` });
+    // `subscribe` fires immediately with the panel's current values, and that first call
+    // is the config we just handed it -- writing it back would stamp the declaration's
+    // defaults over a saved edit every time the clip was selected.
+    let first = true;
+    const off = controller.subscribe((values) => {
+      if (first) {
+        first = false;
+        return;
+      }
+      const edit = clipEditFromDials(values);
+      clipLatest.current = { ...(others.current ?? {}), [key]: edit };
+      // Straight down to the composition, which rebuilds its GSAP timeline from it --
+      // there is no second animation engine here, so this is the only way the preview
+      // moves.
+      frameRef.current?.contentWindow?.postMessage({ type: 'unframed:timeline:set', values: { [key]: edit } }, '*');
+      // One op per pause, the same 400ms the document treats as a unit of work, so a
+      // drag is one undo step rather than one per pixel.
+      if (clipTimer.current) clearTimeout(clipTimer.current);
+      clipTimer.current = setTimeout(() => notifyTimeline.current(clipLatest.current), 400);
+    });
+    return () => {
+      off();
+      controller.destroy();
+      // Flushed, never cancelled -- the same rule the parameters follow, and for the same
+      // reason: closing the editor inside the debounce window used to drop the last thing
+      // you changed while the preview went on showing it.
+      if (clipTimer.current) {
+        clearTimeout(clipTimer.current);
+        clipTimer.current = null;
+        if (clipLatest.current) notifyTimeline.current(clipLatest.current);
+      }
+    };
+    // Keyed on the clip's IDENTITY, not its values: rebuilding this panel on every write
+    // would tear it down under the pointer mid-drag.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip?.key, frameRef]);
+
   useEffect(() => () => root.current?.destroy(), []);
 
   // Send it to the artifact's own chat, and let the panel beside this column show the
@@ -161,7 +225,7 @@ export default function Dials({ project, node, dials, onChange, onAsk, frameRef 
           <Text type="label">Parameters</Text>
         </HStack>
       </div>
-      {panel ? (
+      {panel || clip ? (
         <div className="editor-dials" ref={host} />
       ) : (
         <Text type="supporting" color="secondary" className="editor-hint">

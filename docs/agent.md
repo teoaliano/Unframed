@@ -324,6 +324,79 @@ The bridge is **generated** from the same functions the engine tests (`bridgeSou
 `server/dials.js`), so the copy in a project folder cannot drift from the tested definition
 — `dials.test.js` evaluates that generated source against a stub window and drives it.
 
+## The timeline (`server/timeline.js`, `client/src/editor/Timeline.jsx`)
+
+A motion **declares its clips**, and the editor draws a lane for each one. The declaration
+is one call beside `unframed.dials`:
+
+```js
+unframed.timeline('Scene', {
+  duration: 3,
+  card:    { slide: { at: 0,   duration: 1.2, from: { x: -400, opacity: 0 }, to: { x: 0, opacity: 1 }, ease: 'power3.out' } },
+  caption: { fade:  { at: 1.4, duration: 0.8, from: { y: 12, opacity: 0 },  to: { y: 0, opacity: 1 } } },
+}, function (v) {
+  var s = v.card.slide, at = tl.time();
+  tl.clear();
+  tl.fromTo('#card', s.from, Object.assign({}, s.to, { duration: s.duration, ease: s.ease }), s.at);
+  tl.seek(at);
+});
+```
+
+A clip needs `at`; it takes `duration`, `from`, `to`, `ease` and `label`. Nesting one level
+makes a **layer**, which is what a person reads off the timeline — "the card's slide".
+`server/timeline.js` owns what a declaration may say and refuses anything else **by name**,
+so a typo is a console message rather than a lane that silently is not there.
+
+**GSAP still owns every property it tweens, and that is the whole shape of this.** A render
+is `@hyperframes/producer` seeking `window.__timelines.main` frame by frame, so the
+composition's own GSAP timeline is the animation; the declaration is *timing*, and the
+callback spends it. A second engine writing the same properties is the 2026-09-14 parameter
+bug one level up, which is why the callback rebuilds the timeline (`tl.clear()`, re-add,
+`tl.seek(at)`) instead of the editor poking anything.
+
+**The shape is DialKit's on purpose.** `at`, `duration`, `from`, `to` and one level of
+grouping are exactly `dialkit/timeline`'s `TimelineConfig`, so a clip's own controls are an
+ordinary DialKit panel over the same object with no translation in between. Anything that
+would need translating is refused rather than quietly reshaped.
+
+**What is editable, and what is not.** Timing and endpoints are; the **curve is not**.
+DialKit edits curves as cubic-beziers and springs it samples itself, GSAP parses neither,
+and DialKit's own guide warns its spring preview is not guaranteed to match another runtime
+frame for frame — so a curve the editor could drag but the render would not honour is worse
+than no curve control. `ease` passes through as the GSAP string the composition wrote
+(Matteo, 2026-09-21).
+
+**The clock is the player's, never the editor's.** The viewer relays it up
+(`unframed:time`, on the player's `timeupdate`, `play`, `pause`, `ended` and `ready`) and
+takes a scrub back down (`unframed:seek`, which pauses first — a seek into a playing
+timeline is overwritten by the next frame and reads as a ruler that will not hold still).
+A second clock on the canvas would be a second answer to "what time is it" that drifts the
+moment either side stalls.
+
+**Selecting a clip parks the playhead inside it** (`parkTime`), and that is the point of the
+whole component rather than a nicety: a value that only exists between 1.4s and 2.2s cannot
+be tuned at t=0, where the thing it moves has not entered yet — you turn the dial, the frame
+does not change, and a working control reads as a broken one. Parking leaves the playhead
+alone when it is already inside the clip, so clicking the clip you are looking at does not
+jump the frame out from under you.
+
+**Retiming is a node edit, exactly like turning a parameter.** The declaration lives in the
+file and the edits live on the node as `data.timeline`, merged one over the other by
+`mergeTimeline` — so a clip the agent's new version dropped is forgotten rather than
+re-applied to nothing, a retime survives a rewrite, and one drag is one undo step. The
+editor draws its lanes from the merged values, so a bar always shows where the clip
+actually is.
+
+**The editor draws its own lanes rather than mounting DialKit's dock.** The dock is fixed to
+the bottom of the viewport (`createDialTimelineRoot` takes no target, unlike
+`createDialRoot`) and brings a transport of its own, and this editor is three columns around
+a player that already has one. What is borrowed is the model, which is the part worth
+borrowing. `client/src/editor/lanes.js` holds the geometry — rows, bar positions, the ruler,
+and a clip's DialKit config — because that arithmetic can be wrong without looking wrong
+(`lanes.test.js`).
+
+Pages have no timeline: no player, no clips, nothing to park.
+
 ## The preview origin (`server/preview.js`)
 
 Pages are HTML and HTML runs code, so a page is never served from the API's origin —

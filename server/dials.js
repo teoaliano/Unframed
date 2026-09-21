@@ -27,6 +27,8 @@
 
 // The bridge, beside every composition: it is small, it is what makes `unframed.dials`
 // exist, and injecting it unconditionally is why the agent's contract is one function call.
+import { normalizeTimeline, mergeTimeline, clipTree, TIMELINE_NAME_RE, TIMELINE_RESERVED, MAX_CLIPS } from './timeline.js';
+
 export const BRIDGE = 'unframed-dials.js';
 
 const HEX = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
@@ -142,6 +144,15 @@ export function bridgeSource() {
     `  var normalizeConfig = ${normalizeConfig.toString()};`,
     `  var defaultValues = ${defaultValues.toString()};`,
     `  var mergeValues = ${mergeValues.toString()};`,
+    // The clip rules, generated the same way and for the same reason (server/timeline.js):
+    // the editor draws its lanes from what this announces, so the two cannot be allowed
+    // to disagree about what a declaration means.
+    `  var TIMELINE_NAME_RE = ${TIMELINE_NAME_RE.toString()};`,
+    `  var TIMELINE_RESERVED = ${JSON.stringify(TIMELINE_RESERVED)};`,
+    `  var MAX_CLIPS = ${MAX_CLIPS};`,
+    `  var normalizeTimeline = ${normalizeTimeline.toString()};`,
+    `  var mergeTimeline = ${mergeTimeline.toString()};`,
+    `  var clipTree = ${clipTree.toString()};`,
     // The artifact talks only to whoever framed it, and only from its own origin: the
     // viewer is same-origin (both come off the preview server), and the canvas never
     // speaks to the composition directly -- it goes through the viewer, which is the one
@@ -221,8 +232,60 @@ export function bridgeSource() {
     '    };',
     '  };',
     '  api.defaultDials = defaultValues;',
+    // ---- the clip declaration ----
+    // Same three moves as `dials`, one level up: normalise, apply whatever was saved,
+    // hand the composition its numbers. What differs is that the composition BUILDS its
+    // GSAP timeline in the callback rather than poking the DOM, so every rebuild -- the
+    // first one at startup, and every retime from the editor -- goes down one path.
+    '  var liveTimeline = null;',
+    '  function buildTimeline(state) {',
+    '    try {',
+    '      state.build(clipTree(state.clips, state.values));',
+    '    } catch (err) {',
+    '      console.error("[unframed] building the timeline failed", err);',
+    '    }',
+    '  }',
+    '  function announceTimeline(state) {',
+    '    if (window.parent === window) return;',
+    '    window.parent.postMessage({ type: "unframed:timeline", name: state.name, duration: state.duration, clips: state.clips, values: state.values }, window.location.origin);',
+    '  }',
+    '  api.timeline = function (name, config, build) {',
+    '    var norm = normalizeTimeline(config);',
+    '    if (norm.error) {',
+    '      console.error("[unframed] " + norm.error);',
+    '      return null;',
+    '    }',
+    '    var saved = (window.__hfVariables && window.__hfVariables.unframedTimeline) || null;',
+    '    var state = {',
+    '      name: String(name == null ? "Timeline" : name),',
+    '      duration: norm.duration,',
+    '      clips: norm.clips,',
+    '      values: mergeTimeline(norm.clips, saved),',
+    '      build: typeof build === "function" ? build : function () {},',
+    '    };',
+    '    liveTimeline = state;',
+    // Built before it is announced, for the reason the parameters are applied before
+    // theirs: a render captures its first frame without ever hearing from a canvas, so
+    // the saved timing has to be in the timeline already rather than one message later.
+    '    buildTimeline(state);',
+    '    announceTimeline(state);',
+    '    return {',
+    '      values: state.values,',
+    '      set: function (next) {',
+    '        state.values = mergeTimeline(state.clips, assign(state.values, next));',
+    '        buildTimeline(state);',
+    '      },',
+    '    };',
+    '  };',
     '  window.addEventListener("message", function (event) {',
-    '    if (!fromOurFramer(event) || !event.data || event.data.type !== "unframed:dials:set") return;',
+    '    if (!fromOurFramer(event) || !event.data) return;',
+    '    if (event.data.type === "unframed:timeline:set") {',
+    '      if (!liveTimeline) return;',
+    '      liveTimeline.values = mergeTimeline(liveTimeline.clips, assign(liveTimeline.values, event.data.values));',
+    '      buildTimeline(liveTimeline);',
+    '      return;',
+    '    }',
+    '    if (event.data.type !== "unframed:dials:set") return;',
     '    if (!live) return;',
     '    live.values = mergeValues(live.schema, assign(live.values, event.data.values));',
     '    try {',

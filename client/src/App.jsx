@@ -1892,6 +1892,12 @@ function Canvas() {
             onDials={(nodeId, values) =>
               setNodes((ns) => ns.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, dials: values } } : n)))
             }
+            // Retiming a clip is the same kind of edit as turning a parameter, and lands
+            // the same way: `data.timeline` holds what the person changed, the file keeps
+            // the declaration, and server/timeline.js merges one over the other.
+            onTimeline={(nodeId, values) =>
+              setNodes((ns) => ns.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, timeline: values } } : n)))
+            }
             agent={{
               project,
               nodes,

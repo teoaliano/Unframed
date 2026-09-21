@@ -281,10 +281,24 @@ assert.deepEqual(placeBeside(graph, []), { x: 80, y: 80 });
   // tool description would be noise. Rebuilding from the values is what makes an animated
   // parameter possible at all -- the wrapper rule alone can only dodge the collision, not
   // let someone tune where a move starts or how long it takes.
-  assert.match(byName.motion_write.description, /build the timeline FROM the values/, 'motion_write says to rebuild from the values');
+  assert.match(byName.motion_write.description, /unframed\.timeline\(/, 'motion_write tells the agent to declare its clips');
+  assert.match(byName.motion_write.description, /BUILD the GSAP timeline from the values/, 'motion_write says to build from the values');
   assert.match(byName.motion_write.description, /tl\.clear\(\)/, 'motion_write shows how');
-  assert.match(byName.motion_write.description, /start, its end and the duration/, 'motion_write says a time-varying value is start/end/duration, not a curve');
+  // The declaration is what the editor draws a lane from, so the agent has to know a
+  // clip's fields and that nesting one level is what makes a layer -- without those two
+  // sentences the model writes one flat clip and the timeline is a single unreadable bar.
+  assert.match(byName.motion_write.description, /`at` \(its start, in seconds\)/, 'motion_write says what a clip needs');
+  assert.match(byName.motion_write.description, /nesting clips one level groups them into a named layer/, 'motion_write says how a layer is made');
+  // Which call a value belongs in. Getting this wrong is not a syntax error: the value
+  // works, and is simply in the panel that cannot scrub to the moment it matters.
+  assert.match(byName.motion_write.description, /is a clip in `unframed\.timeline`/, 'motion_write says an animated value is a clip');
+  assert.match(byName.motion_write.description, /is a parameter in `unframed\.dials`/, 'motion_write says a static value is a parameter');
+  assert.match(byName.motion_write.description, /a `from`, a `to` and a duration/, 'motion_write says a time-varying value is start/end/duration, not a curve');
+  // The curve stays in code: DialKit edits cubic-beziers and springs GSAP cannot parse,
+  // so a curve the editor could drag but the render would not honour is worse than none.
+  assert.match(byName.motion_write.description, /the curve is not/, 'motion_write says the ease is not editable');
   assert.doesNotMatch(byName.page_write.description, /tl\.clear\(\)/, 'a page has no timeline to rebuild');
+  assert.doesNotMatch(byName.page_write.description, /unframed\.timeline\(/, 'a page has no clips to declare');
 }
 
 // ---- which artifacts a batch touched ----

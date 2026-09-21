@@ -5,6 +5,20 @@ is no release artifact to number. Headings are `## YYYY-MM-DD`, groups are
 `### Added` / `### Changed` / `### Fixed`, one bullet per user-visible change.
 Keep that shape: the website's What's new page parses this file.
 
+## 2026-09-21
+
+### Added
+
+- **A motion has a timeline in the editor**, with a lane per animation grouped by the
+  element it moves. Scrub the ruler to move through the clip, and click a lane to see that
+  animation's own values — where it starts, where it ends, when it happens and how long it
+  takes — as controls beside the artifact. Retiming a clip by dragging its values is an
+  ordinary edit: one undo step, and a render uses what you set.
+- **Clicking a clip parks the playhead inside it.** A value that only exists a second and a
+  half into a motion cannot be tuned at the start, where the thing it moves is not on screen
+  yet — so selecting it moves the preview to the middle of that clip, and leaves the
+  playhead alone when it is already there.
+
 ## 2026-09-14
 
 ### Fixed

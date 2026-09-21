@@ -2345,3 +2345,147 @@ div:has(> .add-node-menu) {
 .editor-hint {
   padding: var(--spacing-3);
 }
+
+/* ---- the editor's timeline (editor/Timeline.jsx) ----
+   A lane per animation under the artifact. Two columns that must stay row-aligned: the
+   names and the track. They are separate boxes rather than a grid because the track is
+   the thing being measured and scrubbed, and a click has to land in ONE element whose
+   width means the whole timeline -- so every row here is a fixed height, shared by both
+   columns, and the ruler's pad is what keeps them level. */
+.editor-timeline {
+  --lane-height: 22px;
+  --lane-gap: 2px;
+  flex: 0 0 auto;
+  max-height: 40%;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--color-background-surface) 92%, transparent);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-container);
+}
+.editor-timeline--empty {
+  padding: var(--spacing-3);
+}
+.editor-timeline-bar {
+  padding: var(--spacing-1) var(--spacing-2);
+  border-block-end: var(--border-width) solid var(--color-border);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-background-surface);
+}
+/* Tabular figures: the clock is next to a moving playhead, and digits of different
+   widths make it jitter in place while nothing has actually moved. */
+.editor-timeline-clock {
+  font-variant-numeric: tabular-nums;
+}
+.editor-timeline-body {
+  display: flex;
+  align-items: flex-start;
+  padding: var(--spacing-2);
+  gap: var(--spacing-2);
+}
+.editor-timeline-names {
+  flex: 0 0 116px;
+  min-width: 0;
+}
+.editor-timeline-ruler-pad,
+.editor-timeline-ruler {
+  height: 18px;
+}
+.editor-timeline-name {
+  height: var(--lane-height);
+  margin-block-end: var(--lane-gap);
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0 var(--spacing-1);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  text-align: start;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.editor-timeline-name--group {
+  cursor: default;
+  opacity: 0.75;
+}
+.editor-timeline-name--child {
+  padding-inline-start: var(--spacing-3);
+}
+.editor-timeline-name.is-selected {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+.editor-timeline-track {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: ew-resize;
+  /* The scrub is a pointer drag; without this the browser takes it for a scroll on a
+     touchpad or a pen and the playhead stops following halfway through. */
+  touch-action: none;
+}
+.editor-timeline-ruler {
+  position: relative;
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+.editor-timeline-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.editor-timeline-lane {
+  position: relative;
+  height: var(--lane-height);
+  margin-block-end: var(--lane-gap);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-border) 35%, transparent);
+}
+.editor-timeline-lane--group {
+  background: none;
+}
+.editor-timeline-clip {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  min-width: 3px;
+  padding: 0;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  cursor: pointer;
+}
+.editor-timeline-clip:hover {
+  background: color-mix(in srgb, var(--color-accent) 70%, transparent);
+}
+.editor-timeline-clip.is-selected {
+  background: var(--color-accent);
+  border-color: var(--color-text-primary);
+}
+/* Above the bars, and never in the way of a click on one: the playhead is a readout,
+   and the gesture that moves it belongs to the whole track. */
+.editor-timeline-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--color-text-primary);
+  pointer-events: none;
+  z-index: 1;
+}
+.editor-timeline-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--color-text-primary);
+}
