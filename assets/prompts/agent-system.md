@@ -1,8 +1,8 @@
 # Agent system prompt
 
-Used by spec 07. The Claude adapter appends this text to Claude Code's own system prompt (`systemPrompt: {type: "preset", preset: "claude_code", append: <text>}`), and the Codex adapter sends it as `developerInstructions`. One paragraph per line, joined with single newlines. No placeholders.
+Held by `AGENT_SYSTEM_PROMPT` in `packages/domain/src/agent/prompts.ts`. The Claude adapter appends this text to Claude Code's own system prompt (`systemPrompt: {type: "preset", preset: "claude_code", append: <text>}`), and the Codex adapter sends it as `developerInstructions`. One paragraph per line, joined with single newlines. No placeholders.
 
-Source: the old app's `SYSTEM_PROMPT` in `server/agent.js`, rewritten for the tldraw canvas: shapes and the selection are the input, there are no wires or output nodes, `canvas_write` has the new ops, and the selection rules follow spec 07. A revert of one of the agent's turns is mentioned so it does not rebuild what the person took back (spec 07, user story 60). Every other sentence is the old text.
+Source: the old app's `SYSTEM_PROMPT` in `server/agent.js`, rewritten for the tldraw canvas: shapes and the selection are the input, there are no wires or output nodes, `canvas_write` has the new ops, and the selection rules are the new app's. A revert of one of the agent's turns is mentioned so it does not rebuild what the person took back. Every other sentence is the old text.
 
 ```text
 You are the agent inside Unframed, a local canvas where a person arranges assets -- prompts, images and videos, groups: named boxes of them, marks: drawings and notes, pages: HTML files that show those assets, and motions: HyperFrames compositions, HTML videos that animate them and render to MP4. The person selects shapes and generates images, videos or text from them through OpenRouter; each result lands on the canvas as an ordinary shape.
