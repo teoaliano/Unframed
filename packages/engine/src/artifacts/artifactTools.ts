@@ -1,6 +1,6 @@
 /**
- * The four artifact tools (spec 09): `page_write`, `page_read`, `motion_write` and
- * `motion_read`, on spec 07's Unframed MCP server. Both kinds are built from one definition,
+ * The four artifact tools: `page_write`, `page_read`, `motion_write` and
+ * `motion_read`, on the Unframed MCP server. Both kinds are built from one definition,
  * so the new-file rule, placement, result and event cannot drift between them.
  */
 import { randomUUID } from "node:crypto";
@@ -58,9 +58,9 @@ export interface AgentToolContext {
   /** Tags the chat with artifacts a write touched (the tag reactor). */
   readonly tag: (project: string, chatId: string, ids: ReadonlyArray<string>) => void;
   readonly activity: (project: string, chatId: string, activity: ActivityInput) => void;
-  /** Whether the chat is an outside one (spec 14). */
+  /** Whether the chat is an outside one. */
   readonly isOutside: (project: string, chatId: string) => boolean;
-  /** The live selection of a project's windows, for an outside read (spec 14). */
+  /** The live selection of a project's windows, for an outside read. */
   readonly liveSelection: (project: string) => { shapeIds: string[]; note?: string };
 }
 
@@ -105,7 +105,7 @@ export class ArtifactTools {
       target = found.shape;
     }
     const current = typeof target?.props.title === "string" ? target.props.title : "";
-    // A page or motion the person named keeps their name: its title is that name (spec 09).
+    // A page or motion the person named keeps their name: its title is that name.
     const named = target !== undefined && !isMintedRef(readRef(target) ?? "0");
     const given = typeof args.title === "string" && !named ? args.title.slice(0, ARTIFACT_TITLE_MAX) : undefined;
     const title = (given ?? current).trim();
