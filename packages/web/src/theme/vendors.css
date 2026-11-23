@@ -52,7 +52,7 @@
   --dial-text-secondary: inherit;
   --dial-text-tertiary: inherit;
   --dial-focus-ring: inherit;
-  --dial-radius: var(--radius-md);
+  --dial-radius: 9999px;
   --dial-row-height: calc(var(--spacing) * 8);
   --dial-row-gap: calc(var(--spacing) * 1.5);
   --dial-shadow-dropdown: inherit;
@@ -116,6 +116,10 @@
 :root .dialkit-root[data-theme] :is(.dialkit-slider, .dialkit-text-control, .dialkit-select-trigger, .dialkit-preset-trigger, .dialkit-color-control, .dialkit-labeled-control, .dialkit-image-control, .dialkit-toggle) {
   border: 1px solid var(--dial-border);
   box-shadow: 0 1px 2px var(--dial-control-shadow);
+}
+
+:root :is([data-testid="artifact-dials"], .dialkit-root, [data-dialkit-root], [data-unframed-dial-fields]) :is(div, label, button) {
+  border-radius: 9999px !important;
 }
 
 :root .dialkit-root[data-theme] .dialkit-toggle {
