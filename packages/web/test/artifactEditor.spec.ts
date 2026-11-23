@@ -67,14 +67,14 @@ test("double-click opens the editor: rail, live frame and parameters, with Back 
   expect(await shapeOnScreen(page, "shape:landing").boundingBox()).toEqual(moved);
 });
 
-test("the three columns start the margin below the top bar and run to the window's bottom edge at the same margin, with nothing of tldraw's on the page", async ({ page, agent }) => {
+test("the three columns start right below the top bar and run edge to edge to the window's bottom, with nothing of tldraw's on the page", async ({ page, agent }) => {
   await onBoard(page, agent);
   const at = await centre(shapeOnScreen(page, "shape:landing"));
   await page.mouse.dblclick(at.x, at.y);
   await expect(page.getByRole("region", { name: "Editing Landing" })).toBeVisible();
 
   const { width, height } = page.viewportSize()!;
-  const margin = 12;
+  const margin = 0;
   const bar = (await page.locator("[data-slot='top-bar']").boundingBox())!;
   expect(bar.y).toBe(0);
   for (const name of ["rail", "centre", "parameters"] as const) {
@@ -166,8 +166,8 @@ test("the right column's tabs fill its width and sit flush on the header's one b
   const tabs = await list.getByRole("tab").all();
   expect(tabs).toHaveLength(3);
   const boxes = await Promise.all(tabs.map(async (tab) => (await tab.boundingBox())!));
-  expect(boxes[0]!.x).toBeCloseTo(col.x + 1, 0);
-  expect(boxes[2]!.x + boxes[2]!.width).toBeCloseTo(col.x + col.width - 1, 0);
+  expect(boxes[0]!.x).toBeCloseTo(col.x, 0);
+  expect(boxes[2]!.x + boxes[2]!.width).toBeCloseTo(col.x + col.width, 0);
   for (const [index, box] of boxes.entries()) {
     if (index > 0) expect(box.x).toBeCloseTo(boxes[index - 1]!.x + boxes[index - 1]!.width, 0);
     expect(box.y).toBeCloseTo(head.y, 0);
@@ -325,8 +325,8 @@ test("the editor's columns, header actions and parameter box are the kit's, in b
   expect((await column(page, "rail").boundingBox())!.width).toBe(360);
   expect((await column(page, "parameters").boundingBox())!.width).toBe(320);
   const [rail, centreColumn] = [(await column(page, "rail").boundingBox())!, (await column(page, "centre").boundingBox())!];
-  expect(centreColumn.x - (rail.x + rail.width)).toBe(12);
-  expect(rail.x).toBe(12);
+  expect(centreColumn.x - (rail.x + rail.width)).toBe(0);
+  expect(rail.x).toBe(0);
   const frame = (await region.locator("iframe[data-artifact-frame]").boundingBox())!;
   expect(frame.width).toBeGreaterThan(centreColumn.width - 4);
   expect(frame.y + frame.height).toBeGreaterThan(centreColumn.y + centreColumn.height - 4);
