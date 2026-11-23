@@ -636,7 +636,7 @@ export const ArtifactEditor = ({
       {!railFolded && (
         <section
           data-editor-column="rail"
-          className={cn(COLUMN, "rounded-none border-0 border-r border-r-(--border-default) col-start-1 row-span-full")}
+          className={cn(COLUMN, "col-start-1 row-span-full rounded-none border-0 border-r")}
         >
           <AgentRail
             project={project}
@@ -652,7 +652,7 @@ export const ArtifactEditor = ({
         className={cn(
           COLUMN,
           railFolded ? "col-start-1" : "col-start-2",
-          "row-start-1 rounded-none border-0 border-r border-r-(--border-default)",
+          "row-start-1 rounded-none border-0 border-r",
         )}
         aria-label={`Editing ${title}`}
       >
@@ -962,7 +962,7 @@ export const ArtifactEditor = ({
           className={cn(
             COLUMN,
             railFolded ? "col-start-2" : "col-start-3",
-            "rounded-none border-none row-span-full pb-10 max-[1279px]:row-span-1 max-[1279px]:row-start-1",
+            "row-span-full rounded-none border-0 pb-10 max-[1279px]:row-span-1 max-[1279px]:row-start-1",
           )}
         >
           {parametersBody}
