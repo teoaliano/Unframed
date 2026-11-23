@@ -118,8 +118,8 @@
   box-shadow: 0 1px 2px var(--dial-control-shadow);
 }
 
-:root :is([data-testid="artifact-dials"], .dialkit-root, [data-dialkit-root], [data-unframed-dial-fields]) :is(div, label, button) {
-  border-radius: 9999px !important;
+:root .dialkit-root[data-theme] .dialkit-color-swatch {
+  border-radius: 9999px;
 }
 
 :root .dialkit-root[data-theme] .dialkit-toggle {
