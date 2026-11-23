@@ -206,7 +206,7 @@ export const DialControls = ({ shapeId, announcement, saved, post, onWrite, onCh
 
   return (
     <>
-      <div ref={host} data-testid="artifact-dials" className="rounded-none!" />
+      <div ref={host} data-testid="artifact-dials" />
       <Tooltip open={tip !== undefined}>
         {tip && (
           <TooltipPopup anchor={tip.anchor} side="left" sideOffset={8} data-testid="parameter-description">
