@@ -23,7 +23,16 @@ export const linkReadTool = (tools: () => ReadonlyArray<McpTool>): McpTool => {
   const picture = async (binding: McpBinding, shapeIds: ReadonlyArray<string>) => {
     const shot = await call("canvas_snapshot", binding, { shapeIds });
     const error = errorOf(shot);
-    return error === undefined ? { snapshot: shot.value, images: shot.images ?? [] } : { snapshot: { error }, images: [] };
+    return error === undefined ? { snapshot: { from: "canvas", ...(shot.value as object) }, images: shot.images ?? [] } : { snapshot: { from: "canvas", error }, images: [] };
+  };
+  const pagePicture = async (binding: McpBinding, shapeId: string) => {
+    const opened = await call("preview_open", binding, { shapeId });
+    if (!opened.isError) {
+      const shot = await call("preview_snapshot", binding, { includeImage: true });
+      const screenshot = (shot.value as { screenshot?: { width?: number; height?: number } }).screenshot;
+      if (!shot.isError && shot.images !== undefined && shot.images.length > 0) return { snapshot: { from: "preview", width: screenshot?.width, height: screenshot?.height }, images: shot.images };
+    }
+    return picture(binding, [shapeId]);
   };
   return {
     name: LINK_READ,
@@ -48,7 +57,7 @@ export const linkReadTool = (tools: () => ReadonlyArray<McpTool>): McpTool => {
       if (link.kind === "page") {
         const page = await call("page_read", binding, { shapeId: link.shape });
         if (page.isError) return page;
-        const { snapshot, images } = await picture(binding, [link.shape]);
+        const { snapshot, images } = await pagePicture(binding, link.shape);
         return { value: { link, page: page.value, snapshot }, images };
       }
       const read = await call("canvas_read", binding, {});
