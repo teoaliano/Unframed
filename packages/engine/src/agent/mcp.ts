@@ -74,6 +74,8 @@ export interface McpTool {
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
   readonly workLogRow?: false;
+  /** For an outside tool whose arguments name its project, such as a link: the project, or why there is none. Its schema then takes no `project`. */
+  readonly projectOf?: (args: Record<string, unknown>) => { readonly project: string } | { readonly error: string };
   readonly call: (binding: McpBinding, args: Record<string, unknown>) => Promise<ToolAnswer>;
 }
 
@@ -249,7 +251,8 @@ const outsideRequest = async (req: http.IncomingMessage, res: http.ServerRespons
 };
 
 /** A tool's schema with the required `project` every outside call names (spec 14, "The outside tool list"). */
-export const withProject = (tool: Pick<McpTool, "name" | "description" | "inputSchema">) => {
+export const withProject = (tool: Pick<McpTool, "name" | "description" | "inputSchema" | "projectOf">) => {
+  if (tool.projectOf !== undefined) return { name: tool.name, description: tool.description, inputSchema: tool.inputSchema };
   const schema = tool.inputSchema as { properties?: Record<string, unknown>; required?: string[] };
   return {
     name: tool.name,
@@ -265,7 +268,7 @@ export const withProject = (tool: Pick<McpTool, "name" | "description" | "inputS
 const PROJECTS_LIST_TOOL = { name: PROJECTS_LIST, description: OUTSIDE_PROJECTS_LIST_DESCRIPTION, inputSchema: { type: "object", properties: {}, additionalProperties: false } };
 
 /** The outside tool list: `projects_list` first, then each Unframed tool with a required `project`. The shim answers from this too. */
-export const outsideToolList = (tools: ReadonlyArray<Pick<McpTool, "name" | "description" | "inputSchema">>) => [PROJECTS_LIST_TOOL, ...tools.map(withProject)];
+export const outsideToolList = (tools: ReadonlyArray<Pick<McpTool, "name" | "description" | "inputSchema" | "projectOf">>) => [PROJECTS_LIST_TOOL, ...tools.map(withProject)];
 
 /** The `initialize` answer an outside connection gets (spec 14). */
 export const outsideInitializeResult = (protocolVersion: unknown) => ({
@@ -300,7 +303,9 @@ const handleOutside = async (message: JsonRpcRequest, outside: OutsideRoute, ses
       const tool = outside.tools().find((candidate) => candidate.name === params.name);
       if (!tool) return rpcError(message.id, -32602, `Unknown tool: ${String(params.name)}`);
       const { project, ...rest } = args;
-      const name = typeof project === "string" ? project : "";
+      const named = tool.projectOf?.(args);
+      if (named !== undefined && "error" in named) return rpcResult(message.id, toolText(refusal(named.error)));
+      const name = named !== undefined ? named.project : typeof project === "string" ? project : "";
       try {
         const slug = name === "" ? undefined : await outside.projectSlug(name);
         if (slug === undefined) return rpcResult(message.id, toolText(refusal(`no project named "${name}"; call projects_list for the names`)));
