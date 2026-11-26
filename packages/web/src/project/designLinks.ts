@@ -61,7 +61,8 @@ const canvasOf = (project: string, timeoutMs: number): Promise<Editor | undefine
 
 const focusShapes = (editor: Editor, ids: ReadonlyArray<TLShapeId>) => {
   editor.select(...ids);
-  editor.zoomToSelection({ animation: { duration: 200 } });
+  const bounds = editor.getSelectionPageBounds();
+  if (bounds) editor.zoomToBounds(bounds, { targetZoom: 1, inset: 96, animation: { duration: 200 } });
 };
 
 /** Opens a design link: its project, then its page in the page's editor, or its shapes selected and in view. */
