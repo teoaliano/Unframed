@@ -1,4 +1,5 @@
 const { BrowserWindow, nativeTheme, shell } = require('electron');
+const { isDesignLink } = require('./links');
 
 const mac = process.platform === 'darwin';
 
@@ -78,9 +79,14 @@ function createWindow({ url, onAppUrl, onLoad, log }) {
   win.on('page-title-updated', (e) => e.preventDefault());
 
   win.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (target.startsWith('unframed-update://')) onAppUrl(target);
+    if (target.startsWith('unframed-update://') || isDesignLink(target)) onAppUrl(target);
     else shell.openExternal(target);
     return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, target) => {
+    if (!isDesignLink(target)) return;
+    event.preventDefault();
+    onAppUrl(target);
   });
   win.webContents.on('dom-ready', () => win.webContents.insertCSS(CHROME_CSS));
   win.webContents.on('did-finish-load', () => {

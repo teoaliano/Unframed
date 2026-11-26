@@ -45,6 +45,14 @@
       "node_modules/@esbuild/**",
       "node_modules/@img/**"
     ],
+    "protocols": [
+      {
+        "name": "Unframed design link",
+        "schemes": [
+          "unframed"
+        ]
+      }
+    ],
     "mac": {
       "target": [
         {

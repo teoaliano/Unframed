@@ -10,12 +10,33 @@ const { channelOf } = require('./channel');
 const { createUpdater } = require('./updates/updater');
 const { createMacInstaller, relaunchedAfter, waitForExit } = require('./updates/mac-install');
 const { paintScript, DOWNLOAD_URL, INSTALL_URL } = require('./updates/pill');
+const { createLinkRouter, openLinkScript, registerLinks } = require('./links');
 
 const mac = process.platform === 'darwin';
 const ENGINE_FAILURE_CHECK_MS = 15000;
 
 const channel = channelOf(require('../package.json'), process.env);
 if (channel.dataFolder) app.setPath('userData', path.join(app.getPath('appData'), channel.dataFolder));
+
+let linkWindow = null;
+const links = createLinkRouter({
+  deliver: (url) => {
+    if (linkWindow && !linkWindow.isDestroyed()) linkWindow.webContents.executeJavaScript(openLinkScript(url)).catch(() => {});
+  },
+});
+registerLinks({
+  app,
+  router: links,
+  argv: process.argv,
+  focus: () => {
+    if (!linkWindow || linkWindow.isDestroyed()) return;
+    if (linkWindow.isMinimized()) linkWindow.restore();
+    linkWindow.focus();
+  },
+  packaged: app.isPackaged,
+  execPath: process.execPath,
+  appArgs: app.isPackaged ? [] : [path.resolve(process.argv[1] || '.')],
+});
 
 function boot() {
   const userData = app.getPath('userData');
@@ -105,6 +126,7 @@ function boot() {
   }
 
   function onAppUrl(url) {
+    if (links.open(url)) return;
     if (url === DOWNLOAD_URL) updates.download();
     if (url === INSTALL_URL) updates.install();
   }
@@ -188,8 +210,22 @@ function boot() {
       return engineFailed(`${err.message}\n\nEngine: ${engineDir}`);
     }
 
-    win = createWindow({ url: `http://127.0.0.1:${port}`, onAppUrl, onLoad: () => paint(), log });
-    win.on('closed', () => (win = null));
+    win = createWindow({
+      url: `http://127.0.0.1:${port}`,
+      onAppUrl,
+      onLoad: () => {
+        paint();
+        links.ready();
+      },
+      log,
+    });
+    linkWindow = win;
+    win.webContents.on('did-start-loading', () => links.hold());
+    win.on('closed', () => {
+      links.hold();
+      linkWindow = null;
+      win = null;
+    });
   });
 }
 
