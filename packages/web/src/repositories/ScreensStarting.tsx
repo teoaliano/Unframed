@@ -45,8 +45,8 @@ export const ScreensStarting = () => {
     [editor, state, graceOver],
   );
   useEffect(() => {
-    if (label === undefined) setDone(true);
-  }, [label]);
+    if (label === undefined && graceOver) setDone(true);
+  }, [label, graceOver]);
   if (done || label === undefined || !(shown || loaded)) return null;
   return (
     <div className="pointer-events-auto absolute inset-0 z-[calc(var(--tl-layer-watermark)_-_1)] flex bg-(--screens-starting-surface)" data-testid="screens-starting" data-screens-starting="">
