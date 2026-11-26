@@ -13,7 +13,7 @@ const errorOf = (answer: ToolAnswer): string | undefined => (answer.isError ? St
 
 /**
  * The outside tool that opens a design link (spec 14). It reads through the tools an outside
- * session already has, so a link answers exactly what canvas_read, page_read and canvas_snapshot do.
+ * session already has, so a link answers what canvas_read and page_read do, pictured by the preview or canvas_snapshot.
  */
 export const linkReadTool = (tools: () => ReadonlyArray<McpTool>): McpTool => {
   const call = (name: string, binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> => {
