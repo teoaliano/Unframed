@@ -64,6 +64,7 @@ export interface TopBarProps {
   readonly onCloseAll?: () => void;
   readonly onRename?: (name: string) => void;
   readonly onDelete?: (name: string) => void;
+  readonly onCopyLink?: (name: string) => void;
   /** Moves a dragged tab to position `to` in the order. */
   readonly onMove?: (name: string, to: number) => void;
   readonly onPin?: (name: string) => void;
@@ -123,7 +124,7 @@ const WindowDots = () => (
 /**
  * The project tab bar (spec 17): one solid 36 px bar across the window, its border along the bottom, the window
  * controls and Settings inside it. The tabs are the bar's own project tabs, the buttons the kit's buttons; a
- * right-click on a tab opens Pin, Close, Close all tabs, Rename and Delete.
+ * right-click on a tab opens Pin, Close, Close all tabs, Copy link, Rename and Delete.
  */
 export const TopBar = ({
   platform,
@@ -137,6 +138,7 @@ export const TopBar = ({
   onCloseAll,
   onRename,
   onDelete,
+  onCopyLink,
   onMove,
   onPin,
   onUnpin,
@@ -277,7 +279,8 @@ export const TopBar = ({
           {tabMenu === "full" && (onPin || onUnpin) && <MenuSeparator />}
           <MenuItem onClick={() => menu && onClose?.(menu.name)}>Close</MenuItem>
           <MenuItem onClick={() => onCloseAll?.()}>Close all tabs</MenuItem>
-          {tabMenu === "full" && (onRename || onDelete) && <MenuSeparator />}
+          {(onCopyLink || (tabMenu === "full" && (onRename || onDelete))) && <MenuSeparator />}
+          {onCopyLink && <MenuItem onClick={() => menu && onCopyLink(menu.name)}>Copy link</MenuItem>}
           {tabMenu === "full" && onRename && <MenuItem onClick={() => menu && onRename(menu.name)}>Rename project</MenuItem>}
           {tabMenu === "full" && onDelete && (
             <MenuItem variant="destructive" onClick={() => menu && onDelete(menu.name)}>
