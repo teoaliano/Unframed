@@ -141,6 +141,32 @@ describe("the developer-tools hook", () => {
     expect(posted).toHaveLength(1);
   });
 
+  it("keeps React 19 recording an owner stack for every element, so one mounted after a busy render still has its own", () => {
+    const { win } = fakeWindow([]);
+    const internals = { H: null, recentlyCreatedOwnerStacks: 0 };
+    win.__REACT_DEVTOOLS_GLOBAL_HOOK__.inject({ version: "19.3.0", currentDispatcherRef: internals });
+    let tracked = 0;
+    for (let index = 0; index < 20_000; index++) if (1e4 > internals.recentlyCreatedOwnerStacks++) tracked += 1;
+    internals.recentlyCreatedOwnerStacks = 0;
+    expect(tracked).toBe(20_000);
+
+    const legacy = { current: null };
+    win.__REACT_DEVTOOLS_GLOBAL_HOOK__.inject({ version: "18.3.1", currentDispatcherRef: legacy });
+    expect(legacy).toEqual({ current: null });
+  });
+
+  it("lifts the owner-stack limit through a hook that is already there, for renderers it holds and ones it takes later", () => {
+    const before = { recentlyCreatedOwnerStacks: 0 };
+    const after = { recentlyCreatedOwnerStacks: 0 };
+    const existing = { supportsFiber: true, renderers: new Map([[1, { currentDispatcherRef: before }]]), inject: (_renderer: unknown) => 7 };
+    fakeWindow([], { hook: existing });
+    expect(existing.inject({ currentDispatcherRef: after })).toBe(7);
+    for (const internals of [before, after]) {
+      internals.recentlyCreatedOwnerStacks += 20_000;
+      expect(1e4 > internals.recentlyCreatedOwnerStacks++).toBe(true);
+    }
+  });
+
   it("is carried in the source the bridge serves", () => {
     expect(sourceModuleSource()).toContain("__REACT_DEVTOOLS_GLOBAL_HOOK__");
     expect(() => new Function(sourceModuleSource())).not.toThrow();

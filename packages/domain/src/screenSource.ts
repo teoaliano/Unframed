@@ -143,6 +143,14 @@ export function installSourceModule(win: any, tools: SourceTools): void {
     }, 50);
   };
 
+  const unlimited = (renderer: any) => {
+    const internals = renderer === null || typeof renderer !== "object" ? null : renderer.currentDispatcherRef;
+    if (internals === null || typeof internals !== "object" || typeof internals.recentlyCreatedOwnerStacks !== "number") return;
+    try {
+      Object.defineProperty(internals, "recentlyCreatedOwnerStacks", { configurable: true, get: () => 0, set: () => undefined });
+    } catch {}
+  };
+
   let existing: any;
   try {
     existing = win[HOOK];
@@ -156,6 +164,15 @@ export function installSourceModule(win: any, tools: SourceTools): void {
         return undefined;
       };
     } catch {}
+    try {
+      if (existing.renderers instanceof Map) for (const renderer of existing.renderers.values()) unlimited(renderer);
+      const inject = existing.inject;
+      if (typeof inject === "function")
+        existing.inject = function (renderer: unknown) {
+          unlimited(renderer);
+          return inject.apply(this, arguments as any);
+        };
+    } catch {}
   } else {
     let next = 0;
     const renderers = new Map();
@@ -165,6 +182,7 @@ export function installSourceModule(win: any, tools: SourceTools): void {
         supportsFiber: true,
         isDisabled: false,
         inject(renderer: unknown) {
+          unlimited(renderer);
           next += 1;
           renderers.set(next, renderer);
           return next;
