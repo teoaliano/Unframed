@@ -234,6 +234,25 @@ describe("an element's source on a React 18 page", () => {
     expect(levels.map((level: { component: string | null }) => level.component)).toEqual(["List", "Card", null]);
   });
 
+  it("skips a component whose box is empty, such as a host whose dialog is positioned out of it", () => {
+    const body = element("body", null, { width: 1000, height: 800 });
+    const holder = element("div", body, { width: 1000, height: 0 });
+    const dialog = element("section", holder, { width: 600, height: 400 });
+    const Host = function SettingsHost() {};
+    const Dialog = function Dialog() {};
+    const hostFiber = fiber(0, { type: Host });
+    const holderFiber = host(holder);
+    const dialogFiber = fiber(0, { type: Dialog });
+    const sectionFiber = host(dialog);
+    link(hostFiber, holderFiber);
+    link(holderFiber, dialogFiber);
+    link(dialogFiber, sectionFiber);
+    link(fiber(3), hostFiber);
+    const { win } = fakeWindow([holder, dialog]);
+    const levels = win.__unframedSource.levels(dialog);
+    expect(levels.map((level: { component: string | null }) => level.component)).toEqual(["Dialog"]);
+  });
+
   it("measures a target found again by its JSX and index after a reload", () => {
     const { all, cards } = page();
     const { posted, send } = fakeWindow(all);

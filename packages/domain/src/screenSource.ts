@@ -287,6 +287,12 @@ export function installSourceModule(win: any, tools: SourceTools): void {
     return width > 0 && height > 0 && box.width >= width * SHELL && box.height >= height * SHELL;
   };
 
+  const empty = (el: any): boolean => {
+    if (typeof el.getBoundingClientRect !== "function") return false;
+    const box = el.getBoundingClientRect();
+    return box.width < 1 || box.height < 1;
+  };
+
   const levels = (el: any): Array<{ el: any; component: string | null }> => {
     const fiber = fiberOf(el);
     if (fiber === null) return [{ el, component: null }];
@@ -301,7 +307,7 @@ export function installSourceModule(win: any, tools: SourceTools): void {
     for (let index = inner.length - 1; index >= 0; index--) {
       const level = inner[index]!;
       if (out.some((each) => each.el === level.el)) continue;
-      if (level.el !== el && covers(level.el)) continue;
+      if (level.el !== el && (covers(level.el) || empty(level.el))) continue;
       out.push(level);
     }
     if (out.length === 0 || out[out.length - 1]!.el !== el) out.push({ el, component: null });
