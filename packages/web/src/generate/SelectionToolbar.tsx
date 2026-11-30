@@ -27,7 +27,7 @@ import { NodeRunButtons, selectionNodeCount } from "../nodes/NodeChrome.tsx";
 import { selectionTarget, useDesignTarget } from "../canvas/designTarget.ts";
 import { StyleRow } from "../canvas/StyleRow.tsx";
 import { ScreenActions } from "../repositories/ScreenActions.tsx";
-import { PlayButton, PlayControls } from "../repositories/ScreenPlay.tsx";
+import { PlayButton } from "../repositories/ScreenPlay.tsx";
 import { playOf } from "../repositories/playMode.ts";
 import { designDraftsOf, designOf } from "../repositories/designMode.ts";
 
@@ -315,8 +315,6 @@ const Bar = ({ state, onGenerate, agent, nodes, style }: { state: Exclude<Toolba
   const editor = useEditor();
   const { openArtifact, renderButton: Render, parametersButton: ParametersToggle, kitModeButton: KitModeToggle, scaleButton: Scale, reloadButton: Reload } = useSlots();
   const repositoriesOn = useFeature("repositories");
-  const project = useCanvasProject();
-  const playing = useValue("toolbar playing", () => state.kind === "screen" && playOf(project).get() === state.shapeId, [project, state]);
   switch (state.kind) {
     case "recipe":
       return <RecipeBar state={state} agent={agent} style={style} />;
@@ -345,13 +343,6 @@ const Bar = ({ state, onGenerate, agent, nodes, style }: { state: Exclude<Toolba
         </div>
       );
     case "screen":
-      if (repositoriesOn && playing)
-        return (
-          <div className={barClass}>
-            <DragHandle />
-            <PlayControls shapeId={state.shapeId as TLShapeId} />
-          </div>
-        );
       return (
         <div className={barClass}>
           <DragHandle />
@@ -403,7 +394,7 @@ export const SelectionToolbar = () => {
   const project = useCanvasProject();
   const { agentTray } = useSlots();
   const composer = useValue("composer", () => composerState(editor).get(), [editor]);
-  const hidden = useValue("toolbar hidden", () => hiddenByGesture(editor) || renamingShape(editor).get() !== undefined || designDraftsOf(project).get() > 0 || designOf(project).get() !== undefined, [editor, project]);
+  const hidden = useValue("toolbar hidden", () => hiddenByGesture(editor) || renamingShape(editor).get() !== undefined || designDraftsOf(project).get() > 0 || designOf(project).get() !== undefined || playOf(project).get() !== undefined, [editor, project]);
   const selectionKey = useValue("selection", () => editor.getSelectedShapeIds().join(" "), [editor]);
   const expanded = composer.mode !== "bar";
 

@@ -1921,6 +1921,10 @@ Components	rename-field/surface	COLOR	{surface/background}
 Components	render-progress/fill	COLOR	{action/highlight}		
 Components	render-progress/foreground	COLOR	{text/muted}		
 Components	render-progress/track	COLOR	{border/strong}		
+Components	screen-play/bar/border	COLOR	{color/blue/500}		
+Components	screen-play/bar/foreground	COLOR	{text/default}		
+Components	screen-play/bar/route	COLOR	{text/muted}		
+Components	screen-play/bar/surface	COLOR	{surface/card}		
 Components	screens-starting/surface	COLOR	{surface/background}		
 Components	scroll-area/fade-size	FLOAT	24		
 Components	scroll-area/ring	COLOR	{border/focus}		

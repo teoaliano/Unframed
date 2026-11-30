@@ -1,6 +1,6 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { withoutRestore } from "@unframed/domain";
-import { ArrowLeft, ArrowRight, Play, RotateCw, Square } from "lucide-react";
+import { ArrowLeft, ArrowRight, Play, RotateCw, X } from "lucide-react";
 import { useEffect } from "react";
 import { react, useEditor, useValue, type Editor, type TLShapeId } from "tldraw";
 import { Button } from "~/components/ui/button";
@@ -66,17 +66,55 @@ export const PlayButton = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   );
 };
 
-export const PlayControls = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
+const BAR = "pointer-events-auto absolute flex h-9 items-center gap-0.5 rounded-t-lg border border-b-0 border-(--screen-play-bar-border) bg-(--screen-play-bar-surface) px-1.5 font-sans text-(--screen-play-bar-foreground)";
+const ROUND = "pointer-events-auto absolute";
+
+interface Placed {
+  readonly screen: string;
+  readonly playing: boolean;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+}
+
+const placedOf = (editor: Editor, project: string): Placed | undefined => {
+  if (designOf(project).get() !== undefined || editor.getCameraState() === "moving" || !editor.isInAny("select.idle", "select.pointing_shape")) return undefined;
+  const playing = playOf(project).get();
+  const screen = playing ?? onlyScreen(editor);
+  if (screen === undefined) return undefined;
+  const bounds = editor.getShapePageBounds(screen as TLShapeId);
+  if (bounds === undefined) return undefined;
+  const topLeft = editor.pageToViewport({ x: bounds.minX, y: bounds.minY });
+  const topRight = editor.pageToViewport({ x: bounds.maxX, y: bounds.minY });
+  return { screen, playing: playing !== undefined, left: topLeft.x, top: topLeft.y, right: topRight.x };
+};
+
+export const PlayChrome = () => {
+  const editor = useEditor();
+  const project = useCanvasProject();
+  const placed = useValue("play chrome", () => placedOf(editor, project), [editor, project]);
+  if (placed === undefined) return null;
+  if (!placed.playing)
+    return (
+      <Tip label="Play (Enter)">
+        <Button variant="destructive" size="icon" className={ROUND} style={{ left: placed.right - 32, top: placed.top - 40 }} aria-label="Play" data-testid="screen-frame-play" onPointerDown={(event) => event.stopPropagation()} onClick={() => startPlay(project, placed.screen)}>
+          <Play className="fill-current" aria-hidden />
+        </Button>
+      </Tip>
+    );
+  return (
+    <div className={BAR} style={{ left: placed.left, top: placed.top - 36, width: placed.right - placed.left }} data-testid="screen-play-bar" onPointerDown={(event) => event.stopPropagation()}>
+      <PlayControls shapeId={placed.screen as TLShapeId} />
+    </div>
+  );
+};
+
+const PlayControls = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const editor = useEditor();
   const project = useCanvasProject();
   const route = useValue("played route", () => withoutRestore((editor.getShape(shapeId)?.props as ScreenShapeProps | undefined)?.route ?? "/"), [editor, shapeId]);
   return (
     <>
-      <Tip label="Stop playing (Esc)">
-        <Button variant="ghost" size="icon-sm" aria-label="Stop playing" data-testid="screen-stop-play" onClick={() => stopPlay(project, shapeId)}>
-          <Square aria-hidden />
-        </Button>
-      </Tip>
       <Tip label="Back">
         <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={() => postToScreen(project, shapeId, { type: "unframed:screen:history", go: -1 })}>
           <ArrowLeft aria-hidden />
@@ -92,9 +130,14 @@ export const PlayControls = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <RotateCw aria-hidden />
         </Button>
       </Tip>
-      <span className="max-w-60 truncate px-1.5 font-mono text-xs text-(--selection-toolbar-hint)" data-testid="screen-play-route">
+      <span className="min-w-0 flex-1 truncate px-2 font-mono text-xs text-(--screen-play-bar-route)" data-testid="screen-play-route">
         {route}
       </span>
+      <Tip label="Stop playing (Esc)">
+        <Button variant="destructive" size="icon-xs" className="shrink-0" aria-label="Stop playing" data-testid="screen-stop-play" onClick={() => stopPlay(project, shapeId)}>
+          <X aria-hidden />
+        </Button>
+      </Tip>
     </>
   );
 };

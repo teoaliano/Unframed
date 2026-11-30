@@ -1353,6 +1353,10 @@
   --render-progress-fill: var(--action-highlight);
   --render-progress-foreground: var(--text-muted);
   --render-progress-track: var(--border-strong);
+  --screen-play-bar-border: var(--color-blue-500);
+  --screen-play-bar-foreground: var(--text-default);
+  --screen-play-bar-route: var(--text-muted);
+  --screen-play-bar-surface: var(--surface-card);
   --screens-starting-surface: var(--surface-background);
   --scroll-area-fade-size: 24px;
   --scroll-area-ring: var(--border-focus);

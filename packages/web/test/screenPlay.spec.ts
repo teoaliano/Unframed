@@ -62,7 +62,7 @@ test("a selected Screen shows its app without taking clicks, Enter plays it and 
       await page.mouse.click(button.x, button.y);
       await page.waitForTimeout(500);
       await expect(frame.getByText("Opened")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
+      await expect(page.getByTestId("screen-frame-play")).toBeVisible();
 
       await page.keyboard.press("Enter");
       await expect(screen).toHaveAttribute("data-playing", "true");
@@ -74,12 +74,12 @@ test("a selected Screen shows its app without taking clicks, Enter plays it and 
       await page.keyboard.press("Escape");
       await expect(screen).not.toHaveAttribute("data-playing", "true");
       await expect(frameOf(page, id)).toHaveCSS("pointer-events", "none");
-      await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
+      await expect(page.getByTestId("screen-frame-play")).toBeVisible();
       await expect(frame.getByText("Opened")).toBeVisible();
 
-      await page.getByRole("button", { name: "Play" }).click();
+      await page.getByTestId("screen-frame-play").click();
       await expect(screen).toHaveAttribute("data-playing", "true");
-      await page.getByRole("button", { name: "Stop playing" }).click();
+      await page.getByTestId("screen-stop-play").click();
       await expect(screen).not.toHaveAttribute("data-playing", "true");
     },
     prepare,
