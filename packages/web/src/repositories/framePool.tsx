@@ -10,6 +10,7 @@ import { installFramesDemand } from "./demand.ts";
 import { ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { registerScreenPost } from "./playMode.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
@@ -21,6 +22,8 @@ interface ScreenSlot {
   readonly selected: boolean;
   readonly editor: boolean;
   readonly write: (next: ScreenShapeProps) => boolean;
+  readonly keep?: ((next: ScreenShapeProps) => boolean) | undefined;
+  readonly playing?: boolean | undefined;
   readonly edit?: ScreenEditHooks | undefined;
   readonly overlay?: ReactNode;
   readonly design?: boolean;
@@ -145,12 +148,15 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     props: shown.props,
     interactive: wanted,
     write: slot?.write ?? (() => false),
+    keep: shown.keep ?? (() => false),
+    playing: slot?.playing === true,
     edit: slot?.edit,
     parked,
     onReady: () => dispatchTier(project, { type: "ready", id: shapeId }),
     onSnapshot: capture,
     onPost: (next) => {
       post.current = next;
+      registerScreenPost(project, shapeId, next);
     },
     onDoubleClick: (at) => slot?.onDoubleClick?.(at),
   });

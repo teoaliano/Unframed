@@ -1,5 +1,5 @@
 import type { ScreenCapturePart, ScreenShapeProps } from "@unframed/contracts";
-import { describeStep, fixStateInstruction, followNavigation, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { describeStep, fixStateInstruction, followNavigation, restoreRoute, withoutRestore, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -14,6 +14,7 @@ import { screenPropsOf } from "./BranchChip.tsx";
 import { useAskAgent } from "./askAgent.ts";
 import { noteBridge, repositoryState } from "./store.ts";
 import { ScreenPicture } from "./ScreenPicture.tsx";
+import { playReloadOf, stopPlay } from "./playMode.ts";
 
 export const SCREEN_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals";
 
@@ -35,6 +36,8 @@ interface FrameEvents {
   readonly onSteps: (result: StepsResult) => void;
   readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean) => void;
   readonly onDoubleClick: (at: { readonly x: number; readonly y: number }) => void;
+  readonly onEscape: () => void;
+  readonly onFrozen: (id: string, state: unknown) => void;
 }
 
 export interface PageSnapshotMessage {
@@ -102,6 +105,11 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       else if (data.type === "unframed:screen:dblclick") {
         const at = data as { x?: unknown; y?: unknown };
         if (typeof at.x === "number" && typeof at.y === "number" && Number.isFinite(at.x) && Number.isFinite(at.y)) handlers.current.onDoubleClick({ x: at.x, y: at.y });
+      }
+      else if (data.type === "unframed:screen:escape") handlers.current.onEscape();
+      else if (data.type === "unframed:screen:frozen") {
+        const frozen = data as { id?: unknown; state?: unknown };
+        if (typeof frozen.id === "string") handlers.current.onFrozen(frozen.id, frozen.state ?? null);
       }
       else if (data.type === "unframed:screen:steps")
         handlers.current.onSteps({ ok: data.ok === true, ...(typeof data.step === "number" ? { step: data.step } : {}), ...(typeof data.reason === "string" ? { reason: data.reason } : {}) });
@@ -221,6 +229,8 @@ interface ScreenFrameInput {
   readonly props: ScreenShapeProps;
   readonly interactive: boolean;
   readonly write: (next: ScreenShapeProps) => boolean;
+  readonly keep: (next: ScreenShapeProps) => boolean;
+  readonly playing: boolean;
   readonly edit?: ScreenEditHooks | undefined;
   readonly parked: boolean;
   readonly onReady: () => void;
@@ -256,7 +266,7 @@ const FixButton = ({ shapeId, instruction }: { readonly shapeId: string; readonl
   );
 };
 
-export const useScreenFrame = ({ owner, project, shapeId, props, interactive, write, edit, parked, onReady, onSnapshot, onPost, onDoubleClick }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
+export const useScreenFrame = ({ owner, project, shapeId, props, interactive, write, keep, playing, edit, parked, onReady, onSnapshot, onPost, onDoubleClick }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
   const engine = useEngine();
   const state = repositoryState(project);
   const proxyPort = useValue(
@@ -307,6 +317,51 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
     if (!holdsState) begin(null);
     else engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [] }).then(({ token }) => begin(token), () => begin(null));
   }, [live, proxyPort, props.route, stateKey, reloads]);
+  const reloadAsked = useValue("screen play reload", () => {
+    const asked = playReloadOf(project).get();
+    return asked?.screen === shapeId ? asked.n : 0;
+  }, [project, shapeId]);
+  const reloadSeen = useRef(reloadAsked);
+  useEffect(() => {
+    if (reloadSeen.current === reloadAsked) return;
+    reloadSeen.current = reloadAsked;
+    setReloads((count) => count + 1);
+  }, [reloadAsked]);
+  const poster = useRef<FramePost | undefined>(undefined);
+  const baseline = useRef<string | undefined>(undefined);
+  const played = useRef(false);
+  const freezes = useRef(0);
+  const framePainted = live && load !== undefined && painted === load.url;
+  useEffect(() => {
+    if (!framePainted) return;
+    poster.current?.({ type: "unframed:screen:play", on: playing });
+    if (playing && !played.current) {
+      played.current = true;
+      baseline.current = undefined;
+      poster.current?.({ type: "unframed:screen:freeze", id: `start:${++freezes.current}` });
+    } else if (!playing && played.current) {
+      played.current = false;
+      poster.current?.({ type: "unframed:screen:freeze", id: `end:${++freezes.current}` });
+    }
+  }, [playing, framePainted]);
+  const keepState = (state: unknown) => {
+    const text = JSON.stringify(state);
+    if (state === null || typeof state !== "object" || text === baseline.current) return;
+    const url = (state as { url?: unknown }).url;
+    if (typeof url !== "string") return;
+    engine.call("screens.keepState", { project, state }).then(
+      ({ id }) => {
+        const current = screenPropsOf(owner, shapeId);
+        if (current === undefined) return;
+        const route = restoreRoute(withoutRestore(current.route) === withoutRestore(url) ? current.route : url, id);
+        if (route === current.route) return;
+        const before = shown.current;
+        if (before !== undefined) shown.current = { ...before, route };
+        if (!keep({ ...current, route })) shown.current = before;
+      },
+      () => undefined,
+    );
+  };
   const follow = (route: string) => {
     const current = screenPropsOf(owner, shapeId);
     if (current === undefined) return;
@@ -328,6 +383,13 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
     },
     onSnapshot,
     onDoubleClick: (at) => onDoubleClick?.(at),
+    onEscape: () => {
+      if (playing) stopPlay(project, shapeId);
+    },
+    onFrozen: (id, state) => {
+      if (id.startsWith("start:")) baseline.current = JSON.stringify(state);
+      else if (id === `end:${freezes.current}`) keepState(state);
+    },
     onBridge: (bridged) => {
       noteBridge(project, shapeId, bridged);
     },
@@ -380,7 +442,21 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
   const url = live ? load?.url : undefined;
   const shownPainted = live && url !== undefined && painted === url;
   const settled = shownPainted && failure === undefined && load !== undefined && settledLoad === load.n;
-  const content = live && url !== undefined && <LiveScreen key={load?.n} owner={owner} shapeId={shapeId} url={url} dials={props.dials} interactive={interactive && settled} parked={parked} events={events} edit={edit} onPost={onPost} />;
+  const content = live && url !== undefined && <LiveScreen
+      key={load?.n}
+      owner={owner}
+      shapeId={shapeId}
+      url={url}
+      dials={props.dials}
+      interactive={interactive && settled}
+      parked={parked}
+      events={events}
+      edit={edit}
+      onPost={(next) => {
+        poster.current = next;
+        onPost(next);
+      }}
+    />;
   const failed = live && failure !== undefined && (
     <div
       className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-(--artifact-card-surface) p-6 text-center font-sans text-sm text-(--artifact-card-foreground)"

@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { UnframedError, UnframedRpcs, unframedError, type ResultRecipe } from "@unframed/contracts";
-import { connectionSetup } from "@unframed/domain";
+import { connectionSetup, frozenState } from "@unframed/domain";
 import { AgentConnections } from "../agentConnections/layer.ts";
 import { SelectionHub } from "../selection/liveSelection.ts";
 import { projectSlug } from "@unframed/domain";
@@ -31,6 +31,7 @@ import { Instances } from "../instances/layer.ts";
 import { RpcSockets } from "./sockets.ts";
 import { screenRecord } from "../screens/firstScreen.ts";
 import { screenStatePayload } from "../screens/screenState.ts";
+import { writeFrozen } from "../screens/frozenStates.ts";
 import { makeDirectEdits } from "../screens/directEdits.ts";
 import { makeScreenTokens } from "../screens/tokens.ts";
 import { Repositories } from "../repositories/layer.ts";
@@ -189,6 +190,17 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "screens.showStates": ({ project, shape }) => featureOn("repositories", () => agents.showStates(project, shape)),
       "instances.gitAction": ({ project, id, action }) => featureOn("repositories", () => instanceGit.act(project, id, action)),
       "screens.snapshots": ({ project }) => artifacts.screenSnapshots(project),
+      "screens.keepState": ({ project, state }) =>
+        featureOn("repositories", () =>
+          Effect.gen(function* () {
+            const frozen = frozenState(state);
+            if (frozen === undefined) return yield* Effect.fail(unframedError("bad_request", "That is not a page state."));
+            const folder = yield* projects.folder(projectSlug(project));
+            if (folder === undefined) return yield* Effect.fail(unframedError("not_found", "This project has no folder."));
+            const id = yield* Effect.tryPromise({ try: () => writeFrozen(folder, frozen), catch: (error) => unframedError("internal", `Could not keep the page state: ${errorText(error)}`) });
+            return { id };
+          }),
+        ),
       "screens.capture": ({ project, shape, w, h, html, parts }) => featureOn("repositories", () => artifacts.screenCapture(project, shape, { w, h, html, parts })),
       "instances.create": ({ project, base, branch }) =>
         featureOn("repositories", () => instances.create(project, { ...(base === undefined ? {} : { base }), ...(branch === undefined ? {} : { branch }) })),

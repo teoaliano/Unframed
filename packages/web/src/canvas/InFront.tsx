@@ -15,6 +15,7 @@ import { useFeature } from "../features.ts";
 import { OnboardingProbe } from "../onboarding/OnboardingProbe.tsx";
 import { ScreensStarting } from "../repositories/ScreensStarting.tsx";
 import { CanvasDesign } from "../repositories/CanvasDesign.tsx";
+import { ScreenPlay } from "../repositories/ScreenPlay.tsx";
 
 export const InFront = () => {
   useEffect(() => registerSlot("toolbarEnd", ToolbarEnd), []);
@@ -35,6 +36,7 @@ export const InFront = () => {
     <OnboardingProbe />
     {repositories && <ScreensStarting />}
     {repositories && <CanvasDesign />}
+    {repositories && <ScreenPlay />}
   </>
   );
 };

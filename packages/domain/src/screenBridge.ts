@@ -275,6 +275,31 @@ export function screenBridge(
     true,
   );
 
+  let playing = false;
+  win.addEventListener(
+    "keydown",
+    (event: any) => {
+      if (playing && event.key === "Escape" && event.isTrusted !== false) tell("unframed:screen:escape");
+    },
+    true,
+  );
+  win.addEventListener("message", (event: any) => {
+    if (parent === undefined || event.source !== win.parent || event.origin !== parent) return;
+    const data = event.data;
+    if (data === null || typeof data !== "object") return;
+    if (data.type === "unframed:screen:play") playing = data.on === true;
+    else if (data.type === "unframed:screen:history" && (data.go === -1 || data.go === 1)) win.history?.go(data.go);
+    else if (data.type === "unframed:screen:freeze" && typeof data.id === "string") {
+      let state: unknown = null;
+      try {
+        state = typeof win.__unframedFreeze === "function" ? win.__unframedFreeze() : null;
+      } catch {
+        state = null;
+      }
+      tell("unframed:screen:frozen", { id: data.id, state });
+    }
+  });
+
   let replaying = false;
   let reported = routeOf();
   const report = () => {

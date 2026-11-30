@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { artifactsOf, isInteractive } from "../../artifacts/state.ts";
 import { designHooksOf, designOf, enterDesign, keptDraftsOf } from "../../repositories/designMode.ts";
+import { playOf } from "../../repositories/playMode.ts";
 import { useCanvasProject } from "../../context.ts";
 import { featureOn, useFeature } from "../../features.ts";
 import { noteRender } from "../../fps/renders.ts";
@@ -103,6 +104,13 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     return true;
   };
   const designing = useValue("screen design mode", () => designOf(project).get()?.screen === shape.id, [project, shape.id]);
+  const playing = useValue("screen playing", () => playOf(project).get() === shape.id, [project, shape.id]);
+  const keep = (next: ScreenShapeProps) => {
+    const current = editor.getShape(shape.id);
+    if (current?.type !== "screen") return false;
+    editor.store.put([{ ...current, props: next } as TLShape]);
+    return true;
+  };
   const design = useValue("screen design hooks", () => {
     const hooks = designHooksOf(project).get();
     return hooks?.screen === shape.id ? hooks : undefined;
@@ -113,13 +121,16 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     upright: () => editor.getShapePageTransform(shape.id).rotation() === 0,
     owner: editor,
     props,
-    interactive: ready && settled && tier === "live",
+    interactive: (playing || designing) && ready && settled && tier === "live",
     selected,
     editor: false,
     write,
+    keep,
+    playing,
     edit: design?.edit,
     design: designing,
     onDoubleClick: (at) => {
+      if (playOf(project).get() === shape.id) return;
       if (designable() && editor.getSelectedShapeIds().length === 1 && editor.getSelectedShapeIds()[0] === shape.id) enterDesign(project, shape.id, at);
     },
   });
@@ -154,6 +165,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       data-picture={key}
       data-live={tier === "live" ? "true" : undefined}
       data-painted={revealed ? "true" : undefined}
+      data-playing={playing ? "true" : undefined}
       style={{ width: props.w, height: props.h }}
     >
       <ShapeLabel shapeId={shape.id} kind="screen" width={props.w} text={label} />
@@ -213,8 +225,9 @@ export class ScreenShapeUtil extends BaseBoxShapeUtil<ScreenShape> {
   }
 
   override onDoubleClick(shape: ScreenShape) {
+    const project = artifactsOf(this.editor).project.get();
+    if (playOf(project).get() === shape.id) return;
     if (designable()) {
-      const project = artifactsOf(this.editor).project.get();
       const point = this.editor.inputs.getCurrentPagePoint();
       const local = this.editor.getPointInShapeSpace(shape.id, point);
       enterDesign(project, shape.id, { x: local.x, y: local.y });

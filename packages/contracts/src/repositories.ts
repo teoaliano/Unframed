@@ -157,6 +157,12 @@ export const ScreensCapture = Rpc.make("screens.capture", {
   error: UnframedError,
 });
 
+export const ScreensKeepState = Rpc.make("screens.keepState", {
+  payload: Schema.Struct({ project: Schema.String, state: Schema.Unknown }),
+  success: Schema.Struct({ id: Schema.String }),
+  error: UnframedError,
+});
+
 export const DiffFile = Schema.Struct({ path: Schema.String, additions: Schema.Number, deletions: Schema.Number, binary: Schema.Boolean });
 export type DiffFile = typeof DiffFile.Type;
 

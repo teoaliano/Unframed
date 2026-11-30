@@ -27,6 +27,8 @@ import { NodeRunButtons, selectionNodeCount } from "../nodes/NodeChrome.tsx";
 import { selectionTarget, useDesignTarget } from "../canvas/designTarget.ts";
 import { StyleRow } from "../canvas/StyleRow.tsx";
 import { ScreenActions } from "../repositories/ScreenActions.tsx";
+import { PlayButton, PlayControls } from "../repositories/ScreenPlay.tsx";
+import { playOf } from "../repositories/playMode.ts";
 import { designDraftsOf, designOf } from "../repositories/designMode.ts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
@@ -313,6 +315,8 @@ const Bar = ({ state, onGenerate, agent, nodes, style }: { state: Exclude<Toolba
   const editor = useEditor();
   const { openArtifact, renderButton: Render, parametersButton: ParametersToggle, kitModeButton: KitModeToggle, scaleButton: Scale, reloadButton: Reload } = useSlots();
   const repositoriesOn = useFeature("repositories");
+  const project = useCanvasProject();
+  const playing = useValue("toolbar playing", () => state.kind === "screen" && playOf(project).get() === state.shapeId, [project, state]);
   switch (state.kind) {
     case "recipe":
       return <RecipeBar state={state} agent={agent} style={style} />;
@@ -341,6 +345,13 @@ const Bar = ({ state, onGenerate, agent, nodes, style }: { state: Exclude<Toolba
         </div>
       );
     case "screen":
+      if (repositoriesOn && playing)
+        return (
+          <div className={barClass}>
+            <DragHandle />
+            <PlayControls shapeId={state.shapeId as TLShapeId} />
+          </div>
+        );
       return (
         <div className={barClass}>
           <DragHandle />
@@ -349,6 +360,7 @@ const Bar = ({ state, onGenerate, agent, nodes, style }: { state: Exclude<Toolba
               Editor
             </Button>
           )}
+          {repositoriesOn && <PlayButton shapeId={state.shapeId as TLShapeId} />}
           {repositoriesOn && <ScreenActions shapeId={state.shapeId as TLShapeId} />}
           {repositoriesOn && ParametersToggle && <ParametersToggle shapeId={state.shapeId as TLShapeId} />}
           {agent}
