@@ -335,6 +335,19 @@ test("the drafts bar lists the changes, pins them with Show all, compares by swi
   );
 });
 
+test("the double-click that enters design mode leaves no word of the page selected", async ({ page }) => {
+  await withRepository(
+    page,
+    {},
+    async (engine, project) => {
+      await openReact(page, engine, project);
+      await enterOn(page, "header h2");
+      await expect.poll(() => app(page).locator("body").evaluate(() => getSelection()?.toString() ?? "")).toBe("");
+    },
+    prepareReactApp,
+  );
+});
+
 test("drafts survive leaving design mode: the Screen counts them, and entering it again shows them on the page and in the bar", async ({ page }) => {
   await withRepository(
     page,
@@ -531,10 +544,7 @@ test("the drafts bar stays in view: centred on the visible part of a Screen tall
   );
 });
 
-const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
-  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
-test("the canvas Design panel sits below the top bar and the Screen's toolbar never covers it, even when the Screen fills the window", async ({ page }) => {
+test("the canvas Design panel sits below the top bar and the Screen's toolbar steps aside while the Screen is being edited and comes back after", async ({ page }) => {
   await withRepository(
     page,
     {},
@@ -547,17 +557,23 @@ test("the canvas Design panel sits below the top bar and the Screen's toolbar ne
       await enterOn(page, "header h2");
       await expect(title(page)).toHaveText("Header");
       const toolbar = page.getByTestId("selection-toolbar");
-      await expect(toolbar).toBeVisible();
+      await expect(toolbar).toBeHidden();
       const strip = (await page.getByTestId("tab-strip").boundingBox())!;
       const box = (await panel(page).boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(strip.y + strip.height - 1);
-      await expect.poll(async () => overlaps((await toolbar.boundingBox())!, (await panel(page).boundingBox())!)).toBe(false);
       const covered = await title(page).evaluate((element) => {
         const rect = element.getBoundingClientRect();
         const top = document.elementFromPoint(rect.left + 4, rect.top + rect.height / 2);
         return top === null || !element.contains(top);
       });
       expect(covered).toBe(false);
+
+      await page.keyboard.press("Escape");
+      const screen = (await page.locator(`[data-shape-id="${first.id}"]`).boundingBox())!;
+      await page.mouse.click(Math.max(2, screen.x / 2), 400);
+      await expect(page.getByTestId("design-overlay")).toHaveCount(0);
+      await clickShape(page, first.id);
+      await expect(toolbar).toBeVisible();
     },
     prepareReactApp,
   );
