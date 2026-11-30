@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Instance, ScreenCapturePart, ScreenSnapshot } from "@unframed/contracts";
-import { framePart, type FramePart, partExtension, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenSnapshotName, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
+import { framePart, type FramePart, partExtension, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenSnapshotName, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
@@ -114,12 +114,22 @@ const isPageCopy = (value: unknown): value is PageCopy => {
   );
 };
 
+export type AppearanceSource = () => Promise<ScreenAppearance | undefined>;
+
+const NO_APPEARANCE: AppearanceSource = async () => undefined;
+
+const matchAppearance = async (page: Page, appearance: AppearanceSource): Promise<void> => {
+  const scheme = await appearance().catch(() => undefined);
+  if (scheme !== undefined) await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+};
+
 export const chromeScreenRenderer =
-  (chrome: HeadlessChrome): ScreenRenderer =>
+  (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): ScreenRenderer =>
   (job) =>
     chrome.use(async (browser) => {
       const page = await browser.newPage();
       try {
+        await matchAppearance(page, appearance);
         const viewport = viewportOf(job.w, job.h);
         await page.setViewport(viewport);
         await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
@@ -144,11 +154,12 @@ export const chromeScreenRenderer =
     });
 
 export const chromeScreenRasterizer =
-  (chrome: HeadlessChrome): ScreenRasterizer =>
+  (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): ScreenRasterizer =>
   (job) =>
     chrome.use(async (browser) => {
       const page = await browser.newPage();
       try {
+        await matchAppearance(page, appearance);
         const viewport = viewportOf(job.w, job.h);
         await page.setViewport(viewport);
         await page.setJavaScriptEnabled(false);
@@ -176,13 +187,14 @@ export const chromeScreenRasterizer =
     });
 
 export const chromeFrameRenderer =
-  (chrome: HeadlessChrome): FrameRenderer =>
+  (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): FrameRenderer =>
   (job) =>
     chrome.use(async (browser) => {
       const page = await browser.newPage();
       const timer = sleep(FRAME_TIMEOUT_MS).then(() => undefined);
       try {
         const drawn = (async () => {
+          await matchAppearance(page, appearance);
           await page.setViewport(viewportOf(job.w, job.h));
           await page.goto(job.url, { waitUntil: "load", timeout: FRAME_TIMEOUT_MS });
           await sleep(FRAME_SETTLE_MS);

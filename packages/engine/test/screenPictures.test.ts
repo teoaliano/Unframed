@@ -400,6 +400,20 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     }
   });
 
+  it("rasterises a copy in the appearance the canvas reports, whatever the computer's own appearance", { timeout: 120_000 }, async () => {
+    const { engine, rpc, project, screen } = await addRepository();
+    const page = (label: string) => `<!doctype html><html><head><style>body { margin: 0; background: rgb(255, 255, 255); } @media (prefers-color-scheme: dark) { body { background: rgb(0, 0, 0); } }</style></head><body><p>${label}</p></body></html>`;
+    const background = async (label: string) => {
+      const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 390, h: 844, html: page(label), parts: [] });
+      expect(await drawn(engine, project, key!)).toEqual([200, 200, 200]);
+      return (await pixelAt(await readFile(join(store(engine, project), `${key}.png`)), 600, 1600)).slice(0, 3);
+    };
+    await rpc.call("preferences.set", { key: "screens.appearance", value: "dark" });
+    expect(await background("dark")).toEqual([0, 0, 0]);
+    await rpc.call("preferences.set", { key: "screens.appearance", value: "light" });
+    expect(await background("light")).toEqual([255, 255, 255]);
+  });
+
   it("rasterises a live copy from screens.capture with its parts served from the store", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, screen } = await addRepository();
     const html = '<!doctype html><html><head><style>body { margin: 0; background: rgb(0, 128, 0); }</style></head><body><img src="uf-part:0" width="64" height="64"></body></html>';
