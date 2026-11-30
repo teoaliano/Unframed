@@ -97,7 +97,7 @@ export const PlayChrome = () => {
   if (!placed.playing)
     return (
       <Tip label="Play (Enter)">
-        <Button variant="destructive" size="icon" className={ROUND} style={{ left: placed.right - 32, top: placed.top - 40 }} aria-label="Play" data-testid="screen-frame-play" onPointerDown={(event) => event.stopPropagation()} onClick={() => startPlay(project, placed.screen)}>
+        <Button variant="destructive" size="icon-xs" className={ROUND} style={{ left: placed.right - 24, top: placed.top - 28 }} aria-label="Play" data-testid="screen-frame-play" onPointerDown={(event) => event.stopPropagation()} onClick={() => startPlay(project, placed.screen)}>
           <Play className="fill-current" aria-hidden />
         </Button>
       </Tip>
