@@ -222,6 +222,7 @@ interface ScreenSnapshotDeps {
   readonly instance: (project: string, id: string) => Promise<Instance | undefined>;
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
+  readonly appearance?: AppearanceSource | undefined;
 }
 
 interface ProjectScreens {
@@ -319,7 +320,7 @@ export class ScreenSnapshots {
       }
       if (this.latestCaptures.get(of) !== ticket) return key;
       const latest = (await this.deps.read(project)).find((record) => record.id === shapeId);
-      if (isScreenShape(latest)) this.livePictures.set(of, { key, signature: this.signatureOf(project, latest) });
+      if (isScreenShape(latest)) this.livePictures.set(of, { key, signature: this.signatureOf(project, latest, await this.appearance()) });
       await this.deps.setPicture(project, shapeId, key);
       logInfo(`${project}: stored a live picture of ${shapeId}`);
       return key;
@@ -332,7 +333,20 @@ export class ScreenSnapshots {
     return this.revisions.get(`${project}/${id}`) ?? this.firstRevision;
   }
 
-  private signatureOf(project: string, shape: ScreenShape): string {
+  private appearance(): Promise<ScreenAppearance | undefined> {
+    return (this.deps.appearance ?? NO_APPEARANCE)().catch(() => undefined);
+  }
+
+  appearanceChanged(): void {
+    for (const project of this.projects.keys()) {
+      void this.deps.read(project).then(
+        (records) => this.consider(project, records),
+        () => undefined,
+      );
+    }
+  }
+
+  private signatureOf(project: string, shape: ScreenShape, appearance: ScreenAppearance | undefined): string {
     return screenSignature({
       instance: shape.props.instance,
       revision: this.revisionOf(project, shape.props.instance),
@@ -342,6 +356,7 @@ export class ScreenSnapshots {
       w: shape.props.w,
       h: shape.props.h,
       dials: shape.props.dials ?? null,
+      appearance,
     });
   }
 
@@ -411,7 +426,7 @@ export class ScreenSnapshots {
     const ticket = this.liveTickets.get(of);
     const shape = (await this.deps.read(project)).find((record) => record.id === shapeId);
     if (!isScreenShape(shape) || this.latestCaptures.has(of)) return;
-    const signature = this.signatureOf(project, shape);
+    const signature = this.signatureOf(project, shape, await this.appearance());
     const live = this.livePictures.get(of);
     if (live !== undefined && live.key === shape.props.picture && live.signature === signature) return;
     const known = await this.deps.pictures.keyFor(project, signature);
