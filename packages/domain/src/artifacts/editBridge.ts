@@ -841,7 +841,14 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     return target?.isContentEditable === true || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT";
   };
 
+  const SHIELDED = [
+    "pointerdown", "pointerup", "pointermove", "pointercancel", "pointerover", "pointerout", "mousedown", "mouseup", "mousemove", "mouseover", "mouseout",
+    "click", "auxclick", "dblclick", "contextmenu", "dragstart", "touchstart", "touchmove", "touchend", "touchcancel",
+  ];
+  const replayed = (event: EditEvent): boolean =>
+    win.__unframedReplaying === true && ((event.isTrusted === false && (SHIELDED.includes(event.type) || event.type === "keydown" || event.type === "keyup")) || event.type === "submit");
   const onKey = (event: EditEvent) => {
+    if (listening && replayed(event)) return;
     if (!listening) {
       if (KEYS_FORWARDED.includes(event.key) && !typingIn(event)) post({ type: "unframed:edit:key", key: event.key, shift: event.shiftKey === true, meta: event.metaKey === true, ctrl: event.ctrlKey === true });
       return;
@@ -878,7 +885,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     }
   };
   const onKeyUp = (event: EditEvent) => {
-    if (stamp && listening && editing === null) post({ type: "unframed:edit:keyup", key: event.key, code: event.code ?? "", shift: event.shiftKey === true, meta: event.metaKey === true, ctrl: event.ctrlKey === true, alt: event.altKey === true });
+    if (stamp && listening && editing === null && !replayed(event)) post({ type: "unframed:edit:keyup", key: event.key, code: event.code ?? "", shift: event.shiftKey === true, meta: event.metaKey === true, ctrl: event.ctrlKey === true, alt: event.altKey === true });
   };
 
   const onContext = (event: EditEvent) => {
@@ -927,12 +934,8 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     }
   };
 
-  const SHIELDED = [
-    "pointerdown", "pointerup", "pointermove", "pointercancel", "pointerover", "pointerout", "mousedown", "mouseup", "mousemove", "mouseover", "mouseout",
-    "click", "auxclick", "dblclick", "contextmenu", "dragstart", "touchstart", "touchmove", "touchend", "touchcancel",
-  ];
   const shield = (event: EditEvent) => {
-    if (!listening || (event.isTrusted === false && win.__unframedReplaying === true && SHIELDED.includes(event.type))) return;
+    if (!listening || replayed(event)) return;
     for (const [type, handler] of LISTENERS) if (type === event.type) handler(event);
     if (event.stopImmediatePropagation) event.stopImmediatePropagation();
   };

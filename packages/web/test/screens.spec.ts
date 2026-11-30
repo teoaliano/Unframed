@@ -342,23 +342,29 @@ const STATEFUL_APP = `import { useState } from "react";
 
 export default function App() {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState("");
   return (
     <main>
       <h1>Agent</h1>
       <button onClick={() => setOpen(true)}>Open</button>
       {open && <p id="opened">Opened</p>}
+      <form onSubmit={(event) => { event.preventDefault(); setFound(query); }}>
+        <input aria-label="Query" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </form>
+      {found !== "" && <p>Found {found}</p>}
     </main>
   );
 }
 `;
 
-test("a Screen with a state, in design mode, replays its steps when its app reloads after its worktree changes on disk", async ({ page }) => {
+test("a Screen with a state, in design mode, replays its clicks, typing and Enter when its app reloads after its worktree changes on disk", async ({ page }) => {
   await withRepository(
     page,
     {},
     async (engine, project) => {
       const [first] = await screenShapes(engine, project);
-      await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/react", w: 800, h: 500, state: "opened", steps: [{ action: "click", target: { role: "button", name: "Open" } }] } }]);
+      await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/react", w: 800, h: 500, state: "opened", steps: [{ action: "click", target: { role: "button", name: "Open" } }, { action: "type", target: { role: "textbox", name: "Query" }, text: "fox" }, { action: "press", key: "Enter", target: { role: "textbox", name: "Query" } }] } }]);
       await clickShape(page, first.id);
       const frame = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
       await expect(frame.getByText("Opened")).toBeVisible({ timeout: 30_000 });
@@ -380,6 +386,7 @@ test("a Screen with a state, in design mode, replays its steps when its app relo
       await expect(frame.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 30_000 });
       await expect(frame.locator("body[data-before-reload]")).toHaveCount(0);
       await expect(frame.getByText("Opened")).toBeVisible({ timeout: 30_000 });
+      await expect(frame.getByText("Found fox")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId("design-overlay")).toBeAttached();
     },
     async (root) => {

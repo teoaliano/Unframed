@@ -15,7 +15,9 @@ const designModeWindow = (replaying = false) => {
       body,
       visibilityState: "visible",
       readyState: "complete",
-      addEventListener: () => {},
+      addEventListener: (type: string, listener: Listener, capture?: boolean) => {
+        if (capture === true) captured.set(type, [...(captured.get(type) ?? []), listener]);
+      },
       removeEventListener: () => {},
       querySelector: () => null,
       elementFromPoint: () => null,
@@ -73,6 +75,18 @@ describe("the edit bridge's shield in design mode", () => {
   it("keeps a synthetic press from the app when no steps are replaying", () => {
     const fire = designModeWindow(false);
     expect(fire("mousedown", false)).toEqual({ stopped: true, prevented: true });
+  });
+
+  it("lets a replayed Enter and the form submit it causes through while a Screen's steps replay", () => {
+    const fire = designModeWindow(true);
+    expect(fire("keydown", false).prevented).toBe(false);
+    expect(fire("submit", true)).toEqual({ stopped: false, prevented: false });
+  });
+
+  it("keeps keys and submits from the app when no steps are replaying", () => {
+    const fire = designModeWindow(false);
+    expect(fire("keydown", false).prevented).toBe(true);
+    expect(fire("submit", true).prevented).toBe(true);
   });
 
   it("still stops a synthetic text selection", () => {
