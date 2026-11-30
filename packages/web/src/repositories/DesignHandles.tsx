@@ -206,7 +206,7 @@ export const DesignHandles = ({ session, id, box, layout, report, tokens, pointe
       {tintSide !== null &&
         (() => {
           const bar = shown.padding.find((each) => each.side === tintSide);
-          return bar === undefined ? null : <div data-design-tint="padding" className="absolute bg-(--edit-overlay-border-selected)" style={{ ...placed(bar.area), opacity: 0.15 }} />;
+          return bar === undefined ? null : <div data-design-tint="padding" className="absolute bg-(--edit-overlay-padding-tint)" style={placed(bar.area)} />;
         })()}
       {hatched &&
         shown.gaps.map((gap) => (
@@ -214,7 +214,7 @@ export const DesignHandles = ({ session, id, box, layout, report, tokens, pointe
             key={gap.index}
             data-design-hatch=""
             className="absolute"
-            style={{ ...placed(gap.area), backgroundImage: "repeating-linear-gradient(45deg, var(--edit-overlay-border-selected) 0 1px, transparent 1px 6px)", opacity: 0.5 }}
+            style={{ ...placed(gap.area), backgroundImage: "repeating-linear-gradient(45deg, var(--edit-overlay-gap-hatch) 0 2px, transparent 2px 6px)" }}
           />
         ))}
       {SIDES.map((side) => {
@@ -251,7 +251,7 @@ export const DesignHandles = ({ session, id, box, layout, report, tokens, pointe
               className={`pointer-events-auto flex items-center justify-center p-1 ${CURSOR[cursorOf({ kind: "padding", side: bar.side })]}`}
               {...drag({ kind: "padding", side: bar.side }, `padding:${bar.side}`)}
             >
-              <span className={`block rounded-full bg-(--edit-overlay-border-selected) ${bar.side === "left" || bar.side === "right" ? "h-3.5 w-1" : "h-1 w-3.5"}`} />
+              <span className={`block rounded-full bg-(--edit-overlay-padding-bar) ${bar.side === "left" || bar.side === "right" ? "h-3.5 w-1" : "h-1 w-3.5"}`} />
             </span>
           </Pinned>
         ))}
@@ -264,7 +264,7 @@ export const DesignHandles = ({ session, id, box, layout, report, tokens, pointe
               className={`pointer-events-auto flex items-center justify-center p-1 ${CURSOR[cursorOf({ kind: "gap", index: bar.index, direction: shape.direction })]}`}
               {...drag({ kind: "gap" }, `gap:${bar.index}`)}
             >
-              <span className={`block rounded-full bg-(--edit-overlay-border-selected) ${shape.direction === "row" ? "h-3.5 w-1" : "h-1 w-3.5"}`} />
+              <span className={`block rounded-full bg-(--edit-overlay-gap-bar) ${shape.direction === "row" ? "h-3.5 w-1" : "h-1 w-3.5"}`} />
             </span>
           </Pinned>
         ))}
@@ -276,7 +276,7 @@ export const DesignHandles = ({ session, id, box, layout, report, tokens, pointe
               <span
                 data-design-radius={corner}
                 aria-label="Corner radius"
-                className={`pointer-events-auto block size-2.5 rounded-full border border-(--edit-overlay-border-selected) bg-(--edit-overlay-halo-inner) ${CURSOR[cursorOf({ kind: "radius", corner })]}`}
+                className={`pointer-events-auto block size-2.5 rounded-full border border-(--edit-overlay-selection) bg-(--edit-overlay-handle) ${CURSOR[cursorOf({ kind: "radius", corner })]}`}
                 {...drag({ kind: "radius", corner }, `radius:${corner}`)}
               />
             </Pinned>
@@ -284,7 +284,7 @@ export const DesignHandles = ({ session, id, box, layout, report, tokens, pointe
         })}
       {active !== null && active.chip !== "" && active.gesture.kind !== "resize" && (
         <Pinned x={active.at.x} y={active.at.y} origin="0 0" shift="translate(8px, -50%)">
-          <Chip testId="design-drag-chip">{active.chip}</Chip>
+          <Chip testId="design-drag-chip" tone={active.gesture.kind === "padding" ? "padding" : active.gesture.kind === "gap" ? "gap" : "selection"}>{active.chip}</Chip>
         </Pinned>
       )}
       {active === null &&
@@ -295,7 +295,7 @@ export const DesignHandles = ({ session, id, box, layout, report, tokens, pointe
           const bar = padding ?? gap;
           return bar === undefined ? null : (
             <Pinned x={bar.box.x + bar.box.w / 2} y={bar.box.y + bar.box.h / 2} origin="0 0" shift="translate(8px, -50%)">
-              <Chip testId="design-value-chip">{rounded(bar.value)}</Chip>
+              <Chip testId="design-value-chip" tone={padding !== undefined ? "padding" : "gap"}>{rounded(bar.value)}</Chip>
             </Pinned>
           );
         })()}
@@ -312,9 +312,9 @@ export const AltDistance = ({ from, to }: { readonly from: EditBox; readonly to:
     : { left: distance.from.x, top: Math.min(distance.from.y, distance.to.y), height: Math.abs(distance.to.y - distance.from.y), width: ring(1) };
   return (
     <>
-      <div data-design-distance="" className="absolute bg-(--edit-overlay-border-selected)" style={line} />
+      <div data-design-distance="" className="absolute bg-(--edit-overlay-measure)" style={line} />
       <Pinned x={(distance.from.x + distance.to.x) / 2} y={(distance.from.y + distance.to.y) / 2} origin="0 0" shift="translate(-50%, -50%)">
-        <Chip testId="design-distance-chip">{rounded(distance.px)}</Chip>
+        <Chip testId="design-distance-chip" tone="measure">{rounded(distance.px)}</Chip>
       </Pinned>
     </>
   );

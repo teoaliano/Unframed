@@ -166,7 +166,7 @@ export const DesignDrafts = ({ host, container, open, onOpen, session, run, proj
               const box = boxOf(session, change.element.stamp);
               return box === undefined ? null : (
                 <Pinned key={change.id} x={box.x} y={box.y} origin="0 0" shift="translate(-50%, -50%)">
-                  <span data-design-pin={index + 1} className="flex size-4 items-center justify-center rounded-full bg-(--edit-overlay-halo-outer) font-sans text-xs leading-4 text-(--edit-overlay-halo-inner)">
+                  <span data-design-pin={index + 1} className="flex size-4 items-center justify-center rounded-full bg-(--edit-overlay-pin-surface) font-sans text-xs leading-4 text-(--edit-overlay-pin-foreground)">
                     {index + 1}
                   </span>
                 </Pinned>

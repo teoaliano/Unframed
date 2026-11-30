@@ -17,8 +17,17 @@ export const Pinned = ({ x, y, origin, shift = "", children }: { readonly x: num
   </div>
 );
 
-export const Chip = ({ children, testId }: { readonly children: ReactNode; readonly testId?: string }) => (
-  <span className="block whitespace-nowrap rounded-sm bg-(--edit-overlay-tag-surface) px-1 font-sans text-xs leading-4 text-(--edit-overlay-tag-foreground)" data-testid={testId}>
+export type ChipTone = "selection" | "padding" | "gap" | "measure";
+
+const CHIP_SURFACE: Readonly<Record<ChipTone, string>> = {
+  selection: "bg-(--edit-overlay-chip-surface)",
+  padding: "bg-(--edit-overlay-padding-bar)",
+  gap: "bg-(--edit-overlay-gap-bar)",
+  measure: "bg-(--edit-overlay-measure)",
+};
+
+export const Chip = ({ children, testId, tone = "selection" }: { readonly children: ReactNode; readonly testId?: string; readonly tone?: ChipTone }) => (
+  <span className={`block whitespace-nowrap rounded-sm ${CHIP_SURFACE[tone]} px-1 font-sans text-xs leading-4 text-(--edit-overlay-chip-foreground)`} data-tone={tone} data-testid={testId}>
     {children}
   </span>
 );
@@ -26,7 +35,7 @@ export const Chip = ({ children, testId }: { readonly children: ReactNode; reado
 const Outline = ({ box, kind, width = 1, dashed = false }: { readonly box: EditBox; readonly kind: string; readonly width?: number; readonly dashed?: boolean }) => (
   <div
     data-design-outline={kind}
-    className={`absolute border-(--edit-overlay-border-selected) ${dashed ? "border-dashed" : "border-solid"}`}
+    className={`absolute border-(--edit-overlay-selection) ${dashed ? "border-dashed" : "border-solid"}`}
     style={{ ...placed(box), borderWidth: ring(width) }}
   />
 );
@@ -75,7 +84,7 @@ export const DesignOverlay = ({ view, hideHover = false, badge, children }: { re
         <>
           {!selection.includes(hoverId!) && <Outline box={hoverBox} kind="hover" width={2} />}
           {hoverLines.map((line, index) => (
-            <div key={index} data-design-underline="" className="absolute bg-(--edit-overlay-border-selected)" style={{ left: line.x, top: line.y + line.h, width: line.w, height: ring(1) }} />
+            <div key={index} data-design-underline="" className="absolute bg-(--edit-overlay-selection)" style={{ left: line.x, top: line.y + line.h, width: line.w, height: ring(1) }} />
           ))}
           <Pinned x={hoverBox.x} y={hoverBox.y} origin="0 0" shift="translateY(-100%)">
             <span className="block pb-0.5">
@@ -90,7 +99,7 @@ export const DesignOverlay = ({ view, hideHover = false, badge, children }: { re
             const at = corner.at(union);
             return (
               <Pinned key={corner.name} x={at.x} y={at.y} origin="0 0" shift="translate(-50%, -50%)">
-                <span data-design-corner={corner.name} className="block size-2 border border-(--edit-overlay-border-selected) bg-(--edit-overlay-halo-inner)" />
+                <span data-design-corner={corner.name} className="block size-2 border border-(--edit-overlay-selection) bg-(--edit-overlay-handle)" />
               </Pinned>
             );
           })}
