@@ -12,10 +12,12 @@ export interface PageCopySize {
 }
 
 const BASE_CSS = `
+@layer uf-base {
 :where([data-uf-html]) { all: initial; display: block; color: CanvasText; }
 :where([data-uf-body]) { display: block; margin: 8px; }
 :where(dialog[data-uf-modal]) { position: fixed; inset-block: 0; max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em); overflow: auto; z-index: 2147483647; }
 :where([data-uf-popover-open]) { display: block; z-index: 2147483646; }
+}
 `;
 
 const STILL_CSS = `
