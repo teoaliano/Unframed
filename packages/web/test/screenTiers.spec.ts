@@ -357,6 +357,45 @@ test("a page copy keeps the custom properties its page registers, so transforms 
   });
 });
 
+test("a page copy keeps the page's own layered base styles over the copy's defaults, so its body has no browser margin", async ({ page }) => {
+  await page.addInitScript(() => {
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) {
+      const root = attach.call(this, init);
+      (this as any).__copyRoot = root;
+      return root;
+    };
+  });
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a]);
+    const html = [
+      "<!doctype html><html><head><style>",
+      "@layer base { html { line-height: 1.5; color: rgb(10, 20, 30); } body { margin: 0; } }",
+      "</style></head><body><p id=\"first\">First</p></body></html>",
+    ].join("");
+    const rpc = await engine.rpc();
+    let key: string | null;
+    try {
+      ({ key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null });
+    } finally {
+      await rpc.close();
+    }
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
+    await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    expect(
+      await copy.evaluate((element) => {
+        const root = (element as any).__copyRoot as ShadowRoot;
+        const body = getComputedStyle(root.querySelector("[data-uf-body]")!);
+        const top = getComputedStyle(root.querySelector("[data-uf-html]")!);
+        return { margin: body.marginLeft, color: top.color, lineHeight: top.lineHeight };
+      }),
+    ).toEqual({ margin: "0px", color: "rgb(10, 20, 30)", lineHeight: "24px" });
+  });
+});
+
 test("a page copy registers no custom property in the canvas document, and its inheriting ones reach the whole copy", async ({ page }) => {
   await page.addInitScript(() => {
     const attach = Element.prototype.attachShadow;
