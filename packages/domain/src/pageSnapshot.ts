@@ -19,6 +19,22 @@ export type CanvasReads = ReadonlyMap<unknown, string | null>;
 export const STAND_INS: Readonly<Record<string, string>> = {
   canvas: ':is(canvas, img:where([data-uf-stand-in="canvas"]))',
   video: ':is(video, img:where([data-uf-stand-in="video"]))',
+  iframe: ':is(iframe, img:where([data-uf-stand-in="frame"]))',
+};
+
+export const FRAME_PART_TYPE = "text/x-uf-frame";
+
+export interface FramePart {
+  readonly url: string;
+  readonly w: number;
+  readonly h: number;
+}
+
+export const framePartUrl = (frame: FramePart): string => `uf-frame:${Math.max(0, Math.round(frame.w))}x${Math.max(0, Math.round(frame.h))}:${frame.url}`;
+
+export const framePart = (url: string): FramePart | undefined => {
+  const match = /^uf-frame:(\d+)x(\d+):([\s\S]*)$/.exec(url);
+  return match === null ? undefined : { url: match[3]!, w: Number(match[1]), h: Number(match[2]) };
 };
 
 const ROOTS: Readonly<Record<string, string>> = { html: "[data-uf-html]", body: "[data-uf-body]", ":root": "[data-uf-html]" };
@@ -368,7 +384,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
   const NAME = /^[^\s"'>/=\u0000-\u001f]+$/;
   const DROPPED = /^(on.*|srcset|sizes|nonce|integrity|autofocus|loading)$/i;
   const STAND_IN_KEPT = /^(id|class|style|width|height|role|title|slot|hidden|aria-.+|data-.+)$/i;
-  const STAND_IN_TYPES = /canvas|video/i;
+  const STAND_IN_TYPES = /canvas|video|iframe/i;
   const vw = win.innerWidth;
   const vh = win.innerHeight;
   const rootStyle = win.getComputedStyle(doc.documentElement);
@@ -411,6 +427,21 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
       return sheet.cssRules;
     } catch {
       return null;
+    }
+  };
+  const absolute = (value: string): string => {
+    try {
+      return new win.URL(value, doc.baseURI).href;
+    } catch {
+      return "";
+    }
+  };
+  const frameLocation = (frame: any): string | undefined => {
+    try {
+      const href = frame.contentWindow?.location?.href;
+      return typeof href === "string" ? href : undefined;
+    } catch {
+      return undefined;
     }
   };
   const is = (rule: any, name: string): boolean => typeof win[name] === "function" && rule instanceof win[name];
@@ -547,11 +578,6 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
     const style = values.get("style");
     values.set("style", style ? `${style};${extra}` : extra);
   };
-  const keep = (values: Map<string, string>, names: string[]): Map<string, string> => {
-    const kept = new Map<string, string>();
-    for (const name of names) if (values.has(name)) kept.set(name, values.get(name)!);
-    return kept;
-  };
   const picture = (data: string | undefined, element: any, values: Map<string, string>, out: string[], kind: string): void => {
     const kept = new Map<string, string>();
     for (const [name, value] of values) if (STAND_IN_KEPT.test(name)) kept.set(name, value);
@@ -584,9 +610,13 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
     if (html && local === "source" && node.parentElement?.localName === "picture") return;
     const values = own(node);
     if (html && FRAMES.has(local)) {
-      const kept = keep(values, ["id", "class", "style"]);
-      sized(kept, node);
-      out.push(`<div${attributes(kept)}></div>`);
+      const named = local === "object" ? node.getAttribute("data") : local === "embed" || !node.hasAttribute("srcdoc") ? node.getAttribute("src") : null;
+      const inner = local === "iframe" || local === "frame" ? frameLocation(node) : undefined;
+      let address = typeof named === "string" && named.trim() !== "" ? absolute(named.trim()) : "";
+      if (inner !== undefined && /^https?:/i.test(inner)) address = inner;
+      if (!/^https?:/i.test(address)) address = "";
+      values.set("style", `${values.get("style") ?? ""};box-sizing:border-box;object-fit:fill`.replace(/^;/, ""));
+      picture(`uf-frame:${Math.max(0, Math.round(node.clientWidth || 0))}x${Math.max(0, Math.round(node.clientHeight || 0))}:${address}`, node, values, out, "frame");
       return;
     }
     if (html && local === "canvas") {

@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Instance } from "@unframed/contracts";
+import { FRAME_PART_TYPE, framePartUrl } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
+import { stubSnapshotPng } from "../src/artifacts/snapshots.ts";
 import { decodePng } from "../src/screens/pngScale.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
 import { makeRepo, repoEngineEnv } from "./gitRepos.ts";
@@ -75,6 +79,41 @@ const pixelAt = async (png: Buffer, x: number, y: number) => {
 };
 
 describe("Screen pictures", () => {
+  it("stores each frame of a live copy as a rendered part, or a placeholder when it cannot be rendered", async () => {
+    const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    const frames = [
+      { url: "http://127.0.0.1:5173/preview?page=1", w: 640, h: 400 },
+      { url: "http://127.0.0.1:5173/preview?render=fail", w: 640, h: 400 },
+      { url: "http://127.0.0.1:5173/badge?render=fail", w: 200, h: 120 },
+      { url: "", w: 640, h: 400 },
+      { url: "about:blank", w: 100, h: 50 },
+    ];
+    const html = `<!doctype html><html><head></head><body>${frames.map((_frame, index) => `<img data-uf-stand-in="frame" src="uf-part:${index}">`).join("")}</body></html>`;
+    const parts = frames.map((frame) => ({ url: framePartUrl(frame), type: FRAME_PART_TYPE, data: null }));
+    const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html, parts });
+    const rendered = stubSnapshotPng({ frame: frames[0]!.url, w: 640, h: 400 });
+    const stored = await readFile(join(store(engine, project), `${key}.html`), "utf8");
+    const sources = [...stored.matchAll(/src="([^"]*)"/g)].map((match) => match[1]);
+    const placeholder = sources[1]!;
+    expect(sources).toEqual([`parts/${hash(rendered)}.png`, placeholder, "data:,", placeholder, "data:,"]);
+    expect(placeholder).toMatch(/^parts\/[0-9a-f]{40}\.png$/);
+    expect(placeholder).not.toBe(sources[0]);
+    const grey = await pixelAt(await readFile(join(store(engine, project), placeholder)), 0, 0);
+    expect(new Set(grey.slice(0, 3)).size).toBe(1);
+    expect(grey[0]).toBeGreaterThan(128);
+    expect(await readFile(join(store(engine, project), sources[0]!))).toEqual(rendered);
+  });
+
+  it("stores a placeholder for every frame when there is no Chrome to render them", async () => {
+    const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "no-chrome" });
+    const parts = [{ url: framePartUrl({ url: "http://127.0.0.1:5173/preview", w: 640, h: 400 }), type: FRAME_PART_TYPE, data: null }];
+    await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html: '<!doctype html><html><head></head><body><img src="uf-part:0"></body></html>', parts });
+    const names = (await readdir(join(store(engine, project), "parts"))).filter((name) => !name.endsWith(".tmp"));
+    expect(names).toHaveLength(1);
+    const grey = await pixelAt(await readFile(join(store(engine, project), "parts", names[0]!)), 0, 0);
+    expect(new Set(grey.slice(0, 3)).size).toBe(1);
+  });
+
   it("stores a live copy from screens.capture under the hash of its content, with its parts, and sets the Screen's picture", async () => {
     const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     const html = '<!doctype html><html><head><style>body { background: url(uf-part:1); }</style></head><body><img src="uf-part:0"><img src="uf-part:2"><img src="uf-part:3"></body></html>';
@@ -318,6 +357,31 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     expect(matrix.map((value) => Math.round(value * 1000) / 1000)).toEqual([0, 1, -1, 0, 0, 0]);
     expect(styleOf("pulse")).toMatch(/opacity:\s*1\s*!important/);
     expect(styleOf("entrance")).toMatch(/opacity:\s*0\.8\s*!important/);
+  });
+
+  it("renders each frame of a live copy as a stored part, at the frame's size and address", { timeout: 120_000 }, async () => {
+    const { engine, rpc, project, screen } = await addRepository();
+    const server = http.createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end('<!doctype html><html><body style="margin:0;background:rgb(0,0,255)"></body></html>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const page = `http://127.0.0.1:${(server.address() as AddressInfo).port}/preview`;
+      const html = '<!doctype html><html><head><style>body { margin: 0; background: rgb(0, 128, 0); }</style></head><body><img data-uf-stand-in="frame" src="uf-part:0" style="display:block;box-sizing:border-box;object-fit:fill;width:200px;height:100px"></body></html>';
+      const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 400, h: 300, html, parts: [{ url: framePartUrl({ url: page, w: 200, h: 100 }), type: FRAME_PART_TYPE, data: null }] });
+      const dir = store(engine, project);
+      const stored = await readFile(join(dir, `${key}.html`), "utf8");
+      const part = /src="parts\/([0-9a-f]{40}\.png)"/.exec(stored)?.[1];
+      expect(part).toBeDefined();
+      expect(pngSize(await readFile(join(dir, "parts", part!)))).toEqual({ width: 400, height: 200 });
+      expect(await drawn(engine, project, key!)).toEqual([200, 200, 200]);
+      const png = await readFile(join(dir, `${key}.png`));
+      expect((await pixelAt(png, 200, 100)).slice(0, 3)).toEqual([0, 0, 255]);
+      expect((await pixelAt(png, 200, 400)).slice(0, 3)).toEqual([0, 128, 0]);
+    } finally {
+      server.close();
+    }
   });
 
   it("rasterises a live copy from screens.capture with its parts served from the store", { timeout: 120_000 }, async () => {
