@@ -481,6 +481,7 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
       reader.readAsDataURL(blob);
     });
   const fetchPart = (url: string) => {
+    if (url.startsWith("uf-frame:")) return Promise.resolve({ type: "text/x-uf-frame", data: null, size: 0 });
     const known = fetched.get(url);
     if (known !== undefined) return known;
     const pending = (async () => {
