@@ -35,7 +35,7 @@ import { watchFolder } from "./folderWatch.ts";
 import { chromeSnapshotRenderer, Snapshots, stubSnapshotRenderer, type SnapshotRenderer } from "./snapshots.ts";
 import { SettingsStore } from "../settingsStore.ts";
 import { Instances } from "../instances/layer.ts";
-import { chromeScreenRasterizer, chromeScreenRenderer, ScreenCaptureRefused, ScreenSnapshots, stubScreenRasterizer, stubScreenRenderer, type PageCopy, type ScreenRasterizer, type ScreenRenderer } from "../screens/screenSnapshots.ts";
+import { chromeFrameRenderer, chromeScreenRasterizer, chromeScreenRenderer, ScreenCaptureRefused, ScreenSnapshots, stubFrameRenderer, stubScreenRasterizer, stubScreenRenderer, type FrameRenderer, type PageCopy, type ScreenRasterizer, type ScreenRenderer } from "../screens/screenSnapshots.ts";
 import { PictureStore } from "../screens/pictureStore.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
 import { Shutdown } from "../shutdown.ts";
@@ -116,9 +116,12 @@ export const artifactsLayer = Layer.effect(
       config.testRenderer === "ok" ? stubScreenRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRenderer(headless);
     const screenRasterizer: ScreenRasterizer | undefined =
       config.testRenderer === "ok" ? stubScreenRasterizer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRasterizer(headless);
+    const frameRenderer: FrameRenderer | undefined =
+      config.testRenderer === "ok" ? stubFrameRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeFrameRenderer(headless);
     const screens = new ScreenSnapshots({
       renderer: screenRenderer,
       rasterizer: screenRasterizer,
+      framer: frameRenderer,
       pictures: new PictureStore((project) => media.folder(project)),
       folder: (project) => media.folder(project),
       read: (project) => run(rooms.read(project)),

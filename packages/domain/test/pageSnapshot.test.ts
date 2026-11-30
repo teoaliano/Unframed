@@ -1,5 +1,22 @@
+import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
-import { blankPixels, fontFamilyKey, inlineViewportUnits, readableCanvases, rewriteCssUrls, rootSelectors, scopeFontFamilies, screenBridgeSource, standInSelectors } from "../src/index.ts";
+import {
+  blankPixels,
+  fontFamilyKey,
+  framePart,
+  framePartUrl,
+  inlineViewportUnits,
+  readableCanvases,
+  readCanvas,
+  renameSelectors,
+  rewriteCssUrls,
+  rootSelectors,
+  scopeFontFamilies,
+  screenBridgeSource,
+  snapshotPage,
+  STAND_INS,
+  standInSelectors,
+} from "../src/index.ts";
 
 describe("viewport units in a page copy", () => {
   it("writes every viewport unit as pixels of the page's own viewport", () => {
@@ -102,12 +119,95 @@ describe("canvas and video stand-ins in a page copy", () => {
     for (const selector of [".canvas", "#video", "[data-kind=canvas]", "canvas-wrap", "x-video", ".a\\:canvas", "html body", ":root"]) expect(standInSelectors(selector)).toBe(selector);
   });
 
+  it("lets the page's iframe type selectors match the stand-in picture of a frame", () => {
+    const FRAME = ':is(iframe, img:where([data-uf-stand-in="frame"]))';
+    expect(standInSelectors("iframe")).toBe(FRAME);
+    expect(standInSelectors(".preview > iframe.page, canvas")).toBe(`.preview > ${FRAME}.page, ${CANVAS}`);
+    for (const selector of [".iframe", "iframe-host", "[data-x=iframe]"]) expect(standInSelectors(selector)).toBe(selector);
+  });
+
   it("reads a canvas as blank when every pixel is black with one alpha", () => {
     expect(blankPixels([0, 0, 0, 255, 0, 0, 0, 255])).toBe(true);
     expect(blankPixels([0, 0, 0, 0, 0, 0, 0, 0])).toBe(true);
     expect(blankPixels([0, 0, 0, 255, 0, 0, 0, 0])).toBe(false);
     expect(blankPixels([0, 0, 0, 255, 0, 1, 0, 255])).toBe(false);
     expect(blankPixels([12, 34, 56, 255])).toBe(false);
+  });
+});
+
+describe("frames in a page copy", () => {
+  const pageWindow = (body: string, origins: Readonly<Record<string, string>> = {}): any => {
+    const { window, document } = parseHTML(`<!doctype html><html><head></head><body>${body}</body></html>`, { location: { href: "http://127.0.0.1:4101/app/" } } as any);
+    const box = { scrollTop: 0, scrollLeft: 0, offsetWidth: 640, offsetHeight: 400, clientWidth: 636, clientHeight: 396 };
+    for (const [name, value] of Object.entries(box)) Object.defineProperty((window as any).HTMLElement.prototype, name, { configurable: true, get: () => value });
+    Object.defineProperty((window as any).HTMLElement.prototype, "contentWindow", {
+      configurable: true,
+      get(this: any) {
+        const href = origins[this.id];
+        if (href === "cross-origin") return { get location(): never { throw new Error("SecurityError") } };
+        return href === undefined ? undefined : { location: { href } };
+      },
+    });
+    Object.defineProperty(document, "styleSheets", { configurable: true, value: [] });
+    const style = { fontSize: "16px", backgroundColor: "rgb(255, 255, 255)", backgroundImage: "none", objectFit: "fill" };
+    return { document, URL, innerWidth: 1280, innerHeight: 800, scrollX: 0, scrollY: 0, getComputedStyle: () => style, matchMedia: () => ({ matches: true }) };
+  };
+  const snapshot = (body: string, origins: Readonly<Record<string, string>> = {}) =>
+    snapshotPage(pageWindow(body, origins), { units: inlineViewportUnits, urls: rewriteCssUrls, selectors: renameSelectors, standIns: STAND_INS, blank: blankPixels, canvas: readCanvas });
+  const standIn = (html: string) => /<img[^>]*data-uf-stand-in="frame"[^>]*>/g.exec(html)?.[0];
+
+  it("puts a stand-in picture where a frame was, sized like the frame, keeping its class, style and data attributes", () => {
+    const page = snapshot('<iframe id="preview" class="page" style="flex:1" data-kind="page" src="http://127.0.0.1:5173/doc?x=1#top" title="Preview" sandbox="allow-scripts" allow="clipboard-read"></iframe>');
+    expect(standIn(page.html)).toBe('<img id="preview" class="page" style="flex:1;box-sizing:border-box;object-fit:fill;width:640px;height:400px" data-kind="page" title="Preview" data-uf-stand-in="frame" src="uf-part:0">');
+    expect(page.html).not.toContain("<iframe");
+    expect(page.parts).toEqual([framePartUrl({ url: "http://127.0.0.1:5173/doc?x=1#top", w: 636, h: 396 })]);
+  });
+
+  it("encodes a frame part as its absolute URL with the frame's inner size, which the engine reads back", () => {
+    const page = snapshot('<iframe src="../preview/"></iframe><object data="/report"></object><embed src="https://example.com/widget">');
+    expect(page.parts.map(framePart)).toEqual([
+      { url: "http://127.0.0.1:4101/preview/", w: 636, h: 396 },
+      { url: "http://127.0.0.1:4101/report", w: 636, h: 396 },
+      { url: "https://example.com/widget", w: 636, h: 396 },
+    ]);
+    expect(framePart("uf-frame:300x150:http://a/b#c:d")).toEqual({ url: "http://a/b#c:d", w: 300, h: 150 });
+    expect(framePart("http://127.0.0.1/logo.png")).toBeUndefined();
+  });
+
+  it("takes a readable frame's own location over its src, and the src when the frame is cross-origin", () => {
+    const page = snapshot('<iframe id="moved" src="/start"></iframe><iframe id="cross-origin" src="http://127.0.0.1:5173/"></iframe>', { moved: "http://127.0.0.1:4101/moved?to=2" });
+    expect(page.parts.map((url) => framePart(url)?.url)).toEqual(["http://127.0.0.1:4101/moved?to=2", "http://127.0.0.1:5173/"]);
+  });
+
+  it("gives frames with no web address an empty one, so the engine stores a placeholder", () => {
+    const page = snapshot('<iframe id="doc" srcdoc="<p>hi</p>"></iframe><iframe src=""></iframe><iframe src="about:blank"></iframe><iframe src="blob:http://127.0.0.1:4101/x"></iframe>', { doc: "about:srcdoc" });
+    expect(page.parts).toEqual([framePartUrl({ url: "", w: 636, h: 396 })]);
+    expect(page.html.match(/data-uf-stand-in="frame"/g)).toHaveLength(4);
+  });
+
+  it("never fetches a frame part in the Screen bridge, and hands it on typed as a frame", async () => {
+    const win = pageWindow('<img src="/logo.png"><iframe src="http://127.0.0.1:5173/"></iframe>');
+    const fetched: string[] = [];
+    Object.assign(win, {
+      parent: { postMessage: () => undefined },
+      location: { origin: "http://127.0.0.1:4101", href: "http://127.0.0.1:4101/app/", pathname: "/app/", search: "", hash: "", ancestorOrigins: ["http://127.0.0.1:8787"] },
+      console: { error: () => undefined },
+      addEventListener: () => undefined,
+      requestAnimationFrame: () => undefined,
+      setTimeout,
+      clearTimeout,
+      fetch: async (url: string) => {
+        fetched.push(url);
+        throw new Error("offline");
+      },
+    });
+    new Function("window", screenBridgeSource())(win);
+    const taken = await win.__unframedSnapshot();
+    expect(fetched).toEqual(["http://127.0.0.1:4101/logo.png"]);
+    expect(taken.parts).toEqual([
+      { url: "http://127.0.0.1:4101/logo.png", type: "", data: null },
+      { url: framePartUrl({ url: "http://127.0.0.1:5173/", w: 636, h: 396 }), type: "text/x-uf-frame", data: null },
+    ]);
   });
 });
 

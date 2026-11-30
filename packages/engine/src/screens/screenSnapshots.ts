@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Instance, ScreenCapturePart, ScreenSnapshot } from "@unframed/contracts";
-import { partExtension, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenSnapshotName, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
+import { framePart, type FramePart, partExtension, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenSnapshotName, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
@@ -19,6 +19,10 @@ const DEBOUNCE_MS = 1000;
 const SETTLE_MS = 500;
 const LOAD_TIMEOUT_MS = 20_000;
 const SNAPSHOT_TIMEOUT_MS = 15_000;
+const FRAME_TIMEOUT_MS = 5000;
+const FRAME_SETTLE_MS = 300;
+const FRAME_CACHE_MS = 10_000;
+const FRAME_PLACEHOLDER = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4+vQpAAViArCRv9DsAAAAAElFTkSuQmCC", "base64");
 const PICTURE_ORIGIN = "http://picture.invalid";
 const PICTURE_PAGE = `${PICTURE_ORIGIN}/page.html`;
 
@@ -52,6 +56,10 @@ export interface RasterJob {
 
 export type ScreenRasterizer = (job: RasterJob) => Promise<PictureRasters | undefined>;
 
+export type FrameRenderer = (job: FramePart) => Promise<Buffer | undefined>;
+
+const framePlaceholder = (frame: FramePart): Buffer | undefined => (frame.w > 200 && frame.h > 120 ? FRAME_PLACEHOLDER : undefined);
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -78,6 +86,11 @@ export const stubScreenRenderer: ScreenRenderer = async (job) => {
 export const stubScreenRasterizer: ScreenRasterizer = async (job) => {
   await sleep(50 + Math.min(400, Math.floor(job.html.length / 100)));
   return stubRasters({ html: pictureKey(job.html, job.w, job.h), w: job.w, h: job.h });
+};
+
+export const stubFrameRenderer: FrameRenderer = async (job) => {
+  await sleep(20);
+  return new URL(job.url).searchParams.get("render") === "fail" ? undefined : stubSnapshotPng({ frame: job.url, w: job.w, h: job.h });
 };
 
 const rastersOf = async (page: Page): Promise<PictureRasters> => {
@@ -162,6 +175,26 @@ export const chromeScreenRasterizer =
       }
     });
 
+export const chromeFrameRenderer =
+  (chrome: HeadlessChrome): FrameRenderer =>
+  (job) =>
+    chrome.use(async (browser) => {
+      const page = await browser.newPage();
+      const timer = sleep(FRAME_TIMEOUT_MS).then(() => undefined);
+      try {
+        const drawn = (async () => {
+          await page.setViewport(viewportOf(job.w, job.h));
+          await page.goto(job.url, { waitUntil: "load", timeout: FRAME_TIMEOUT_MS });
+          await sleep(FRAME_SETTLE_MS);
+          return Buffer.from(await page.screenshot({ type: "png" }));
+        })();
+        drawn.catch(() => undefined);
+        return await Promise.race([drawn, timer]);
+      } finally {
+        await page.close().catch(() => undefined);
+      }
+    });
+
 interface LegacySignature {
   readonly w: number;
   readonly h: number;
@@ -170,6 +203,7 @@ interface LegacySignature {
 interface ScreenSnapshotDeps {
   readonly renderer: ScreenRenderer | undefined;
   readonly rasterizer: ScreenRasterizer | undefined;
+  readonly framer: FrameRenderer | undefined;
   readonly pictures: PictureStore;
   readonly folder: (project: string) => Promise<string | undefined>;
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
@@ -194,6 +228,7 @@ export class ScreenSnapshots {
   private readonly latestCaptures = new Map<string, number>();
   private readonly liveTickets = new Map<string, number>();
   private readonly livePictures = new Map<string, { readonly key: string; readonly signature: string }>();
+  private readonly frames = new Map<string, { readonly at: number; readonly png: Promise<Buffer | undefined> }>();
   private captureCount = 0;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -301,9 +336,38 @@ export class ScreenSnapshots {
   private async storeCopy(project: string, copy: PageCopy): Promise<string> {
     const names: Array<string | undefined> = [];
     for (const part of copy.parts) {
+      const frame = framePart(part.url);
+      if (frame !== undefined) {
+        names.push(await this.storeFrame(project, frame));
+        continue;
+      }
       names.push(part.data === null || partExtension(part.type) === undefined ? undefined : await this.deps.pictures.putPart(project, Buffer.from(part.data, "base64"), part.type));
     }
     return resolvePictureParts(copy.html, names);
+  }
+
+  private async storeFrame(project: string, frame: FramePart): Promise<string | undefined> {
+    const png = await this.frameRaster(frame);
+    const name = png === undefined ? undefined : await this.deps.pictures.putPart(project, png, "image/png");
+    if (name !== undefined) return name;
+    const placeholder = framePlaceholder(frame);
+    return placeholder === undefined ? undefined : this.deps.pictures.putPart(project, placeholder, "image/png");
+  }
+
+  private frameRaster(frame: FramePart): Promise<Buffer | undefined> {
+    const framer = this.deps.framer;
+    if (framer === undefined || frame.w < 1 || frame.h < 1 || !/^https?:\/\//i.test(frame.url)) return Promise.resolve(undefined);
+    const now = Date.now();
+    for (const [key, entry] of this.frames) if (now - entry.at > FRAME_CACHE_MS) this.frames.delete(key);
+    const key = `${frame.w}x${frame.h}:${frame.url}`;
+    const cached = this.frames.get(key);
+    if (cached !== undefined) return cached.png;
+    const png = framer(frame).catch((error: unknown) => {
+      logError(`frame ${frame.url}: ${errorText(error)}`);
+      return undefined;
+    });
+    this.frames.set(key, { at: now, png });
+    return png;
   }
 
   private reconsider(project: string, id: string): void {

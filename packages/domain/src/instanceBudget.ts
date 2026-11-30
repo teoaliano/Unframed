@@ -64,5 +64,6 @@ const NOT_SOURCE = new Set([".git", "node_modules", ".next", ".turbo", ".svelte-
 
 export const countsAsChange = (path: string): boolean => {
   const parts = path.split(/[\\/]/).filter((part) => part !== "");
+  if (parts[0] === ".unframed" && parts[1] !== "mocks") return false;
   return parts.length > 0 && !parts.some((part) => NOT_SOURCE.has(part));
 };
