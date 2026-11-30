@@ -119,6 +119,7 @@ export const artifactsLayer = Layer.effect(
     const frameRenderer: FrameRenderer | undefined =
       config.testRenderer === "ok" ? stubFrameRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeFrameRenderer(headless);
     const screens = new ScreenSnapshots({
+      appearance,
       renderer: screenRenderer,
       rasterizer: screenRasterizer,
       framer: frameRenderer,
@@ -141,6 +142,16 @@ export const artifactsLayer = Layer.effect(
         );
       },
     });
+    let shownAppearance: string | undefined | null = null;
+    Effect.runForkWith(context)(
+      Stream.runForEach(preferences.subscribe([SCREEN_APPEARANCE_KEY]), ({ value }) =>
+        Effect.sync(() => {
+          const next = screenAppearanceOf(value);
+          if (shownAppearance !== null && next !== shownAppearance) screens.appearanceChanged();
+          shownAppearance = next;
+        }),
+      ),
+    );
     Effect.runForkWith(context)(Stream.runForEach(instances.everyChange, (instance) => Effect.sync(() => screens.instanceChanged(instance))));
     Effect.runForkWith(context)(Stream.runForEach(instances.touched, ({ project, id }) => Effect.sync(() => screens.touched(project, id))));
     yield* rooms.afterOpen((project, room) => {

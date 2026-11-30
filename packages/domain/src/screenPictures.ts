@@ -51,6 +51,7 @@ export interface ScreenSignatureInput {
   readonly w: number;
   readonly h: number;
   readonly dials?: Readonly<Record<string, unknown>> | null | undefined;
+  readonly appearance?: "light" | "dark" | undefined;
 }
 
 const canonical = (value: unknown): unknown => {
@@ -75,6 +76,7 @@ export const screenSignature = (input: ScreenSignatureInput): string =>
       w: Math.round(input.w),
       h: Math.round(input.h),
       dials: input.dials ?? null,
+      ...(input.appearance === undefined ? {} : { appearance: input.appearance }),
     }),
   );
 

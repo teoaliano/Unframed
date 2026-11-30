@@ -172,6 +172,22 @@ describe("Screen pictures", () => {
     expect((await engine.request(`/api/pictures/nothing-here/${key}.png`)).status).toBe(404);
   });
 
+  it("captures a Screen again when the canvas reports another appearance, and not when it reports the same one", { timeout: 120_000 }, async () => {
+    const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    await rpc.call("preferences.set", { key: "screens.appearance", value: "light" });
+    await goLive(rpc, project, instance);
+    await pictureOf(rpc, project, screen.id);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    const counted = captures(engine);
+
+    await rpc.call("preferences.set", { key: "screens.appearance", value: "light" });
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(captures(engine)).toBe(counted);
+
+    await rpc.call("preferences.set", { key: "screens.appearance", value: "dark" });
+    await eventually(async () => captures(engine), (count) => count === counted + 1);
+  });
+
   it("captures a Screen of a live Instance once, gives a second Screen with the same state the same key with no capture, and captures again when the worktree is touched", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     const live = await goLive(rpc, project, instance);
