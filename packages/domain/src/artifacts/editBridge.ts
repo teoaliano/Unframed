@@ -80,6 +80,7 @@ interface SourceApi {
 }
 
 interface EditWindow {
+  readonly __unframedReplaying?: boolean;
   readonly parent: { postMessage(message: unknown, targetOrigin: string): void };
   readonly location: { readonly origin: string };
   readonly document: EditDocument;
@@ -931,7 +932,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     "click", "auxclick", "dblclick", "contextmenu", "dragstart", "touchstart", "touchmove", "touchend", "touchcancel",
   ];
   const shield = (event: EditEvent) => {
-    if (!listening || (event.isTrusted === false && SHIELDED.includes(event.type))) return;
+    if (!listening || (event.isTrusted === false && win.__unframedReplaying === true && SHIELDED.includes(event.type))) return;
     for (const [type, handler] of LISTENERS) if (type === event.type) handler(event);
     if (event.stopImmediatePropagation) event.stopImmediatePropagation();
   };

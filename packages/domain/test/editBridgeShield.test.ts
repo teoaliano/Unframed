@@ -3,7 +3,7 @@ import { installEditBridge } from "../src/artifacts/editBridge.ts";
 
 type Listener = (event: unknown) => void;
 
-const designModeWindow = () => {
+const designModeWindow = (replaying = false) => {
   const captured = new Map<string, Listener[]>();
   let onMessage: Listener = () => {};
   const parent = { postMessage: () => {} };
@@ -30,6 +30,7 @@ const designModeWindow = () => {
     scrollTo: () => {},
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
     requestAnimationFrame: () => 0,
+    __unframedReplaying: replaying,
     setTimeout: () => 0,
     clearTimeout: () => {},
   };
@@ -63,10 +64,15 @@ describe("the edit bridge's shield in design mode", () => {
     expect(fire("mousedown", true)).toEqual({ stopped: true, prevented: true });
   });
 
-  it("lets synthetic presses and clicks through, so a Screen's steps replay", () => {
-    const fire = designModeWindow();
+  it("lets synthetic presses and clicks through while a Screen's steps replay", () => {
+    const fire = designModeWindow(true);
     expect(fire("mousedown", false)).toEqual({ stopped: false, prevented: false });
     expect(fire("click", false)).toEqual({ stopped: false, prevented: false });
+  });
+
+  it("keeps a synthetic press from the app when no steps are replaying", () => {
+    const fire = designModeWindow(false);
+    expect(fire("mousedown", false)).toEqual({ stopped: true, prevented: true });
   });
 
   it("still stops a synthetic text selection", () => {

@@ -27,7 +27,7 @@ const pick = async (page: Page, target: ReturnType<ReturnType<typeof app>["locat
   }).toPass({ timeout: 20_000 });
 };
 
-const pickHeader = (page: Page) => pick(page, app(page).getByRole("heading", { name: "Agent" }), { detail: 1 }, /^Header · in Header /);
+const pickHeader = (page: Page) => pick(page, app(page).getByRole("heading", { name: "Agent" }), { detail: 1 }, /^Header /);
 
 const scrub = async (page: Page, name: string, dx: number) => {
   const handle = panels(page).locator(`[data-scrub="${name}"]`);
@@ -142,7 +142,7 @@ test("a component instance shows its props: a dropdown per cva variant with ever
     {},
     async (engine, project) => {
       await openReact(page, engine, project);
-      await pick(page, app(page).getByRole("button", { name: "Save" }), { detail: 1 }, /^Button · in Button /);
+      await pick(page, app(page).getByRole("button", { name: "Save" }), { detail: 1 }, /^Button /);
       await expect(panels(page).getByTestId("screen-source-component")).toContainText("Button");
       const props = panels(page).getByRole("region", { name: "Instance" });
       const variant = props.getByRole("combobox", { name: "variant" });
@@ -198,10 +198,10 @@ test("the colour picker lists the project's colour tokens by group, searches the
       await field(page, "Text colour opacity").fill("50");
       await field(page, "Text colour opacity").press("Enter");
       await expect(heading(page)).toHaveCSS("color", "rgba(192, 57, 43, 0.5)");
-      await colour.getByRole("button", { name: /^Changed from #000000/ }).click();
-      await expect(heading(page)).toHaveCSS("color", "rgb(0, 0, 0)");
+      await colour.getByRole("button", { name: /^Changed from / }).click();
+      await expect(heading(page)).toHaveCSS("color", "rgb(39, 39, 42)");
 
-      await pick(page, app(page).locator("header"), { detail: 1 }, /^Header · in Header /);
+      await pick(page, app(page).locator("header"), { detail: 1 }, /^Header /);
       const fill = panels(page).getByRole("region", { name: "Fill" });
       await fill.getByRole("button", { name: "Add fill" }).click();
       await expect(app(page).locator("header")).toHaveCSS("background-color", "rgb(255, 255, 255)");

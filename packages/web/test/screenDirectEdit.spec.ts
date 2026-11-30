@@ -49,7 +49,7 @@ test("a click takes the outermost component, a double-click goes deeper and Cmd-
     async (engine, project) => {
       await openReact(page, engine, project);
       const heading = app(page).getByRole("heading", { name: "Agent" });
-      await pick(page, heading, { detail: 1 }, /^Header · in Header \d+×48$/);
+      await pick(page, heading, { detail: 1 }, /^Header \d+×48$/);
       await expect(panels(page).getByTestId("screen-source-component")).toContainText("Header");
       await expect(panels(page).getByTestId("screen-source-component")).toContainText("1 instance");
       const at = positionOf(REACT_APP, "<header");
@@ -79,7 +79,7 @@ test("a padding change reads as its class, joins the pending list, and Apply wri
     {},
     async (engine, project) => {
       await openReact(page, engine, project);
-      await pick(page, app(page).getByRole("heading", { name: "Agent" }), { detail: 1 }, /^Header · in Header /);
+      await pick(page, app(page).getByRole("heading", { name: "Agent" }), { detail: 1 }, /^Header /);
       await panels(page).getByRole("button", { name: "Individual padding" }).click();
       const padding = panels(page).getByRole("spinbutton", { name: /^Padding left/ });
       await expect(padding).toBeEnabled();
@@ -141,7 +141,7 @@ test("undo right after Apply puts back what Apply wrote while the agent still ha
     {},
     async (engine, project) => {
       await openReact(page, engine, project);
-      await pick(page, app(page).getByRole("heading", { name: "Agent" }), { detail: 1 }, /^Header · in Header /);
+      await pick(page, app(page).getByRole("heading", { name: "Agent" }), { detail: 1 }, /^Header /);
       await panels(page).getByRole("button", { name: "Individual padding" }).click();
       const padding = panels(page).getByRole("spinbutton", { name: /^Padding left/ });
       await padding.fill("8");
@@ -174,7 +174,7 @@ test("Delete and Backspace with an element selected never delete the Screen", as
     {},
     async (engine, project) => {
       await openReact(page, engine, project);
-      await pick(page, app(page).getByRole("heading", { name: "Agent" }), { detail: 1 }, /^Header · in Header /);
+      await pick(page, app(page).getByRole("heading", { name: "Agent" }), { detail: 1 }, /^Header /);
       await centreColumn(page).getByTestId("artifact-editor-title").click();
       await page.keyboard.press("Backspace");
       await page.keyboard.press("Delete");

@@ -432,6 +432,7 @@ export function screenBridge(
   };
   const replay = async () => {
     replaying = true;
+    win.__unframedReplaying = true;
     try {
       for (let index = 0; index < steps.length; index++) {
         try {
@@ -444,6 +445,7 @@ export function screenBridge(
       return { ok: true };
     } finally {
       replaying = false;
+      win.__unframedReplaying = false;
       reported = routeOf();
     }
   };

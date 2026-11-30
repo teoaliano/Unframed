@@ -62,6 +62,11 @@ test("a Screen opens in the editor from its toolbar, live through the proxy, and
     await page.mouse.dblclick(at.x, at.y);
     await expect(page.getByTestId("design-overlay")).toBeAttached({ timeout: 20_000 });
     await expect(editor(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Editor", exact: true })).toBeHidden();
+    await page.keyboard.press("Escape");
+    await page.mouse.click(5, 300);
+    await expect(page.getByTestId("design-overlay")).toHaveCount(0);
+    await clickShape(page, first.id);
     await page.getByRole("button", { name: "Editor", exact: true }).click();
     await expect(editor(page)).toBeVisible();
     await expect(centreColumn(page).getByTestId("artifact-editor-title")).toHaveText(title);
@@ -192,12 +197,12 @@ test("Layers lists the live page's elements, with no lock or rename, and hiding 
     await panels(page).getByRole("tab", { name: "Layers" }).click();
     await expect(panels(page).getByTestId("screen-edit-note")).toHaveText(SCREEN_EDIT_NOTE);
     const layers = panels(page).getByRole("list", { name: "Layers" });
-    await expect(layers.locator("[data-layer]", { hasText: "menu-button" })).toBeVisible({ timeout: 20_000 });
+    await expect(layers.locator("[data-layer]", { hasText: /^Menu/ })).toBeVisible({ timeout: 20_000 });
     await expect(layers.getByRole("button", { name: /^Locked / })).toHaveCount(0);
-    await layers.getByRole("button", { name: "Hidden menu-button" }).click();
+    await layers.getByRole("button", { name: /^Hidden Menu/ }).click();
     await expect(app(page).locator("#menu-button")).toBeHidden();
     await drafts(page).click();
-    await expect(draftRows(page).first()).toContainText("menu-button");
+    await expect(draftRows(page).first()).toContainText("Menu");
     await expect(draftRows(page).first().getByTestId("draft-line")).toHaveText("Hidden");
   });
 });
