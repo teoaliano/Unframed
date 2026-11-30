@@ -321,6 +321,29 @@ const DesignSession = ({ editor, project, entry }: { readonly editor: Editor; re
       setMenu({ id, x: rect.left + message.x * scale, y: rect.top + message.y * scale });
       return;
     }
+    if (message.type === "unframed:edit:wheel") {
+      const element = hostRef.current;
+      if (element === null) return;
+      const rect = element.getBoundingClientRect();
+      const scale = element.offsetWidth === 0 ? 1 : rect.width / element.offsetWidth;
+      const canvas = editor.getContainer().querySelector(".tl-canvas") ?? editor.getContainer();
+      canvas.dispatchEvent(
+        new WheelEvent("wheel", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + Number(message.x) * scale,
+          clientY: rect.top + Number(message.y) * scale,
+          deltaX: Number(message.dx) || 0,
+          deltaY: Number(message.dy) || 0,
+          deltaMode: Number(message.mode) || 0,
+          shiftKey: message.shift === true,
+          metaKey: message.meta === true,
+          ctrlKey: message.ctrl === true,
+          altKey: message.alt === true,
+        }),
+      );
+      return;
+    }
     if (message.type === "unframed:edit:pointer") {
       if (typeof message.x === "number" && typeof message.y === "number") pointer.set({ x: message.x, y: message.y });
       return;

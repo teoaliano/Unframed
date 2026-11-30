@@ -87,6 +87,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
   const level = useValue("screen level", () => screenLevel(editor, project, shape.id, props.w), [editor, project, shape.id, props.w]);
   const selected = useValue("screen selected", () => editor.getSelectedShapeIds().includes(shape.id), [editor, shape.id]);
   const ready = useValue("screen interactive", () => isInteractive(editor, shape.id) && editor.getCameraState() === "idle", [editor, shape.id]);
+  const spacePanning = useValue("screen space panning", () => editor.inputs.getIsSpacebarPanning(), [editor]);
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     setSettled(false);
@@ -121,7 +122,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     upright: () => editor.getShapePageTransform(shape.id).rotation() === 0,
     owner: editor,
     props,
-    interactive: (playing || designing) && ready && settled && tier === "live",
+    interactive: tier === "live" && (designing ? ready && !spacePanning : playing && ready && settled),
     selected,
     editor: false,
     write,
@@ -147,7 +148,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     shownKey.current = key;
     dispatchTier(project, { type: "picture", id: shape.id });
   }, [key, project, shape.id]);
-  const revealed = tier === "live" && status.painted;
+  const revealed = tier === "live" && status.revealed;
   const showPage = repositories && key !== undefined && level === "page" && (entry?.page === "loading" || entry?.page === "built");
   const size = level === "tiny" ? "tiny" : level === "small" ? "small" : !repositories || entry?.page === "missing" ? "full" : "small";
   const branch = useScreenBranch(project, props);
@@ -164,7 +165,8 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       data-level={level}
       data-picture={key}
       data-live={tier === "live" ? "true" : undefined}
-      data-painted={revealed ? "true" : undefined}
+      data-painted={tier === "live" && status.painted ? "true" : undefined}
+      data-revealed={revealed ? "true" : undefined}
       data-playing={playing ? "true" : undefined}
       style={{ width: props.w, height: props.h }}
     >

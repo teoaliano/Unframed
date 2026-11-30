@@ -407,7 +407,7 @@ test("a right-click offers Select layer with the ancestor chain and each one's f
 
 const selectedText = (page: Page) => app(page).locator("body").evaluate(() => getSelection()?.toString() ?? "");
 
-test("in design mode the page sees no pointer event and selects no text: presses, clicks, double-clicks and right-clicks stop at the bridge, while the wheel still reaches it", async ({ page }) => {
+test("in design mode the page sees no pointer event and selects no text: presses, clicks, double-clicks and right-clicks stop at the bridge, and the wheel pans the canvas instead of scrolling the page", async ({ page }) => {
   await withRepository(
     page,
     {},
@@ -435,10 +435,11 @@ test("in design mode the page sees no pointer event and selects no text: presses
       await page.mouse.click(other.x, other.y, { button: "right" });
       await expect(page.getByRole("menu", { name: "Layer actions" })).toBeVisible();
       await page.keyboard.press("Escape");
+      const before = (await page.locator("[data-testid=screen]").first().boundingBox())!;
       await page.mouse.move(body.x, body.y);
       await page.mouse.wheel(0, 40);
-      await expect.poll(() => app(page).locator("body").evaluate(() => (window as unknown as { seen: string[] }).seen)).toContain("wheel");
-      expect((await app(page).locator("body").evaluate(() => (window as unknown as { seen: string[] }).seen)).filter((type) => type !== "wheel")).toEqual([]);
+      await expect.poll(async () => (await page.locator("[data-testid=screen]").first().boundingBox())!.y).toBeLessThan(before.y - 10);
+      expect(await app(page).locator("body").evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
 
       const startsSelecting = (selector: string) => app(page).locator(selector).first().evaluate((element) => element.dispatchEvent(new Event("selectstart", { bubbles: true, cancelable: true })));
       await expect(startsSelecting("li:nth-child(2) p")).resolves.toBe(false);

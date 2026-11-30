@@ -220,6 +220,7 @@ export interface FrameStatus {
   readonly live: boolean;
   readonly painted: boolean;
   readonly settled: boolean;
+  readonly revealed: boolean;
 }
 
 interface ScreenFrameInput {
@@ -467,7 +468,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
       <FixButton shapeId={shapeId} instruction={instruction} />
     </div>
   );
-  return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled } };
+  return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled, revealed: shownPainted && failure === undefined } };
 };
 
 export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: string; readonly shapeId: string; readonly live: boolean }) => {

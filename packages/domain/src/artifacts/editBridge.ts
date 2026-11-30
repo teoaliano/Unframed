@@ -55,6 +55,9 @@ interface EditEvent {
   readonly clientX?: number;
   readonly clientY?: number;
   readonly isTrusted?: boolean;
+  readonly deltaX?: number;
+  readonly deltaY?: number;
+  readonly deltaMode?: number;
   preventDefault(): void;
   stopImmediatePropagation?(): void;
 }
@@ -87,7 +90,7 @@ interface EditWindow {
   readonly console: { error(...args: unknown[]): void };
   addEventListener(type: "message", listener: (event: { source: unknown; origin: string; data: unknown }) => void): void;
   addEventListener(type: "load" | "scroll", listener: () => void): void;
-  addEventListener(type: string, listener: (event: EditEvent) => void, capture: boolean): void;
+  addEventListener(type: string, listener: (event: EditEvent) => void, capture: boolean | { readonly capture: boolean; readonly passive: boolean }): void;
   readonly scrollX: number;
   readonly scrollY: number;
   scrollTo(x: number, y: number): void;
@@ -940,6 +943,13 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     if (event.stopImmediatePropagation) event.stopImmediatePropagation();
   };
   if (stamp) for (const type of new Set([...SHIELDED, ...LISTENERS.map(([type]) => type)])) win.addEventListener(type, shield, true);
+  const onWheel = (event: EditEvent) => {
+    if (!listening || replayed(event)) return;
+    event.preventDefault();
+    if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+    post({ type: "unframed:edit:wheel", x: event.clientX ?? 0, y: event.clientY ?? 0, dx: event.deltaX ?? 0, dy: event.deltaY ?? 0, mode: event.deltaMode ?? 0, shift: event.shiftKey === true, meta: event.metaKey === true, ctrl: event.ctrlKey === true, alt: event.altKey === true });
+  };
+  if (stamp) win.addEventListener("wheel", onWheel, { capture: true, passive: false });
 
   let tweenFrame: unknown = null;
   const keyframePercents = (vars: Record<string, unknown>): number[] => {

@@ -10,7 +10,7 @@ import { expect, startHostedEngine, test } from "./fixtures.ts";
 import { engineChat, engineChats, FIXTURES, openRail, scriptFolder, tabs } from "./agent.ts";
 import { applyScreenParametersInstruction, NO_BRIDGE, setupRejection } from "@unframed/domain";
 
-test("a new Repository's first Screen gets its picture, goes live through the proxy at / when selected, keeps its picture until first paint, and parks when let go", async ({ page }) => {
+test("a new Repository's first Screen gets its picture, goes live through the proxy at / when selected while its picture stays in view, shows the live app once played, and parks when let go", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const screen = page.locator("[data-testid=screen]");
     await expect(screen).toHaveCount(1);
@@ -27,9 +27,12 @@ test("a new Repository's first Screen gets its picture, goes live through the pr
     await expect(page.frameLocator("[data-screen-of] iframe[data-screen-frame]").getByRole("heading", { name: "Fake app" })).toBeVisible();
     await expect(screen).toHaveAttribute("data-painted", "true");
     await expect(frame).toHaveCSS("pointer-events", "none");
-    await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveCount(0);
+    await expect(screen).not.toHaveAttribute("data-revealed", "true");
+    await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveCount(1);
     await page.keyboard.press("Enter");
     await expect(frame).toHaveCSS("pointer-events", "auto");
+    await expect(screen).toHaveAttribute("data-revealed", "true");
+    await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(frame).toHaveCSS("pointer-events", "none");
     await expect(screen).toHaveAttribute("data-tier", "live");

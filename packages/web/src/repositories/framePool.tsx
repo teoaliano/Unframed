@@ -36,7 +36,7 @@ interface PoolEntry {
   readonly last: { current: ScreenSlot };
 }
 
-const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false };
+const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false, revealed: false };
 
 const pools = new Map<string, Atom<ReadonlyMap<string, PoolEntry>>>();
 
@@ -161,6 +161,20 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     onDoubleClick: (at) => slot?.onDoubleClick?.(at),
   });
   const interactive = wanted && frame.status.settled;
+  const instanceChanges = useValue("screen instance changes", () => repositoryState(project).instances.get().get(shown.props.instance)?.changes ?? 0, [project, shown.props.instance]);
+  const changesSeen = useRef(instanceChanges);
+  const [owned, setOwned] = useState(false);
+  const playingNow = slot?.playing === true;
+  useEffect(() => {
+    if (playingNow) setOwned(true);
+  }, [playingNow]);
+  useEffect(() => {
+    if (instanceChanges === changesSeen.current) return;
+    changesSeen.current = instanceChanges;
+    setOwned(true);
+  }, [instanceChanges]);
+  const revealed = frame.status.painted && (owned || playingNow || slot?.design === true || slot?.editor === true || shownKey === undefined);
+  const status: FrameStatus = { ...frame.status, revealed };
   useEffect(() => {
     if (interactive) return;
     const inside = () => {
@@ -189,7 +203,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       document.removeEventListener("focusout", onFocusOut, true);
     };
   }, [interactive]);
-  const watching = tier?.frame === "live" && frame.status.painted && slot?.design !== true;
+  const watching = tier?.frame === "live" && frame.status.painted && slot?.design !== true && (owned || playingNow || shownKey === undefined);
+  const keepsCopy = !owned && !playingNow && shownKey !== undefined;
   useEffect(() => {
     if (frame.status.painted) post.current?.({ type: "unframed:snapshot:watch", on: watching });
   }, [watching, frame.status.painted]);
@@ -197,7 +212,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   useEffect(() => {
     if (!wantsCapture) return;
     const bridged = repositoryState(project).bridges.get().get(shapeId) !== false;
-    if (post.current === undefined || !bridged) {
+    if (post.current === undefined || !bridged || keepsCopy) {
       dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
     }
@@ -210,7 +225,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   }, [demoting, project, shapeId]);
   useLayoutEffect(() => {
     const current = entry.status.get();
-    if (current.live !== frame.status.live || current.painted !== frame.status.painted || current.settled !== frame.status.settled) entry.status.set(frame.status);
+    if (current.live !== status.live || current.painted !== status.painted || current.settled !== status.settled || current.revealed !== status.revealed) entry.status.set(status);
   });
   useEffect(
     () => () => {
@@ -229,9 +244,10 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       data-design={slot?.design === true ? "true" : undefined}
       data-parked={parked ? "true" : undefined}
       data-painted={frame.status.painted ? "true" : undefined}
+      data-revealed={revealed ? "true" : undefined}
       style={{ visibility: "hidden", transformOrigin: "0 0", pointerEvents: wanted ? "auto" : "none" }}
     >
-      <div className="absolute inset-0" inert={!interactive} style={{ opacity: frame.status.painted ? 1 : 0 }}>
+      <div className="absolute inset-0" inert={!interactive} style={{ opacity: revealed ? 1 : 0 }}>
         {frame.content}
       </div>
       {frame.failure}
