@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, pictureKeyOf, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, useValue, type Atom } from "tldraw";
 import type { StoreOwner } from "../canvas/doc.ts";
@@ -343,11 +343,24 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   );
 };
 
+const ReportAppearance = () => {
+  const engine = useEngine();
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const report = () => void engine.call("preferences.set", { key: SCREEN_APPEARANCE_KEY, value: query.matches ? "dark" : "light" }).catch(() => undefined);
+    report();
+    query.addEventListener("change", report);
+    return () => query.removeEventListener("change", report);
+  }, [engine]);
+  return null;
+};
+
 export const ScreenFrames = ({ projects }: { readonly projects: ReadonlyArray<string> }) => {
   const repositories = useFeature("repositories");
   if (!repositories || isDeviceClient()) return null;
   return (
     <>
+      <ReportAppearance />
       {projects.map((project) => (
         <ProjectFrames key={project} project={project} />
       ))}

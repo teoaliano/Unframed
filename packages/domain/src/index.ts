@@ -145,6 +145,7 @@ export * from "./screenEdits.ts";
 export * from "./screenBridge.ts";
 export * from "./pageSnapshot.ts";
 export * from "./screenTiers.ts";
+export * from "./screenAppearance.ts";
 export * from "./screenPictures.ts";
 export * from "./screenDrafts.ts";
 export * from "./tailwind.ts";

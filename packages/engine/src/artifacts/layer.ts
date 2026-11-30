@@ -4,7 +4,8 @@ import { basename, join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ScreenSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
 import { UnframedError, unframedError } from "@unframed/contracts";
-import { projectSlug, shapeKind } from "@unframed/domain";
+import { projectSlug, SCREEN_APPEARANCE_KEY, screenAppearanceOf, shapeKind } from "@unframed/domain";
+import { PreferencesStore } from "../preferencesStore.ts";
 import { motionTimeline } from "@unframed/domain/motion";
 import { prepareArtifactHtml } from "./artifactHtml.ts";
 import { artifactEditService } from "./editService.ts";
@@ -112,12 +113,14 @@ export const artifactsLayer = Layer.effect(
       publish: (project, snapshot) => void run(PubSub.publish(written, { project, snapshot })),
     });
     const instances = yield* Instances;
+    const preferences = yield* PreferencesStore;
+    const appearance = () => run(Effect.map(preferences.get([SCREEN_APPEARANCE_KEY]), (values) => screenAppearanceOf(values[SCREEN_APPEARANCE_KEY])));
     const screenRenderer: ScreenRenderer | undefined =
-      config.testRenderer === "ok" ? stubScreenRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRenderer(headless);
+      config.testRenderer === "ok" ? stubScreenRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRenderer(headless, appearance);
     const screenRasterizer: ScreenRasterizer | undefined =
-      config.testRenderer === "ok" ? stubScreenRasterizer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRasterizer(headless);
+      config.testRenderer === "ok" ? stubScreenRasterizer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRasterizer(headless, appearance);
     const frameRenderer: FrameRenderer | undefined =
-      config.testRenderer === "ok" ? stubFrameRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeFrameRenderer(headless);
+      config.testRenderer === "ok" ? stubFrameRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeFrameRenderer(headless, appearance);
     const screens = new ScreenSnapshots({
       renderer: screenRenderer,
       rasterizer: screenRasterizer,
