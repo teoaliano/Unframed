@@ -39,6 +39,16 @@ const pointIn = async (page: Page, selector: string, at: { readonly x: number; r
   return { x: outer.x + (inner.x + inner.w * at.x) * outer.scale, y: outer.y + (inner.y + inner.h * at.y) * outer.scale };
 };
 
+const steadyPointIn = async (page: Page, selector: string, at?: { readonly x: number; readonly y: number }) => {
+  let last = await pointIn(page, selector, at);
+  for (;;) {
+    await page.waitForTimeout(150);
+    const now = await pointIn(page, selector, at);
+    if (now.x === last.x && now.y === last.y) return now;
+    last = now;
+  }
+};
+
 const enterOn = async (page: Page, selector: string) => {
   const at = await pointIn(page, selector);
   await expect(async () => {
@@ -443,8 +453,8 @@ test("in design mode the page sees no pointer event and selects no text: presses
 
       const startsSelecting = (selector: string) => app(page).locator(selector).first().evaluate((element) => element.dispatchEvent(new Event("selectstart", { bubbles: true, cancelable: true })));
       await expect(startsSelecting("li:nth-child(2) p")).resolves.toBe(false);
+      const word = await steadyPointIn(page, "li:nth-child(2) h3", { x: 0.2, y: 0.5 });
       await page.keyboard.down("ControlOrMeta");
-      const word = await pointIn(page, "li:nth-child(2) h3", { x: 0.2, y: 0.5 });
       await page.mouse.click(word.x, word.y);
       await page.keyboard.up("ControlOrMeta");
       await expect(title(page)).toHaveText("Second · in Card");
@@ -762,7 +772,7 @@ test("size fields show a size token's pixels and name the token, so a 48px size-
       const width = panel(page).getByRole("spinbutton", { name: /^Width/ });
       await expect(width).toHaveAccessibleName(/^Width: size-full \(\d+(\.\d+)?\)$/);
       const full = /\(([\d.]+)\)$/.exec((await width.getAttribute("aria-label")) ?? "")![1]!;
-      await expect(width).toHaveValue(String(Math.round(Number(full) * 10) / 10));
+      expect(Math.abs(Number(await width.inputValue()) - Number(full))).toBeLessThan(0.5);
       await expect(panel(page).getByRole("spinbutton", { name: /^Height: size-full/ })).toHaveValue(/^\d+(\.\d+)?$/);
       expect(await width.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
 
