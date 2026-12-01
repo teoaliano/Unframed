@@ -457,6 +457,54 @@ test("in design mode the page sees no pointer event and selects no text: presses
   );
 });
 
+const addProbe = (page: Page) =>
+  app(page)
+    .locator("body")
+    .evaluate(() => {
+      const style = document.createElement("style");
+      style.textContent = "#probe { position: fixed; left: 40px; top: 300px; width: 120px; height: 40px; background-color: rgb(0, 0, 255); } #probe:hover { background-color: rgb(255, 0, 0); }";
+      document.head.append(style);
+      const probe = document.createElement("button");
+      probe.id = "probe";
+      probe.textContent = "Probe";
+      const seen: string[] = [];
+      (window as unknown as { probeSeen: string[] }).probeSeen = seen;
+      for (const type of ["pointerenter", "pointerover", "mouseenter", "mouseover", "pointerdown", "mousedown", "click", "focus"]) probe.addEventListener(type, () => seen.push(type));
+      document.body.append(probe);
+    });
+
+const probeStaysStill = async (page: Page) => {
+  const at = await pointIn(page, "#probe");
+  await page.mouse.move(at.x - 30, at.y);
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+  await expect(app(page).locator("#probe")).toHaveCSS("background-color", "rgb(0, 0, 255)");
+  await page.mouse.click(at.x, at.y);
+  await expect(title(page)).toHaveText(/Probe/);
+  await expect(app(page).locator("#probe")).not.toBeFocused();
+  await expect(app(page).locator("#probe")).toHaveCSS("background-color", "rgb(0, 0, 255)");
+  expect(await app(page).locator("body").evaluate(() => (window as unknown as { probeSeen: string[] }).probeSeen)).toEqual([]);
+};
+
+test("in design mode the page under the pointer stays still: a click picks without pressing, focusing or hovering what it lands on, also after the page loads again", async ({ page }) => {
+  await withRepository(
+    page,
+    {},
+    async (engine, project) => {
+      await openReact(page, engine, project);
+      await enterOn(page, "header h2");
+      await addProbe(page);
+      await probeStaysStill(page);
+
+      await app(page).locator("body").evaluate(() => location.reload());
+      await expect(app(page).getByRole("heading", { name: "Agent" })).toBeVisible({ timeout: 30_000 });
+      await expect(overlay(page)).toBeAttached();
+      await addProbe(page);
+      await probeStaysStill(page);
+    },
+    prepareReactApp,
+  );
+});
+
 const shapeBox = async (page: Page) => (await page.locator("[data-shape-id]").filter({ has: page.getByTestId("screen") }).first().boundingBox())!;
 const settledBox = async (page: Page) => {
   let last = await shapeBox(page);

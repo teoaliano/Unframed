@@ -28,7 +28,7 @@ interface EditElement {
   removeEventListener?(type: string, listener: () => void): void;
   focus?(): void;
   blur?(): void;
-  readonly shadowRoot?: { querySelector(selector: string): EditElement | null } | null;
+  readonly shadowRoot?: { querySelector(selector: string): EditElement | null; elementFromPoint?(x: number, y: number): EditElement | null } | null;
   getRootNode?(): unknown;
   matches?(selector: string): boolean;
   readonly id?: string;
@@ -64,6 +64,7 @@ interface EditEvent {
 
 interface EditDocument {
   readonly body: EditElement;
+  readonly documentElement?: EditElement;
   readonly visibilityState: string;
   readonly readyState: string;
   addEventListener(type: string, listener: (event: EditEvent) => void, capture: boolean): void;
@@ -150,7 +151,27 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     }
     return null;
   };
-  const targetOf = (event: EditEvent): EditElement | null => copyAt(event) ?? event.target;
+  const sheet = stamp && doc.documentElement !== undefined ? doc.createElement("div") : null;
+  if (sheet !== null) {
+    sheet.setAttribute("data-uf-sheet", "");
+    sheet.setAttribute("aria-hidden", "true");
+    for (const [name, value] of [["position", "fixed"], ["inset", "0"], ["z-index", "2147483647"], ["background", "transparent"], ["cursor", "default"], ["pointer-events", "auto"]] as const) sheet.style.setProperty(name, value, "important");
+  }
+  let sheetShown = false;
+  const showSheet = (on: boolean) => {
+    if (sheet === null || on === sheetShown) return;
+    sheetShown = on;
+    if (on) doc.documentElement!.insertBefore?.(sheet, null);
+    else sheet.remove?.();
+  };
+  const elementAt = (x: number, y: number): EditElement | null => {
+    if (sheetShown) sheet!.style.setProperty("pointer-events", "none", "important");
+    let el = doc.elementFromPoint(x, y);
+    for (let inner = el?.shadowRoot?.elementFromPoint?.(x, y) ?? null; inner !== null && inner !== el; inner = el?.shadowRoot?.elementFromPoint?.(x, y) ?? null) el = inner;
+    if (sheetShown) sheet!.style.setProperty("pointer-events", "auto", "important");
+    return el;
+  };
+  const targetOf = (event: EditEvent): EditElement | null => (sheet !== null && event.target === sheet ? elementAt(event.clientX ?? 0, event.clientY ?? 0) : (copyAt(event) ?? event.target));
   let peer: string = typeof win.unframedEditPeer === "string" ? win.unframedEditPeer : win.location.origin;
   let listening = false;
   let locked: string[] = [];
@@ -739,6 +760,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
       };
     });
     editing = { el, id, original: el.textContent };
+    showSheet(false);
     el.setAttribute("contenteditable", "plaintext-only");
     if (el.addEventListener) el.addEventListener("blur", onBlur);
     if (el.focus) el.focus();
@@ -749,7 +771,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
   const onDoubleClick = (event: EditEvent) => {
     if (!listening || editing !== null) return;
     if (stamp) {
-      const el = hoverTarget(event.target);
+      const el = hoverTarget(targetOf(event));
       const id = el === null ? null : el.getAttribute("data-hf-id");
       if (el === null || id === null || !selection.includes(id) || !textOnly(el)) return;
       event.preventDefault();
@@ -758,7 +780,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
       return;
     }
     if (sourceOf() !== undefined) return;
-    const el = hoverTarget(event.target);
+    const el = hoverTarget(targetOf(event));
     const id = el === null ? null : validId(el);
     if (el === null || id === null || !textOnly(el)) return;
     event.preventDefault();
@@ -777,6 +799,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     const { el, id } = editing;
     const text = el.textContent;
     editing = null;
+    showSheet(listening);
     el.removeAttribute("contenteditable");
     if (el.removeEventListener) el.removeEventListener("blur", onBlur);
     if (save) post({ type: "unframed:edit:text", id, text });
@@ -794,6 +817,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
       };
     });
     editing = { el, id, original: el.textContent };
+    showSheet(false);
     el.setAttribute("contenteditable", "plaintext-only");
     if (el.addEventListener) el.addEventListener("blur", onBlur);
     selectText(el, false);
@@ -846,6 +870,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
 
   const SHIELDED = [
     "pointerdown", "pointerup", "pointermove", "pointercancel", "pointerover", "pointerout", "mousedown", "mouseup", "mousemove", "mouseover", "mouseout",
+    "pointerenter", "pointerleave", "mouseenter", "mouseleave",
     "click", "auxclick", "dblclick", "contextmenu", "dragstart", "touchstart", "touchmove", "touchend", "touchcancel",
   ];
   const replayed = (event: EditEvent): boolean =>
@@ -921,6 +946,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
   const listen = (on: boolean) => {
     if (on === listening) return;
     listening = on;
+    showSheet(on && editing === null);
     if (!on && pendingText !== null) {
       win.clearTimeout(pendingText.timer);
       pendingText = null;
@@ -1422,7 +1448,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
   });
 
   const hitAt = (x: number, y: number) => {
-    let el: EditElement | null = doc.elementFromPoint(x, y);
+    let el: EditElement | null = elementAt(x, y);
     while (el && el !== doc.body) {
       const tag = el.tagName.toLowerCase();
       const background = win.getComputedStyle(el).getPropertyValue("background-image");
@@ -1509,7 +1535,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
       schedule();
     } else if (type === "unframed:edit:pickAt" && typeof data.x === "number" && typeof data.y === "number") {
       if (!listening) return;
-      pickElement(hoverTarget(doc.elementFromPoint(data.x, data.y)), { additive: data.additive === true, deepest: data.deepest === true, clicks: typeof data.clicks === "number" ? data.clicks : 1 });
+      pickElement(hoverTarget(elementAt(data.x, data.y)), { additive: data.additive === true, deepest: data.deepest === true, clicks: typeof data.clicks === "number" ? data.clicks : 1 });
     } else if (type === "unframed:edit:hitTest" && typeof data.x === "number" && typeof data.y === "number") {
       post({ type: "unframed:edit:hit", ...hitAt(data.x, data.y) });
     }
