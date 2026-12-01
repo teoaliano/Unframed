@@ -5,6 +5,7 @@ import { toolResults } from "./agentCanvas.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
 import { git } from "./gitRepos.ts";
 import { makeTempDir, rawRequest } from "./harness.ts";
+import { mockFilesOf } from "../src/instances/mockFiles.ts";
 import { liveAgent, stateTurn, type RepositoryAgent } from "./repositoryAgent.ts";
 
 if (chrome === undefined) console.log("  mock file tests in a browser skipped: no Chrome, Chromium, Edge or Brave on this machine");
@@ -41,6 +42,27 @@ const browser = async () => {
   const puppeteer = await import("puppeteer-core");
   return puppeteer.launch({ executablePath: chrome!, headless: true, userDataDir: await makeTempDir("unframed-mock-chrome-"), args: ["--no-first-run", "--no-default-browser-check"] });
 };
+
+describe("mock files on disk", () => {
+  it("tell a listening page about a change the file watcher never reported", { timeout: 20_000 }, async () => {
+    const worktree = await makeTempDir("unframed-mock-recheck-");
+    await mkdir(join(worktree, ".unframed", "mocks"), { recursive: true });
+    await writeFile(join(worktree, ".unframed", "mocks", "todos.mock.js"), TODOS);
+    const mocks = mockFilesOf(worktree);
+    let changes = 0;
+    const stop = mocks.subscribe(() => (changes += 1));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(changes).toBe(0);
+      await writeFile(join(worktree, ".unframed", "mocks", "todos.mock.js"), TODOS.replace("Pears", "Plums"));
+      await until(async () => changes, (count) => count === 1, "the change to be announced", 5_000);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(changes).toBe(1);
+    } finally {
+      stop();
+    }
+  });
+});
 
 describe("mock files", () => {
   it("are served with the bridge before it, the files alone for a hot swap, and stay out of git", { timeout: 60_000 }, async () => {

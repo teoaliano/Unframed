@@ -3,6 +3,7 @@ import { join, relative, sep } from "node:path";
 import { isMockFileName, MOCK_MODULES_FOLDER, mockFilesSource, mockLogKept, mockModulePaths, MOCKS_FOLDER, mockRuntimeSource, type MockLogEntry, type MockSourceFile } from "@unframed/domain";
 
 const CHANGE_DEBOUNCE_MS = 120;
+const RECHECK_MS = 1000;
 const MAX_MOCK_BYTES = 512_000;
 
 export interface MockFiles {
@@ -39,6 +40,31 @@ export const mockFilesOf = (worktree: string): MockFiles => {
   let timer: NodeJS.Timeout | undefined;
   let modules: Promise<ReadonlySet<string>> | undefined;
   let entries: ReadonlyArray<MockLogEntry> = [];
+  let signature: string | undefined;
+  let recheck: NodeJS.Timeout | undefined;
+
+  const signatureOf = async (): Promise<string> => {
+    const found = (await listFiles(folder, folder)).sort();
+    const parts: string[] = [];
+    for (const path of found) {
+      const info = await stat(join(folder, path)).catch(() => undefined);
+      if (info !== undefined) parts.push(`${path}:${info.size}:${info.mtimeMs}`);
+    }
+    return parts.join("\n");
+  };
+
+  const announce = () => {
+    modules = undefined;
+    for (const listener of listeners) listener();
+  };
+
+  const check = async () => {
+    const now = await signatureOf();
+    if (signature !== undefined && now !== signature) {
+      signature = now;
+      announce();
+    } else signature = now;
+  };
 
   const files = async (): Promise<ReadonlyArray<MockSourceFile>> => {
     const names = (await readdir(folder).catch(() => [] as string[])).filter(isMockFileName).sort();
@@ -73,13 +99,27 @@ export const mockFilesOf = (worktree: string): MockFiles => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
-        for (const listener of listeners) listener();
+        void signatureOf().then((now) => {
+          signature = now;
+          announce();
+        });
       }, CHANGE_DEBOUNCE_MS);
       timer.unref();
     },
     subscribe: (listener) => {
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      if (recheck === undefined) {
+        void check();
+        recheck = setInterval(() => void check(), RECHECK_MS);
+        recheck.unref();
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0 || recheck === undefined) return;
+        clearInterval(recheck);
+        recheck = undefined;
+        signature = undefined;
+      };
     },
     note: (added) => {
       entries = mockLogKept(entries, added);
