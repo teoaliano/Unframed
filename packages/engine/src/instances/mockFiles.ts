@@ -58,13 +58,14 @@ export const mockFilesOf = (worktree: string): MockFiles => {
     for (const listener of listeners) listener();
   };
 
-  const check = async () => {
-    const now = await signatureOf();
-    if (signature !== undefined && now !== signature) {
+  let checking: Promise<void> = Promise.resolve();
+  const check = (): Promise<void> =>
+    (checking = checking.then(async () => {
+      const now = await signatureOf();
+      const before = signature;
       signature = now;
-      announce();
-    } else signature = now;
-  };
+      if (before !== undefined && now !== before && listeners.size > 0) announce();
+    }));
 
   const files = async (): Promise<ReadonlyArray<MockSourceFile>> => {
     const names = (await readdir(folder).catch(() => [] as string[])).filter(isMockFileName).sort();
@@ -99,16 +100,16 @@ export const mockFilesOf = (worktree: string): MockFiles => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
-        void signatureOf().then((now) => {
-          signature = now;
-          announce();
-        });
+        void check();
       }, CHANGE_DEBOUNCE_MS);
       timer.unref();
     },
     subscribe: (listener) => {
       listeners.add(listener);
       if (recheck === undefined) {
+        checking = checking.then(() => {
+          signature = undefined;
+        });
         void check();
         recheck = setInterval(() => void check(), RECHECK_MS);
         recheck.unref();
@@ -118,7 +119,6 @@ export const mockFilesOf = (worktree: string): MockFiles => {
         if (listeners.size > 0 || recheck === undefined) return;
         clearInterval(recheck);
         recheck = undefined;
-        signature = undefined;
       };
     },
     note: (added) => {
