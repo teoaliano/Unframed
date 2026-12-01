@@ -73,6 +73,34 @@ test("the canvas waits behind one loading state while its Screens' dev servers s
   );
 });
 
+test("reopening a canvas whose new branch is still installing covers it, live Screens included, until that server starts", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project, root) => {
+    const [first] = await screenShapes(engine, project);
+    const state = async (id: string) => {
+      const rpc = await engine.rpc();
+      try {
+        return ((await rpc.call("instances.list", { project })).instances as any[]).find((instance) => instance.id === id)?.state;
+      } finally {
+        await rpc.close();
+      }
+    };
+    await expect.poll(() => state(first.props.instance), { timeout: 30_000 }).toBe("live");
+    await writeFile(join(root, "install.js"), 'setTimeout(() => require("node:fs").writeFileSync("installed.txt", "yes\\n"), 6000);\n');
+    git(root, "commit", "-qam", "slow install");
+    const rpc = await engine.rpc();
+    const made = await rpc.call("instances.create", { project, branch: "try/slow" });
+    await rpc.close();
+    await putShapes(engine, project, [{ ...first, id: "shape:second", x: first.x + first.props.w + 80, props: { ...first.props, instance: made.id, title: made.branch } }]);
+    await page.reload();
+    const cover = page.getByTestId("screens-starting");
+    await expect(cover.getByRole("status")).toHaveText("Installing dependencies…", { timeout: 30_000 });
+    await expect.poll(() => state(first.props.instance)).toBe("live");
+    const box = (await page.locator(`[id="${first.id}"]`).boundingBox())!;
+    expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest("[data-testid=screens-starting]"), { x: box.x + box.width / 2, y: box.y + box.height / 2 })).toBe(true);
+    await expect(cover).toHaveCount(0, { timeout: 60_000 });
+  });
+});
+
 test("a Screen whose server fails shows the failure with the log's last lines", async ({ page }) => {
   await withRepository(page, { FAKE_DEV_EXIT_CODE: "1" }, async () => {
     const overlay = page.locator("[data-testid=screen] [data-testid=screen-overlay]");
