@@ -1,5 +1,5 @@
 import type { CodeRoute, CodeStack, SourceFiles } from "./types.ts";
-import { aliasConfigs, parsedJson, resolveImport } from "./imports.ts";
+import { aliasConfigs, looseJson, resolveImport } from "./imports.ts";
 import { dirOf, lineAt, matchingClose, objectEntries, sortedPaths, titleCase } from "./text.ts";
 
 type Dependencies = ReadonlySet<string>;
@@ -8,7 +8,7 @@ export const dependenciesOf = (files: SourceFiles): Dependencies => {
   const names = new Set<string>();
   for (const [path, text] of files) {
     if (path !== "package.json" && !path.endsWith("/package.json")) continue;
-    const json = parsedJson(text) as Record<string, unknown> | undefined;
+    const json = looseJson(text) as Record<string, unknown> | undefined;
     for (const field of ["dependencies", "devDependencies", "peerDependencies"]) {
       const deps = json?.[field];
       if (typeof deps === "object" && deps !== null) for (const name of Object.keys(deps)) names.add(name);
