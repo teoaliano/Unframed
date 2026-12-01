@@ -1,5 +1,8 @@
 import { opacityOfDigit } from "@unframed/domain";
 
+export const typingIn = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']") !== null);
+
 export interface KeyModifiers {
   readonly shift: boolean;
   readonly meta: boolean;

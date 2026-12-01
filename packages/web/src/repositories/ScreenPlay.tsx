@@ -6,11 +6,9 @@ import { react, useEditor, useValue, type Editor, type TLShapeId } from "tldraw"
 import { Button } from "~/components/ui/button";
 import { Tip } from "../chrome/ui.tsx";
 import { useCanvasProject } from "../context.ts";
+import { typingIn } from "./designKeys.ts";
 import { designOf } from "./designMode.ts";
 import { playOf, postToScreen, reloadPlayed, startPlay, stopPlay } from "./playMode.ts";
-
-const typingIn = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']") !== null);
 
 const onlyScreen = (editor: Editor): string | undefined => {
   const ids = editor.getSelectedShapeIds();

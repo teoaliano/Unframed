@@ -11,7 +11,7 @@ import type { EditMessage } from "../artifacts/ArtifactFrame.tsx";
 import { useCanvasDoc } from "../canvas/doc.ts";
 import { useCanvasProject, useEngine } from "../context.ts";
 import { useFeature } from "../features.ts";
-import { canvasKey, designCommand, type DesignCommand, type KeyModifiers } from "./designKeys.ts";
+import { canvasKey, designCommand, typingIn, type DesignCommand, type KeyModifiers } from "./designKeys.ts";
 import { DesignDrafts } from "./DesignDrafts.tsx";
 import { isFlexLike, mainAxis, parentAxis, type ElementLayout } from "./designLayout.ts";
 import { AltDistance, DesignHandles } from "./DesignHandles.tsx";
@@ -28,9 +28,6 @@ const TAILWIND_DEFAULT = tokenScaleOf({ css: [{ file: "tailwind", text: '@import
 
 const scaleFor = (tokens: TokenScale, className: string | null | undefined): TokenScale => (tokens.spacing.length === 0 && looksTailwind(className) ? TAILWIND_DEFAULT : tokens);
 const NO_DIALS: Readonly<Record<string, unknown>> = {};
-
-const typingIn = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']") !== null);
 
 const useHost = (project: string, shapeId: string): HTMLElement | null => {
   const [host, setHost] = useState<HTMLElement | null>(null);
