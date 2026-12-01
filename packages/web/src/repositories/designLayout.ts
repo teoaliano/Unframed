@@ -27,14 +27,12 @@ export interface ElementLayout {
 
 type Named = Pick<EditReport, "tag" | "name" | "instance" | "owner">;
 
-export const layerName = (report: Named): string => elementName(report);
-
 const decimal = (value: number): string => {
   const rounded = Math.round(value * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 };
 
-export const chipText = (report: Named, box: EditBox): string => `${layerName(report)} ${Math.round(box.w)}×${Math.round(box.h)}`;
+export const chipText = (report: Named, box: EditBox): string => `${elementName(report)} ${Math.round(box.w)}×${Math.round(box.h)}`;
 
 export const badgeText = (box: EditBox): string => `${decimal(box.w)} × ${decimal(box.h)}`;
 

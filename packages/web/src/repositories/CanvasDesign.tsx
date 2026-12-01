@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { classSetting, EMPTY_SCALE, looksTailwind, reorderIndex, screenChip, tokenScaleOf, type ChipElement, type ScreenOverride, type TokenScale } from "@unframed/domain";
+import { classSetting, elementName, EMPTY_SCALE, looksTailwind, reorderIndex, screenChip, tokenScaleOf, type ChipElement, type ScreenOverride, type TokenScale } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { atom, react, useEditor, usePassThroughWheelEvents, useValue, type Editor, type TLShapeId } from "tldraw";
@@ -13,7 +13,7 @@ import { useCanvasProject, useEngine } from "../context.ts";
 import { useFeature } from "../features.ts";
 import { canvasKey, designCommand, type DesignCommand, type KeyModifiers } from "./designKeys.ts";
 import { DesignDrafts } from "./DesignDrafts.tsx";
-import { isFlexLike, layerName, mainAxis, parentAxis, type ElementLayout } from "./designLayout.ts";
+import { isFlexLike, mainAxis, parentAxis, type ElementLayout } from "./designLayout.ts";
 import { AltDistance, DesignHandles } from "./DesignHandles.tsx";
 import { designDraftsOf, designHooksOf, designOf, keepDrafts, keptDraftsOf, leaveDesign, type DesignEntry } from "./designMode.ts";
 import { boxOf, DesignOverlay, selectionBox } from "./DesignOverlay.tsx";
@@ -476,7 +476,7 @@ const ScreenDesignPanel = ({ editor, session, project, instance, onTell }: {
   }, [editor]);
   const [only] = session.selection;
   const report = only === undefined ? undefined : session.reports[only];
-  const title = session.selection.length > 1 ? `${session.selection.length} selected` : report === undefined ? "Design" : layerName(report);
+  const title = session.selection.length > 1 ? `${session.selection.length} selected` : report === undefined ? "Design" : elementName(report);
   return createPortal(
     <div
       ref={ref}
