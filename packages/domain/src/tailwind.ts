@@ -197,7 +197,7 @@ const PREFIX_OF: Readonly<Record<string, string>> = {
   "max-height": "max-h",
 };
 
-const hexOf = (value: string): string | undefined => {
+export const hexOf = (value: string): string | undefined => {
   const rgba = parseColour(value);
   if (rgba === undefined) return undefined;
   const hex = rgba

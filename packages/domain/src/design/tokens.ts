@@ -1,6 +1,6 @@
 import type { DesignTokenCategory, DesignTokenOrigin, ScaleToken, TokenGroup, TokenScale } from "@unframed/contracts";
 import type { DesignSystemIndex } from "../repoAnalysis/types.ts";
-import { classNames, parseColour, readClass, type TailwindToken, type TokenKind } from "../tailwind.ts";
+import { classNames, hexOf, readClass, type TailwindToken, type TokenKind } from "../tailwind.ts";
 
 export type { DesignTokenCategory, ScaleToken, TokenGroup, TokenScale };
 
@@ -252,17 +252,6 @@ const pxIn = (value: string, resolver: Resolver, seen: ReadonlySet<string> = new
   return evaluate(text);
 };
 
-const hexOf = (value: string): string | null => {
-  const rgba = parseColour(value);
-  if (rgba === undefined) return null;
-  const hex = rgba
-    .slice(0, 3)
-    .map((part) => Math.round(part).toString(16).padStart(2, "0"))
-    .join("");
-  const alpha = rgba[3] < 1 ? Math.round(rgba[3] * 255).toString(16).padStart(2, "0") : "";
-  return `#${hex}${alpha}`.toUpperCase();
-};
-
 const looksColour = (value: string): boolean => /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color|color-mix)\(|transparent$|currentcolor$|white$|black$)/i.test(value.trim());
 
 const topLevel = (value: string): string[] => {
@@ -397,7 +386,7 @@ export const tokenScaleOf = (input: TokenScaleInput): TokenScale => {
       group: category === "color" ? colourGroup(bare) : origin === "custom" ? "Semantic" : "Scale",
       file: at?.file ?? null,
       line: at?.line ?? null,
-      hex: category === "color" ? hexOf(resolved) : null,
+      hex: category === "color" ? (hexOf(resolved)?.toUpperCase() ?? null) : null,
       lineHeight: null,
       layers: shadow?.layers ?? null,
       blur: shadow?.blur ?? null,
