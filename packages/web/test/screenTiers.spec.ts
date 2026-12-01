@@ -384,6 +384,44 @@ test("a page copy keeps the page's own layered base styles over the copy's defau
   });
 });
 
+test("a page copy drops event handlers from the page's own root element, so a hostile copy runs nothing in the canvas", async ({ page }) => {
+  await page.addInitScript(() => {
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) {
+      const root = attach.call(this, init);
+      (this as any).__copyRoot = root;
+      return root;
+    };
+  });
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a]);
+    const html = [
+      '<!doctype html><html lang="en" style="animation: uf-hostile 1s" onanimationstart="window.__hostile = true" onclick="window.__hostile = true"><head><style>',
+      "@keyframes uf-hostile { from { opacity: 0.5; } to { opacity: 1; } }",
+      '</style></head><body onanimationstart="window.__hostile = true"><p>Copy</p></body></html>',
+    ].join("");
+    const rpc = await engine.rpc();
+    let key: string | null;
+    try {
+      ({ key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null });
+    } finally {
+      await rpc.close();
+    }
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
+    await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    await page.waitForTimeout(300);
+    expect(
+      await copy.evaluate((element) => {
+        const top = ((element as any).__copyRoot as ShadowRoot).querySelector("[data-uf-html]")!;
+        return { handlers: top.getAttributeNames().filter((name) => name.startsWith("on")), lang: top.getAttribute("lang"), ran: (window as any).__hostile === true };
+      }),
+    ).toEqual({ handlers: [], lang: "en", ran: false });
+  });
+});
+
 test("a page copy registers no custom property in the canvas document, and its inheriting ones reach the whole copy", async ({ page }) => {
   await page.addInitScript(() => {
     const attach = Element.prototype.attachShadow;

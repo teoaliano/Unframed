@@ -172,7 +172,8 @@ const scriptUrl = (value: string): boolean => /^\s*(javascript|vbscript):/i.test
 
 const sanitise = (root: ParentNode): void => {
   for (const element of Array.from(root.querySelectorAll(DROPPED))) element.remove();
-  for (const element of Array.from(root.querySelectorAll("*"))) {
+  const own = root instanceof Element ? [root] : [];
+  for (const element of [...own, ...Array.from(root.querySelectorAll("*"))]) {
     for (const attribute of Array.from(element.attributes)) {
       const name = attribute.name.toLowerCase();
       if (name.startsWith("on") || name === "autofocus" || name === "srcset" || (URL_ATTRIBUTES.has(name) && scriptUrl(attribute.value))) element.removeAttribute(attribute.name);
