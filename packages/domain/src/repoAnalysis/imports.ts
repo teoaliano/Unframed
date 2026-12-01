@@ -9,7 +9,7 @@ interface AliasConfig {
   readonly paths: ReadonlyArray<{ readonly prefix: string; readonly wildcard: boolean; readonly targets: ReadonlyArray<string> }>;
 }
 
-const looseJson = (text: string): unknown => {
+export const looseJson = (text: string): unknown => {
   const stripped = text
     .replace(/("(?:[^"\\\n]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match, quoted: string | undefined) => quoted ?? "")
     .replace(/,(\s*[}\]])/g, "$1");
@@ -19,8 +19,6 @@ const looseJson = (text: string): unknown => {
     return undefined;
   }
 };
-
-export const parsedJson = looseJson;
 
 const CONFIG_NAME = /(?:^|\/)(?:tsconfig(?:\.[\w-]+)?|jsconfig)\.json$/;
 
