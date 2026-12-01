@@ -694,7 +694,7 @@ test("a text colour that comes from a token, on the element or inherited from an
   );
 });
 
-test("size fields show a size token's step whole, without the size- prefix", async ({ page }) => {
+test("size fields show a size token's pixels and name the token, so a 48px size-12 never reads as 12", async ({ page }) => {
   await withRepository(
     page,
     {},
@@ -707,8 +707,10 @@ test("size fields show a size token's step whole, without the size- prefix", asy
       await page.mouse.click(list.x, list.y);
       await expect(title(page)).toHaveText("List · in App");
       const width = panel(page).getByRole("spinbutton", { name: /^Width/ });
-      await expect(width).toHaveValue("Full");
-      await expect(panel(page).getByRole("spinbutton", { name: /^Height/ })).toHaveValue("Full");
+      await expect(width).toHaveAccessibleName(/^Width: size-full \(\d+(\.\d+)?\)$/);
+      const full = /\(([\d.]+)\)$/.exec((await width.getAttribute("aria-label")) ?? "")![1]!;
+      await expect(width).toHaveValue(full);
+      await expect(panel(page).getByRole("spinbutton", { name: /^Height: size-full/ })).toHaveValue(/^\d+(\.\d+)?$/);
       expect(await width.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
 
       await page.keyboard.down("ControlOrMeta");
@@ -716,8 +718,8 @@ test("size fields show a size token's step whole, without the size- prefix", asy
       await page.mouse.click(heading.x, heading.y);
       await page.keyboard.up("ControlOrMeta");
       await expect(title(page)).toHaveText("First · in Card");
-      await expect(width).toHaveValue("12");
-      await expect(width).toHaveAccessibleName(/size-12/);
+      await expect(width).toHaveValue("48");
+      await expect(width).toHaveAccessibleName("Width: size-12 (48)");
     },
     prepareReactApp,
   );

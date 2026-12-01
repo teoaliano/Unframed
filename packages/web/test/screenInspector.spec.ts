@@ -45,12 +45,12 @@ test("a field bound to a class shows its step, steps with the arrows, scrubs fro
     async (engine, project) => {
       await openReact(page, engine, project);
       await pickHeader(page);
-      await expect(field(page, "Height: h-12 (48)")).toHaveValue("12");
-      await expect(field(page, "Horizontal padding: pl-3.5 (14) · pr-2 (8)")).toHaveValue("3.5, 2");
+      await expect(field(page, "Height: h-12 (48)")).toHaveValue("48");
+      await expect(field(page, "Horizontal padding: pl-3.5 (14) · pr-2 (8)")).toHaveValue("14, 8");
       await panels(page).getByRole("button", { name: "Individual padding" }).click();
       const left = field(page, /^Padding left/);
       await expect(left).toHaveAccessibleName("Padding left: pl-3.5 (14)");
-      await expect(left).toHaveValue("3.5");
+      await expect(left).toHaveValue("14");
       await expect(panels(page).getByRole("button", { name: /^Changed from/ })).toHaveCount(0);
 
       await left.press("ArrowUp");
@@ -68,14 +68,14 @@ test("a field bound to a class shows its step, steps with the arrows, scrubs fro
 
       await scrub(page, "Padding left", 30);
       await expect(app(page).locator("header")).toHaveCSS("padding-left", "16px");
-      await expect(left).toHaveValue("4");
+      await expect(left).toHaveValue("16");
       await expect(left).toHaveAccessibleName("Padding left: pl-4 (16)");
 
       const dot = panels(page).getByRole("button", { name: "Changed from 14 · click the dot to discard" });
       await expect(dot).toBeVisible();
       await dot.click();
       await expect(app(page).locator("header")).toHaveCSS("padding-left", "14px");
-      await expect(left).toHaveValue("3.5");
+      await expect(left).toHaveValue("14");
       await expect(drafts(page)).toHaveCount(0);
     },
     prepareReactApp,
@@ -95,12 +95,12 @@ test("Typography shows the text style, picks a size preset, a weight, a font, sc
       await pickHeading(page);
       const typography = panels(page).getByRole("region", { name: "Typography" });
       await expect(typography.getByRole("button", { name: "Text style: text-sm · 14/20" })).toBeVisible();
-      await expect(field(page, "Font size: text-sm (14)")).toHaveValue("sm");
+      await expect(field(page, "Font size: text-sm (14)")).toHaveValue("14");
 
       await typography.getByRole("button", { name: "Font size presets" }).click();
       await page.getByRole("menuitem", { name: /^text-lg 18/ }).click();
       await expect(heading(page)).toHaveCSS("font-size", "18px");
-      await expect(field(page, "Font size: text-lg (18)")).toHaveValue("lg");
+      await expect(field(page, "Font size: text-lg (18)")).toHaveValue("18");
 
       await typography.getByRole("combobox", { name: "Font weight" }).click();
       await expect(page.getByRole("group", { name: "Italic" })).toBeVisible();
@@ -223,7 +223,7 @@ test("Size, Flexbox, Border and radius, Shadow, Appearance and Position each wri
       await pickHeader(page);
       const section = (name: string) => panels(page).getByRole("region", { name });
 
-      await expect(field(page, "Height: h-12 (48)")).toHaveValue("12");
+      await expect(field(page, "Height: h-12 (48)")).toHaveValue("48");
       await section("Size").getByRole("button", { name: "Width sizing" }).click();
       await page.getByRole("menuitem", { name: "Hug contents" }).click();
       await expect(header(page)).toHaveCSS("width", /^(?!0px)\d+(\.\d+)?px$/);
@@ -244,7 +244,7 @@ test("Size, Flexbox, Border and radius, Shadow, Appearance and Position each wri
       await flexbox.getByRole("button", { name: "Gap between items presets" }).click();
       await page.getByRole("menuitem", { name: /^gap-2 8/ }).click();
       await expect(header(page)).toHaveCSS("row-gap", "8px");
-      await expect(field(page, "Gap between items: gap-2 (8)")).toHaveValue("2");
+      await expect(field(page, "Gap between items: gap-2 (8)")).toHaveValue("8");
       await flexbox.getByRole("checkbox", { name: "Clip content" }).click();
       await expect(header(page)).toHaveCSS("overflow", "hidden");
 
@@ -284,7 +284,7 @@ test("Size, Flexbox, Border and radius, Shadow, Appearance and Position each wri
       await expect(header(page)).toHaveCSS("position", "absolute");
 
       await pick(page, app(page).getByRole("heading", { name: "Second" }), { detail: 1 }, /^List item · in Card /);
-      await expect(field(page, "Corner radius: rounded-lg (8)")).toHaveValue("lg");
+      await expect(field(page, "Corner radius: rounded-lg (8)")).toHaveValue("8");
       await expect(panels(page).getByRole("region", { name: "Layout" })).toContainText("display: list-item");
       await panels(page).getByRole("region", { name: "Layout" }).getByRole("button", { name: "Use flexbox" }).click();
       await expect(app(page).locator("li").nth(1)).toHaveCSS("display", "flex");

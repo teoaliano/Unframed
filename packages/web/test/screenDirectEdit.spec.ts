@@ -60,7 +60,7 @@ test("a click takes the outermost component, a double-click goes deeper and Cmd-
       await expect(panels(page).getByRole("spinbutton", { name: "Horizontal padding: pl-3.5 (14) · pr-2 (8)" })).toBeVisible();
 
       await pick(page, heading, { detail: 2 }, /^Heading · in Header /);
-      await expect(panels(page).getByRole("spinbutton", { name: "Font size: text-sm (14)" })).toHaveValue("sm");
+      await expect(panels(page).getByRole("spinbutton", { name: "Font size: text-sm (14)" })).toHaveValue("14");
 
       await pick(page, app(page).getByRole("heading", { name: "Second" }), { metaKey: true }, /^Heading · in Card /);
       await expect(panels(page).getByTestId("screen-source-component")).toContainText("3 instances");
