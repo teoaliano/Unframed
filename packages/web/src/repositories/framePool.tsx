@@ -348,7 +348,7 @@ export const ScreenFrames = ({ projects }: { readonly projects: ReadonlyArray<st
   if (!repositories || isDeviceClient()) return null;
   return (
     <>
-      <ReportAppearance />
+      {projects.length > 0 && <ReportAppearance />}
       {projects.map((project) => (
         <ProjectFrames key={project} project={project} />
       ))}
