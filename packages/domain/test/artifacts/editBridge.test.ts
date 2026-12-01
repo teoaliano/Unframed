@@ -445,6 +445,15 @@ describe("the built edit bridge", () => {
     expect(messages("unframed:edit:hit").at(-1)).toEqual({ type: "unframed:edit:hit", elementId: null, target: null, box: null });
   });
 
+  it("hit tests a page at the element the document reports, without looking inside a component's shadow root", () => {
+    const { document, send, messages, element } = stubEditWindow();
+    const picture = element("hf-cccc", { tag: "img", attrs: { src: "a.png" } });
+    Object.assign(picture, { shadowRoot: { querySelector: () => null, elementFromPoint: () => new FakeElement("span") } });
+    document.hit = picture;
+    send({ type: "unframed:edit:hitTest", x: 3, y: 4 });
+    expect(messages("unframed:edit:hit").at(-1)).toEqual({ type: "unframed:edit:hit", elementId: "hf-cccc", target: "src", box: { x: 0, y: 0, w: 10, h: 10 } });
+  });
+
   it("reports the scroll position once a frame, however many scroll events came before it", () => {
     const { win, fire, flush, messages } = stubEditWindow();
     win.scrollY = 120;

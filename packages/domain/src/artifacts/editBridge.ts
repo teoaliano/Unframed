@@ -165,10 +165,11 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     else sheet.remove?.();
   };
   const elementAt = (x: number, y: number): EditElement | null => {
-    if (sheetShown) sheet!.style.setProperty("pointer-events", "none", "important");
+    if (sheet === null) return doc.elementFromPoint(x, y);
+    if (sheetShown) sheet.style.setProperty("pointer-events", "none", "important");
     let el = doc.elementFromPoint(x, y);
     for (let inner = el?.shadowRoot?.elementFromPoint?.(x, y) ?? null; inner !== null && inner !== el; inner = el?.shadowRoot?.elementFromPoint?.(x, y) ?? null) el = inner;
-    if (sheetShown) sheet!.style.setProperty("pointer-events", "auto", "important");
+    if (sheetShown) sheet.style.setProperty("pointer-events", "auto", "important");
     return el;
   };
   const targetOf = (event: EditEvent): EditElement | null => (sheet !== null && event.target === sheet ? elementAt(event.clientX ?? 0, event.clientY ?? 0) : (copyAt(event) ?? event.target));
@@ -780,7 +781,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
       return;
     }
     if (sourceOf() !== undefined) return;
-    const el = hoverTarget(targetOf(event));
+    const el = hoverTarget(event.target);
     const id = el === null ? null : validId(el);
     if (el === null || id === null || !textOnly(el)) return;
     event.preventDefault();
