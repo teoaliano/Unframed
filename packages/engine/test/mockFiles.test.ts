@@ -44,7 +44,7 @@ const browser = async () => {
 };
 
 describe("mock files on disk", () => {
-  it("tell a listening page about a change the file watcher never reported", { timeout: 20_000 }, async () => {
+  it("tell a listening page about a change the file watcher never reported, and about a watched change only once", { timeout: 20_000 }, async () => {
     const worktree = await makeTempDir("unframed-mock-recheck-");
     await mkdir(join(worktree, ".unframed", "mocks"), { recursive: true });
     await writeFile(join(worktree, ".unframed", "mocks", "todos.mock.js"), TODOS);
@@ -58,6 +58,12 @@ describe("mock files on disk", () => {
       await until(async () => changes, (count) => count === 1, "the change to be announced", 5_000);
       await new Promise((resolve) => setTimeout(resolve, 1500));
       expect(changes).toBe(1);
+
+      await writeFile(join(worktree, ".unframed", "mocks", "todos.mock.js"), TODOS.replace("Pears", "Figs"));
+      mocks.touched(".unframed/mocks/todos.mock.js");
+      await until(async () => changes, (count) => count === 2, "the watched change to be announced", 5_000);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(changes).toBe(2);
     } finally {
       stop();
     }
