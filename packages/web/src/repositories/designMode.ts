@@ -30,8 +30,6 @@ export const leaveDesign = (project: string): void => {
   if (designOf(project).get() !== undefined) designOf(project).set(undefined);
 };
 
-export const designScreen = (project: string): string | undefined => designOf(project).get()?.screen;
-
 export interface KeptDrafts {
   readonly steps: readonly SessionStep[];
   readonly drafts: ReadonlyMap<SourceEdit, DraftChange>;

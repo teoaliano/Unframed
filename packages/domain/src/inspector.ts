@@ -61,8 +61,6 @@ export const DEFAULT_TYPE_SCALE: readonly TypeStep[] = [
 
 export const DEFAULT_LEADING: readonly ScalePreset[] = [3, 4, 5, 6, 7, 8, 9, 10].map((step) => ({ name: `leading-${step}`, px: step * 4 }));
 
-export const DEFAULT_SPACING: readonly ScalePreset[] = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 24, 28, 32, 36, 40, 44, 48].map((step) => ({ name: String(step), px: step * 4 }));
-
 export const textStyleOf = (scale: readonly TypeStep[], className: string | null | undefined): TypeStep | undefined => {
   const step = fieldToken(EMPTY_SCALE, "font-size", className);
   return step === undefined ? undefined : scale.find((each) => each.name === step.name);
