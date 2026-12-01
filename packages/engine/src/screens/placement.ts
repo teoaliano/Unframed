@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
-import { flowCapacity, flowLayout, nextRef, readRef, routeBoardLayout, SCREEN_GAP, statesFrameName, uniqueName, type RouteToPlace } from "@unframed/domain";
+import { flowCapacity, flowLayout, nextRef, readRef, routeBoardLayout, SCREEN_GAP, statesFrameName, uniqueName, withoutRestore, type RouteToPlace } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import { getIndexAbove, type IndexKey } from "@tldraw/utils";
 import { shapeBoxes } from "../runs/shapeBounds.ts";
@@ -65,7 +65,7 @@ export const shownRoutes = (records: ReadonlyArray<TLRecord>, instance: string):
     records
       .filter(isScreenShape)
       .filter((screen) => screen.props.instance === instance && plain(screen))
-      .map((screen) => screen.props.route),
+      .map((screen) => withoutRestore(screen.props.route)),
   );
 
 export const routeScreenRecords = (records: ReadonlyArray<TLRecord>, instance: Instance, routes: ReadonlyArray<RouteToPlace>, size: { readonly w: number; readonly h: number }): Placed => {
