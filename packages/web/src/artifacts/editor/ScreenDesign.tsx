@@ -106,7 +106,7 @@ export const useScreenFields = (session: EditSession, subjects: readonly ScreenS
     const px = mixed ? "" : numberText(values[0]);
     const parsed = Number(px);
     const bound = single ? boundOf(subjects[0]!, reads, writes) : undefined;
-    return { reads, writes, values, mixed, px, raw: px === "" || !Number.isFinite(parsed) ? undefined : parsed, bound, shown: mixed ? "" : px };
+    return { reads, writes, values, mixed, px, raw: px === "" || !Number.isFinite(parsed) ? undefined : parsed, bound, shown: mixed || px === "" ? "" : String(Math.round(parsed * 10) / 10) };
   };
   const changeOf = (properties: readonly string[]): FieldChange | undefined => {
     const found = subjects.flatMap((subject) => properties.flatMap((property) => draftOf(subject.id, property) ?? []));

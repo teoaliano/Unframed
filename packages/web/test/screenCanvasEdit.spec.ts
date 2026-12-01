@@ -749,7 +749,12 @@ test("size fields show a size token's pixels and name the token, so a 48px size-
     async (engine, project) => {
       await openReact(page, engine, project);
       await app(page).locator("ul").evaluate((element) => element.classList.add("size-full"));
-      await app(page).locator("li:nth-child(1) h3").evaluate((element) => element.classList.add("size-12"));
+      await app(page)
+        .locator("li:nth-child(1) h3")
+        .evaluate((element) => {
+          element.classList.add("size-12");
+          Object.assign((element as HTMLElement).style, { width: "48px", height: "48px" });
+        });
       await enterOn(page, "header h2");
       const list = await pointIn(page, "ul", { x: 0.5, y: 0.98 });
       await page.mouse.click(list.x, list.y);
@@ -757,7 +762,7 @@ test("size fields show a size token's pixels and name the token, so a 48px size-
       const width = panel(page).getByRole("spinbutton", { name: /^Width/ });
       await expect(width).toHaveAccessibleName(/^Width: size-full \(\d+(\.\d+)?\)$/);
       const full = /\(([\d.]+)\)$/.exec((await width.getAttribute("aria-label")) ?? "")![1]!;
-      await expect(width).toHaveValue(full);
+      await expect(width).toHaveValue(String(Math.round(Number(full) * 10) / 10));
       await expect(panel(page).getByRole("spinbutton", { name: /^Height: size-full/ })).toHaveValue(/^\d+(\.\d+)?$/);
       expect(await width.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
 
