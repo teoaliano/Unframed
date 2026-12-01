@@ -129,7 +129,7 @@ describe.skipIf(chrome === undefined)("mock files in a page", () => {
       await broken.waitForFunction("document.getElementById('count').textContent === 'No backend'", undefined, WAIT);
 
       await write(agent, ".unframed/mocks/todos.mock.js", TODOS.replace('{ id: 2, title: "Pears" }', '{ id: 2, title: "Plums" }, { id: 3, title: "Figs" }'));
-      await page.waitForFunction("document.getElementById('count').textContent === '3 todos' && document.getElementById('todos').textContent.includes('Figs')", WAIT);
+      await page.waitForFunction("document.getElementById('count')?.textContent === '3 todos' && (document.getElementById('todos')?.textContent ?? '').includes('Figs')", WAIT);
       expect(await page.$$eval("#todos li", (items) => items.map((item) => item.textContent))).toEqual(["Apples", "Plums", "Figs"]);
     } finally {
       await chromium.close();
