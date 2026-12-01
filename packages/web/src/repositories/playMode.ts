@@ -1,26 +1,10 @@
-import { atom, type Atom } from "tldraw";
+import { projectAtom } from "./projectAtom.ts";
 
-const playing = new Map<string, Atom<string | undefined>>();
-const reloads = new Map<string, Atom<{ readonly screen: string; readonly n: number } | undefined>>();
 const posts = new Map<string, (message: unknown) => void>();
 
-export const playOf = (project: string): Atom<string | undefined> => {
-  let found = playing.get(project);
-  if (found === undefined) {
-    found = atom(`play mode ${project}`, undefined);
-    playing.set(project, found);
-  }
-  return found;
-};
+export const playOf = projectAtom<string | undefined>("play mode", undefined);
 
-export const playReloadOf = (project: string): Atom<{ readonly screen: string; readonly n: number } | undefined> => {
-  let found = reloads.get(project);
-  if (found === undefined) {
-    found = atom(`play reload ${project}`, undefined);
-    reloads.set(project, found);
-  }
-  return found;
-};
+export const playReloadOf = projectAtom<{ readonly screen: string; readonly n: number } | undefined>("play reload", undefined);
 
 export const startPlay = (project: string, screen: string): void => {
   if (playOf(project).get() !== screen) playOf(project).set(screen);

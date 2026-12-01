@@ -1,8 +1,8 @@
-import { atom, type Atom } from "tldraw";
 import type { SourceEdit } from "@unframed/contracts";
 import type { DraftChange } from "@unframed/domain";
 import type { SessionStep } from "../artifacts/editor/editSession.ts";
 import type { ScreenEditHooks } from "./ScreenView.tsx";
+import { projectAtom } from "./projectAtom.ts";
 
 export interface DesignEntry {
   readonly screen: string;
@@ -14,36 +14,11 @@ export interface DesignHooks {
   readonly edit: ScreenEditHooks;
 }
 
-const entries = new Map<string, Atom<DesignEntry | undefined>>();
-const hooks = new Map<string, Atom<DesignHooks | undefined>>();
-const drafts = new Map<string, Atom<number>>();
+export const designDraftsOf = projectAtom<number>("design drafts", 0);
 
-export const designDraftsOf = (project: string): Atom<number> => {
-  let found = drafts.get(project);
-  if (found === undefined) {
-    found = atom(`design drafts ${project}`, 0);
-    drafts.set(project, found);
-  }
-  return found;
-};
+export const designOf = projectAtom<DesignEntry | undefined>("design mode", undefined);
 
-export const designOf = (project: string): Atom<DesignEntry | undefined> => {
-  let found = entries.get(project);
-  if (found === undefined) {
-    found = atom(`design mode ${project}`, undefined);
-    entries.set(project, found);
-  }
-  return found;
-};
-
-export const designHooksOf = (project: string): Atom<DesignHooks | undefined> => {
-  let found = hooks.get(project);
-  if (found === undefined) {
-    found = atom(`design hooks ${project}`, undefined);
-    hooks.set(project, found);
-  }
-  return found;
-};
+export const designHooksOf = projectAtom<DesignHooks | undefined>("design hooks", undefined);
 
 export const enterDesign = (project: string, screen: string, at?: { readonly x: number; readonly y: number }): void => {
   const current = designOf(project).get();
@@ -63,16 +38,7 @@ export interface KeptDrafts {
   readonly count: number;
 }
 
-const kept = new Map<string, Atom<ReadonlyMap<string, KeptDrafts>>>();
-
-export const keptDraftsOf = (project: string): Atom<ReadonlyMap<string, KeptDrafts>> => {
-  let found = kept.get(project);
-  if (found === undefined) {
-    found = atom(`kept design drafts ${project}`, new Map());
-    kept.set(project, found);
-  }
-  return found;
-};
+export const keptDraftsOf = projectAtom<ReadonlyMap<string, KeptDrafts>>("kept design drafts", new Map());
 
 export const keepDrafts = (project: string, screen: string, drafts: KeptDrafts | undefined): void => {
   const store = keptDraftsOf(project);
