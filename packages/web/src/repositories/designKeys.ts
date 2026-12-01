@@ -1,3 +1,5 @@
+import { opacityOfDigit } from "@unframed/domain";
+
 export interface KeyModifiers {
   readonly shift: boolean;
   readonly meta: boolean;
@@ -59,7 +61,8 @@ export const designCommand = (key: string, modifiers: KeyModifiers, context: Key
   if (command && ["b", "i", "u"].includes(lower)) return { kind: "swallow" };
   const arrow = ARROWS[key];
   if (arrow !== undefined && !command) return context.axis === arrow.axis ? { kind: "move", by: arrow.by } : { kind: "swallow" };
-  if (!command && !modifiers.alt && !modifiers.shift && /^[0-9]$/.test(key)) return { kind: "opacity", value: key === "0" ? 1 : Number(key) / 10 };
+  const opacity = opacityOfDigit(key);
+  if (!command && !modifiers.alt && !modifiers.shift && opacity !== undefined) return { kind: "opacity", value: opacity };
   return undefined;
 };
 
