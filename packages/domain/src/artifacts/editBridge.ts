@@ -1519,6 +1519,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
       originals.clear();
       heldTweens.clear();
       restoreTweens();
+      if (selection.length > 0) reportSelection();
     } else if (type === "unframed:edit:textEdit" && typeof data.id === "string") {
       const held = pendingText !== null && pendingText.id === data.id ? pendingText : null;
       if (held !== null) {
