@@ -11,12 +11,19 @@ const PLAYABLE_APP = `import { useState } from "react";
 
 export default function App() {
   const [open, setOpen] = useState(false);
+  const [added, setAdded] = useState(() => Number(localStorage.getItem("added") ?? 0));
+  const add = () => {
+    localStorage.setItem("added", String(added + 1));
+    setAdded(added + 1);
+  };
   return (
     <main>
       <h1>Agent</h1>
       <button onClick={() => setOpen(true)}>Open</button>
       {open && <p id="opened">Opened</p>}
       <input aria-label="Query" />
+      <button onClick={add}>Add</button>
+      <p id="added">Added {added}</p>
     </main>
   );
 }
@@ -38,9 +45,9 @@ const pointOn = async (page: Page, id: string, target: Locator) => {
   return { x: outer.x + (inner.x + inner.width / 2) * scale, y: outer.y + (inner.y + inner.height / 2) * scale };
 };
 
-const showScreen = async (page: Page, project: string, engine: Parameters<typeof screenShapes>[0]) => {
+const showScreen = async (page: Page, project: string, engine: Parameters<typeof screenShapes>[0], held: object = {}) => {
   const [first] = await screenShapes(engine, project);
-  await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/react", w: 800, h: 500 } }]);
+  await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/react", w: 800, h: 500, ...held } }]);
   await clickShape(page, first.id);
   const frame = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
   await expect(frame.getByRole("heading", { name: "Agent" })).toBeVisible({ timeout: 30_000 });
@@ -103,6 +110,30 @@ test("leaving play keeps the page's state, so the Screen comes back in it when i
       await page.reload();
       await clickShape(page, id);
       await expect(frame.getByRole("textbox", { name: "Query" })).toHaveValue("fox", { timeout: 30_000 });
+    },
+    prepare,
+  );
+});
+
+test("a kept state takes the place of the Screen's steps, so a load does not replay them on top of it", async ({ page }) => {
+  await withRepository(
+    page,
+    {},
+    async (engine, project) => {
+      const { id, frame } = await showScreen(page, project, engine, { state: "one item added", steps: [{ action: "click", target: { role: "button", name: "Add" } }] });
+      await expect(frame.getByText("Added 1")).toBeVisible({ timeout: 30_000 });
+      await page.keyboard.press("Enter");
+      await expect(frameOf(page, id)).toHaveAttribute("data-interactive", "true", { timeout: 10_000 });
+      await frame.getByRole("textbox", { name: "Query" }).fill("fox");
+      await page.keyboard.press("Escape");
+      await expect.poll(async () => (await screenShapes(engine, project))[0].props.route, { timeout: 10_000 }).toMatch(/^\/react\?__unframed_restore=s_[0-9a-f]{32}$/);
+      expect((await screenShapes(engine, project))[0].props.steps ?? []).toEqual([]);
+
+      await page.reload();
+      await clickShape(page, id);
+      await expect(frame.getByRole("textbox", { name: "Query" })).toHaveValue("fox", { timeout: 30_000 });
+      await page.waitForTimeout(1000);
+      await expect(frame.getByText("Added 1")).toBeVisible();
     },
     prepare,
   );

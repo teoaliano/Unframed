@@ -356,9 +356,11 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
         if (current === undefined) return;
         const route = restoreRoute(withoutRestore(current.route) === withoutRestore(url) ? current.route : url, id);
         if (route === current.route) return;
+        const { steps: _steps, ...rest } = current;
+        const next = { ...rest, route };
         const before = shown.current;
-        if (before !== undefined) shown.current = { ...before, route };
-        if (!keep({ ...current, route })) shown.current = before;
+        if (before !== undefined) shown.current = { ...before, route, stateKey: JSON.stringify([[], next.mocks ?? []]) };
+        if (!keep(next)) shown.current = before;
       },
       () => undefined,
     );
