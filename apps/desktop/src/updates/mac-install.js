@@ -84,12 +84,13 @@ function createMacInstaller({ appPath, run = execRun, log }) {
       await run('codesign', ['--verify', '--deep', '--strict', '-R', `=${requirement}`, next]);
       const found = await bundleVersion(next);
       if (found !== version) throw new Error(`The update archive holds version ${found}, expected ${version}.`);
-      const previous = path.join(stage, 'previous.app');
-      await fsp.rename(appPath, previous);
+      const current = path.join(appPath, 'Contents');
+      const previous = path.join(stage, 'previous-Contents');
+      await fsp.rename(current, previous);
       try {
-        await fsp.rename(next, appPath);
+        await fsp.rename(path.join(next, 'Contents'), current);
       } catch (err) {
-        await fsp.rename(previous, appPath);
+        await fsp.rename(previous, current);
         throw err;
       }
       log.info(`installed ${version} at ${appPath}`);
