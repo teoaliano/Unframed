@@ -1,9 +1,5 @@
 name: Rerun unacquired Desktop jobs
 
-# GitHub sometimes cancels a Desktop job that no hosted runner ever picked up.
-# Re-running the failed jobs fixes it, so do that automatically. A real build
-# failure is never retried.
-
 on:
   workflow_run:
     workflows: [Desktop]
@@ -16,7 +12,6 @@ permissions:
 
 jobs:
   rerun:
-    # Stops after two automatic attempts.
     if: >-
       (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') &&
       github.event.workflow_run.run_attempt < 3
