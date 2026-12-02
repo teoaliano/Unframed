@@ -8,6 +8,7 @@ export { connectionFailure, reconnectDelay, type ConnectionFailure } from "./rec
 export * from "./settings.ts";
 export * from "./settingsPatch.ts";
 export { projectSlug } from "./slug.ts";
+export * from "./designLink.ts";
 export { acceptTestOrigin } from "./testOrigin.ts";
 export * from "./refs.ts";
 export * from "./mentions.ts";
