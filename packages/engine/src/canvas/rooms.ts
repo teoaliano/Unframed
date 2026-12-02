@@ -12,6 +12,7 @@ import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import type { UpgradeRoute } from "../http/api.ts";
 import { errorText, logError } from "../log.ts";
 import { OpenProjects } from "../openProjects.ts";
+import { Config } from "../services.ts";
 import { ProjectDatabase } from "../projectDatabase.ts";
 import { SettingsStore } from "../settingsStore.ts";
 import { deviceOfRequest } from "../ipad/deviceSockets.ts";
@@ -83,6 +84,7 @@ const isDirectory = (path: string) =>
 export const canvasRoomsLayer = Layer.effect(
   CanvasRooms,
   Effect.gen(function* () {
+    const config = yield* Config;
     const settings = yield* SettingsStore;
     const presence = yield* Presence;
     const database = yield* ProjectDatabase;
@@ -170,7 +172,7 @@ export const canvasRoomsLayer = Layer.effect(
             const made = new CanvasRoom(slug, handle.db, {
               onCommit,
               onIdle: (idle) => closeRoom(idle),
-              idleMs: ROOM_IDLE_MS,
+              idleMs: config.testRoomIdleMs ?? ROOM_IDLE_MS,
             });
             rooms.set(slug, made);
             return { room: made, created: true };
