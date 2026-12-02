@@ -1,4 +1,5 @@
 import type { TLRecord } from "@tldraw/tlschema";
+import { openRequests } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { connectTab } from "./syncClient.ts";
 import { PROJECT, scriptFolder, startAgentEngine, until, type AgentEngine } from "./agent.ts";
@@ -162,6 +163,40 @@ describe("mentioning an agent in a comment", () => {
     expect(again.turns).toHaveLength(2);
     expect(await chatsIn(agent)).toHaveLength(1);
   });
+
+  it("holds a mention that lands while the chat compacts, and sends it as its own turn once the compaction ends", async () => {
+    const folder = await scriptFolder({
+      mention: {
+        when: "mentioned you in comment thread #1",
+        turns: [{ text: "Answered in the thread." }, { provider: [{ name: "Bash", input: { command: "make compact" } }], text: "" }, { text: "The subtitle is bigger." }],
+      },
+    });
+    const agent = await startAgentEngine({ script: folder });
+    await asPerson(agent, personThread("p", "@Claude make the title bigger"));
+    const chatId = (await until(async () => (await chatsIn(agent))[0], "the mention's chat")).id;
+    await agent.settled(chatId, 1);
+    await agent.dispatch({ type: "thread.runtime-mode.set", threadId: chatId, runtimeMode: "approval-required" });
+    await agent.send(chatId, "/compact");
+    const parked = await (await agent.watch(chatId)).until((chat) => openRequests(chat, "approval").length > 0, "the compaction's request");
+
+    await asPerson(agent, [
+      { id: "comment:p-3", typeName: "comment", threadId: "comment-thread:p", pageId: "page:page", authorId: "person", createdAt: 3000, editedAt: null, body: body("@claude and the subtitle"), isDeleted: false, meta: {} },
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const watched = await agent.watch(chatId);
+    const waiting = watched.chat();
+    await watched.close();
+    expect(waiting.latestTurn).toMatchObject({ turnCount: 2, state: "running" });
+    expect(waiting.messages.some((message) => message.text.includes("and the subtitle"))).toBe(false);
+    const requestId = (openRequests(parked, "approval")[0]!.payload as { requestId: string }).requestId;
+    await agent.dispatch({ type: "thread.approval.respond", threadId: chatId, requestId, decision: "accept" });
+
+    const chat = await agent.settled(chatId, 3, 15_000);
+    const prompts = chat.messages.filter((message) => message.role === "user");
+    expect(prompts.map((message) => message.turnId)).toEqual([...new Set(prompts.map((message) => message.turnId))]);
+    expect(prompts.at(-1)?.text).toContain("and the subtitle");
+    expect(chat.turns).toHaveLength(3);
+  }, 30_000);
 
   it("starts nothing for a comment without a mention, an edit, or a comment an agent wrote", async () => {
     const agent = await startAgentEngine({ script: await script() });

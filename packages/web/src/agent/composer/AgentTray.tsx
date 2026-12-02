@@ -14,6 +14,7 @@ import {
   continuableChat,
   DEFAULT_RUNTIME_MODE,
   ensureChips,
+  canSteer,
   followUpAction,
   formatTokens,
   implementPlanText,
@@ -41,13 +42,14 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { AgentTrayProps as SlotProps } from "../../chrome/slots.ts";
 import { useEngine } from "../../context.ts";
-import { effectiveModel, noProviderReady, providerName, readyProviders } from "../providers.ts";
+import { effectiveModel, noProviderReady, providerName, readyProviders, withAgentDefaults } from "../providers.ts";
 import { createChat, sendMessage } from "../send.ts";
 import {
   EMPTY_DRAFT,
   NEW_CHAT,
   sameDraft,
   TOOLBAR_DRAFT,
+  useAgentDefaults,
   useChatClient,
   useChats,
   useDraftVersion,
@@ -262,9 +264,10 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
   const [traitsOpen, setTraitsOpen] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
 
+  const agentDefaults = useAgentDefaults(client);
   const selection: ModelSelection = useMemo(
-    () => (chat ? agentSelectionOf(chat.modelSelection) : undefined) ?? draftModel ?? { provider: ready[0] ?? "claude", model: "", traits: {} },
-    [chat?.modelSelection, draftModel, ready],
+    () => withAgentDefaults(statuses, (chat ? agentSelectionOf(chat.modelSelection) : undefined) ?? draftModel ?? { provider: ready[0] ?? "claude", model: "", traits: {} }, agentDefaults),
+    [chat?.modelSelection, draftModel, ready, statuses, agentDefaults],
   );
   const runtimeMode = chat?.runtimeMode ?? draftRuntime;
   const planMode = usePlanMode(client);
@@ -758,7 +761,7 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
       const current = client.thread(target);
       if (!planMode && current?.interactionMode === "plan") await client.dispatch({ type: "thread.interaction-mode.set", threadId: target, interactionMode: "default" });
       if (current?.latestTurn?.state === "running") {
-        if (followUpAction(followUp, invert) === "steer") await sendMessage(client, target, outgoing, { steer: true });
+        if (followUpAction(followUp, invert) === "steer" && canSteer(current, message)) await sendMessage(client, target, outgoing, { steer: true });
         else client.enqueue(target, outgoing, latestCompletedTool(current), chipIds);
       } else if (target === chatId && compactsBeforeSend({ tokens: compactTokens, keepFullHistory: keepFull, text: message })) {
         await sendMessage(client, target, { text: "/compact", selection: [], attachments: [] });
@@ -986,7 +989,6 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
   const extras = (
     <>
       <TraitsPicker
-        provider={selection.provider}
         model={model}
         traits={selection.traits}
         disabled={running}
@@ -1005,7 +1007,11 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
         <ContextMeter
           usage={usage}
           compactUnavailable={!compactable}
-          onCompact={() => void sendMessage(client, chat.id, { text: "/compact", selection: [], attachments: [] }, { steer: running }).catch((error: unknown) => client.reportError(error))}
+          onCompact={() =>
+            running
+              ? client.enqueue(chat.id, { text: "/compact", selection: [], attachments: [] }, latestCompletedTool(chat), [])
+              : void sendMessage(client, chat.id, { text: "/compact", selection: [], attachments: [] }).catch((error: unknown) => client.reportError(error))
+          }
         />
       )}
     </>
