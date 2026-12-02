@@ -1,4 +1,4 @@
-import { moveQueued, queuedDropTarget } from "@unframed/domain";
+import { canSteer, moveQueued, STEER_WAITS, queuedDropTarget } from "@unframed/domain";
 import { ChevronDown, CornerUpRight, GripVertical, ListOrdered, Pencil, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, InlineButton } from "~/components/ui/button";
@@ -6,7 +6,7 @@ import { cn } from "~/lib/utils";
 import { Tip } from "../../chrome/ui.tsx";
 import { platform } from "../../canvas/platform.ts";
 import { returnQueued, sendQueued } from "../queue.tsx";
-import { useQueue, type ChatClient, type QueuedMessage } from "../store.ts";
+import { useQueue, useWatchedThread, type ChatClient, type QueuedMessage } from "../store.ts";
 
 const QUEUED_DRAG_TYPE = "application/x-unframed-queued-message";
 // A longer queue shows its first messages and a button that shows the rest.
@@ -34,6 +34,7 @@ export interface UpNextProps {
  */
 export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, onEdit, onCancelEdit }: UpNextProps) => {
   const queue = useQueue(client, chatId);
+  const chat = useWatchedThread(client, chatId);
   const [showAll, setShowAll] = useState(false);
   const listId = useId();
   const [drag, setDrag] = useState<{ readonly id: string; readonly insertIndex: number | null } | null>(null);
@@ -178,9 +179,12 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
                         </Button>
                       </span>
                     </Tip>
-                    <Tip label={`${running ? "Send as a steer instead" : "Start a turn with this message"}${index === 0 ? ` (${shortcuts.steer})` : ""}`} side="top">
+                    <Tip
+                      label={running && chat !== undefined && !canSteer(chat, item.message.text) ? STEER_WAITS : `${running ? "Send as a steer instead" : "Start a turn with this message"}${index === 0 ? ` (${shortcuts.steer})` : ""}`}
+                      side="top"
+                    >
                       <span className="flex shrink-0">
-                        <Button size="xs" variant="ghost-muted" disabled={busy} onPointerDown={(event) => event.preventDefault()} onClick={() => void sendQueued(client, chatId, item.id)}>
+                        <Button size="xs" variant="ghost-muted" disabled={busy || (running && chat !== undefined && !canSteer(chat, item.message.text))} onPointerDown={(event) => event.preventDefault()} onClick={() => void sendQueued(client, chatId, item.id)}>
                           <CornerUpRight aria-hidden />
                           {running ? "Steer" : "Send now"}
                         </Button>

@@ -14,6 +14,7 @@ import {
   continuableChat,
   DEFAULT_RUNTIME_MODE,
   ensureChips,
+  canSteer,
   followUpAction,
   formatTokens,
   implementPlanText,
@@ -760,7 +761,7 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
       const current = client.thread(target);
       if (!planMode && current?.interactionMode === "plan") await client.dispatch({ type: "thread.interaction-mode.set", threadId: target, interactionMode: "default" });
       if (current?.latestTurn?.state === "running") {
-        if (followUpAction(followUp, invert) === "steer") await sendMessage(client, target, outgoing, { steer: true });
+        if (followUpAction(followUp, invert) === "steer" && canSteer(current, message)) await sendMessage(client, target, outgoing, { steer: true });
         else client.enqueue(target, outgoing, latestCompletedTool(current), chipIds);
       } else if (target === chatId && compactsBeforeSend({ tokens: compactTokens, keepFullHistory: keepFull, text: message })) {
         await sendMessage(client, target, { text: "/compact", selection: [], attachments: [] });
@@ -1006,7 +1007,11 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
         <ContextMeter
           usage={usage}
           compactUnavailable={!compactable}
-          onCompact={() => void sendMessage(client, chat.id, { text: "/compact", selection: [], attachments: [] }, { steer: running }).catch((error: unknown) => client.reportError(error))}
+          onCompact={() =>
+            running
+              ? client.enqueue(chat.id, { text: "/compact", selection: [], attachments: [] }, latestCompletedTool(chat), [])
+              : void sendMessage(client, chat.id, { text: "/compact", selection: [], attachments: [] }).catch((error: unknown) => client.reportError(error))
+          }
         />
       )}
     </>

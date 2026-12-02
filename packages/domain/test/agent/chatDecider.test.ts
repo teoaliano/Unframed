@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentTitle, emptyProjectChats } from "../../src/index.ts";
+import { agentTitle, canSteer, emptyProjectChats, STEER_WAITS } from "../../src/index.ts";
 import { CLAUDE, chatOf, created, decideOn, NOW, run, started } from "./chatFixtures.ts";
 
 const rejection = (decision: ReturnType<typeof decideOn>) => (decision.ok ? undefined : decision.rejection);
@@ -133,6 +133,22 @@ describe("thread.turn.start", () => {
     const steered = chatOf(run(started(), { type: "thread.turn.start", message: { messageId: "m2", text: "and blue", attachments: [] }, steer: true, createdAt: NOW }));
     expect(steered.turns).toHaveLength(1);
     expect(steered.messages.at(-1)).toMatchObject({ id: "m2", turnId: "turn:m1" });
+  });
+
+  it("refuses a steer into a running /compact, and a steered slash command, so they wait for the turn to end", () => {
+    const compacting = started(created(), "/compact");
+    expect(canSteer(chatOf(compacting), "make five more options")).toBe(false);
+    expect(rejection(decideOn(compacting, { type: "thread.turn.start", message: { messageId: "m2", text: "make five more options", attachments: [] }, steer: true, createdAt: NOW }))).toEqual({
+      code: "conflict",
+      message: STEER_WAITS,
+    });
+    expect(canSteer(chatOf(started()), "/compact")).toBe(false);
+    expect(rejection(decideOn(started(), { type: "thread.turn.start", message: { messageId: "m2", text: "/compact", attachments: [] }, steer: true, createdAt: NOW }))).toEqual({
+      code: "conflict",
+      message: STEER_WAITS,
+    });
+    expect(canSteer(chatOf(started()), "and blue")).toBe(true);
+    expect(canSteer(chatOf(created()), "and blue")).toBe(false);
   });
 
   it("refuses an empty message and one over the limits", () => {
