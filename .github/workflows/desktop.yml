@@ -11,9 +11,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# The shell lives in apps/desktop and is not a pnpm workspace member, so every run
-# step below starts there. The engine job builds the bundle from this same commit and
-# the shell installs it from the repository root's dist/ as its `unframed` dependency.
+# The shell lives in apps/desktop and is not a pnpm workspace member, so its steps start there.
 defaults:
   run:
     working-directory: apps/desktop
@@ -68,8 +66,7 @@ jobs:
       - uses: actions/checkout@v4
         if: startsWith(github.ref, 'refs/tags/v')
 
-      # The tag is the app version. electron-updater only installs a higher one, so a
-      # tag at or below the latest Release would publish an update nobody receives.
+      # electron-updater installs only a higher version, so the tag must sit above the latest Release.
       - name: The tag is a version above the latest Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -166,9 +163,7 @@ jobs:
         if: runner.os == 'macOS'
         run: npm test
 
-      # npm honours a stale lockfile happily: when the engine's runtime dependencies
-      # move and apps/desktop/package-lock.json does not, npm ci installs the old ones
-      # without a word. Fail loudly instead.
+      # npm ci keeps a stale lockfile without a word, so fail when the engine's dependencies drift.
       - name: The installed engine dependencies are the ones it asks for
         shell: bash
         run: node build/check-engine.js
