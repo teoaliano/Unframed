@@ -2,7 +2,6 @@ import type { ArtifactShapeProps, ComponentUpdate, ScreenShapeProps } from "@unf
 import {
   artifactTitle,
   NO_BRIDGE,
-  SCREEN_EDIT_NOTE,
   SCREEN_VIEWPORTS,
   screenChip,
   screenEditInstruction,
@@ -195,7 +194,7 @@ export const ArtifactEditor = ({
   );
   const port = useValue("preview port", () => previewPort.get(), []);
   const gone = facts === undefined;
-  const editing = useFeature("element-editing");
+  const editing = useFeature("element-editing") && !isScreen;
 
   const onOverrides = (overrides: readonly ScreenOverride[]) => {
     if (screen === undefined) return;
@@ -625,11 +624,6 @@ export const ArtifactEditor = ({
           <SlidersHorizontal aria-hidden className="size-4 shrink-0 text-(--artifact-editor-icon)" />
           <h2 className="m-0 ml-1 flex-1 text-sm font-medium">Parameters</h2>
         </ColumnHeader>
-      )}
-      {isScreen && (shownPanel === "design" || shownPanel === "layers") && (
-        <p className="m-0 px-2.5 pt-2.5 text-xs text-(--artifact-editor-note)" data-testid="screen-edit-note">
-          {SCREEN_EDIT_NOTE}
-        </p>
       )}
       {shownPanel === "design" && (
         <DesignTab
