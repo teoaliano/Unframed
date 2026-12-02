@@ -40,10 +40,10 @@ jobs:
             exit 0
           fi
           files=$(git diff --no-renames --name-only "origin/$BASE...HEAD")
-          outside=$(printf '%s\n' "$files" | grep -vE '^(apps/desktop/|\.github/workflows/desktop\.yml$|\.claude/)' || true)
+          outside=$(printf '%s\n' "$files" | awk '$0 == "apps/desktop/src/links.js" || !/^(apps\/desktop\/|\.github\/workflows\/desktop\.yml$|\.claude\/)/')
           if [ -n "$outside" ]; then engine=true; else engine=false; fi
           echo "engine=$engine" >> "$GITHUB_OUTPUT"
-          echo "Files outside the desktop shell: ${outside:-none}"
+          echo "Files the engine jobs test: ${outside:-none}"
 
   unit:
     name: unit and bundle
