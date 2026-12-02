@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
-const { OPEN_LINK_EVENT, isDesignLink, linkIn, openLinkScript, createLinkRouter, registerLinks } = require('../src/links');
+const { OPEN_LINK_EVENT, isDesignLink, linkIn, openLinkScript, createLinkRouter, holdOnReload, registerLinks } = require('../src/links');
 
 const LINK = 'unframed://project/brand-kit/page/landing';
 
@@ -66,6 +66,22 @@ test('a reload holds links until the page is ready again; anything else is refus
   assert.deepEqual(delivered, [LINK]);
   assert.equal(r.open('https://example.com'), false);
   assert.equal(r.open('unframed-update://download'), false);
+});
+
+test('only a main-frame page load holds links; an iframe, an in-page change or a design link does not', () => {
+  const webContents = new EventEmitter();
+  const { r, delivered } = router();
+  holdOnReload(webContents, r);
+  r.ready();
+  webContents.emit('did-start-loading');
+  webContents.emit('did-start-navigation', { url: 'http://127.0.0.1:4000/page.html', isMainFrame: false, isSameDocument: false });
+  webContents.emit('did-start-navigation', { url: 'http://127.0.0.1:4000/#x', isMainFrame: true, isSameDocument: true });
+  webContents.emit('did-start-navigation', { url: LINK, isMainFrame: true, isSameDocument: false });
+  r.open(LINK);
+  assert.deepEqual(delivered, [LINK]);
+  webContents.emit('did-start-navigation', { url: 'http://127.0.0.1:4000/', isMainFrame: true, isSameDocument: false });
+  r.open('unframed://project/other');
+  assert.deepEqual(r.pending(), ['unframed://project/other']);
 });
 
 test('cold start: a link in the launch argv is opened, and dev registers the scheme with its app path', () => {

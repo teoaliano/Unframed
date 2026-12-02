@@ -71,18 +71,26 @@ export const openDesignLink = async (text: string, engine: EngineConnection, act
   if (link === undefined) return void showError(LINK_COPY.notALink);
   const { projects } = await engine.call("projects.list");
   if (!projects.includes(link.project)) return void showError(LINK_COPY.noProject);
+  const before = activation.selectedTab();
+  const wasOpen = activation.tabState().order.includes(link.project);
+  const giveUp = async (message: string) => {
+    showError(message);
+    if (before === undefined || before === activation.selectedTab()) return;
+    await activation.activate(before);
+    if (!wasOpen) await activation.closeTab(link.project, { remember: false });
+  };
   await activation.activate(link.project);
   if (link.kind === "project") return;
   const editor = await canvasOf(link.project, CANVAS_WAIT_MS);
-  if (editor === undefined) return void showError(LINK_COPY.notOpened);
+  if (editor === undefined) return giveUp(LINK_COPY.notOpened);
   if (link.kind === "page") {
     const shape = editor.getShape(roomShapeId(link.shape) as TLShapeId);
-    if (shape === undefined) return void showError(LINK_COPY.noPage);
+    if (shape === undefined) return giveUp(LINK_COPY.noPage);
     if (!isArtifactKind(shape.type)) return focusShapes(editor, [shape.id]);
     return activation.openEditor(link.project, shape.id, { title: artifactTitle(shape.props as ArtifactShapeProps), kind: shape.type });
   }
   const found = link.shapes.map((id) => roomShapeId(id) as TLShapeId).filter((id) => editor.getShape(id) !== undefined);
-  if (found.length === 0) return void showError(LINK_COPY.noShapes);
+  if (found.length === 0) return giveUp(LINK_COPY.noShapes);
   focusShapes(editor, found);
   if (found.length < link.shapes.length) showNotice(LINK_COPY.someShapes, "warning");
 };

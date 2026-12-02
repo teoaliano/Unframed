@@ -10,7 +10,7 @@ const { channelOf } = require('./channel');
 const { createUpdater } = require('./updates/updater');
 const { createMacInstaller, relaunchedAfter, waitForExit } = require('./updates/mac-install');
 const { paintScript, DOWNLOAD_URL, INSTALL_URL } = require('./updates/pill');
-const { createLinkRouter, openLinkScript, registerLinks } = require('./links');
+const { createLinkRouter, holdOnReload, openLinkScript, registerLinks } = require('./links');
 
 const mac = process.platform === 'darwin';
 const ENGINE_FAILURE_CHECK_MS = 15000;
@@ -220,7 +220,7 @@ function boot() {
       log,
     });
     linkWindow = win;
-    win.webContents.on('did-start-loading', () => links.hold());
+    holdOnReload(win.webContents, links);
     win.on('closed', () => {
       links.hold();
       linkWindow = null;

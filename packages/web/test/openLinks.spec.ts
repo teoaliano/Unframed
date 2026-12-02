@@ -71,3 +71,17 @@ test("a link to a missing project, page or shapes says so and leaves the canvas 
   await expect(toast(page, "That link is not an Unframed link.")).toBeVisible();
   await expect(page.locator("[data-canvas-project='default'] .tl-canvas")).toBeVisible();
 });
+
+test("a link to a page or shapes missing from another project goes back to the tab that was open", async ({ page, agent }) => {
+  await (await agent.rpc()).call("projects.create", { name: "elsewhere" });
+  await openCanvas(page, agent);
+  await openLink(page, "unframed://project/elsewhere/page/gone");
+  await expect(toast(page, "That page is not in this project.")).toBeVisible();
+  await expect(activeTab(page)).toHaveText("default");
+  await expect(page.locator("[data-slot=top-bar] [role=tab]", { hasText: "elsewhere" })).toHaveCount(0);
+
+  await openLink(page, "unframed://project/elsewhere/shapes/gone1,gone2");
+  await expect(toast(page, "Those shapes are not in this project.")).toBeVisible();
+  await expect(activeTab(page)).toHaveText("default");
+  await expect(page.locator("[data-canvas-project='default'] .tl-canvas")).toBeVisible();
+});

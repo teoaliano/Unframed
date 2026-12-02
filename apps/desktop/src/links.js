@@ -35,6 +35,12 @@ function createLinkRouter({ deliver, now = Date.now, repeatMs = REPEAT_MS }) {
   return { open, ready: markReady, hold: () => (ready = false), pending: () => [...pending] };
 }
 
+function holdOnReload(webContents, router) {
+  webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument && !isDesignLink(details.url)) router.hold();
+  });
+}
+
 function registerLinks({ app, router, argv, focus, packaged, execPath, appArgs }) {
   if (!packaged) app.setAsDefaultProtocolClient(SCHEME, execPath, appArgs);
   app.on('open-url', (event, url) => {
@@ -49,4 +55,4 @@ function registerLinks({ app, router, argv, focus, packaged, execPath, appArgs }
   if (first) router.open(first);
 }
 
-module.exports = { SCHEME, OPEN_LINK_EVENT, isDesignLink, linkIn, openLinkScript, createLinkRouter, registerLinks };
+module.exports = { SCHEME, OPEN_LINK_EVENT, isDesignLink, linkIn, openLinkScript, createLinkRouter, holdOnReload, registerLinks };
