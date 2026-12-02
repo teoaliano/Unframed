@@ -12,7 +12,7 @@ export default defineConfig({
   testMatch: "**/*.spec.ts",
   timeout: 60_000,
   fullyParallel: true,
-  workers: process.env.CI ? 3 : 4,
+  workers: process.env.CI ? 2 : 4,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "list" : "line",
   globalSetup: "./packages/web/test/globalSetup.ts",
