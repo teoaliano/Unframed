@@ -64,7 +64,7 @@ jobs:
 
       - run: pnpm typecheck
 
-      - run: pnpm test --exclude packages/engine/test/bundle.test.ts
+      - run: pnpm exec vitest run --exclude packages/engine/test/bundle.test.ts
 
       - name: Build the bundle
         run: pnpm build
