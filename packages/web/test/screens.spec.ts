@@ -7,7 +7,7 @@ import { firstScreenId, putShapes, saveSetup, screenShapes, withRepository } fro
 import { clickShape } from "./generation.ts";
 import { expect, startHostedEngine, test } from "./fixtures.ts";
 import { engineChat, engineChats, FIXTURES, openRail, scriptFolder, tabs } from "./agent.ts";
-import { applyScreenParametersInstruction, NO_BRIDGE, setupRejection } from "@unframed/domain";
+import { applyScreenParametersInstruction, NO_BRIDGE, setupRejection, suggestScreenParametersInstruction } from "@unframed/domain";
 
 test("a new Repository's first Screen gets its picture, goes live through the proxy at / when selected, keeps its picture until first paint, and parks when let go", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
@@ -274,6 +274,49 @@ test("a Screen whose page did not load the bridge says in one line why it has no
     await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
     await expect(page.getByTestId("artifact-parameters-panel").getByTestId("parameters-note")).toHaveText(NO_BRIDGE);
+  });
+});
+
+test("Suggest parameters on a Screen whose page has none asks the agent to choose them, in a chat tagged with that Screen", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: FIXTURES }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/plain" } }]);
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
+    const panel = page.getByTestId("artifact-parameters-panel");
+    await expect(panel.getByTestId("parameters-note")).toHaveText("No parameters yet.");
+    await panel.getByRole("button", { name: "Add a parameter" }).click();
+    await expect(panel.getByRole("button", { name: "Suggest parameters" })).toHaveCount(0);
+    await panel.getByRole("button", { name: "Add a parameter" }).click();
+    await panel.getByRole("button", { name: "Suggest parameters" }).click();
+    const rpc = await engine.rpc();
+    const instance = await rpc.call("instances.status", { project, id: first.props.instance });
+    await rpc.close();
+    await expect.poll(async () => (await engineChats(engine, project)).filter((chat) => chat.title !== "Setup").length, { timeout: 10_000 }).toBe(1);
+    const [chat] = (await engineChats(engine, project)).filter((chat) => chat.title !== "Setup");
+    expect(chat!.tags).toEqual([first.id]);
+    await expect
+      .poll(async () => (await engineChat(engine, chat!.id, project)).messages.filter((message) => message.role === "user").map((message) => message.text))
+      .toEqual([suggestScreenParametersInstruction({ route: "/plain", branch: instance.branch, worktree: instance.worktree })]);
+  });
+});
+
+test("a page that disposes its Parameters on leaving takes them out of the panel, which offers Suggest parameters again", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dials-leave" } }]);
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
+    const panel = page.getByTestId("artifact-parameters-panel");
+    await expect(panel.getByRole("textbox", { name: "Accent color value" })).toHaveValue("#ff0000");
+    await expect(panel.getByRole("button", { name: "Suggest parameters" })).toHaveCount(0);
+    const app = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await app.locator("#leave").evaluate((button: HTMLElement) => button.click());
+    await expect(app.locator("#title")).toHaveText("Elsewhere");
+    await expect(panel.getByTestId("parameters-note")).toHaveText("No parameters yet.");
+    await expect(panel.getByRole("button", { name: "Suggest parameters" })).toBeVisible();
   });
 });
 

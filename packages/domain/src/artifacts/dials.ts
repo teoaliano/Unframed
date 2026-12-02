@@ -211,6 +211,17 @@ function installDialsBridge(win: BridgeWindow, dials: DialRules): void {
     }
   };
 
+  const withdraw = (current: State) => {
+    if (state !== current) return;
+    state = undefined;
+    if (!framed) return;
+    try {
+      win.parent.postMessage({ type: "unframed:dials:gone", name: current.name }, asker ?? win.location.origin);
+    } catch (error) {
+      win.console.error("[unframed] could not withdraw the parameters", error);
+    }
+  };
+
   const set = (next: unknown) => {
     if (state === undefined) return;
     state.values = dials.merge(state.schema, dials.assign(state.values, next));
@@ -239,6 +250,7 @@ function installDialsBridge(win: BridgeWindow, dials: DialRules): void {
         return current.values;
       },
       set,
+      dispose: () => withdraw(current),
     };
   };
 

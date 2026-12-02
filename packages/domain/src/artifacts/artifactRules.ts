@@ -1,6 +1,6 @@
 import { isArtifactScale } from "@unframed/contracts";
 import { projectSlug } from "../slug.ts";
-import { ADD_PARAMETER_TEMPLATE, ADD_SCREEN_PARAMETER_TEMPLATE, APPLY_PARAMETERS_TEMPLATE, APPLY_SCREEN_PARAMETERS_TEMPLATE } from "./prompts.ts";
+import { ADD_PARAMETER_TEMPLATE, ADD_SCREEN_PARAMETER_TEMPLATE, APPLY_PARAMETERS_TEMPLATE, APPLY_SCREEN_PARAMETERS_TEMPLATE, SUGGEST_SCREEN_PARAMETERS_TEMPLATE } from "./prompts.ts";
 
 export type ArtifactKind = "page" | "motion" | "component";
 
@@ -164,6 +164,8 @@ export const addScreenParameterInstruction = (input: ScreenParametersContext & {
     .replace("<wanted>", () => wanted)
     .replace("<a parameter | parameters>", /,|\band\b/i.test(wanted) ? "parameters" : "a parameter");
 };
+
+export const suggestScreenParametersInstruction = (screen: ScreenParametersContext): string => fillScreen(SUGGEST_SCREEN_PARAMETERS_TEMPLATE, screen);
 
 export const compositionSize = (html: string): { w: number; h: number } => {
   const root = /<[a-z][^>]*\bdata-composition-id\s*=[^>]*>/i.exec(html)?.[0] ?? /<[a-z][^>]*\bid\s*=\s*["']?root\b[^>]*>/i.exec(html)?.[0];

@@ -6,7 +6,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import type { StoreOwner } from "../canvas/doc.ts";
-import { forgetFrame, hearFrame, reachFrame } from "../artifacts/state.ts";
+import { forgetFrame, hearFrame, reachFrame, unhearFrame } from "../artifacts/state.ts";
 import { messageOf, useChatClient, useChats } from "../agent/store.ts";
 import { useEngine } from "../context.ts";
 import { countScreens } from "../fps/screens.ts";
@@ -93,6 +93,7 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       }
       if (data.type === "unframed:screen:ready") {
         ready.current = true;
+        unhearFrame(owner, shapeId);
         handlers.current.onBridge(true);
         handlers.current.onReady(typeof data.route === "string" ? data.route : undefined, data.state === true);
         post({ type: "unframed:dials:hello" });
@@ -107,7 +108,7 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       } else if (data.type === "unframed:dials") {
         if (nonEmpty(saved.current)) post({ type: "unframed:dials:set", values: saved.current });
         hearFrame(owner, shapeId, data as DialsAnnouncement);
-      }
+      } else if (data.type === "unframed:dials:gone") unhearFrame(owner, shapeId);
     };
     window.addEventListener("message", onMessage);
     return () => {

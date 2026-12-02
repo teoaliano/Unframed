@@ -6,6 +6,7 @@ import {
   APPLY_PARAMETERS_TEMPLATE,
   APPLY_SCREEN_PARAMETERS_TEMPLATE,
   ADD_SCREEN_PARAMETER_TEMPLATE,
+  SUGGEST_SCREEN_PARAMETERS_TEMPLATE,
   ARTIFACT_PERFORMANCE,
   DIALS_CONTRACT,
   DIALS_TIMELINE,
@@ -73,6 +74,7 @@ describe("the artifact tools' model-facing text is the assets' text", () => {
     expect(APPLY_PARAMETERS_TEMPLATE).toBe(blocks("apply-parameters-instruction.md")[0]);
     expect(APPLY_SCREEN_PARAMETERS_TEMPLATE).toBe(blocks("screen-parameters-instructions.md")[0]);
     expect(ADD_SCREEN_PARAMETER_TEMPLATE).toBe(blocks("screen-parameters-instructions.md")[1]);
+    expect(SUGGEST_SCREEN_PARAMETERS_TEMPLATE).toBe(blocks("screen-parameters-instructions.md")[2]);
   });
 
   it("holds the write arguments and the read tools", () => {
