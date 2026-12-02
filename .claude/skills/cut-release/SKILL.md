@@ -29,8 +29,9 @@ gh release view --repo teoaliano/Unframed --json tagName -q .tagName    # the la
 ```
 
 Done when the newest `CI` run on `main` has conclusion `success` and its `headSha` is
-`origin/main`. Whatever is on `main` is what users get; a tag build is not the place to
-discover a broken `main`. If it is red, fix it by PR first.
+`origin/main`. Whatever is on `main` is what users get. If it is red, fix it by PR first:
+the `draft` job refuses a tag whose commit has no successful `CI` push run on `main`, and
+waits up to 30 minutes for one still running.
 
 Pick `X.Y.Z` above the latest Release. The `draft` job refuses a tag that is not plain
 `vX.Y.Z` or not higher than the latest Release (`apps/desktop/build/release-version.js`).
@@ -176,6 +177,6 @@ Check all of:
 | Changing engine dependencies without the shell's lockfile | The Desktop build fails at the dependency check |
 | Trusting a green PR as proof of signing | PR builds are never signed; only tags and dispatches are |
 | Testing Gatekeeper on the build machine | Already trusted there; proves nothing |
-| Tagging a `main` whose last CI run was red | A broken `main` becomes a broken installer |
+| Tagging a commit whose CI run on `main` is red, or a commit not on `main` | The `draft` job refuses it; nothing is built |
 | Moving a tag after it was pushed | Re-runs the build over a published Release; fix forward instead |
 | Waiting on a run that never started | Check githubstatus.com for Actions and re-trigger once it is back |

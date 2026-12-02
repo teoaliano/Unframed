@@ -82,6 +82,24 @@ jobs:
           fi
           node build/release-version.js "$TAG" "$LATEST"
 
+      - name: CI passed on main for the tagged commit
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 60); do
+            RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
+              --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion)"')
+            case "$RUN" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::CI on main for $GITHUB_SHA ended ${RUN#completed }. Fix main by PR and tag the next version."; exit 1 ;;
+              "") if [ "$i" -gt 4 ]; then echo "::error::No CI push run on main for $GITHUB_SHA. Tag a commit on main."; exit 1; fi ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI on main for $GITHUB_SHA did not finish within 30 minutes."
+          exit 1
+
       - name: Open a draft Release for the tag
         if: startsWith(github.ref, 'refs/tags/v')
         working-directory: .
