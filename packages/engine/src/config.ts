@@ -77,6 +77,8 @@ export interface EngineConfig {
   readonly platform: NodeJS.Platform;
 }
 
+const LONGEST_TIMER_MS = 2_147_483_647;
+
 const nonEmpty = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
@@ -101,7 +103,7 @@ export const loadConfig = (
   const shutdownHook = nonEmpty(env.UNFRAMED_TEST_SHUTDOWN_HOOK_MS);
   const tunnel = nonEmpty(env.UNFRAMED_TEST_TUNNEL);
   const renderer = nonEmpty(env.UNFRAMED_TEST_RENDERER);
-  const wholeMs = (value: string | undefined) => (value !== undefined && /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : undefined);
+  const wholeMs = (value: string | undefined) => (value !== undefined && /^\d+$/.test(value) && Number(value) > 0 && Number(value) <= LONGEST_TIMER_MS ? Number(value) : undefined);
   return {
     config: {
       installRoot,

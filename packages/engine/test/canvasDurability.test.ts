@@ -56,4 +56,17 @@ describe("canvas durability", () => {
     },
     30_000,
   );
+
+  it("keeps the room open after its last tab leaves when the idle override is beyond what a timer can hold", async () => {
+    const dataDir = await makeTempDir();
+    const engine = await startEngine({ dataDir, env: { UNFRAMED_TEST_ROOM_IDLE_MS: "9999999999" } });
+    await (await engine.rpc()).call("projects.create", { name: "board" });
+    const tab = await connectTab(engine.port, "board");
+    await tab.loaded;
+    await tab.put([promptShape("kept", "402", "in the room")]);
+    await tab.close();
+
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(await walBytes(dataDir, "board")).toBeGreaterThan(0);
+  });
 });
