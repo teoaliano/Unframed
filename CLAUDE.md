@@ -41,7 +41,7 @@ Every pull request that adds or changes what a user sees either ships or lands b
 1. **Never create a GitHub Release for an engine tag.** The desktop app's updater reads this repo's latest Release and expects installers on it. Engine versions are plain git tags.
 2. **Nothing about pricing, strategy or signing credentials belongs in this repo.** It is public. That material lives in the private shell repo.
 3. **The tldraw watermark stays visible.** The license is a hobby license approved on that condition. The key comes from a build-time environment variable and is never committed.
-4. **The hosting contract with the desktop shell** is a public interface: environment variable names, IPC messages, the stdout banner, the DOM hooks, the bundle layout. Changing any of them breaks installed apps.
+4. **The hosting contract with the desktop shell** is a public interface: environment variable names, IPC messages, the stdout banner, the DOM hooks, the bundle layout, the `unframed://` scheme and the `unframed:open-link` event that hands a link to the web. Changing any of them breaks installed apps.
 
 ## Design tokens: Figma and code are 1:1
 

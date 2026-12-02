@@ -9,6 +9,7 @@ import { OnboardingCard } from "./onboarding/OnboardingCard.tsx";
 import { useOnboarding } from "./onboarding/store.ts";
 import { ProjectActivation, useTabState } from "./project/activation.ts";
 import { DeviceTabs } from "./project/deviceTabs.ts";
+import { followDesignLinks } from "./project/designLinks.ts";
 import { readClientMode } from "./deviceMode.ts";
 import { OPEN_PROJECT_LIST } from "./chrome/tabEvents.ts";
 import { Button } from "~/components/ui/button";
@@ -81,6 +82,7 @@ export const App = ({ engine }: { readonly engine: EngineConnection }) => {
       else onMac();
     }, onMac);
   }, [activation, engine]);
+  useEffect(() => followDesignLinks(engine, activation), [activation, engine]);
   return (
     <EngineContext.Provider value={engine}>
       <ActivationContext.Provider value={activation}>

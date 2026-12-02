@@ -3,13 +3,14 @@ import { PROJECT, startAgentEngine, UNFRAMED_TOOLS } from "./agent.ts";
 import { chatsIn, outsideLink as outside } from "./outsideCalls.ts";
 
 describe("outside chats and turns", () => {
-  it("lists projects_list first, then every Unframed tool, each with a required project", async () => {
+  it("lists projects_list first, then every Unframed tool, each with a required project, and link_read, whose link names its project", async () => {
     const agent = await startAgentEngine();
     const link = await outside(agent);
     const session = await link.open();
     const tools = await link.list(session);
-    expect(tools.map((tool) => tool.name)).toEqual(["projects_list", ...UNFRAMED_TOOLS, "canvas_select", "canvas_snapshot", "chat_note", "file_add"]);
-    for (const tool of tools.slice(1)) expect(tool.inputSchema.required).toContain("project");
+    expect(tools.map((tool) => tool.name)).toEqual(["projects_list", ...UNFRAMED_TOOLS, "canvas_select", "canvas_snapshot", "chat_note", "file_add", "link_read"]);
+    for (const tool of tools.slice(1, -1)) expect(tool.inputSchema.required).toContain("project");
+    expect(tools.at(-1)!.inputSchema.required).toEqual(["link"]);
   });
 
   it("makes one outside chat for a session's first call into a project, titled with the connection, and reuses it", async () => {

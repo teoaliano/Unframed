@@ -111,7 +111,7 @@ test("an editor tab's menu offers no pin, rename or delete", async ({ page, agen
   await open(page, "shape:landing", "Landing");
   await editorTab(page, "Landing").click({ button: "right" });
   const menu = page.getByTestId("tab-menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Close", "Close all tabs"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Close", "Close all tabs", "Copy link"]);
 });
 
 test("deleting the artifact closes its tab", async ({ page, agent }) => {
