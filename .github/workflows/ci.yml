@@ -39,7 +39,7 @@ jobs:
             echo "engine=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files=$(git diff --name-only "origin/$BASE...HEAD")
+          files=$(git diff --no-renames --name-only "origin/$BASE...HEAD")
           outside=$(printf '%s\n' "$files" | grep -vE '^(apps/desktop/|\.github/workflows/desktop\.yml$|\.claude/)' || true)
           if [ -n "$outside" ]; then engine=true; else engine=false; fi
           echo "engine=$engine" >> "$GITHUB_OUTPUT"
