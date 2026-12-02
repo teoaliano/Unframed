@@ -78,7 +78,7 @@ export const sendMessage = async (
   const messageId = newId("message");
   const now = new Date().toISOString();
   const elements = message.elements ?? [];
-  await settleSelection(client, threadId);
+  if (!options.steer) await settleSelection(client, threadId);
   client.addOptimistic(threadId, {
     id: messageId,
     role: "user",
