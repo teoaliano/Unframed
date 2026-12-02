@@ -8,11 +8,6 @@ export type DesignLink =
 
 const SCHEME = "unframed://project/";
 
-/**
- * A reference to a design the person pastes into a coding agent, which `link_read` resolves:
- * `unframed://project/<slug>`, `unframed://project/<slug>/page/<id>` or `unframed://project/<slug>/shapes/<id>,<id>`.
- * Shape ids are the agent's, without `shape:`.
- */
 export const designLink = (link: DesignLink): string => {
   const base = `${SCHEME}${link.project}`;
   if (link.kind === "project") return base;
@@ -30,7 +25,6 @@ const shapeIdOf = (part: string): string | undefined => {
   return id === "" || /[\s/,]/.test(id) ? undefined : id;
 };
 
-/** The design a link names, or `undefined` when the text is not an Unframed link. */
 export const parseDesignLink = (text: string): DesignLink | undefined => {
   const trimmed = text.trim().replace(/\/+$/, "");
   if (trimmed.slice(0, SCHEME.length).toLowerCase() !== SCHEME) return undefined;

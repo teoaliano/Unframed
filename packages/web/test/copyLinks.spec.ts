@@ -5,7 +5,6 @@ import { filledArtifact } from "./artifacts.ts";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
-/** Keeps every text the page puts on the clipboard, which other workers share, so a test reads its own copy. */
 const recordCopies = (page: Page) =>
   page.addInitScript(() => {
     const copies: string[] = [];
@@ -25,13 +24,13 @@ const onBoard = async (page: Page, engine: Parameters<typeof openCanvas>[1]) => 
   await expect(shapeOnScreen(page, "shape:pricing")).toBeVisible();
 };
 
+const settleHover = (page: Page) => page.waitForTimeout(100);
+
 const rightClickShape = async (page: Page, id: string, onLabel = false) => {
   const box = (await shapeOnScreen(page, id).boundingBox())!;
-  // A selected page is live and takes the pointer, so a right-click on its label reaches the canvas.
   const at = onLabel ? { x: box.x + 20, y: box.y - 8 } : await centre(shapeOnScreen(page, id));
-  // tldraw updates the hover at most every 32 ms, so the press waits for the pointer to settle on the shape.
   await page.mouse.move(at.x, at.y);
-  await page.waitForTimeout(100);
+  await settleHover(page);
   await page.mouse.click(at.x, at.y, { button: "right" });
   await expect(page.getByTestId("context-menu")).toBeVisible();
 };

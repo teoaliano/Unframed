@@ -74,7 +74,6 @@ export interface McpTool {
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
   readonly workLogRow?: false;
-  /** For an outside tool whose arguments name its project, such as a link: the project, or why there is none. Its schema then takes no `project`. */
   readonly projectOf?: (args: Record<string, unknown>) => { readonly project: string } | { readonly error: string };
   readonly call: (binding: McpBinding, args: Record<string, unknown>) => Promise<ToolAnswer>;
 }

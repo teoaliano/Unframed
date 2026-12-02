@@ -47,7 +47,6 @@ export type MenuItem =
   | { readonly action: "copy-path"; readonly label: string; readonly file: string }
   | { readonly action: "copy-as-image"; readonly label: string }
   | { readonly action: "copy-ref"; readonly label: string; readonly ref: string }
-  /** A design link for a coding agent: the right-clicked page, or the right-clicked shape with the rest of its selection. */
   | { readonly action: "copy-link"; readonly label: string; readonly link: ShapeLinkTarget }
   /** Opens the name field in the right-clicked shape's label; F2 does the same for the one selected shape. */
   | { readonly action: "rename"; readonly label: string; readonly shortcut: string }
@@ -64,7 +63,6 @@ export type MenuItem =
 
 export type ShapeLinkTarget = { readonly kind: "page"; readonly shape: string } | { readonly kind: "shapes"; readonly shapes: ReadonlyArray<string> };
 
-/** What Copy link names: every selected shape when the right-clicked one is among several, else the right-clicked one, a page as a page. */
 export const shapeLinkTarget = (clicked: MenuShape, selection: ReadonlyArray<MenuShape>): ShapeLinkTarget => {
   if (selection.length > 1 && selection.some((shape) => shape.id === clicked.id)) return { kind: "shapes", shapes: selection.map((shape) => shape.id) };
   return clicked.type === "page" ? { kind: "page", shape: clicked.id } : { kind: "shapes", shapes: [clicked.id] };

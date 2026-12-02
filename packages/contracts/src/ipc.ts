@@ -12,8 +12,5 @@ export type KeepAwakeMessage = { type: "keep-awake"; on: boolean };
 
 export type EngineIpcMessage = ReadyMessage | RevealMessage | KeepAwakeMessage;
 
-/**
- * Hosting contract: the shell opens an `unframed://project/...` link by dispatching this event on
- * `window`, with the link as its `detail`. The web queues it until the projects have loaded.
- */
+/** Hosting contract: the shell dispatches this event on window, with the link as its detail. */
 export const OPEN_LINK_EVENT = "unframed:open-link";

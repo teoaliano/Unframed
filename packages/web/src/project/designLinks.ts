@@ -19,7 +19,6 @@ const CANVAS_WAIT_MS = 20_000;
 const inbox: string[] = [];
 const inboxListeners = new Set<() => void>();
 
-/** Listens for the links the desktop shell hands over, from before the app renders, so a cold start's link waits. */
 export const installLinkInbox = (): void => {
   window.addEventListener(OPEN_LINK_EVENT, (event) => {
     const detail = (event as CustomEvent<unknown>).detail;
@@ -32,7 +31,6 @@ export const installLinkInbox = (): void => {
 const canvases = new Map<string, Editor>();
 const canvasListeners = new Set<() => void>();
 
-/** The mounted canvas of a project, so a link can select on it. Answers the cleanup. */
 export const registerCanvas = (project: string, editor: Editor): (() => void) => {
   canvases.set(project, editor);
   for (const listener of canvasListeners) listener();
@@ -65,7 +63,6 @@ const focusShapes = (editor: Editor, ids: ReadonlyArray<TLShapeId>) => {
   if (bounds) editor.zoomToBounds(bounds, { targetZoom: 1, inset: 96, animation: { duration: 200 } });
 };
 
-/** Opens a design link: its project, then its page in the page's editor, or its shapes selected and in view. */
 export const openDesignLink = async (text: string, engine: EngineConnection, activation: ProjectActivation): Promise<void> => {
   const link = parseDesignLink(text);
   if (link === undefined) return void showError(LINK_COPY.notALink);
@@ -95,7 +92,6 @@ export const openDesignLink = async (text: string, engine: EngineConnection, act
   if (found.length < link.shapes.length) showNotice(LINK_COPY.someShapes, "warning");
 };
 
-/** Opens each link the shell hands over, one at a time, once the saved tabs have loaded. */
 export const followDesignLinks = (engine: EngineConnection, activation: ProjectActivation): (() => void) => {
   let busy = false;
   const next = () => {

@@ -1,6 +1,5 @@
 const SCHEME = 'unframed';
 const LINK_PREFIX = 'unframed://project/';
-// Hosting contract: the web listens for this event on window, with the link as its detail.
 const OPEN_LINK_EVENT = 'unframed:open-link';
 const REPEAT_MS = 2000;
 

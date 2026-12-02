@@ -11,7 +11,6 @@ const prompt = (id: string, text: string) => ({ type: "create", id, kind: "promp
 
 const NO_WINDOW = "Unframed has no window open on this project, so there is nothing to look at. Ask the person to open the project in Unframed.";
 
-/** A page link's picture comes from a headless Chrome preview when this machine has one, else from the open window. */
 const chrome = chromeCandidates({
   platform: process.platform,
   env: process.env,
@@ -37,7 +36,6 @@ const opened = async () => {
   return { agent, link, session, a: ids["new:a"]!, b: ids["new:b"]!, page: page.value.shapeId as string };
 };
 
-/** A window open on the project, which draws the next snapshot it is asked for. */
 const drawNext = async (agent: Awaited<ReturnType<typeof startAgentEngine>>) => {
   const stream = agent.rpc.subscribe("selection.subscribe", { project: PROJECT, windowId: "window-1" });
   await agent.rpc.call("selection.report", { project: PROJECT, windowId: "window-1", shapeIds: [] });

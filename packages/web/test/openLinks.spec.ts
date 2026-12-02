@@ -7,7 +7,6 @@ import { toolbar } from "./generation.ts";
 
 const { openLinkScript } = createRequire(import.meta.url)("../../../apps/desktop/src/links.js") as { openLinkScript: (url: string) => string };
 
-/** What the desktop shell does with a link once the page has loaded: the same script, run in the page. */
 const openLink = (page: Page, url: string) => page.evaluate(openLinkScript(url));
 
 const activeTab = (page: Page) => page.locator("[data-slot=top-bar] [role=tab][data-active='true']");

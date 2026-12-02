@@ -11,10 +11,6 @@ const linkText = (args: Record<string, unknown>) => (typeof args.link === "strin
 
 const errorOf = (answer: ToolAnswer): string | undefined => (answer.isError ? String((answer.value as { error?: unknown }).error ?? "") : undefined);
 
-/**
- * The outside tool that opens a design link (spec 14). It reads through the tools an outside
- * session already has, so a link answers what canvas_read and page_read do, pictured by the preview or canvas_snapshot.
- */
 export const linkReadTool = (tools: () => ReadonlyArray<McpTool>): McpTool => {
   const call = (name: string, binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> => {
     const tool = tools().find((candidate) => candidate.name === name);

@@ -121,11 +121,6 @@ const WindowDots = () => (
   </span>
 );
 
-/**
- * The project tab bar (spec 17): one solid 36 px bar across the window, its border along the bottom, the window
- * controls and Settings inside it. The tabs are the bar's own project tabs, the buttons the kit's buttons; a
- * right-click on a tab opens Pin, Close, Close all tabs, Copy link, Rename and Delete.
- */
 export const TopBar = ({
   platform,
   tabs,

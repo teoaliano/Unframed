@@ -150,7 +150,6 @@ const Confirm = ({
 
 type Deleting = { readonly project: string; readonly pendingRenders?: number };
 
-/** The project menu: every project with Rename and Delete, a check on the active one, Copy link for it, and "Add project" last. */
 export const ProjectMenu = () => {
   const engine = useEngine();
   const activation = useActivation();
