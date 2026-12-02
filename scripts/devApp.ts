@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "./buildWeb.ts";
@@ -16,23 +16,20 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
 const run = (command: string, args: string[], cwd: string) => execFileSync(command, args, { cwd, stdio: "inherit" });
 
 const work = mkdtempSync(join(tmpdir(), "unframed-dev-app-"));
-const engineDir = join(work, "engine");
-const shellDir = join(work, "desktop");
+const engineDir = join(work, "dist");
+const shellDir = join(work, "apps", "desktop");
 
 try {
   if (!process.env.TLDRAW_LICENSE_KEY) console.warn("TLDRAW_LICENSE_KEY is not set: the dev app's canvas shows tldraw's license notice.");
 
   console.log("Building the engine bundle from this checkout");
   run(process.execPath, [join(repoRoot, "scripts", "build.ts"), "--out", engineDir], repoRoot);
-  run("npm", ["pack", "--silent", "--pack-destination", work], engineDir);
-  const tarball = readdirSync(work).find((name) => name.endsWith(".tgz"));
-  if (!tarball) throw new Error("npm pack wrote no tarball.");
 
   console.log("Installing the desktop shell with that bundle");
   const desktop = join(repoRoot, "apps", "desktop");
   cpSync(desktop, shellDir, { recursive: true, filter: (from) => !/[/\\](node_modules|dist)([/\\]|$)/.test(from.slice(desktop.length)) });
   run("npm", ["ci", "--no-audit", "--no-fund"], shellDir);
-  run("npm", ["install", "--no-save", "--no-audit", "--no-fund", join(work, tarball)], shellDir);
+  run(process.execPath, [join(shellDir, "build", "check-engine.js")], shellDir);
 
   const identities = execFileSync("security", ["find-identity", "-v", "-p", "codesigning"], { encoding: "utf8" });
   const signed = identities.includes(TEAM);
