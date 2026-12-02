@@ -51,6 +51,11 @@ describe("idle stop", () => {
     ["packages/web/node_modules/x.js", false],
     [".git/index", false],
     ["apps/site/dist/index.html", false],
+    [".unframed/engine/preferences.json", false],
+    [".unframed/analysis/code-map.json", false],
+    [".unframed", false],
+    [".unframed/mocks/items.mock.js", true],
+    [".unframed/mocks/modules/src/rpc/client.js", true],
     ["", false],
   ])("counts a change to %j as a file change: %j", (path, counts) => {
     expect(countsAsChange(path)).toBe(counts);

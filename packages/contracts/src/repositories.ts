@@ -148,6 +148,15 @@ export const ScreensStateToken = Rpc.make("screens.stateToken", {
   error: UnframedError,
 });
 
+export const ScreenCapturePart = Schema.Struct({ url: Schema.String, type: Schema.String, data: Schema.NullOr(Schema.String) });
+export type ScreenCapturePart = typeof ScreenCapturePart.Type;
+
+export const ScreensCapture = Rpc.make("screens.capture", {
+  payload: Schema.Struct({ project: Schema.String, shape: Schema.String, w: Schema.Number, h: Schema.Number, html: Schema.String, parts: Schema.Array(ScreenCapturePart) }),
+  success: Schema.Struct({ key: Schema.NullOr(Schema.String) }),
+  error: UnframedError,
+});
+
 export const DiffFile = Schema.Struct({ path: Schema.String, additions: Schema.Number, deletions: Schema.Number, binary: Schema.Boolean });
 export type DiffFile = typeof DiffFile.Type;
 
@@ -161,6 +170,17 @@ export const InstanceDiff = Schema.Struct({
 export type InstanceDiff = typeof InstanceDiff.Type;
 
 export const InstancesDiff = Rpc.make("instances.diff", { payload: InstanceRef, success: InstanceDiff, error: UnframedError });
+
+export const InstancePatch = Schema.Struct({ base: Schema.String, files: Schema.Array(DiffFile), patch: Schema.String });
+export type InstancePatch = typeof InstancePatch.Type;
+
+export const InstancesPatch = Rpc.make("instances.patch", { payload: InstanceRef, success: InstancePatch, error: UnframedError });
+
+export const ScreensShowStates = Rpc.make("screens.showStates", {
+  payload: Schema.Struct({ project: Schema.String, shape: Schema.String }),
+  success: Schema.Struct({ placed: Schema.Number, cases: Schema.Number, route: Schema.String }),
+  error: UnframedError,
+});
 
 export const GIT_ACTIONS = ["commit", "commit_push", "commit_push_pr"] as const;
 export const GitAction = Schema.Literals(GIT_ACTIONS);

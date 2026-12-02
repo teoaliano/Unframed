@@ -186,5 +186,4 @@ A person testing Repositories in the dev app found the Screen toolbar hard to re
 ## Further Notes
 
 - This came from the first hands-on test of Repositories in the dev app. In the same session: the Setup spinner on Screens (PR #248), and removing the 30-step cap on Claude turns (PR #249).
-- The spec builds on `docs/specs/repositories.md`, and its Screen and Agent sections describe what this one changes.
 - Replaying steps in the page, rather than through headless Chrome, keeps live Screens and the agent's proof on one code path: the bridge. Headless Chrome only hosts the page while the agent proves a state.

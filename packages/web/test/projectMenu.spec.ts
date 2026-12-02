@@ -112,6 +112,7 @@ test("the project menu, the name dialog and the delete confirm are the kit's men
     await expectSlot(dialog.getByLabel("Project name"), "input");
     await expectToken(dialog.getByRole("button", { name: "Create" }), "background-color", "--button-default-surface");
     // The footer sits inside the dialog's card, below its field.
+    await dialog.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
     const card = (await dialog.boundingBox())!;
     const footer = (await dialog.locator("[data-slot='dialog-footer']").boundingBox())!;
     expect(footer.y + footer.height).toBeLessThanOrEqual(card.y + card.height + 0.5);
