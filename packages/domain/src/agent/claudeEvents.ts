@@ -327,3 +327,20 @@ export const mapClaudeMessage = (state: ClaudeMapState, message: unknown, contex
   }
   return { state: next, events, ...(toolsFailure === undefined ? {} : { toolsFailure }) };
 };
+
+const DROPPED_PROMPT = new Set(["cancelled", "discarded", "refused"]);
+
+export interface ClaudePromptReceipt {
+  readonly echoed: ReadonlyArray<string>;
+  readonly read: ReadonlyArray<string>;
+  readonly dropped: ReadonlyArray<string>;
+}
+
+export const claudePromptReceipt = (message: unknown): ClaudePromptReceipt => {
+  const m = (typeof message === "object" && message !== null ? message : {}) as Record<string, unknown>;
+  const many = Array.isArray(m.user_message_uuids) ? m.user_message_uuids.filter((uuid): uuid is string => typeof uuid === "string") : undefined;
+  const echoed = many ?? (typeof m.user_message_uuid === "string" ? [m.user_message_uuid] : []);
+  if (m.type !== "command_lifecycle" || typeof m.command_uuid !== "string" || typeof m.state !== "string") return { echoed, read: echoed, dropped: [] };
+  if (m.state === "started") return { echoed, read: [...echoed, m.command_uuid], dropped: [] };
+  return { echoed, read: echoed, dropped: DROPPED_PROMPT.has(m.state) ? [m.command_uuid] : [] };
+};
