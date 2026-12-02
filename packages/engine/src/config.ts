@@ -66,7 +66,6 @@ export interface EngineConfig {
   readonly testAgentScript: string | undefined;
   /** `UNFRAMED_TEST_AGENT_IDLE_MS`: the agent session idle close, in place of 10 min. */
   readonly testAgentIdleMs: number | undefined;
-  /** `UNFRAMED_TEST_ROOM_IDLE_MS`: how long a canvas room stays open after its last tab leaves, in place of 60 s. */
   readonly testRoomIdleMs: number | undefined;
   /** `UNFRAMED_TEST_UPLOAD_URL_TTL_MS`: an attachment upload URL's lifetime, in place of 10 min. */
   readonly testUploadUrlTtlMs: number | undefined;
