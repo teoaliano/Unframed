@@ -1,5 +1,1 @@
-import { warmCompileCache } from "./engineProcess.ts";
-
-export default async function globalSetup() {
-  await warmCompileCache();
-}
+export { warmCompileCache as default } from "./engineProcess.ts";
