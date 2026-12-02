@@ -226,20 +226,15 @@ test("the model and traits are locked while a turn runs", async ({ page }) => {
   }
 });
 
-test("the traits picker offers only what the model declares, marks the default, names the choice, and a new model drops the rest", async ({ page, providers }) => {
+test("the traits picker offers only what the model declares as plain choices, names the choice, and a new model drops the rest", async ({ page, providers }) => {
   const panel = await railReady(page, providers);
   const traits = panel.getByTestId("traits-picker");
   await expect(traits).toHaveText("High");
   await traits.click();
   const popup = page.getByRole("dialog", { name: "Traits" });
   await expect(popup.getByRole("radiogroup")).toHaveCount(3);
-  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText([
-    "LowFastest; little reasoning",
-    "MediumBalanced",
-    "HighMore reasoning before acting",
-    "Extra highLong reasoning; slower",
-    "MaxEverything the model has",
-  ]);
+  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["Low", "Medium", "High", "Extra high", "Max"]);
+  await expect(popup.getByText("Reasoning", { exact: true })).toHaveCount(0);
   await popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio", { name: /^Max/ }).click();
   await popup.getByRole("radiogroup", { name: "Thinking" }).getByRole("radio", { name: "On" }).click();
   await popup.getByRole("radiogroup", { name: "Fast mode" }).getByRole("radio", { name: "On" }).click();
@@ -253,17 +248,17 @@ test("the traits picker offers only what the model declares, marks the default, 
   await expect(traits).toHaveText("High");
   await traits.click();
   await expect(popup.getByRole("radiogroup")).toHaveCount(1);
-  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["LowFastest; little reasoning", "MediumBalanced", "HighMore reasoning before acting"]);
+  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["Low", "Medium", "High"]);
   await page.keyboard.press("Escape");
 
-  // Codex reports its model's default effort, marked Default and named on the trigger.
+  // Codex reports its model's default effort, named on the trigger.
   await panel.getByTestId("model-picker").click();
   const models = page.getByRole("dialog", { name: "Models" });
   await models.getByRole("tab", { name: "Codex" }).click();
   await models.getByRole("option", { name: /GPT-6/ }).click();
   await expect(traits).toHaveText("High");
   await traits.click();
-  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["HighDefault"]);
+  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["High"]);
 });
 
 test("a new chat starts on the model and reasoning chosen in Settings for its provider, and the composer always names its reasoning", async ({ page, providers }) => {

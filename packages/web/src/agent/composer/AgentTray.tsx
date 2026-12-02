@@ -988,7 +988,6 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
   const extras = (
     <>
       <TraitsPicker
-        provider={selection.provider}
         model={model}
         traits={selection.traits}
         disabled={running}

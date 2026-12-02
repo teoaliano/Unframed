@@ -258,15 +258,9 @@ export const ModelPicker = ({ statuses, selection, providerLocked, disabled, ope
 // ---------------------------------------------------------------------------------------
 // The traits picker.
 
-const CLAUDE_EFFORTS: Record<string, { label: string; hint: string }> = {
-  low: { label: "Low", hint: "Fastest; little reasoning" },
-  medium: { label: "Medium", hint: "Balanced" },
-  high: { label: "High", hint: "More reasoning before acting" },
-  xhigh: { label: "Extra high", hint: "Long reasoning; slower" },
-  max: { label: "Max", hint: "Everything the model has" },
-};
+const EFFORT_LABELS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
-export const effortLabel = (effort: string): string => CLAUDE_EFFORTS[effort]?.label ?? effort.charAt(0).toUpperCase() + effort.slice(1);
+export const effortLabel = (effort: string): string => EFFORT_LABELS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 
 /** The traits a model declares, and only those: a change of model drops the rest. */
 export const declaredTraits = (model: ProviderModel | undefined, traits: Traits): Traits => ({
@@ -296,7 +290,6 @@ const GROUP_LABEL = "px-2 pt-1.5 pb-1 text-xs font-medium text-(--picker-group-l
  * levels, thinking, fast mode), the model's default marked. Hidden when it declares none.
  */
 export const TraitsPicker = ({
-  provider,
   model,
   traits,
   disabled,
@@ -304,7 +297,6 @@ export const TraitsPicker = ({
   onOpenChange,
   onChange,
 }: {
-  readonly provider: AgentProvider;
   readonly model: ProviderModel | undefined;
   readonly traits: Traits;
   readonly disabled: boolean;
@@ -325,14 +317,11 @@ export const TraitsPicker = ({
       <PopoverPopup side="top" align="start" sideOffset={6} padding="compact" className="w-(--picker-traits-width)" aria-label="Traits">
             {model.efforts.length > 0 && (
               <div role="radiogroup" aria-label="Reasoning" className="flex flex-col gap-px">
-                <p className={`m-0 ${GROUP_LABEL}`}>Reasoning</p>
                 {model.efforts.map((level) => (
                   <RadioRow
                     key={level}
                     checked={effort === level}
                     label={effortLabel(level)}
-                    {...(provider === "claude" && CLAUDE_EFFORTS[level] ? { hint: CLAUDE_EFFORTS[level].hint } : {})}
-                    {...(model.defaultEffort === level ? { badge: "Default" } : {})}
                     onSelect={() => onChange({ ...traits, effort: level as NonNullable<Traits["effort"]> })}
                   />
                 ))}
