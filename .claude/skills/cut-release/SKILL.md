@@ -103,9 +103,10 @@ gh release view vX.Y.Z --repo teoaliano/Unframed
 
 Check all of:
 
-- **Published, not a draft, not a prerelease.** The `publish` job flips the draft; if it
-  did not run, nothing reached users. `electron-updater` reads `/releases/latest`, which
-  shows neither drafts nor prereleases.
+- **Published, not a draft, not a prerelease.** The `publish` job flips the draft once
+  both platforms are attached, so never publish a draft by hand while one is missing. If
+  `publish` did not run, nothing reached users. `electron-updater` reads
+  `/releases/latest`, which shows neither drafts nor prereleases.
 - **A macOS ZIP is attached, not only the DMG.** The app installs updates by unpacking
   the ZIP, and `electron-updater` explicitly refuses `dmg` and `pkg`. With no ZIP every
   check throws `ERR_UPDATER_ZIP_FILE_NOT_FOUND`. CI asserts this against
@@ -155,16 +156,11 @@ Check all of:
 
 ## Release traps
 
-- **A draft is invisible to the updater.** CI publishes only after both platforms are
-  attached; never publish a draft by hand while a platform is missing.
-- **A macOS Release needs the ZIP.** The DMG alone fails every update check.
 - **Only `v*` tags become Releases.** A Release on any other tag becomes the latest
   Release the updater sees and breaks the update check for everyone.
 - **`spctl` does not verify the DMG.** electron-builder does not sign it, so `spctl`
   reports "no usable signature" even when it is stapled. Check the DMG's ticket with
   `xcrun stapler validate dist/*.dmg`, and use `spctl` on the `.app` only.
-- **PR builds are never signed.** Signing and notarization are only proven on a tag or a
-  manual dispatch.
 - **Never move a tag.** A tag names the build that was published. If a tag build fails,
   fix forward with the next patch version; do not delete, re-point or re-push the tag.
   A re-push reruns the build over a Release that already exists.
