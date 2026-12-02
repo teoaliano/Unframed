@@ -1,5 +1,6 @@
 import type { ChatAttachment, ElementChip, ModelSelection } from "@unframed/contracts";
-import type { InteractionMode, RuntimeMode } from "@unframed/domain";
+import { agentSelectionOf, type InteractionMode, type RuntimeMode } from "@unframed/domain";
+import { withAgentDefaults } from "./providers.ts";
 import { newId, type ChatClient } from "./store.ts";
 
 interface Outgoing {
@@ -19,7 +20,8 @@ interface NewChat {
 
 export { messageOf } from "./store.ts";
 
-export const createChat = async (client: ChatClient, chat: NewChat, preview = ""): Promise<string> => {
+export const createChat = async (client: ChatClient, requested: NewChat, preview = ""): Promise<string> => {
+  const chat = { ...requested, modelSelection: withAgentDefaults(client.providers, requested.modelSelection, client.agentDefaults) };
   const threadId = newId("chat");
   const now = new Date().toISOString();
   client.expectChat({
@@ -58,6 +60,15 @@ export const createChat = async (client: ChatClient, chat: NewChat, preview = ""
   return threadId;
 };
 
+const settleSelection = async (client: ChatClient, threadId: string): Promise<void> => {
+  const stored = client.thread(threadId)?.modelSelection;
+  const current = stored === undefined ? undefined : agentSelectionOf(stored);
+  if (current === undefined) return;
+  const settled = withAgentDefaults(client.providers, current, client.agentDefaults);
+  if (settled.model === current.model && settled.traits.effort === current.traits.effort) return;
+  await client.dispatch({ type: "thread.meta.update", threadId, modelSelection: settled });
+};
+
 export const sendMessage = async (
   client: ChatClient,
   threadId: string,
@@ -67,6 +78,7 @@ export const sendMessage = async (
   const messageId = newId("message");
   const now = new Date().toISOString();
   const elements = message.elements ?? [];
+  if (!options.steer) await settleSelection(client, threadId);
   client.addOptimistic(threadId, {
     id: messageId,
     role: "user",

@@ -8,6 +8,7 @@ import { agentChromeButton, chosenControl, createChat, enablePlanMode, engineCha
 import { test as base } from "./fixtures.ts";
 import { expectToken } from "./kit.ts";
 import { platformOf } from "./platform.ts";
+import { closeSettings, openSettings, showSection } from "./settings.ts";
 
 /** An engine whose providers are signed-in fakes, torn down with its folder. */
 const test = base.extend<{ providers: TestEngine }>({
@@ -159,7 +160,7 @@ test("the model picker: provider tabs with logos, search, the Legacy section, an
   await expect(page.getByText("A chat stays on the provider it started on. Start a new chat to use Codex.", { exact: true })).toBeVisible();
   await popup.getByRole("option", { name: /Sonnet 5/ }).click();
   await expect(trigger).toHaveText("Sonnet 5");
-  await expect.poll(async () => (await engineChat(providers, chatId)).modelSelection).toEqual({ provider: "claude", model: "claude-sonnet-5", traits: {} });
+  await expect.poll(async () => (await engineChat(providers, chatId)).modelSelection).toEqual({ provider: "claude", model: "claude-sonnet-5", traits: { effort: "high" } });
 });
 
 test("picker keys, as t3code binds them: Cmd+Shift+M toggles the model picker, Cmd+1 to Cmd+9 pick, Cmd+Shift+Arrow switches provider, ArrowLeft goes to the tabs; Cmd+Shift+E opens the traits", async ({ page, providers }) => {
@@ -225,20 +226,15 @@ test("the model and traits are locked while a turn runs", async ({ page }) => {
   }
 });
 
-test("the traits picker offers only what the model declares, marks the default, names the choice, and a new model drops the rest", async ({ page, providers }) => {
+test("the traits picker offers only what the model declares as plain choices, names the choice, and a new model drops the rest", async ({ page, providers }) => {
   const panel = await railReady(page, providers);
   const traits = panel.getByTestId("traits-picker");
-  await expect(traits).toHaveText("Default");
+  await expect(traits).toHaveText("High");
   await traits.click();
   const popup = page.getByRole("dialog", { name: "Traits" });
   await expect(popup.getByRole("radiogroup")).toHaveCount(3);
-  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText([
-    "LowFastest; little reasoning",
-    "MediumBalanced",
-    "HighMore reasoning before acting",
-    "Extra highLong reasoning; slower",
-    "MaxEverything the model has",
-  ]);
+  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["Low", "Medium", "High", "Extra high", "Max"]);
+  await expect(popup.getByText("Reasoning", { exact: true })).toHaveCount(0);
   await popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio", { name: /^Max/ }).click();
   await popup.getByRole("radiogroup", { name: "Thinking" }).getByRole("radio", { name: "On" }).click();
   await popup.getByRole("radiogroup", { name: "Fast mode" }).getByRole("radio", { name: "On" }).click();
@@ -249,20 +245,44 @@ test("the traits picker offers only what the model declares, marks the default, 
   // Sonnet 5 declares three efforts and neither thinking nor fast mode: every trait it does not declare goes.
   await panel.getByTestId("model-picker").click();
   await page.getByRole("dialog", { name: "Models" }).getByRole("option", { name: /Sonnet 5/ }).click();
-  await expect(traits).toHaveText("Default");
+  await expect(traits).toHaveText("High");
   await traits.click();
   await expect(popup.getByRole("radiogroup")).toHaveCount(1);
-  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["LowFastest; little reasoning", "MediumBalanced", "HighMore reasoning before acting"]);
+  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["Low", "Medium", "High"]);
   await page.keyboard.press("Escape");
 
-  // Codex reports its model's default effort, marked Default and named on the trigger.
+  // Codex reports its model's default effort, named on the trigger.
   await panel.getByTestId("model-picker").click();
   const models = page.getByRole("dialog", { name: "Models" });
   await models.getByRole("tab", { name: "Codex" }).click();
   await models.getByRole("option", { name: /GPT-6/ }).click();
   await expect(traits).toHaveText("High");
   await traits.click();
-  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["HighDefault"]);
+  await expect(popup.getByRole("radiogroup", { name: "Reasoning" }).getByRole("radio")).toHaveText(["High"]);
+});
+
+test("a new chat starts on the model and reasoning chosen in Settings for its provider, and the composer always names its reasoning", async ({ page, providers }) => {
+  const panel = await railReady(page, providers);
+  await expect(panel.getByTestId("traits-picker")).toHaveText("High");
+
+  const dialog = await openSettings(page);
+  await showSection(dialog, "Agents");
+  const claude = dialog.getByRole("group", { name: "Claude defaults" });
+  await expect(claude.getByRole("combobox", { name: "Default model" })).toHaveText("Opus 5.5");
+  await expect(claude.getByRole("combobox", { name: "Default reasoning" })).toHaveText("High");
+  await claude.getByRole("combobox", { name: "Default model" }).click();
+  await page.getByRole("option", { name: /Sonnet 5/ }).click();
+  await claude.getByRole("combobox", { name: "Default reasoning" }).click();
+  await expect(page.getByRole("option")).toHaveText(["Low", "Medium", "High"]);
+  await page.getByRole("option", { name: "Medium" }).click();
+  await expect(dialog.getByRole("group", { name: "Codex defaults" }).getByRole("combobox", { name: "Default reasoning" })).toHaveText("High");
+  await closeSettings(page);
+
+  await expect(panel.getByTestId("model-picker")).toHaveText("Sonnet 5");
+  await expect(panel.getByTestId("traits-picker")).toHaveText("Medium");
+  await say(panel, "tidy the board");
+  const chat = await onlyChat(providers);
+  expect(chat.modelSelection).toEqual({ provider: "claude", model: "claude-sonnet-5", traits: { effort: "medium" } });
 });
 
 test("the access mode in More composer controls: four modes with what each does, Full access by default, and a change mid-turn", async ({ page }) => {
