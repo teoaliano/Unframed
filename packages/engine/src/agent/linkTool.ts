@@ -2,9 +2,9 @@ import { OUTSIDE_LINK_READ_DESCRIPTION, parseDesignLink } from "@unframed/domain
 import type { McpBinding, McpTool, ToolAnswer } from "./mcp.ts";
 import { refusal } from "./mcp.ts";
 
-export const LINK_READ = "link_read";
+const LINK_READ = "link_read";
 
-export const notALink = (text: string) =>
+const notALink = (text: string) =>
   `${text === "" ? "That" : `"${text}"`} is not an Unframed link. Ask the person to use Copy link in Unframed; a link starts with unframed://project/.`;
 
 const linkText = (args: Record<string, unknown>) => (typeof args.link === "string" ? args.link.trim() : "");

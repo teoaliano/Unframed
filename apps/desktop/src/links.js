@@ -55,4 +55,4 @@ function registerLinks({ app, router, argv, focus, packaged, execPath, appArgs }
   if (first) router.open(first);
 }
 
-module.exports = { SCHEME, OPEN_LINK_EVENT, isDesignLink, linkIn, openLinkScript, createLinkRouter, holdOnReload, registerLinks };
+module.exports = { OPEN_LINK_EVENT, isDesignLink, linkIn, openLinkScript, createLinkRouter, holdOnReload, registerLinks };

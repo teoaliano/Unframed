@@ -5,7 +5,7 @@ import type { EngineConnection } from "../rpc/engine.ts";
 import { showError, showNotice } from "../toasts.tsx";
 import type { ProjectActivation } from "./activation.ts";
 
-export const LINK_COPY = {
+const LINK_COPY = {
   notALink: "That link is not an Unframed link.",
   noProject: "That project is not on this computer.",
   noPage: "That page is not in this project.",
