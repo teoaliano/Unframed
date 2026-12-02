@@ -1,5 +1,5 @@
-import type { AgentProvider, ProviderModel, ProviderStatuses } from "@unframed/contracts";
-import { defaultModel } from "@unframed/domain";
+import type { AgentProvider, ModelSelection, ProviderModel, ProviderStatuses } from "@unframed/contracts";
+import { defaultModel, defaultModelOf, withDefaultEffort, type AgentDefaults } from "@unframed/domain";
 
 export const PROVIDERS: ReadonlyArray<AgentProvider> = ["claude", "codex"];
 
@@ -25,4 +25,11 @@ export const effectiveModel = (statuses: ProviderStatuses | undefined, provider:
   const models = modelsOf(statuses, provider);
   const id = model === "" ? defaultModel(models.map((row) => ({ ...row, efforts: [...row.efforts] }))) : model;
   return models.find((row) => row.id === id);
+};
+
+export const withAgentDefaults = (statuses: ProviderStatuses | undefined, selection: ModelSelection, defaults: AgentDefaults): ModelSelection => {
+  const rows = modelsOf(statuses, selection.provider).map((row) => ({ ...row, efforts: [...row.efforts] }));
+  const chosen = defaults[selection.provider];
+  const model = selection.model === "" ? (defaultModelOf(rows, chosen) ?? "") : selection.model;
+  return { ...selection, model, traits: withDefaultEffort(selection.traits, rows.find((row) => row.id === model), chosen?.effort) };
 };

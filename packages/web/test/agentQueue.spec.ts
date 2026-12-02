@@ -13,9 +13,12 @@ const PARKING = {
   turns: Array.from({ length: 6 }, (_, index) => ({ provider: [{ name: "Bash", input: { command: `make step-${index + 1}` } }], text: `Step ${index + 1} done.` })),
 };
 
+/** A /compact that parks on one command after compacting. */
+const COMPACTING = { when: "^/compact", turns: [{ provider: [{ name: "Bash", input: { command: "make compact" } }], text: "" }] };
+
 const test = base.extend<{ agent: TestEngine }>({
   agent: async ({}, use) => {
-    const engine = await startAgentEngine({ script: await scriptFolder({ parking: PARKING }) });
+    const engine = await startAgentEngine({ script: await scriptFolder({ parking: PARKING, compacting: COMPACTING }) });
     await use(engine);
     await engine.dispose();
   },
@@ -114,6 +117,26 @@ test("Steer sends into the running turn at once: Cmd+Enter under Queue, Steer on
   await expect.poll(async () => (await userTexts(agent, chatId)).at(-1)).toBe("steer by the setting");
   await type(reopened, "queue with the modifier", "ControlOrMeta+Enter");
   await expect(reopened.getByTestId("queued-message")).toHaveCount(1);
+});
+
+test("under Steer, a message sent while /compact runs still waits in Up next, then starts its own turn; its Steer button is off", async ({ page, agent }) => {
+  await (await rpcOf(agent)).call("preferences.set", { key: "agent.followUp", value: "steer" });
+  await openCanvas(page, agent);
+  const chatId = await createChat(agent, { runtimeMode: "approval-required", title: "Compacting" });
+  await sendThrough(agent, chatId, "/compact");
+  const panel = await openRail(page);
+  await expect(panel.getByTestId("chat-status")).toHaveAttribute("data-status", "running");
+  await type(panel, "make five more options");
+  const queued = panel.getByTestId("queued-message");
+  await expect(queued).toHaveCount(1);
+  await expect(queued.getByRole("button", { name: "Steer" })).toBeDisabled();
+
+  await answerApproval(agent, chatId);
+  await expect(queued).toHaveCount(0);
+  await expect.poll(() => userTexts(agent, chatId)).toEqual(["/compact", "make five more options"]);
+  const chat = await engineChat(agent, chatId);
+  const [compact, message] = chat.messages.filter((known) => known.role === "user");
+  expect(message!.turnId).not.toBe(compact!.turnId);
 });
 
 test("while a turn runs Send says what it will do: Queue message or Steer message by the setting, its tooltip names the other, and Cmd-click does the other once", async ({ page, agent }) => {

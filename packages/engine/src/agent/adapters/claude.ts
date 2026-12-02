@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { inAppClaudeDisallowedTools } from "@unframed/domain";
 import type { CanUseTool, Options, PermissionResult, PermissionUpdate, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   CHAT_TITLE_SYSTEM_PROMPT,
+  claudePromptReceipt,
   chatTitlePrompt,
   claudePermissionMode,
   claudeTurnPermissionMode,
@@ -81,6 +83,8 @@ interface ClaudeSession {
   boundaries: string[];
   stopped: boolean;
   compacting: boolean;
+  unreadSteers: Set<string>;
+  heldCompletion: RuntimeEventDraft | undefined;
 }
 
 const IMAGE_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
@@ -123,9 +127,21 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
     boundaries: session.boundaries,
   });
 
+  const complete = (session: ClaudeSession, event: RuntimeEventDraft) => {
+    if (session.state.lastAssistantUuid !== undefined) session.boundaries.push(session.state.lastAssistantUuid);
+    emit(session.chatId, { type: "thread.started", payload: { providerThreadId: session.state.sessionId ?? "", resumeCursor: cursor(session) } });
+    session.turnId = undefined;
+    session.compacting = false;
+    session.unreadSteers.clear();
+    session.heldCompletion = undefined;
+    emit(session.chatId, event);
+  };
+
   const run = async (session: ClaudeSession) => {
     try {
       for await (const message of session.query) {
+        const receipt = claudePromptReceipt(message);
+        for (const uuid of [...receipt.read, ...receipt.dropped]) session.unreadSteers.delete(uuid);
         const mapped = mapClaudeMessage(session.state, message, {
           turnId: session.turnId,
           registeredTools: context.registeredTools(),
@@ -134,13 +150,14 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
         session.state = mapped.state;
         for (const event of mapped.events) {
           if (event.type === "turn.completed") {
-            if (session.state.lastAssistantUuid !== undefined) session.boundaries.push(session.state.lastAssistantUuid);
-            emit(session.chatId, { type: "thread.started", payload: { providerThreadId: session.state.sessionId ?? "", resumeCursor: cursor(session) } });
-            session.turnId = undefined;
-            session.compacting = false;
+            const completed = (event.payload as { state?: unknown }).state === "completed";
+            if (completed && session.unreadSteers.size > 0 && receipt.echoed.length > 0) session.heldCompletion = event;
+            else complete(session, event);
+            continue;
           }
           emit(session.chatId, event.type === "session.configured" ? { ...event, payload: { ...event.payload, grantedDirectories: [session.attachmentsDir] } } : event);
         }
+        if (session.heldCompletion !== undefined && session.unreadSteers.size === 0 && receipt.dropped.length > 0) complete(session, session.heldCompletion);
         if (mapped.toolsFailure !== undefined && session.turnId !== undefined) {
           const turnId = session.turnId;
           session.turnId = undefined;
@@ -257,6 +274,8 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
         boundaries: [...(stored.boundaries ?? [])],
         stopped: false,
         compacting: false,
+        unreadSteers: new Set(),
+        heldCompletion: undefined,
       };
       sessions.set(input.chatId, session);
       void run(session);
@@ -281,7 +300,10 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
         }
         emit(input.chatId, { type: "turn.started", turnId: input.turnId, payload: {} });
       }
-      session.prompt.push({ type: "user", message: { role: "user", content: await messageContent(input) }, parent_tool_use_id: null } as SDKUserMessage);
+      const content = await messageContent(input);
+      const uuid = randomUUID();
+      if (input.steer) session.unreadSteers.add(uuid);
+      session.prompt.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid } as SDKUserMessage);
       return { turnId: session.turnId ?? input.turnId };
     },
     async interruptTurn(chatId: string) {
@@ -290,6 +312,8 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
       session.gate.cancelAll();
       const turnId = session.turnId;
       await session.query.interrupt().catch(() => undefined);
+      session.unreadSteers.clear();
+      session.heldCompletion = undefined;
       if (turnId !== undefined && session.turnId === turnId) {
         session.turnId = undefined;
         emit(chatId, { type: "turn.completed", turnId, payload: { state: "interrupted" } });

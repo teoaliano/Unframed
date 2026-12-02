@@ -1,5 +1,5 @@
 import { UnframedError, type ProviderStatuses, type Settings, type SettingsPatch } from "@unframed/contracts";
-import { chatLayoutOf, ELEVENLABS_KEY, elevenLabsStatusCopy, GENERATION_PROVIDERS, VERCEL_KEY_SAVED_MESSAGE, vercelCreditsCopy, keyStatusCopy, OPENROUTER_KEY, sendShortcutOf, VERCEL_KEY, type ChatLayout, type SendShortcut } from "@unframed/domain";
+import { AGENT_DEFAULTS_KEY, agentDefaultsOf, chatLayoutOf, ELEVENLABS_KEY, elevenLabsStatusCopy, GENERATION_PROVIDERS, VERCEL_KEY_SAVED_MESSAGE, vercelCreditsCopy, keyStatusCopy, OPENROUTER_KEY, sendShortcutOf, VERCEL_KEY, type AgentDefaults, type ChatLayout, type SendShortcut } from "@unframed/domain";
 import { Bot, CircleAlert, CircleCheck, FolderOpen, Plug, SlidersHorizontal, Sparkles, Tablet, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -72,11 +72,11 @@ const draftOf = (settings: Settings | undefined): Draft => ({
 });
 
 const SECTIONS: ReadonlyArray<{ readonly id: SettingsSection; readonly label: string; readonly icon: LucideIcon }> = [
+  { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "generation", label: "Generation", icon: Sparkles },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "connections", label: "Connections", icon: Plug },
   { id: "ipad", label: "iPad", icon: Tablet },
-  { id: "general", label: "General", icon: SlidersHorizontal },
 ];
 
 const SECTION_OF_FIELD: Record<keyof SettingsPatch, SettingsSection> = {
@@ -151,6 +151,7 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
   const [sendShortcut, setSendShortcut] = useState<SendShortcut>("enter");
   const [planMode, setPlanMode] = useState(false);
   const [chatLayout, setChatLayout] = useState<ChatLayout>("panel");
+  const [agentDefaults, setAgentDefaults] = useState<AgentDefaults>({});
   const [theme, setTheme] = useState<ThemeChoice>(themeChoice);
   const themeId = useId();
   const keyField = useRef<HTMLInputElement>(null);
@@ -246,7 +247,8 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
   useEffect(() => {
     if (!open) return;
     checkProviders(false);
-    return engine.subscribe("preferences.subscribe", { keys: [FOLLOW_UP_KEY, PLAN_MODE_KEY, SEND_SHORTCUT_KEY, CHAT_LAYOUT_KEY, THEME_KEY] }, ({ key, value }) => {
+    return engine.subscribe("preferences.subscribe", { keys: [FOLLOW_UP_KEY, PLAN_MODE_KEY, SEND_SHORTCUT_KEY, CHAT_LAYOUT_KEY, THEME_KEY, AGENT_DEFAULTS_KEY] }, ({ key, value }) => {
+      if (key === AGENT_DEFAULTS_KEY) setAgentDefaults(agentDefaultsOf(value));
       if (key === FOLLOW_UP_KEY) setFollowUp(value === "steer" ? "steer" : "queue");
       if (key === SEND_SHORTCUT_KEY) setSendShortcut(sendShortcutOf(value));
       if (key === PLAN_MODE_KEY) setPlanMode(value === true);
@@ -384,6 +386,10 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
   const setChatLayoutPreference = (value: ChatLayout) => {
     setChatLayout(value);
     engine.call("preferences.set", { key: CHAT_LAYOUT_KEY, value }).catch((error: unknown) => setBanner({ kind: "error", message: messageOf(error) }));
+  };
+  const setAgentDefaultsPreference = (value: AgentDefaults) => {
+    setAgentDefaults(value);
+    engine.call("preferences.set", { key: AGENT_DEFAULTS_KEY, value }).catch((error: unknown) => setBanner({ kind: "error", message: messageOf(error) }));
   };
   const setFollowUpPreference = (value: FollowUp) => {
     setFollowUp(value);
@@ -587,6 +593,8 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
       codexPath={draft.codexPath}
       claudeConfigDir={draft.claudeConfigDir}
       onChange={(field, value) => edit({ [field]: value })}
+      defaults={agentDefaults}
+      onDefaults={setAgentDefaultsPreference}
       sendShortcut={sendShortcut}
       onSendShortcut={setSendShortcutPreference}
       followUp={followUp}
@@ -681,7 +689,7 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
           />
         }
       >
-        <DialogHeader>
+        <DialogHeader className="mb-3 max-sm:mb-2">
           <DialogTitle>Settings</DialogTitle>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 border-t border-(--settings-dialog-divider)">
