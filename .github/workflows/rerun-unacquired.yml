@@ -34,12 +34,12 @@ jobs:
           other=0
 
           jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
-            --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | [.id, .name, .conclusion, (.steps | length)] | @tsv')
+            --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | [.id, .name, .conclusion] | @tsv')
 
-          while IFS=$'\t' read -r id name conclusion steps; do
+          while IFS=$'\t' read -r id name conclusion; do
             [ -n "$id" ] || continue
             notes=$(gh api --paginate "repos/$REPO/check-runs/$id/annotations" --jq '.[].message')
-            if [ "$steps" -eq 0 ] || grep -qF "was not acquired by Runner" <<< "$notes"; then
+            if grep -qF "was not acquired by Runner" <<< "$notes"; then
               unacquired=$((unacquired + 1))
               echo "job '$name' ($conclusion): no runner acquired it"
             else
