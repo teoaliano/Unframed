@@ -1,6 +1,6 @@
 import { UnframedError } from "@unframed/contracts";
 import { projectSlug } from "@unframed/domain";
-import { Check, FileText, Plus } from "lucide-react";
+import { Check, FileText, Link, Plus } from "lucide-react";
 import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import {
   AlertDialog,
@@ -20,6 +20,7 @@ import { reportState, useReportState } from "../legacy/reportState.ts";
 import { OPEN_PROJECT_LIST, PROJECT_ACTION, type ProjectActionDetail } from "./tabEvents.ts";
 import { useActiveProject } from "../project/activation.ts";
 import { showError } from "../toasts.tsx";
+import { copyLink } from "./copyLink.ts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
 
@@ -149,7 +150,6 @@ const Confirm = ({
 
 type Deleting = { readonly project: string; readonly pendingRenders?: number };
 
-/** The project menu: every project with Rename and Delete, a check on the active one, and "Add project" last. */
 export const ProjectMenu = () => {
   const engine = useEngine();
   const activation = useActivation();
@@ -305,6 +305,12 @@ export const ProjectMenu = () => {
             <MenuItem onClick={() => reportState.open()}>
               <FileText aria-hidden />
               Import report
+            </MenuItem>
+          )}
+          {active !== undefined && (
+            <MenuItem onClick={() => void copyLink({ kind: "project", project: active })}>
+              <Link aria-hidden />
+              Copy link
             </MenuItem>
           )}
           <MenuItem onClick={() => setCreating(true)}>

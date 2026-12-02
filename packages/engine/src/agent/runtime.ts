@@ -66,6 +66,7 @@ import type { CommittedChange } from "../canvas/loggedStorage.ts";
 import { latestTurnId, OutsideChats } from "./outsideChats.ts";
 import { outsideSelectionTools } from "./selectionTools.ts";
 import { outsideAgentTools, type OutsideToolDeps } from "./outsideTools.ts";
+import { linkReadTool } from "./linkTool.ts";
 import { AgentGeneration } from "./agentGeneration.ts";
 import { generateArguments, generateTool } from "./generateTool.ts";
 import { AgentNodeRuns, nodeRunArguments, nodeRunTool } from "./nodeRunTool.ts";
@@ -269,6 +270,7 @@ export class AgentRuntime {
     this.outsideTools = [
       ...outsideSelectionTools({ hub: deps.selection, read: (project) => deps.rooms.read(project) }),
       ...outsideAgentTools({ note: (binding, text) => this.outsideNote(binding, text), save: (project, input) => deps.saveMedia(project, input) }),
+      linkReadTool(() => [...this.registry.list(), ...this.outsideTools]),
     ];
     this.outside = new OutsideChats(
       {
