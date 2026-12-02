@@ -10,12 +10,33 @@ const { channelOf } = require('./channel');
 const { createUpdater } = require('./updates/updater');
 const { createMacInstaller, relaunchedAfter, waitForExit } = require('./updates/mac-install');
 const { paintScript, DOWNLOAD_URL, INSTALL_URL } = require('./updates/pill');
+const { createLinkRouter, holdOnReload, openLinkScript, registerLinks } = require('./links');
 
 const mac = process.platform === 'darwin';
 const ENGINE_FAILURE_CHECK_MS = 15000;
 
 const channel = channelOf(require('../package.json'), process.env);
 if (channel.dataFolder) app.setPath('userData', path.join(app.getPath('appData'), channel.dataFolder));
+
+let win = null;
+const links = createLinkRouter({
+  deliver: (url) => {
+    if (win && !win.isDestroyed()) win.webContents.executeJavaScript(openLinkScript(url)).catch(() => {});
+  },
+});
+registerLinks({
+  app,
+  router: links,
+  argv: process.argv,
+  focus: () => {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  },
+  packaged: app.isPackaged,
+  execPath: process.execPath,
+  appArgs: app.isPackaged ? [] : [path.resolve(process.argv[1] || '.')],
+});
 
 function boot() {
   const userData = app.getPath('userData');
@@ -58,7 +79,6 @@ function boot() {
   const keepAwake = createKeepAwake(powerSaveBlocker);
   app.on('before-quit', () => keepAwake.set(false));
 
-  let win = null;
   const destroyWindows = () => BrowserWindow.getAllWindows().forEach((w) => w.destroy());
   const lifecycle = createLifecycle({ app, nativeUpdater, engine, log, destroyWindows });
   lifecycle.register();
@@ -105,6 +125,7 @@ function boot() {
   }
 
   function onAppUrl(url) {
+    if (links.open(url)) return;
     if (url === DOWNLOAD_URL) updates.download();
     if (url === INSTALL_URL) updates.install();
   }
@@ -188,8 +209,20 @@ function boot() {
       return engineFailed(`${err.message}\n\nEngine: ${engineDir}`);
     }
 
-    win = createWindow({ url: `http://127.0.0.1:${port}`, onAppUrl, onLoad: () => paint(), log });
-    win.on('closed', () => (win = null));
+    win = createWindow({
+      url: `http://127.0.0.1:${port}`,
+      onAppUrl,
+      onLoad: () => {
+        paint();
+        links.ready();
+      },
+      log,
+    });
+    holdOnReload(win.webContents, links);
+    win.on('closed', () => {
+      links.hold();
+      win = null;
+    });
   });
 }
 

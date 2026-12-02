@@ -96,7 +96,7 @@ describe("the stdio shim", () => {
     expect(init.result.instructions).toMatch(/^Unframed is the person's local canvas/);
     const listed = await shim.request(2, "tools/list");
     expect(listed.result.tools[0].name).toBe("projects_list");
-    expect(listed.result.tools.every((tool: { name: string; inputSchema: { required?: string[] } }) => tool.name === "projects_list" || tool.inputSchema.required?.includes("project"))).toBe(true);
+    expect(listed.result.tools.every((tool: { name: string; inputSchema: { required?: string[] } }) => tool.name === "projects_list" || tool.name === "link_read" || tool.inputSchema.required?.includes("project"))).toBe(true);
 
     const projects = await shim.request(3, "tools/call", { name: "projects_list", arguments: {} });
     expect(JSON.parse(projects.result.content[0].text).projects.map((project: { name: string }) => project.name)).toEqual([PROJECT]);

@@ -1,6 +1,6 @@
 # Outside agent prompts (spec 14)
 
-Model-facing text for an agent outside Unframed (Claude Code, Codex, the Claude app, any MCP client). The first fenced block is the description of `projects_list`. The second is the `instructions` the server sends on `initialize`. The third is the description of `chat_note`, the fourth the description of `file_add`. Adapted from the canvas parts of `agent-system.md`, the edit tools sentence included.
+Model-facing text for an agent outside Unframed (Claude Code, Codex, the Claude app, any MCP client). The first fenced block is the description of `projects_list`. The second is the `instructions` the server sends on `initialize`. The third is the description of `chat_note`, the fourth the description of `file_add`, the fifth the description of `link_read`. Adapted from the canvas parts of `agent-system.md`, the edit tools sentence included.
 
 ```text
 List the Unframed projects on this computer, with each one's folder and which one the person has open. Call this first: every other Unframed tool takes the project's name from its answer.
@@ -9,7 +9,7 @@ List the Unframed projects on this computer, with each one's folder and which on
 ```text
 Unframed is the person's local canvas. Its boards are projects, and each project holds shapes: prompts, images, videos, groups, marks (drawings and notes), pages (HTML) and motions (HyperFrames compositions). The person selects shapes and generates images, videos or text from them through OpenRouter; each result lands on the board as an ordinary shape. You are an agent working from outside Unframed, and the person is reading what you do in Unframed.
 
-Call projects_list first, and pass the project's name as `project` to every other tool. Read before you act: call canvas_read first, and again after your own change if you need the new ids. Do not guess what is on the board. Unframed must be open for any tool to work; if it is not, say so and ask the person to open it.
+Call projects_list first, and pass the project's name as `project` to every other tool. When the person pastes an Unframed link (it starts with unframed://project/), call link_read with it instead: it answers the project, page or shapes the link names. Read before you act: call canvas_read first, and again after your own change if you need the new ids. Do not guess what is on the board. Unframed must be open for any tool to work; if it is not, say so and ask the person to open it.
 
 Change the board with canvas_write (one batch per change, one step the person can revert). Change part of a page or motion with page_edit or motion_edit (exact string replacements; put all of a request's changes in one edit call), and write a new one or a broad rewrite with page_write or motion_write, a whole new document each time; use page_read or motion_read when you need the current text. Make one change per call, then say what changed.
 
@@ -36,4 +36,8 @@ Post a short message into the person's Unframed chat for this session, shown as 
 
 ```text
 Copy an image, video or sound file from your machine into the project as a new file, and answer its file name, so you can place it with canvas_write (create with kind image, video or audio and props.file set to that name). The path must be inside your working folder as your MCP client reports it (its roots); a relative path is read from the first of them. PNG, JPEG, GIF, WebP and AVIF images, MP4, MOV and WebM videos, and MP3, WAV and M4A audio, up to 25 MB. The original is left as it is.
+```
+
+```text
+Open an Unframed link the person pasted. The person copies one with Copy link in Unframed: unframed://project/<name> names a project, unframed://project/<name>/page/<id> a page, and unframed://project/<name>/shapes/<id>,<id> some shapes. A project link answers what canvas_read answers. A page link answers what page_read answers, with a picture of the page as it renders. A shapes link answers those shapes as canvas_read reports them, with a picture of them. The link names its project, so this tool takes no project; pass that name to your next calls. A picture of shapes needs Unframed open on the project; without one, the answer says why there is no picture and still has the text.
 ```

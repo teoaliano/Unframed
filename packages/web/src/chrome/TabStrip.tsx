@@ -1,5 +1,5 @@
 import type { ProjectActivity } from "@unframed/contracts";
-import { isEditorTab, projectOfTab, statusOf, type TabActivity, type TabStatus } from "@unframed/domain";
+import { isEditorTab, projectOfTab, shapeOfTab, statusOf, type TabActivity, type TabStatus } from "@unframed/domain";
 import { KIND_LOOK } from "../artifacts/kinds.ts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TopBar, type TopBarRegion, type TopBarStatus, type TopBarTab } from "~/components/ui/top-bar";
@@ -8,6 +8,7 @@ import { useIsDevice } from "../deviceMode.ts";
 import { useTabState } from "../project/activation.ts";
 import { ProjectMenu } from "./ProjectMenu.tsx";
 import { PROJECT_ACTION, type ProjectActionDetail } from "./tabEvents.ts";
+import { copyLink } from "./copyLink.ts";
 
 /**
  * Every project's live work, from `projects.activity` (spec 17). Projects with no work are
@@ -122,6 +123,13 @@ export const TabStrip = ({
     window.dispatchEvent(new CustomEvent<ProjectActionDetail>(PROJECT_ACTION, { detail: { action, name } }));
   };
 
+  const copyTabLink = (name: string) => {
+    const project = projectOfTab(name);
+    const shape = shapeOfTab(name);
+    if (shape === undefined) return void copyLink({ kind: "project", project });
+    void copyLink((editors.get(name)?.kind ?? "page") === "page" ? { kind: "page", project, shape } : { kind: "shapes", project, shapes: [shape] });
+  };
+
   return (
     <TopBar
       platform={platform}
@@ -145,6 +153,7 @@ export const TabStrip = ({
             onCloseAll: () => void activation.closeAllTabs(),
             onRename: (name: string) => project("rename", name),
             onDelete: (name: string) => project("delete", name),
+            onCopyLink: copyTabLink,
             onMove: (name: string, to: number) => activation.moveTab(name, to),
             onPin: (name: string) => activation.pinTab(name),
             onUnpin: (name: string) => activation.unpinTab(name),

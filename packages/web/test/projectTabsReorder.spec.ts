@@ -74,7 +74,7 @@ test("a pinned tab sits first, shows only its mark with no close button, survive
   await openTabs(page, engine, ["beta", "gamma"]);
   await tab(page, "gamma").click({ button: "right" });
   const menu = page.getByTestId("tab-menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Pin tab", "Close", "Close all tabs", "Rename project", "Delete project"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pin tab", "Close", "Close all tabs", "Copy link", "Rename project", "Delete project"]);
   await menu.getByRole("menuitem", { name: "Pin tab" }).click();
 
   await expect(tabs(page)).toHaveText(["", "default", "beta"]);
