@@ -18,10 +18,10 @@ const ENGINE_FAILURE_CHECK_MS = 15000;
 const channel = channelOf(require('../package.json'), process.env);
 if (channel.dataFolder) app.setPath('userData', path.join(app.getPath('appData'), channel.dataFolder));
 
-let linkWindow = null;
+let win = null;
 const links = createLinkRouter({
   deliver: (url) => {
-    if (linkWindow && !linkWindow.isDestroyed()) linkWindow.webContents.executeJavaScript(openLinkScript(url)).catch(() => {});
+    if (win && !win.isDestroyed()) win.webContents.executeJavaScript(openLinkScript(url)).catch(() => {});
   },
 });
 registerLinks({
@@ -29,9 +29,9 @@ registerLinks({
   router: links,
   argv: process.argv,
   focus: () => {
-    if (!linkWindow || linkWindow.isDestroyed()) return;
-    if (linkWindow.isMinimized()) linkWindow.restore();
-    linkWindow.focus();
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
   },
   packaged: app.isPackaged,
   execPath: process.execPath,
@@ -79,7 +79,6 @@ function boot() {
   const keepAwake = createKeepAwake(powerSaveBlocker);
   app.on('before-quit', () => keepAwake.set(false));
 
-  let win = null;
   const destroyWindows = () => BrowserWindow.getAllWindows().forEach((w) => w.destroy());
   const lifecycle = createLifecycle({ app, nativeUpdater, engine, log, destroyWindows });
   lifecycle.register();
@@ -219,11 +218,9 @@ function boot() {
       },
       log,
     });
-    linkWindow = win;
     holdOnReload(win.webContents, links);
     win.on('closed', () => {
       links.hold();
-      linkWindow = null;
       win = null;
     });
   });
