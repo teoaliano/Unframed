@@ -66,6 +66,8 @@ export interface EngineConfig {
   readonly testAgentScript: string | undefined;
   /** `UNFRAMED_TEST_AGENT_IDLE_MS`: the agent session idle close, in place of 10 min. */
   readonly testAgentIdleMs: number | undefined;
+  /** `UNFRAMED_TEST_ROOM_IDLE_MS`: how long a canvas room stays open after its last tab leaves, in place of 60 s. */
+  readonly testRoomIdleMs: number | undefined;
   /** `UNFRAMED_TEST_UPLOAD_URL_TTL_MS`: an attachment upload URL's lifetime, in place of 10 min. */
   readonly testUploadUrlTtlMs: number | undefined;
   /** `UNFRAMED_TEST_RENDERER`: `ok`, `fail` or `no-chrome` stand in for the motion renderer and the Chrome search. */
@@ -131,6 +133,7 @@ export const loadConfig = (
       testShareTtlMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_SHARE_TTL_MS)),
       testAgentScript: nonEmpty(env.UNFRAMED_TEST_AGENT_SCRIPT) === undefined ? undefined : resolve(nonEmpty(env.UNFRAMED_TEST_AGENT_SCRIPT)!),
       testAgentIdleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_AGENT_IDLE_MS)),
+      testRoomIdleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_ROOM_IDLE_MS)),
       testUploadUrlTtlMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_UPLOAD_URL_TTL_MS)),
       testRenderer: renderer === "ok" || renderer === "fail" || renderer === "no-chrome" ? renderer : undefined,
       testIpadName: nonEmpty(env.UNFRAMED_TEST_IPAD)?.toLowerCase(),

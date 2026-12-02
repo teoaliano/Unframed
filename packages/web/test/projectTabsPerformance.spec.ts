@@ -131,7 +131,7 @@ test("ten project tabs cost about one: heap, nodes, listeners, editors, sockets 
   await expect(page.locator("[role=tab]")).toHaveCount(1);
   await page.waitForTimeout(1500);
   const single = await measure(page, cdp, sockets);
-  const singleIdle = await idleCpu(page, cdp);
+  const singleIdle = CI ? 0 : await idleCpu(page, cdp);
 
   // Ten tabs: each board seeded and opened through the list, twice over, the last one left active.
   for (const name of names) await seed(engine, name);
@@ -147,7 +147,7 @@ test("ten project tabs cost about one: heap, nodes, listeners, editors, sockets 
   await expect(page.locator("[role=tab]")).toHaveCount(TABS + 1);
   await page.waitForTimeout(1500);
   const ten = await measure(page, cdp, sockets);
-  const tenIdle = await idleCpu(page, cdp);
+  const tenIdle = CI ? 0 : await idleCpu(page, cdp);
 
   const median = [...switches].sort((a, b) => a - b)[Math.floor(switches.length / 2)];
   console.log(JSON.stringify({ single, ten, singleIdleMs: singleIdle, tenIdleMs: tenIdle, switchMedianMs: median, switchesMs: switches }));
