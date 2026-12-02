@@ -52,6 +52,14 @@ test('install swaps the verified new bundle into place', async () => {
   assert.equal(ctx.versionOnDisk(), '1.1.0');
 });
 
+test('the app keeps its identity on disk, so a Dock item pinned to it still matches the updated app', async () => {
+  const ctx = await setup();
+  const before = fs.statSync(ctx.appPath).ino;
+  await ctx.installer.install({ zipPath: ctx.zipPath, version: '1.1.0' });
+  assert.equal(fs.statSync(ctx.appPath).ino, before);
+  assert.equal(ctx.versionOnDisk(), '1.1.0');
+});
+
 test('the new bundle must satisfy the running app’s designated requirement', async () => {
   const ctx = await setup();
   await ctx.installer.install({ zipPath: ctx.zipPath, version: '1.1.0' });
