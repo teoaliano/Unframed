@@ -318,7 +318,7 @@ export const TraitsPicker = ({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger render={<Button variant="ghost-muted" size="xs" className="min-w-0 shrink-[2]" />} aria-label="Traits" data-testid="traits-picker" disabled={disabled}>
-        <span className="min-w-0 truncate">{labels.length > 0 ? labels.join(" · ") : "Default"}</span>
+        <span className="min-w-0 truncate">{labels.length > 0 ? labels.join(" · ") : model.thinking === true ? "Thinking off" : "Standard"}</span>
         {traits.fastMode === true && <Zap aria-label="Fast mode" />}
         <ChevronDown aria-hidden className="size-3 opacity-60" />
       </PopoverTrigger>
