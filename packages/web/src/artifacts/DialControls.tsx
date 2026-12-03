@@ -1,4 +1,4 @@
-import { hiddenDials, mergeDialValues, normaliseDials, type DialSchema, type DialsAnnouncement } from "@unframed/domain";
+import { defaultDialValues, hiddenDials, mergeDialValues, normaliseDials, type DialSchema, type DialsAnnouncement } from "@unframed/domain";
 import { createDialKit, createDialRoot, DialStore, type ControlMeta } from "dialkit/vanilla";
 import "dialkit/vanilla/styles.css";
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +14,7 @@ export interface DialChrome {
   readonly toolbar: HTMLElement;
   readonly below: HTMLElement;
   readonly values: () => Readonly<Record<string, unknown>>;
+  readonly reset: () => void;
 }
 
 const bodyOf = (folder: Element): Element | null => folder.querySelector(":scope > .dialkit-folder-content > .dialkit-folder-inner");
@@ -56,7 +57,7 @@ const showControls = (rows: ReadonlyMap<string, HTMLElement>, schema: DialSchema
   for (const [path, element] of rows) element.style.display = hidden.has(path) ? "none" : "";
 };
 
-const withChrome = (target: HTMLElement): DialChrome | undefined => {
+const withChrome = (target: HTMLElement): Pick<DialChrome, "toolbar" | "below"> | undefined => {
   const toolbar = target.querySelector<HTMLElement>(".dialkit-panel-toolbar");
   const header = toolbar?.closest(".dialkit-panel-header");
   if (!toolbar || !header) return undefined;
@@ -68,7 +69,7 @@ const withChrome = (target: HTMLElement): DialChrome | undefined => {
   const below = document.createElement("div");
   below.dataset.dialBelowHeader = "";
   header.after(below);
-  return { toolbar: slot, below, values: () => ({}) };
+  return { toolbar: slot, below };
 };
 
 interface DialControlsProps {
@@ -78,11 +79,14 @@ interface DialControlsProps {
   readonly post: (values: unknown) => void;
   readonly onWrite?: (values: Readonly<Record<string, unknown>>) => void;
   readonly onChrome?: (chrome: DialChrome | undefined) => void;
+  readonly onChanged?: (changed: boolean) => void;
 }
 
-export const DialControls = ({ shapeId, announcement, saved, post, onWrite, onChrome }: DialControlsProps) => {
+export const DialControls = ({ shapeId, announcement, saved, post, onWrite, onChrome, onChanged }: DialControlsProps) => {
   const chromeTo = useRef(onChrome);
   chromeTo.current = onChrome;
+  const changedTo = useRef(onChanged);
+  changedTo.current = onChanged;
   const [tip, setTip] = useState<{ readonly anchor: { getBoundingClientRect(): DOMRect }; readonly text: string }>();
   const doc = useCanvasDoc();
   const writtenTo = useRef(onWrite);
@@ -142,9 +146,12 @@ export const DialControls = ({ shapeId, announcement, saved, post, onWrite, onCh
     );
     target.dataset.described = String(described);
     showControls(rows, normalised.schema, merged);
+    const declared = JSON.stringify(defaultDialValues(normalised.schema));
+    const report = (values: unknown) => changedTo.current?.(JSON.stringify(mergeDialValues(normalised.schema, values)) !== declared);
+    report(merged);
     const chrome = withChrome(target);
     const shapeDials = () => (doc.shape(shapeId)?.props as { dials?: unknown } | undefined)?.dials ?? null;
-    if (chrome) chromeTo.current?.({ ...chrome, values: () => pending.current ?? mergeDialValues(normalised.schema, shapeDials()) });
+    if (chrome) chromeTo.current?.({ ...chrome, values: () => pending.current ?? mergeDialValues(normalised.schema, shapeDials()), reset: () => kit.resetValues() });
     let row: HTMLElement | undefined;
     let shown: HTMLElement | undefined;
     let waiting: ReturnType<typeof setTimeout> | undefined;
@@ -192,6 +199,7 @@ export const DialControls = ({ shapeId, announcement, saved, post, onWrite, onCh
     target.addEventListener("pointerdown", hide, true);
     const stop = kit.subscribe((values) => {
       showControls(rows, normalised.schema, values);
+      report(values);
       postNow.current(values);
       pending.current = values as Record<string, unknown>;
       clearTimeout(timer.current);
@@ -204,6 +212,7 @@ export const DialControls = ({ shapeId, announcement, saved, post, onWrite, onCh
       target.removeEventListener("pointerdown", hide, true);
       leave();
       if (chrome) chromeTo.current?.(undefined);
+      changedTo.current?.(false);
       chrome?.below.remove();
       follow.disconnect();
       stop();
