@@ -154,10 +154,13 @@ export const screenLabel = (input: { readonly branch: string; readonly route: st
   return warnings === 0 ? label : `${label} · ⚠ ${warnings}`;
 };
 
-export const branchChip = (input: { readonly branch: string; readonly changes: number }): { readonly name: string; readonly count: string | undefined; readonly label: string; readonly changes: string } =>
-  input.changes > 0
-    ? { name: input.branch, count: String(input.changes), label: `Branch ${input.branch}, ${input.changes} changed ${input.changes === 1 ? "file" : "files"}`, changes: `Changes (${input.changes})` }
-    : { name: input.branch, count: undefined, label: `Branch ${input.branch}`, changes: "Changes" };
+const changeCount = new Intl.NumberFormat("en-US");
+
+export const branchChip = (input: { readonly branch: string; readonly changes: number }): { readonly name: string; readonly count: string | undefined; readonly label: string; readonly changes: string } => {
+  if (input.changes <= 0) return { name: input.branch, count: undefined, label: `Branch ${input.branch}`, changes: "Changes" };
+  const count = changeCount.format(input.changes);
+  return { name: input.branch, count, label: `Branch ${input.branch}, ${count} changed ${input.changes === 1 ? "file" : "files"}`, changes: `Changes (${count})` };
+};
 
 export const followNavigation = <P extends { readonly route: string; readonly steps?: unknown; readonly mocks?: unknown; readonly state?: unknown }>(props: P, reported: string): Omit<P, "steps" | "mocks" | "state"> | undefined => {
   const route = normaliseRoute(reported);

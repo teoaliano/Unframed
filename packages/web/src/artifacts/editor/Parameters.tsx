@@ -320,7 +320,7 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
     await chat.send("suggest", suggest(), false);
   };
 
-  if (announcement === undefined) {
+  if (announcement === undefined || !hasParameters) {
     return (
       <div className="flex flex-col gap-2 px-2.5 pt-2.5">
         <div className="flex items-center gap-2">

@@ -94,6 +94,18 @@ const Floating = ({ target, hidden, expanded, framed, pill, children }: { target
     const frame = requestAnimationFrame(() => requestAnimationFrame(() => setRoomTick((tick) => tick + 1)));
     return () => cancelAnimationFrame(frame);
   }, [target, editor]);
+  useEffect(() => {
+    let frame = 0;
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => setRoomTick((tick) => tick + 1))));
+    });
+    observer.observe(editor.getContainer(), { attributes: true, attributeFilter: ["data-parameters-panel"] });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [editor]);
   const canvas = useValue("canvas room", () => canvasRoom(editor), [editor, roomTick]);
   const place = size && target ? placeFloating(target, size, canvas) : undefined;
 
@@ -105,6 +117,7 @@ const Floating = ({ target, hidden, expanded, framed, pill, children }: { target
         !expanded ? `${pill ? "rounded-full" : "rounded-xl"} border border-(--selection-toolbar-border) bg-(--selection-toolbar-surface) shadow-lg shadow-(color:--selection-toolbar-shadow) surface-glass` : framed ? `${composerGlassClass} rounded-3xl border border-(--composer-border) shadow-(--shadow-app-floating)` : "rounded-3xl",
       )}
       data-testid="selection-toolbar"
+      data-unframed-selection-toolbar=""
       data-side={place?.side}
       data-expanded={expanded ? "true" : undefined}
       data-morphing={morphing ? "true" : undefined}

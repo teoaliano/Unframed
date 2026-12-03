@@ -14,6 +14,18 @@ const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowDown: [0, KEY_STEP],
 };
 
+const clearOfToolbar = (editor: Editor, at: Floating, height: number, room: PanelRoom): Floating => {
+  const toolbar = editor.getContainer().querySelector<HTMLElement>("[data-unframed-selection-toolbar]")?.getBoundingClientRect();
+  if (!toolbar || toolbar.width === 0) return at;
+  const bounds = editor.getViewportScreenBounds();
+  const left = toolbar.left - bounds.x;
+  const top = toolbar.top - bounds.y;
+  const bottom = toolbar.bottom - bounds.y;
+  const below = bottom + PANEL_MARGIN;
+  const crosses = at.x < left + toolbar.width && at.x + at.w > left && at.y < bottom && at.y + height > top;
+  return crosses && below + MIN_SHOWN_HEIGHT <= room.y + room.h - PANEL_MARGIN ? { ...at, y: below } : at;
+};
+
 interface Floating {
   x: number;
   y: number;
@@ -82,11 +94,11 @@ export const useFloatingPlacement = ({
       const bounds = editor.getShapePageBounds(shapeId);
       const topLeft = bounds ? editor.pageToViewport({ x: bounds.minX, y: bounds.minY }) : { x: 0, y: 0 };
       const bottomRight = bounds ? editor.pageToViewport({ x: bounds.maxX, y: bounds.maxY }) : { x: 0, y: 0 };
-      const beside = placeBeside({ x: topLeft.x, y: topLeft.y, w: bottomRight.x - topLeft.x, h: bottomRight.y - topLeft.y }, { w: size.w, h: element.offsetHeight }, canvasRoom(editor));
-      box.current = settle({ x: beside.left, y: beside.top, w: size.w, h: size.h });
+      const beside = placeBeside({ x: topLeft.x, y: topLeft.y, w: bottomRight.x - topLeft.x, h: bottomRight.y - topLeft.y }, { w: size.w, h: element.offsetHeight }, { ...canvasRoom(editor), parameters: undefined });
+      box.current = clearOfToolbar(editor, settle({ x: beside.left, y: beside.top, w: size.w, h: size.h }), size.h ?? element.offsetHeight, room);
       remember(box.current);
     } else {
-      box.current = settle({ x: saved.x, y: saved.y, w: size.w, h: size.h });
+      box.current = clearOfToolbar(editor, settle({ x: saved.x, y: saved.y, w: size.w, h: size.h }), size.h ?? element.offsetHeight, room);
     }
     paint();
     const observer = new ResizeObserver(() => {

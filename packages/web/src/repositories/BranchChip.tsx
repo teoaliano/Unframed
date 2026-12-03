@@ -6,13 +6,14 @@ import { createShapeId, useValue, type Editor, type TLShapeId } from "tldraw";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { messageOf } from "../agent/store.ts";
 import { Tip } from "../chrome/ui.tsx";
 import { useCanvasProject, useEngine } from "../context.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
+import { ChangedFiles } from "./ChangedFiles.tsx";
 import { usePendingWork } from "./pendingWork.ts";
 import { repositoryState } from "./store.ts";
 
@@ -180,14 +181,7 @@ const ChangesPanel = ({ instance }: { readonly instance: Instance }) => {
       ) : diff.files.length === 0 ? (
         <span className={hintClass}>No changes against {diff.baseRef}.</span>
       ) : (
-        <ul className="flex max-h-60 flex-col gap-1 overflow-auto font-mono text-xs" aria-label="Changed files">
-          {diff.files.map((file) => (
-            <li key={file.path} className="flex justify-between gap-2" data-testid="changed-file">
-              <span className="truncate">{file.path}</span>
-              <span className="shrink-0 text-(--selection-toolbar-hint)">{file.binary ? "binary" : `+${file.additions} −${file.deletions}`}</span>
-            </li>
-          ))}
-        </ul>
+        <ChangedFiles files={diff.files} />
       )}
       {result !== undefined && (
         <span className="text-xs" data-testid="git-action-result">
@@ -262,7 +256,7 @@ export const BranchChip = ({ owner, shapeId, place }: { readonly owner: StoreOwn
   return (
     <>
       <Menu>
-        <Tip label="Branch and worktree">
+        <Tip label={text.label}>
           <MenuTrigger render={<Button ref={chip} variant="outline" size="sm" aria-label={text.label} data-testid="screen-branch" />}>
             <GitBranch aria-hidden />
             <span className="max-w-40 truncate">{text.name}</span>
@@ -282,11 +276,11 @@ export const BranchChip = ({ owner, shapeId, place }: { readonly owner: StoreOwn
               </MenuItem>
               <MenuItem disabled={gone} onClick={() => setPanel("fork")}>
                 New branch and worktree…
-                <MenuShortcut>New worktree</MenuShortcut>
+                <span className="ms-auto font-medium text-(--menu-shortcut) text-xs">New worktree</span>
               </MenuItem>
               <MenuItem onClick={() => setPanel("pick")}>
                 Open another branch…
-                <MenuShortcut>New worktree</MenuShortcut>
+                <span className="ms-auto font-medium text-(--menu-shortcut) text-xs">New worktree</span>
               </MenuItem>
               <MenuSeparator />
             </>
