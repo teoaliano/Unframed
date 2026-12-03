@@ -88,7 +88,7 @@ test("a text result's bar offers Regenerate, Agent and Generate, and Regenerate 
   await openCanvas(page, generation.engine);
   const first = await makeTextResult(page, generation);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, first.id);
   await expect(toolbar(page).locator("button:not([data-testid='style-row'] *)")).toHaveText(["Regenerate", "Agent", "Generate"]);
 
@@ -102,7 +102,7 @@ test("a text result's bar offers Regenerate, Agent and Generate, and Regenerate 
 
   // Regenerate reopens the composer on the text medium over the recorded run; sent unchanged, it lands a second answer.
   // From nothing selected, so the click selects the answer rather than editing it.
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, first.id);
   await toolbar(page).getByRole("button", { name: "Regenerate" }).click();
   await expect(composer(page)).toBeVisible();
@@ -120,7 +120,7 @@ test("a text result's bar offers Regenerate, Agent and Generate, and Regenerate 
   expect(sidecar.recipe).toMatchObject({ medium: "text", selectionPrompt: "lone red fox", of: { sidecar: first.meta.unframed.result.sidecar, action: "recipe" } });
 
   // Changed in the box, the run sends the change.
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, first.id);
   await toolbar(page).getByRole("button", { name: "Regenerate" }).click();
   await expect(composer(page).getByTestId("source-count")).toHaveText("recipe · 1 source");

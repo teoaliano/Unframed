@@ -445,10 +445,10 @@ test("a chosen chat opens in the floating window below the top bar, which moves 
   await expect.poll(async () => Math.round((await boxOf(chat)).x)).toBe(Math.round(first.x) + 300);
   expect(Math.round((await boxOf(chat)).y)).toBe(Math.round(first.y) + 120);
 
-  // Dragged off the screen, it stays 8 px inside it and below the top bar.
+  // Dragged off the screen, it stays 8 px clear of the sidebar's column and below the top bar.
   const moved = await boxOf(chat.locator("header").first());
   await drag(page, { x: moved.x + 120, y: moved.y + moved.height / 2 }, -3000, -3000);
-  await expect.poll(async () => Math.round((await boxOf(chat)).x)).toBe(8);
+  await expect.poll(async () => Math.round((await boxOf(chat)).x)).toBe(48 + 8);
   expect(Math.round((await boxOf(chat)).y)).toBe(36 + 8);
 
   // The bottom-right corner resizes it; it never shrinks under its minimum.

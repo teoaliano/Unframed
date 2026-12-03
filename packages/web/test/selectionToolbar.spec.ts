@@ -93,9 +93,10 @@ test("the bar sits centred above the selection, flips below it at the top edge a
   for (let step = 0; step < 60 && ((await subject.boundingBox())!.x > -100); step++) await page.mouse.wheel(40, 0);
   const canvas = (await page.locator(".tl-container").boundingBox())!;
   await expect.poll(async () => { const box = (await bar.boundingBox())!; return box.y >= strip.y + strip.height || box.x >= strip.x + strip.width; }).toBe(true);
-  // Lower down, clear of the card's band, it keeps 8 px from the canvas's edge.
+  // Lower down, clear of the card's band, it keeps 8 px clear of the sidebar's column.
   for (let step = 0; step < 20 && ((await subject.boundingBox())!.y < 200); step++) await page.mouse.wheel(0, -40);
-  await expect.poll(async () => (await bar.boundingBox())!.x).toBeCloseTo(canvas.x + 8, 0);
+  const sidebar = (await page.getByTestId("sidebar").boundingBox())!;
+  await expect.poll(async () => (await bar.boundingBox())!.x).toBeCloseTo(sidebar.x + sidebar.width + 8, 0);
 });
 
 test("the bar hides while a shape is dragged, the canvas is dragged or a box is drawn, and the wheel over it pans", async ({ page, generation }) => {

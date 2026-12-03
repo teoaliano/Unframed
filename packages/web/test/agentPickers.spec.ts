@@ -219,7 +219,8 @@ test("the model and traits are locked while a turn runs", async ({ page }) => {
     const chatId = await createChat(agent, { runtimeMode: "approval-required" });
     await sendThrough(agent, chatId, "clean the build now");
     await openRail(page);
-    await expect(tabs(page).first().getByTestId("chat-status")).toHaveAttribute("data-status", "running");
+    // The turn runs until it asks for approval, so the row reads running, then waiting.
+    await expect(tabs(page).first().getByTestId("chat-status")).toHaveAttribute("data-status", /^(running|waiting)$/);
     await tabs(page).first().click();
     const panel = openedChat(page);
     await expect(panel.getByTestId("model-picker")).toBeDisabled();
