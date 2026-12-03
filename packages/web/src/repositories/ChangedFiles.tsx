@@ -1,10 +1,11 @@
 import type { InstanceDiff } from "@unframed/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 const ROW_HEIGHT = 16;
 const ROW_GAP = 4;
 const ROW_PITCH = ROW_HEIGHT + ROW_GAP;
-const OVERSCAN = 8;
+const OVERSCAN = 120;
 const FIRST_SCREEN = 24;
 
 type Span = { readonly start: number; readonly end: number };
@@ -24,16 +25,19 @@ const ChangedPath = ({ path }: { readonly path: string }) => {
 export const ChangedFiles = ({ files }: { readonly files: InstanceDiff["files"] }) => {
   const scroller = useRef<HTMLDivElement>(null);
   const [span, setSpan] = useState<Span>({ start: 0, end: Math.min(files.length, FIRST_SCREEN) });
-  const measure = () => {
-    const element = scroller.current;
-    if (element === null) return;
-    const start = Math.max(0, Math.floor(element.scrollTop / ROW_PITCH) - OVERSCAN);
-    const end = Math.min(files.length, Math.ceil((element.scrollTop + element.clientHeight) / ROW_PITCH) + OVERSCAN);
-    setSpan((current) => (current.start === start && current.end === end ? current : { start, end }));
+  const spanOf = (element: HTMLDivElement): Span => ({
+    start: Math.max(0, Math.floor(element.scrollTop / ROW_PITCH) - OVERSCAN),
+    end: Math.min(files.length, Math.ceil((element.scrollTop + element.clientHeight) / ROW_PITCH) + OVERSCAN),
+  });
+  useLayoutEffect(() => {
+    if (scroller.current !== null) setSpan(spanOf(scroller.current));
+  }, [files.length]);
+  const follow = (element: HTMLDivElement) => {
+    const next = spanOf(element);
+    if (next.start !== span.start || next.end !== span.end) flushSync(() => setSpan(next));
   };
-  useLayoutEffect(measure, [files.length]);
   return (
-    <div ref={scroller} role="list" className="max-h-60 overflow-auto font-mono text-xs" aria-label="Changed files" onScroll={measure}>
+    <div ref={scroller} role="list" className="max-h-60 overflow-auto font-mono text-xs" aria-label="Changed files" onScroll={(event) => follow(event.currentTarget)}>
       <div role="presentation" className="relative" style={{ height: files.length * ROW_PITCH - ROW_GAP }}>
         {files.slice(span.start, span.end).map((file, offset) => (
           <div
