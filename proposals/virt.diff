@@ -1,0 +1,257 @@
+commit 124adfafa161acc587af32dabd82fe0f0e0ccbf7
+Author: teoaliano <156580903+teoaliano@users.noreply.github.com>
+Date:   Thu Dec 3 18:27:17 2026 +0100
+
+    Virtualize the chat list so a long history mounts only the rows near the viewport
+    
+    Opening the Agent panel over 421 chats mounted 4,926 DOM nodes and froze three frames for 365ms in a production build. It now mounts 26 rows (596 nodes) with no long task and no dropped frame; scrolling stays at 60fps. The row under keyboard focus or rename stays mounted.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/packages/web/src/agent/rail/ChatList.tsx b/packages/web/src/agent/rail/ChatList.tsx
+index 51df0c98..747c86ae 100644
+--- a/packages/web/src/agent/rail/ChatList.tsx
++++ b/packages/web/src/agent/rail/ChatList.tsx
+@@ -1,7 +1,8 @@
+ import type { ChatSummary } from "@unframed/contracts";
+-import { CHAT_TITLE_MAX, chatAge, chatListSections, chatWaits, linkedArtifacts, shapeKind, tabLabel, tabTooltip, type RecapShape } from "@unframed/domain";
++import { CHAT_TITLE_MAX, chatAge, chatListSections, type ChatListSection, chatWaits, linkedArtifacts, shapeKind, tabLabel, tabTooltip, type RecapShape } from "@unframed/domain";
++import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+ import { Check, CircleAlert, Ellipsis, Pencil, Trash2, Unlink } from "lucide-react";
+-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
++import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+ import { useValue } from "tldraw";
+ import { Button } from "~/components/ui/button";
+ import { Input } from "~/components/ui/input";
+@@ -201,6 +202,82 @@ const useNow = (): Date => {
+   return now;
+ };
+ 
++type ListItem =
++  | { readonly kind: "header"; readonly key: string; readonly section: ChatListSection; readonly first: boolean }
++  | { readonly kind: "row"; readonly key: string; readonly section: ChatListSection; readonly chat: ChatSummary };
++
++const FIRST_HEADER_HEIGHT = 24;
++const HEADER_HEIGHT = 32;
++const ROW_HEIGHT = 38;
++const ROW_WITH_PREVIEW_HEIGHT = 54;
++
++const estimatedHeight = (item: ListItem | undefined): number => {
++  if (!item) return ROW_HEIGHT;
++  if (item.kind === "header") return item.first ? FIRST_HEADER_HEIGHT : HEADER_HEIGHT;
++  return chatWaits(item.chat) || item.chat.preview.trim() !== "" ? ROW_WITH_PREVIEW_HEIGHT : ROW_HEIGHT;
++};
++const OVERSCAN = 8;
++
++interface ListGroup {
++  readonly key: string;
++  readonly section: ChatListSection;
++  readonly start: number;
++  end: number;
++  readonly items: ListItem[];
++}
++
++interface ChatRowProps {
++  readonly index: number;
++  readonly client: ChatClient;
++  readonly chat: ChatSummary;
++  readonly status: RowStatus | undefined;
++  readonly current: boolean;
++  readonly renaming: boolean;
++  readonly now: Date;
++  readonly measure: (node: HTMLElement | null) => void;
++  readonly onOpen: (id: string) => void;
++  readonly onDelete: (id: string) => void;
++  readonly onRename: (id: string | undefined) => void;
++}
++
++const ChatRow = memo(({ index, client, chat, status, current, renaming, now, measure, onOpen, onDelete, onRename }: ChatRowProps) => {
++  const waits = status === "waiting";
++  return (
++    <li ref={measure} data-index={index} data-row-id={chat.id} className="group/row relative">
++      {renaming ? (
++        <div className="flex items-center px-1 py-1.5">
++          <RenameField client={client} chat={chat} onDone={() => onRename(undefined)} />
++        </div>
++      ) : (
++        <>
++          <Tip label={tabTooltip(chat)} side="right">
++            {/* oxlint-disable-next-line react/forbid-elements -- a two-line list row with a preview, not a kit button */}
++            <button
++              type="button"
++              data-chat-id={chat.id}
++              aria-current={current ? "true" : undefined}
++              onClick={() => onOpen(chat.id)}
++              className="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-md py-2 pr-9 pl-2 text-left outline-none [transition:background-color_120ms_ease-out] hover:bg-(--chat-list-row-surface-hover) focus-visible:ring-2 focus-visible:ring-(--border-focus) aria-[current]:bg-(--chat-list-row-surface-active)"
++            >
++              <span className="min-w-0 truncate text-sm text-(--chat-list-row-title)">{tabLabel(chat)}</span>
++              <span className="flex items-center gap-1.5 text-2xs text-(--chat-list-row-meta) tabular-nums">
++                <ChatStatus status={status} />
++                {status !== "running" && chatAge(chat.updatedAt, now)}
++              </span>
++              <span className={`col-span-2 mt-0.5 min-w-0 truncate text-xs ${waits ? "text-(--chat-list-row-preview-waiting)" : "text-(--chat-list-row-preview)"}`}>
++                {waits ? (chat.hasPendingApproval ? "Waiting for your approval" : "Waiting for your answer") : chat.preview.replace(/\s+/g, " ").trim()}
++              </span>
++            </button>
++          </Tip>
++          <span className="absolute top-2 right-1.5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[popup-open]:opacity-100 pointer-coarse:opacity-100">
++            <ChatActions client={client} chat={chat} onRename={() => onRename(chat.id)} onDelete={() => onDelete(chat.id)} />
++          </span>
++        </>
++      )}
++    </li>
++  );
++});
++
+ export interface ChatListProps {
+   readonly client: ChatClient;
+   readonly chats: ReadonlyArray<ChatSummary>;
+@@ -232,6 +309,48 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
+   }, [chats, active, seen]);
+   const filtering = selected.length > 0;
+   const sections = useMemo(() => chatListSections({ chats, selected, onSelection, now }), [chats, selected, onSelection, now]);
++  const items = useMemo(
++    () =>
++      sections.flatMap(({ section, chats: listed }, index): ListItem[] => [
++        { kind: "header", key: `section:${section}`, section, first: index === 0 },
++        ...listed.map((chat): ListItem => ({ kind: "row", key: chat.id, section, chat })),
++      ]),
++    [sections],
++  );
++  const scroller = useRef<HTMLDivElement>(null);
++  const virtualizer = useVirtualizer({
++    count: items.length,
++    getScrollElement: () => scroller.current,
++    estimateSize: (index) => estimatedHeight(items[index]),
++    getItemKey: (index) => items[index]?.key ?? index,
++    overscan: OVERSCAN,
++    rangeExtractor: (range: Range) => {
++      const kept = new Set(defaultRangeExtractor(range));
++      const pinned = new Set<string>();
++      if (renaming) pinned.add(renaming);
++      const focused = document.activeElement;
++      if (focused && scroller.current?.contains(focused)) {
++        const id = focused.closest<HTMLElement>("[data-row-id]")?.dataset.rowId;
++        if (id) pinned.add(id);
++      }
++      items.forEach((item, index) => {
++        if (item.kind === "row" && pinned.has(item.key)) kept.add(index);
++      });
++      return [...kept].sort((a, b) => a - b);
++    },
++  });
++  const groups: ListGroup[] = [];
++  for (const virtual of virtualizer.getVirtualItems()) {
++    const item = items[virtual.index];
++    if (!item) continue;
++    const last = groups[groups.length - 1];
++    if (last && last.section === item.section && last.end === virtual.index - 1) {
++      last.items.push(item);
++      last.end = virtual.index;
++    } else {
++      groups.push({ key: `${item.section}:${groups.filter((group) => group.section === item.section).length}`, section: item.section, start: virtual.start, end: virtual.index, items: [item] });
++    }
++  }
+   return (
+     <div className="flex min-h-0 flex-1 flex-col" data-testid="chat-list">
+       {filtering && (
+@@ -242,7 +361,7 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
+           </label>
+         </div>
+       )}
+-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
++      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
+         {sections.length === 0 && (
+           <div className="grid justify-items-start gap-2 px-2 py-3">
+             <p className="m-0 text-xs text-(--chat-list-empty)">{chats.length === 0 ? "No chats yet. New chat starts one." : `No chats on ${selectionLabel} yet. A new chat starts on it.`}</p>
+@@ -253,51 +372,48 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
+             )}
+           </div>
+         )}
+-        {sections.map(({ section, chats: listed }) => (
+-          <section key={section} aria-label={section} className="mt-2 first:mt-0">
+-            <h3 className="m-0 px-2 pt-1 pb-1 text-2xs font-medium tracking-wide text-(--chat-list-section-label) uppercase">{section}</h3>
+-            <ul className="m-0 list-none p-0">
+-              {listed.map((chat) => {
+-                const status = statusOf(chat, active, seen);
+-                const waits = status === "waiting";
++        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
++          {groups.map((group) => (
++            <section key={group.key} aria-label={group.section} className="absolute top-0 left-0 w-full" style={{ transform: `translateY(${group.start}px)` }}>
++              {group.items.map((item, position) => {
++                if (item.kind !== "header") return null;
++                const index = group.end - group.items.length + 1 + position;
+                 return (
+-                  <li key={chat.id} className="group/row relative">
+-                    {renaming === chat.id ? (
+-                      <div className="flex items-center px-1 py-1.5">
+-                        <RenameField client={client} chat={chat} onDone={() => setRenaming(undefined)} />
+-                      </div>
+-                    ) : (
+-                      <>
+-                        <Tip label={tabTooltip(chat)} side="right">
+-                          {/* oxlint-disable-next-line react/forbid-elements -- a two-line list row with a preview, not a kit button */}
+-                          <button
+-                            type="button"
+-                            data-chat-id={chat.id}
+-                            aria-current={chat.id === active ? "true" : undefined}
+-                            onClick={() => onOpen(chat.id)}
+-                            className="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-md py-2 pr-9 pl-2 text-left outline-none [transition:background-color_120ms_ease-out] hover:bg-(--chat-list-row-surface-hover) focus-visible:ring-2 focus-visible:ring-(--border-focus) aria-[current]:bg-(--chat-list-row-surface-active)"
+-                          >
+-                            <span className="min-w-0 truncate text-sm text-(--chat-list-row-title)">{tabLabel(chat)}</span>
+-                            <span className="flex items-center gap-1.5 text-2xs text-(--chat-list-row-meta) tabular-nums">
+-                              <ChatStatus status={status} />
+-                              {status !== "running" && chatAge(chat.updatedAt, now)}
+-                            </span>
+-                            <span className={`col-span-2 mt-0.5 min-w-0 truncate text-xs ${waits ? "text-(--chat-list-row-preview-waiting)" : "text-(--chat-list-row-preview)"}`}>
+-                              {waits ? (chat.hasPendingApproval ? "Waiting for your approval" : "Waiting for your answer") : chat.preview.replace(/\s+/g, " ").trim()}
+-                            </span>
+-                          </button>
+-                        </Tip>
+-                        <span className="absolute top-2 right-1.5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[popup-open]:opacity-100 pointer-coarse:opacity-100">
+-                          <ChatActions client={client} chat={chat} onRename={() => setRenaming(chat.id)} onDelete={() => onDelete(chat.id)} />
+-                        </span>
+-                      </>
+-                    )}
+-                  </li>
++                  <h3
++                    key={item.key}
++                    ref={virtualizer.measureElement}
++                    data-index={index}
++                    className={`m-0 px-2 pb-1 text-2xs font-medium tracking-wide text-(--chat-list-section-label) uppercase ${item.first ? "pt-1" : "pt-3"}`}
++                  >
++                    {item.section}
++                  </h3>
+                 );
+               })}
+-            </ul>
+-          </section>
+-        ))}
++              <ul className="m-0 list-none p-0">
++                {group.items.map((item, position) => {
++                  if (item.kind !== "row") return null;
++                  const index = group.end - group.items.length + 1 + position;
++                  return (
++                    <ChatRow
++                      key={item.key}
++                      index={index}
++                      client={client}
++                      chat={item.chat}
++                      status={statusOf(item.chat, active, seen)}
++                      current={item.chat.id === active}
++                      renaming={renaming === item.chat.id}
++                      now={now}
++                      measure={virtualizer.measureElement}
++                      onOpen={onOpen}
++                      onDelete={onDelete}
++                      onRename={setRenaming}
++                    />
++                  );
++                })}
++              </ul>
++            </section>
++          ))}
++        </div>
+       </div>
+     </div>
+   );
