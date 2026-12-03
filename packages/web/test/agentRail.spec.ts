@@ -55,6 +55,13 @@ test("the Agent icon slides the panel in beside the sidebar under the top bar, f
   // A second click runs the faster exit, then the list leaves the page.
   await agentChromeButton(page).click();
   await expect(panel).toHaveAttribute("data-state", "closed");
+  // The bottom row stays beside the panel until its exit ends, so it never jumps under the panel still sliding out.
+  const duringExit = await page.evaluate(() => ({
+    leaving: document.querySelector("[data-slot='sidebar-panel']")!.hasAttribute("data-section"),
+    zoomLeft: document.querySelector(".tlui-navigation-panel")!.getBoundingClientRect().left,
+  }));
+  expect(duringExit.leaving).toBe(true);
+  expect(duringExit.zoomLeft).toBeGreaterThanOrEqual(box.x + box.width);
   expect(await computed(panel, "transition-duration")).toEqual({ "transition-duration": "0.2s, 0.16s" });
   await expect(rail(page)).toHaveCount(0);
   expect((await page.locator(".tlui-navigation-panel").boundingBox())!.x).toBe(icons.x + icons.width);

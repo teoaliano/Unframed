@@ -148,15 +148,15 @@
 }
 
 /*
- * The sidebar covers the canvas's left edge down to the window's bottom: its column always, and its panel while a section is
- * open. The bottom row (the zoom controls and the toolbar) starts beside it and centres in the canvas left uncovered. The
+ * The sidebar covers the canvas's left edge down to the window's bottom: its column always, and its panel while a section shows,
+ * through its exit. The bottom row (the zoom controls and the toolbar) starts beside it and centres in the canvas left uncovered. The
  * sidebar sits next to tldraw's container, not in it.
  */
 :root .tl-container:has(~ [data-slot="sidebar"]) {
   --sidebar-cover: var(--sidebar-rail-width);
 }
 
-:root .tl-container:has(~ [data-slot="sidebar-panel"][data-state="open"]) {
+:root .tl-container:has(~ [data-slot="sidebar-panel"][data-section]) {
   --sidebar-cover: calc(var(--sidebar-rail-width) + var(--sidebar-panel-width));
 }
 

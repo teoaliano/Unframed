@@ -20,7 +20,7 @@
   &:has([data-slot="sidebar"]) {
     --toast-start-offset: var(--sidebar-rail-width);
   }
-  &:has([data-slot="sidebar-panel"][data-state="open"]) {
+  &:has([data-slot="sidebar-panel"][data-section]) {
     --toast-start-offset: calc(var(--sidebar-rail-width) + var(--sidebar-panel-width));
   }
 }
