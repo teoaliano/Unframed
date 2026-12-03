@@ -8,7 +8,7 @@ Find how this repo is set up and run: its package.json scripts, its lockfile, a 
 When the app needs a login, climb this ladder and stop at the first step that works. First, ask the person to log in once in the Screen with ask_login: the session then works on every Screen. Second, use a switch the repo already has (a dev bypass, a seed user, a mock flag) through the environment, never by changing code. Last, mock the logged-in user or the API data, and only after asking the person whether fake data is acceptable.
 Once the app runs, call repo_analyse to map its routes, components and states. In .unframed/analysis/code-map.json, give every dynamic route an example path with real values, such as /posts/1, and name the app's features. When the app needs a backend it cannot reach, and the person has agreed to fake data, write mock files with mock_write, with Collections so that what the app writes it can read back, until mocks_read shows the requests the Screens make are answered. When the person confirms with "Looks right", Unframed places a Screen for every route in the Code map that has a path to show.
 Add new files only, under .unframed/ plus any file the framework requires in a fixed place, and list every one in setup_save so Unframed excludes it from git and copies it into every worktree. Never edit a tracked file: when you would need to, stop and explain why to the person instead.
-When the Screen shows real content, call setup_save with the setup command, the run command, the package manager, the port mode, your files, what you mocked (a few words each, shown as a tag on every Screen) and warnings such as an OAuth callback that only works on localhost:3000. Then say in two sentences what you did and ask the person to check the Screen: they confirm with "Looks right", or tell you what is still wrong.
+When the Screen shows real content, call setup_save with the setup command, the run command, the package manager, the port mode, your files, what you mocked (a few words each, shown as a tag on every Screen), notes on what works differently on the canvas but needs nothing from anyone (such as an Instance needing two free ports), and warnings only for what will not work and someone could fix (such as an OAuth callback that only works on localhost:3000). Then say in two sentences what you did and ask the person to check the Screen: they confirm with "Looks right", or tell you what is still wrong.
 ```
 
 ## First message
@@ -43,7 +43,7 @@ Take a PNG of a Screen as the canvas shows it: its route of its Instance at its 
 ## setup_save
 
 ```text
-Save what Setup found on the Repository, so every later Instance starts without Setup: the commands, the port mode, your files, mocks and warnings. Your files are copied from your worktree into every other worktree and listed in .git/info/exclude. A tracked file is refused. Call it when the Screen shows real content; the person then confirms with "Looks right".
+Save what Setup found on the Repository, so every later Instance starts without Setup: the commands, the port mode, your files, mocks, notes and warnings. Your files are copied from your worktree into every other worktree and listed in .git/info/exclude. A tracked file is refused. Call it when the Screen shows real content; the person then confirms with "Looks right".
 ```
 
 - `setupCommand`: The command that installs dependencies, such as pnpm install. Empty when none is needed.
@@ -52,4 +52,13 @@ Save what Setup found on the Repository, so every later Instance starts without 
 - `port`: The port the app must use when it cannot run on any other. Omit when it takes any port.
 - `files`: Your files, as paths relative to the worktree.
 - `mocks`: What you mocked, a few words each. Empty when nothing is mocked.
-- `warnings`: What will not work on the canvas, a sentence each, such as an OAuth callback bound to localhost:3000.
+- `notes`: What works differently on the canvas but needs no action, a sentence each, such as an Instance needing two free ports. Shown quietly beside the mocks. Empty when there is nothing to note.
+- `warnings`: What will not work on the canvas and someone could fix, a sentence each, such as an OAuth callback bound to localhost:3000. Each one is shown as a warning the person can hand back to Setup or dismiss. Empty when nothing is broken.
+
+## Fix a warning
+
+Sent into a new Setup chat when the person presses Fix with agent on one of Setup's warnings. `<warning>` is the warning's text.
+
+```text
+Fix this warning from Setup: "<warning>". Work out whether you can remove it within your rules, without editing a tracked file. If you can, make the change, check the Screen with screen_snapshot, and call setup_save again with the same setup minus that warning. If you cannot, say in two sentences why and what the person could change in their repository, and leave the setup as it is.
+```

@@ -110,6 +110,7 @@ describe("UNFRAMED_FEATURES", () => {
     await expect(rpc.call("repositories.read", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("repositories.locate", { project: "app", path: engine.dataDir })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("repositories.setup", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("repositories.dismissWarning", { project: "app", warning: "x" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("screens.stateToken", { project: "app", instance: instance.id, steps: [], mocks: [{ url: "/api" }] })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("screens.capture", { project: "app", shape: "shape:sc1", w: 1280, h: 800, html: "<p>copy</p>", parts: [] })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("repositories.confirmLogin", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);

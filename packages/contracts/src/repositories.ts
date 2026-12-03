@@ -29,6 +29,8 @@ export const RepositorySetup = Schema.Struct({
   files: Schema.Array(Schema.String),
   mocks: Schema.Array(Schema.String),
   warnings: Schema.Array(Schema.String),
+  notes: Schema.optionalKey(Schema.Array(Schema.String)),
+  dismissed: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type RepositorySetup = typeof RepositorySetup.Type;
 
@@ -125,8 +127,14 @@ export const RepositoriesLocate = Rpc.make("repositories.locate", {
 });
 
 export const RepositoriesSetup = Rpc.make("repositories.setup", {
-  payload: Schema.Struct({ project: Schema.String }),
+  payload: Schema.Struct({ project: Schema.String, warning: Schema.optionalKey(Schema.String) }),
   success: Schema.Struct({ chatId: Schema.NullOr(Schema.String) }),
+  error: UnframedError,
+});
+
+export const RepositoriesDismissWarning = Rpc.make("repositories.dismissWarning", {
+  payload: Schema.Struct({ project: Schema.String, warning: Schema.String }),
+  success: Schema.Struct({ repository: Repository }),
   error: UnframedError,
 });
 

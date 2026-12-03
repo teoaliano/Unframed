@@ -7,7 +7,7 @@ import { firstScreenId, putShapes, saveSetup, screenShapes, withRepository } fro
 import { clickShape } from "./generation.ts";
 import { expect, startHostedEngine, test } from "./fixtures.ts";
 import { engineChat, engineChats, FIXTURES, openRail, scriptFolder, tabs } from "./agent.ts";
-import { applyScreenParametersInstruction, NO_BRIDGE, setupRejection, suggestScreenParametersInstruction } from "@unframed/domain";
+import { applyScreenParametersInstruction, fixSetupWarningInstruction, NO_BRIDGE, setupRejection, suggestScreenParametersInstruction } from "@unframed/domain";
 
 test("a new Repository's first Screen gets its picture, goes live through the proxy at / when selected, keeps its picture until first paint, and parks when let go", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
@@ -128,6 +128,47 @@ test("a Screen tags mocks and lists warnings from Setup, and says when its Insta
     await rename(root, `${root}-moved`);
     await page.reload();
     await expect(screen.locator("[data-testid=screen-overlay]")).toHaveText("Repository not found");
+  });
+});
+
+test("Setup's notes sit quietly beside the mocks; a warning can be handed to a new Setup chat or dismissed, and stays dismissed after a reload", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: FIXTURES }, async (engine, project) => {
+    const OAUTH = "OAuth only works on localhost:3000";
+    saveSetup(engine, project, { mocks: ["mock user"], notes: ["Each Instance needs two free ports."], warnings: [] });
+    await page.reload();
+    const label = page.locator("[data-label-kind=screen] [data-label-text]");
+    await expect(label).not.toContainText("⚠");
+    const [first] = await screenShapes(engine, project);
+    await clickShape(page, first.id);
+    const notes = page.getByTestId("screen-setup-notes");
+    await expect(notes).toHaveAttribute("aria-label", "From Setup");
+    await notes.click();
+    await expect(page.getByTestId("setup-note")).toHaveText(["Each Instance needs two free ports."]);
+    await expect(page.getByTestId("setup-warning")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    saveSetup(engine, project, { mocks: ["mock user"], notes: ["Each Instance needs two free ports."], warnings: [OAUTH] });
+    await page.reload();
+    await expect(label).toContainText("⚠ 1");
+    await clickShape(page, first.id);
+    await expect(notes).toHaveAttribute("aria-label", "1 Setup warning");
+    await notes.click();
+    const warning = page.getByTestId("setup-warning");
+    await expect(warning.getByTestId("setup-note-warning")).toHaveText(OAUTH);
+    await warning.getByRole("button", { name: "Fix with agent" }).click();
+    await expect.poll(async () => (await engineChats(engine, project)).filter((chat) => chat.title === "Setup").length, { timeout: 10_000 }).toBe(2);
+    const { repository } = await (await engine.rpc()).call("repositories.read", { project });
+    const fixChat = await engineChat(engine, repository!.setupChat!, project);
+    expect(fixChat.messages[0]).toMatchObject({ role: "user", text: fixSetupWarningInstruction(OAUTH) });
+
+    if (await page.getByTestId("setup-warning").count() === 0) await notes.click();
+    await page.getByTestId("setup-warning").getByRole("button", { name: "Dismiss" }).click();
+    await expect(notes).toHaveAttribute("aria-label", "From Setup");
+    await expect(label).not.toContainText("⚠");
+    await page.reload();
+    await expect(page.locator("[data-label-kind=screen] [data-label-text]")).not.toContainText("⚠");
+    await clickShape(page, first.id);
+    await expect(page.getByTestId("screen-setup-notes")).toHaveAttribute("aria-label", "From Setup");
   });
 });
 
