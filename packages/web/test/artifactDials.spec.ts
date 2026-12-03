@@ -649,3 +649,37 @@ test("on the canvas panel, a long select value or label stays inside its control
   expect(await trigger.locator(".dialkit-select-value").evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   expect(await styleOf(panel.locator(".dialkit-color-label"), "text-overflow")).toBe("ellipsis");
 });
+
+const conditionedPage = (config: Record<string, unknown>, conditions: Record<string, unknown>) => `<!doctype html><html><head><style>body{margin:0;font:14px sans-serif}</style>${BRIDGE_TAG}</head><body><pre id="values">none</pre>
+<script>
+unframed.dials("Look", ${JSON.stringify(config)}, function (v) {
+  document.getElementById("values").textContent = JSON.stringify(v);
+}, {}, ${JSON.stringify(conditions)});
+</script></body></html>`;
+
+test("the panel shows only the parameters that apply: a folder named after a style shows while that style is picked, and a switch reveals what it conditions", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  await writeBridge(agent);
+  const config = { style: ["Polaroid", "Fan"], polaroid: { count: [3, 1, 6], tape: false, tapeColor: "#ffffff" }, fan: { spread: [1, 0, 2] } };
+  await filledArtifact(agent, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: conditionedPage(config, { "polaroid.tapeColor": { "polaroid.tape": true } }) });
+  await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  const dials = canvasPanel(page, "Tuned").getByTestId("artifact-dials");
+  const folder = (title: string) => dials.locator(".dialkit-folder:not(.dialkit-folder-root)").filter({ has: page.locator(".dialkit-folder-title", { hasText: new RegExp(`^${title}$`) }) });
+
+  await expect(folder("Polaroid")).toBeVisible();
+  await expect(folder("Fan")).toBeHidden();
+  await expect(dials.getByRole("slider", { name: "Count" })).toBeVisible();
+  await expect(dials.getByText("Tape Color", { exact: true })).toBeHidden();
+
+  await dials.getByRole("radiogroup").filter({ has: page.getByRole("radio", { name: "On" }) }).getByRole("radio", { name: "On" }).click();
+  await expect(dials.getByText("Tape Color", { exact: true })).toBeVisible();
+
+  await dials.locator(".dialkit-select-trigger").click();
+  await page.getByRole("option", { name: "Fan" }).click();
+  await expect(folder("Fan")).toBeVisible();
+  await expect(folder("Polaroid")).toBeHidden();
+  await expect(dials.getByRole("slider", { name: "Spread" })).toBeVisible();
+  await expect.poll(() => shown(insideFrame(page, "shape:tuned"))).toEqual({ style: "Fan", polaroid: { count: 3, tape: true, tapeColor: "#ffffff" }, fan: { spread: 1 } });
+});
