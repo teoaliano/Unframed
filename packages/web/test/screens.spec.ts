@@ -490,3 +490,35 @@ test("a Screen with no run command yet shows Setup waiting for an answer, then t
     noRunScript,
   );
 });
+
+test("a selected Screen's page stays on its frame when the page scrolls something into view while the Screen runs past the canvas's edge", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const id = await firstScreenId(engine, project);
+    const screen = page.locator("[data-testid=screen]");
+    await clickShape(page, id);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const slot = screen.locator("[data-screen-slot]");
+    const frame = page.locator(`[data-screen-of="${id}"] iframe[data-screen-frame]`);
+    const placed = async () => {
+      const [want, got] = [await slot.boundingBox(), await frame.boundingBox()];
+      return want !== null && got !== null && Math.abs(want.x - got.x) < 1 && Math.abs(want.y - got.y) < 1;
+    };
+
+    const box = (await screen.boundingBox())!;
+    await page.mouse.move(box.x - 20, box.y - 20);
+    await page.mouse.wheel(-Math.round(box.width * 0.6), -Math.round(box.height * 0.6));
+    await expect.poll(async () => (await slot.boundingBox())!.x).toBeGreaterThan(box.x + box.width * 0.5);
+    await expect.poll(placed).toBe(true);
+
+    const app = page.frames().find((each) => each.url().startsWith("http://127.0.0.1:"))!;
+    await app.evaluate(() => document.querySelector("h1")!.scrollIntoView({ block: "center", inline: "center" }));
+    await page.waitForTimeout(200);
+    expect(await placed()).toBe(true);
+    const scrolled = await page.locator(`[data-screen-frames="${project}"]`).evaluate((layer) => {
+      const found: string[] = [];
+      for (let at: Element | null = layer; at !== null; at = at.parentElement) if (at.scrollLeft !== 0 || at.scrollTop !== 0) found.push(at.tagName);
+      return found;
+    });
+    expect(scrolled).toEqual([]);
+  });
+});
