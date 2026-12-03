@@ -93,8 +93,6 @@ export function dialRules(): DialRules {
     return described;
   };
 
-  const isMatch = (value: unknown): value is DialMatch => typeof value === "string" || typeof value === "boolean" || isNumber(value);
-
   const entryAt = (schema: DialSchema, path: string): DialEntry | undefined => {
     let level: DialSchema | undefined = schema;
     let entry: DialEntry | undefined;
@@ -112,7 +110,7 @@ export function dialRules(): DialRules {
       const target = entryAt(schema, on);
       if (on === path || on.startsWith(path + ".") || target === undefined || target.kind === "folder") continue;
       const wanted = raw[on];
-      const matches = (Array.isArray(wanted) ? wanted : [wanted]).filter(isMatch);
+      const matches = (Array.isArray(wanted) ? wanted : [wanted]).filter((value): value is DialMatch => typeof value === "string" || typeof value === "boolean" || isNumber(value));
       if (matches.length > 0) condition[on] = matches;
     }
     return Object.keys(condition).length > 0 ? condition : undefined;
