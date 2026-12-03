@@ -13,6 +13,7 @@ import { messageOf } from "../agent/store.ts";
 import { Tip } from "../chrome/ui.tsx";
 import { useCanvasProject, useEngine } from "../context.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
+import { ChangedFiles } from "./ChangedFiles.tsx";
 import { usePendingWork } from "./pendingWork.ts";
 import { repositoryState } from "./store.ts";
 
@@ -148,18 +149,6 @@ const gitActionSummary = (result: GitActionResult): string =>
     .filter((line) => line !== undefined)
     .join(" ");
 
-const ChangedPath = ({ path }: { readonly path: string }) => {
-  const cut = path.lastIndexOf("/") + 1;
-  return (
-    <span className="flex min-w-0" title={path}>
-      {cut > 0 && <span className="min-w-0 truncate">{path.slice(0, cut)}</span>}
-      <span className="max-w-full shrink-0 truncate [direction:rtl]">
-        <bdi>{path.slice(cut)}</bdi>
-      </span>
-    </span>
-  );
-};
-
 const ChangesPanel = ({ instance }: { readonly instance: Instance }) => {
   const engine = useEngine();
   const project = useCanvasProject();
@@ -192,14 +181,7 @@ const ChangesPanel = ({ instance }: { readonly instance: Instance }) => {
       ) : diff.files.length === 0 ? (
         <span className={hintClass}>No changes against {diff.baseRef}.</span>
       ) : (
-        <ul className="flex max-h-60 flex-col gap-1 overflow-auto font-mono text-xs" aria-label="Changed files">
-          {diff.files.map((file) => (
-            <li key={file.path} className="flex justify-between gap-2" data-testid="changed-file">
-              <ChangedPath path={file.path} />
-              <span className="shrink-0 text-(--selection-toolbar-hint)">{file.binary ? "binary" : `+${file.additions} −${file.deletions}`}</span>
-            </li>
-          ))}
-        </ul>
+        <ChangedFiles files={diff.files} />
       )}
       {result !== undefined && (
         <span className="text-xs" data-testid="git-action-result">
