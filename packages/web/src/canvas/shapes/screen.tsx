@@ -1,7 +1,7 @@
 import type { ScreenMock, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { openSetupWarnings, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabel, tierOf } from "@unframed/domain";
 import { useEffect, useRef, useState } from "react";
-import { BaseBoxShapeUtil, HTMLContainer, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
+import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
 import { useCanvasProject } from "../../context.ts";
 import { useFeature } from "../../features.ts";
@@ -85,10 +85,25 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
   const selected = useValue("screen selected", () => editor.getSelectedShapeIds().includes(shape.id), [editor, shape.id]);
   const ready = useValue("screen interactive", () => isInteractive(editor, shape.id) && editor.getCameraState() === "idle", [editor, shape.id]);
   const [settled, setSettled] = useState(false);
+  const stopped = useRef(0);
+  useEffect(() => {
+    if (!selected) return;
+    let moving = editor.getCameraState() === "moving";
+    return react("screen camera stopped", () => {
+      const now = editor.getCameraState() === "moving";
+      if (moving && !now) stopped.current = performance.now();
+      moving = now;
+    });
+  }, [editor, selected]);
   useEffect(() => {
     setSettled(false);
     if (!ready) return;
-    const timer = setTimeout(() => setSettled(true), editor.options.doubleClickDurationMs);
+    const wait = editor.options.doubleClickDurationMs - (performance.now() - stopped.current);
+    if (wait <= 0) {
+      setSettled(true);
+      return;
+    }
+    const timer = setTimeout(() => setSettled(true), wait);
     return () => clearTimeout(timer);
   }, [ready, editor]);
   const element = useRef<HTMLDivElement>(null);

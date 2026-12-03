@@ -563,3 +563,30 @@ test("a selected Screen's page stays on its frame when the page scrolls somethin
     expect(scrolled).toEqual([]);
   });
 });
+
+test("a clicked Screen takes input once the click's hold ends, without a second wait on top of it", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const id = await firstScreenId(engine, project);
+    await clickShape(page, id);
+    await expect(page.locator(`[data-screen-of="${id}"] iframe[data-screen-frame][data-interactive=true]`)).toHaveCount(1, { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(`[data-screen-of="${id}"] iframe[data-screen-frame][data-interactive=true]`)).toHaveCount(0);
+    await page.waitForTimeout(1000);
+    await page.evaluate((id) => {
+      const timing = { up: 0, interactive: 0 };
+      (window as any).__timing = timing;
+      window.addEventListener("pointerup", () => (timing.up = performance.now()), { capture: true, once: true });
+      new MutationObserver((_, observer) => {
+        if (document.querySelector(`[data-screen-of="${id}"] iframe[data-screen-frame][data-interactive=true]`) === null) return;
+        timing.interactive = performance.now();
+        observer.disconnect();
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-interactive"] });
+    }, id);
+    await clickShape(page, id);
+    await expect.poll(() => page.evaluate(() => (window as any).__timing.interactive), { timeout: 10_000 }).toBeGreaterThan(0);
+    const { up, interactive } = await page.evaluate(() => (window as any).__timing);
+    expect(interactive - up).toBeGreaterThanOrEqual(500);
+    expect(interactive - up).toBeLessThan(900);
+  });
+});
