@@ -1,17 +1,17 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { mapFlowInstruction, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupTag, showStatesInstruction } from "@unframed/domain";
-import { ChevronDown, CopyPlus, ExternalLink, Info, LayoutGrid, MonitorSmartphone, TriangleAlert, Workflow } from "lucide-react";
+import { mapFlowInstruction, openSetupWarnings, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupNotes, setupTag, showStatesInstruction } from "@unframed/domain";
+import { ChevronDown, CopyPlus, ExternalLink, Info, LayoutGrid, MonitorSmartphone, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
 import { useState } from "react";
 import { useEditor, useValue, type Editor, type TLShape, type TLShapeId } from "tldraw";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Textarea } from "~/components/ui/textarea";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "~/components/ui/menu";
-import { messageOf } from "../agent/store.ts";
+import { messageOf, useChatClient } from "../agent/store.ts";
 import { Tip } from "../chrome/ui.tsx";
 import { useCanvasProject, useEngine } from "../context.ts";
 import { showError } from "../toasts.tsx";
-import { useAskAgent } from "./askAgent.ts";
+import { NO_PROVIDER, useAskAgent } from "./askAgent.ts";
 import { BranchChip, placeScreenBeside, screenPropsOf, useScreenInstance, type PlaceScreen } from "./BranchChip.tsx";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { repositoryState, useRepositorySetup } from "./store.ts";
@@ -189,12 +189,51 @@ const ShowStates = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   );
 };
 
+const SetupWarning = ({ project, warning }: { readonly project: string; readonly warning: string }) => {
+  const engine = useEngine();
+  const client = useChatClient(engine, project);
+  const [busy, setBusy] = useState<"fix" | "dismiss">();
+  const run = async (by: "fix" | "dismiss") => {
+    if (busy !== undefined) return;
+    setBusy(by);
+    try {
+      if (by === "dismiss") {
+        const { repository } = await engine.call("repositories.dismissWarning", { project, warning });
+        repositoryState(project).repository.set(repository);
+        return;
+      }
+      const { chatId } = await engine.call("repositories.setup", { project, warning });
+      if (chatId === null) throw new Error(NO_PROVIDER);
+      client.setUi({ open: true, chosen: chatId, pinned: null });
+    } catch (error) {
+      showError(messageOf(error));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  return (
+    <li className="flex flex-col gap-1.5" data-testid="setup-warning">
+      <span data-testid="setup-note-warning">{warning}</span>
+      <span className="flex gap-1.5">
+        <Button variant="outline" size="xs" disabled={busy !== undefined} onClick={() => void run("fix")}>
+          <WandSparkles aria-hidden />
+          {busy === "fix" ? "Asking…" : "Fix with agent"}
+        </Button>
+        <Button variant="ghost" size="xs" disabled={busy !== undefined} onClick={() => void run("dismiss")}>
+          Dismiss
+        </Button>
+      </span>
+    </li>
+  );
+};
+
 const SetupNotes = () => {
   const project = useCanvasProject();
   const setup = useRepositorySetup(project);
   const tag = setupTag(setup);
-  const warnings = setup?.warnings ?? [];
-  if (tag === undefined && warnings.length === 0) return null;
+  const warnings = openSetupWarnings(setup);
+  const notes = setupNotes(setup);
+  if (tag === undefined && warnings.length === 0 && notes.length === 0) return null;
   const label = warnings.length === 0 ? "From Setup" : warnings.length === 1 ? "1 Setup warning" : `${warnings.length} Setup warnings`;
   return (
     <Popover>
@@ -208,12 +247,19 @@ const SetupNotes = () => {
         </PopoverTrigger>
       </Tip>
       <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="From Setup">
-        <div className="flex flex-col gap-2 text-xs">
+        <div className="flex flex-col gap-3 text-xs">
           {warnings.length > 0 && (
-            <ul className="m-0 flex list-disc flex-col gap-1 ps-4" aria-label="Setup warnings">
+            <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Setup warnings">
               {warnings.map((warning) => (
-                <li key={warning} data-testid="setup-note-warning">
-                  {warning}
+                <SetupWarning key={warning} project={project} warning={warning} />
+              ))}
+            </ul>
+          )}
+          {notes.length > 0 && (
+            <ul className="m-0 flex list-disc flex-col gap-1 ps-4" aria-label="Setup notes">
+              {notes.map((note) => (
+                <li key={note} data-testid="setup-note">
+                  {note}
                 </li>
               ))}
             </ul>
