@@ -1,7 +1,7 @@
 
 type DialMatch = string | number | boolean;
 
-export type DialCondition = { readonly [path: string]: ReadonlyArray<DialMatch> };
+type DialCondition = { readonly [path: string]: ReadonlyArray<DialMatch> };
 
 type DialEntry = (
   | { readonly kind: "number"; readonly value: number }
