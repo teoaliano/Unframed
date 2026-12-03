@@ -13,6 +13,7 @@ import type {
 import { DEFAULT_RUNTIME_MODE } from "./chatModel.ts";
 import { requestActivity } from "./chatProjector.ts";
 import { offersDecision } from "./permissionPolicy.ts";
+import { isCompactCommand } from "./turnText.ts";
 
 const TITLE_MAX = 60;
 
@@ -45,6 +46,14 @@ const sameSelection = (a: ModelSelection, b: ModelSelection): boolean =>
   a.traits.fastMode === b.traits.fastMode;
 
 const isRunning = (chat: Chat): boolean => chat.latestTurn?.state === "running";
+
+export const STEER_WAITS = "This message waits until the agent finishes the command it is running.";
+
+export const canSteer = (chat: Chat, text: string): boolean => {
+  if (!isRunning(chat) || /^\/[A-Za-z0-9]/.test(text.trimStart())) return false;
+  const prompt = chat.messages.find((message) => message.role === "user" && message.turnId === chat.latestTurn!.turnId);
+  return prompt === undefined || !isCompactCommand(prompt.text);
+};
 
 export const OUTSIDE_CHAT_REFUSAL = "This chat belongs to an agent outside Unframed. Talk to it where it runs.";
 
@@ -162,6 +171,7 @@ export const decide = (command: ChatCommand, model: ProjectChats, now: string): 
       const running = isRunning(chat);
       const steer = running && command.steer === true;
       if (running && !steer) return reject("conflict", "The agent is still answering the previous message.");
+      if (steer && !canSteer(chat, command.message.text)) return reject("conflict", STEER_WAITS);
       const events: PendingEvent[] = [];
       let selection = chat.modelSelection;
       if (command.modelSelection !== undefined) {

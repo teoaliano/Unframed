@@ -1,4 +1,4 @@
-import { openRequests, type Chat } from "@unframed/domain";
+import { canSteer, openRequests, type Chat } from "@unframed/domain";
 import { useEffect } from "react";
 import { sendMessage } from "./send.ts";
 import { useQueue, useQueuedThreads, useWatchedThread, type ChatClient, type QueuedMessage } from "./store.ts";
@@ -15,12 +15,14 @@ export const latestCompletedTool = (chat: Chat | undefined): string | null => {
 const isDue = (chat: Chat, message: QueuedMessage): boolean => {
   if (openRequests(chat, "approval").length > 0 || openRequests(chat, "user-input").length > 0) return false;
   if (chat.latestTurn?.state !== "running") return true;
-  return latestCompletedTool(chat) !== message.after;
+  return canSteer(chat, message.message.text) && latestCompletedTool(chat) !== message.after;
 };
 
 export const sendQueued = async (client: ChatClient, threadId: string, id: string): Promise<void> => {
   const item = client.queue(threadId).find((known) => known.id === id);
   if (!item || item.state === "sending") return;
+  const chat = client.thread(threadId);
+  if (chat?.latestTurn?.state === "running" && !canSteer(chat, item.message.text)) return;
   const boundary = latestCompletedTool(client.thread(threadId));
   client.updateQueue(threadId, (queue) => queue.map((known) => (known.id === id ? { ...known, state: "sending" } : { ...known, after: boundary })));
   try {

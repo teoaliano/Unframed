@@ -12,6 +12,17 @@ import { PROJECT } from "./agent.ts";
 
 const OPENROUTER_KEY = "sk-or-v1-test-key-0000abcd";
 
+const readSidecar = async (path: string): Promise<any> => {
+  for (let tries = 0; ; tries++) {
+    try {
+      return JSON.parse(await readFile(path, "utf8"));
+    } catch (error) {
+      if (!(error instanceof SyntaxError) || tries >= 40) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+};
+
 const start = async (options: { script?: VercelScript; dotenv?: string } = {}) => {
   const vercel = vercelRoutes(options.script);
   const engine = await startEngine({
@@ -25,7 +36,7 @@ const start = async (options: { script?: VercelScript; dotenv?: string } = {}) =
   const folder = join(engine.dataDir, "output", "board");
   const sidecars = async () => {
     const names = (await readdir(folder)).filter((name) => name.endsWith(".json") && !name.startsWith("unframed")).sort();
-    return Promise.all(names.map(async (name) => JSON.parse(await readFile(join(folder, name), "utf8"))));
+    return Promise.all(names.map(async (name) => readSidecar(join(folder, name))));
   };
   const shapes = async () => ((await rpc.call("testCanvas.read", { project: "board" })).records as any[]).filter((record) => record.typeName === "shape" && record.meta?.unframed?.result !== undefined);
   return { engine, rpc, events, vercel, folder, sidecars, shapes };
