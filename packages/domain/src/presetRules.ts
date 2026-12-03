@@ -337,7 +337,7 @@ const rank = (preset: PresetSummary): number => {
   return Number.isNaN(time) ? UNDATED : time;
 };
 
-export const libraryView = <P extends PresetSummary>(presets: ReadonlyArray<P>, controls: LibraryControls): LibraryView<P> => {
+export const libraryMatches = <P extends PresetSummary>(presets: ReadonlyArray<P>, controls: Omit<LibraryControls, "page">): ReadonlyArray<P> => {
   const query = controls.query.trim().toLowerCase();
   const matching = presets.filter(
     (preset) =>
@@ -347,8 +347,11 @@ export const libraryView = <P extends PresetSummary>(presets: ReadonlyArray<P>, 
   );
   const newest = () => [...matching].sort((a, b) => rank(b) - rank(a));
   const az = () => [...matching].sort((a, b) => a.name.localeCompare(b.name));
-  const sorted =
-    controls.sort === "newest" ? newest() : controls.sort === "oldest" ? newest().reverse() : controls.sort === "az" ? az() : az().reverse();
+  return controls.sort === "newest" ? newest() : controls.sort === "oldest" ? newest().reverse() : controls.sort === "az" ? az() : az().reverse();
+};
+
+export const libraryView = <P extends PresetSummary>(presets: ReadonlyArray<P>, controls: LibraryControls): LibraryView<P> => {
+  const sorted = libraryMatches(presets, controls);
   const pages = Math.max(1, Math.ceil(sorted.length / LIBRARY_PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Math.floor(controls.page) || 1));
   return { items: sorted.slice((page - 1) * LIBRARY_PAGE_SIZE, page * LIBRARY_PAGE_SIZE), page, pages, total: sorted.length };

@@ -4,19 +4,14 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup } from "~/componen
 import { addShape, kindOfAddAction, viewportCentre } from "../canvas/addShapes.ts";
 import { useFeatures } from "../features.ts";
 import { ADD_ICONS, addSections } from "./addItems.tsx";
-import { useSlots } from "./slots.ts";
 
 export const ToolbarEnd = () => {
   const editor = useEditor();
-  const { agentButton: Agent, kitButton: Kit, libraryButton: Library } = useSlots();
   const [open, setOpen] = useState(false);
   const add = useRef<HTMLButtonElement>(null);
   const features = useFeatures();
   return (
     <TldrawUiToolbar orientation="horizontal" label="Unframed" data-unframed-toolbar-group="">
-      {Agent && <Agent />}
-      {Kit && <Kit />}
-      {Library && <Library />}
       <TldrawUiToolbarButton ref={add} type="tool" title="Add" isActive={open} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
         <TldrawUiButtonIcon icon="plus" />
       </TldrawUiToolbarButton>

@@ -1,6 +1,7 @@
 import { AgentHost } from "../agent/AgentHost.tsx";
 import { useEffect } from "react";
 import { ToolbarEnd } from "../chrome/AddMenu.tsx";
+import { Sidebar } from "../chrome/Sidebar.tsx";
 import { registerSlot } from "../chrome/slots.ts";
 import { Tether } from "../generate/overlays.tsx";
 import { SelectionToolbar } from "../generate/SelectionToolbar.tsx";
@@ -28,6 +29,7 @@ export const InFront = () => {
     <LibraryHost />
     <KitHost />
     <AgentHost />
+    <Sidebar />
     <ArtifactsHost />
     <OnboardingProbe />
   </>

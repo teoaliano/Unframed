@@ -1,4 +1,4 @@
-import { addParameterInstruction, applyParametersInstruction, continuableChat, DEFAULT_RUNTIME_MODE, railShown, type ArtifactKind, type DialsAnnouncement } from "@unframed/domain";
+import { addParameterInstruction, applyParametersInstruction, continuableChat, DEFAULT_RUNTIME_MODE, type ArtifactKind, type DialsAnnouncement } from "@unframed/domain";
 import { Check, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -50,8 +50,8 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
 
   const shownChat = (): string | null => {
     const ui = client.ui;
-    if (!(place === "canvas" ? ui.open : visible.current)) return null;
-    return railShown({ chats: client.chats(), selected: [shapeId], chosen: ui.chosen, pinned: ui.pinned, drafting: ui.chosen === NEW_CHAT }).active;
+    if (!ui.open || (place !== "canvas" && !visible.current) || ui.chosen === null || ui.chosen === NEW_CHAT) return null;
+    return client.chats().some((chat) => chat.id === ui.chosen) ? ui.chosen : null;
   };
 
   const send = async (by: "add" | "apply", instruction: string, toShown: boolean): Promise<Sent> => {
@@ -83,7 +83,7 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
           instruction,
         ));
       const opens = place === "canvas";
-      client.setUi(opens ? { open: true, chosen: target, pinned: null } : { chosen: target, pinned: null });
+      client.setUi({ open: true, chosen: target, collapsed: false });
       await sendMessage(client, target, outgoing);
       return { sent: true, openedRail: opens };
     } catch (failure) {

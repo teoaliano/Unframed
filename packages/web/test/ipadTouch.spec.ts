@@ -5,7 +5,7 @@ import { IPAD_DOTENV, openDevice, testIpad, touchHold, type DeviceClient } from 
 import { pngBytes } from "./images.ts";
 import { filledMedia } from "./media.ts";
 import { KEY, startSettingsEngine } from "./settings.ts";
-import { openRail, openSheetRail, promptBox, scriptFolder, startAgentEngine } from "./agent.ts";
+import { openNewChat, promptBox, scriptFolder, startAgentEngine } from "./agent.ts";
 import { FIXTURE_KEY } from "./fixtures.ts";
 
 const say = async (page: Page, rail: Locator): Promise<void> => {
@@ -72,11 +72,11 @@ test("a control that waits for a hover on the Mac is already there on the device
     await openCanvas(page, engine);
     device = await openDevice(engine);
 
-    const onMac = await openRail(page);
+    const onMac = await openNewChat(page);
     await say(page, onMac);
     await expect.poll(() => actionOpacity(onMac)).toBe("0");
 
-    const onDevice = await openSheetRail(device.page);
+    const onDevice = await openNewChat(device.page);
     await say(device.page, onDevice);
     await expect.poll(() => actionOpacity(onDevice)).toBe("1");
   } finally {

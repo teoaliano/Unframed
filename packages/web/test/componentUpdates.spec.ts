@@ -28,7 +28,7 @@ test("a component edit shows Updates on the page, the editor offers Update and t
   await openCanvas(page, agent);
   await writeProjectFile(agent, SHEET_FILE, sheetHtml(PRICE_CARD));
   await putRecords(agent, [componentShape({ id: "shape:card", ref: "150", at: { x: 420, y: 60 }, tag: "uf-price-card", title: "Price card" })]);
-  await filledArtifact(agent, { id: "shape:landing", kind: "page", ref: "151", at: { x: -520, y: -40 }, size: { w: 400, h: 260 }, title: "Landing", html: CARD_PAGE });
+  await filledArtifact(agent, { id: "shape:landing", kind: "page", ref: "151", at: { x: -440, y: -40 }, size: { w: 400, h: 260 }, title: "Landing", html: CARD_PAGE });
   await expect(shapeOnScreen(page, "shape:landing")).toBeVisible();
   await expect(canvasBadge(page)).toHaveCount(0);
 

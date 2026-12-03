@@ -24,55 +24,6 @@ export const visibleChats = <C extends RailChat>(chats: ReadonlyArray<C>, select
   return ordered.filter((chat) => chat.tags.some((tag) => selected.has(tag)));
 };
 
-export const railShown = <C extends RailChat>(input: {
-  readonly chats: ReadonlyArray<C>;
-  readonly selected: ReadonlyArray<string>;
-  readonly chosen: string | null;
-  readonly pinned: string | null;
-  readonly drafting: boolean;
-}): { readonly visible: C[]; readonly active: string | null } => {
-  const shown = visibleChats(input.chats, input.selected);
-  const pinned = input.pinned === null ? undefined : input.chats.find((chat) => chat.id === input.pinned);
-  const visible = pinned && !shown.includes(pinned) ? [pinned, ...shown] : shown;
-  if (input.drafting) return { visible, active: null };
-  const active = input.pinned !== null && visible.some((chat) => chat.id === input.pinned) ? input.pinned : nextActive(input.chosen, visible);
-  return { visible, active };
-};
-
-export const nextActive = (activeId: string | null | undefined, visible: ReadonlyArray<{ readonly id: string }>): string | null => {
-  if (activeId && visible.some((chat) => chat.id === activeId)) return activeId;
-  return visible[0]?.id ?? null;
-};
-
-export const inlineTabs = ({
-  widths,
-  active,
-  room,
-  moreWidth,
-  gap,
-}: {
-  readonly widths: ReadonlyArray<number>;
-  readonly active: number;
-  readonly room: number;
-  readonly moreWidth: number;
-  readonly gap: number;
-}): number[] => {
-  const count = widths.length;
-  if (count === 0) return [];
-  const seated = (shown: number): number[] => {
-    const set = Array.from({ length: shown }, (_, index) => index);
-    if (active >= shown) set[shown - 1] = active;
-    return set;
-  };
-  for (let shown = count; shown >= 1; shown--) {
-    const set = seated(shown);
-    const tabs = set.reduce((sum, index) => sum + (widths[index] ?? 0), 0) + gap * (set.length - 1);
-    const more = shown < count ? gap + moreWidth : 0;
-    if (tabs + more <= room) return set.sort((a, b) => a - b);
-  }
-  return seated(1);
-};
-
 const LABEL_PREVIEW = 32;
 
 const openingWords = (chat: Pick<RailChat, "preview">): string => chat.preview.replace(/\s+/g, " ").trim();

@@ -96,7 +96,7 @@ export const DiffPanel = ({ client, chat, diff }: { readonly client: ChatClient;
   return (
     <section
       ref={root}
-      className="absolute top-2 left-full ml-2 bottom-(--diff-panel-offset) flex w-(--diff-panel-width) max-w-[calc(100vw-var(--agent-rail-width)-var(--diff-panel-viewport-inset))] min-w-0 flex-col overflow-hidden rounded-xl border border-(--diff-panel-border) bg-(--diff-panel-surface) text-sm shadow-lg/5 outline-none"
+      className="absolute top-2 left-full ml-2 bottom-(--diff-panel-offset) flex w-(--diff-panel-width) max-w-[calc(100vw-var(--sidebar-rail-width)-var(--sidebar-panel-width)-var(--diff-panel-viewport-inset))] min-w-0 flex-col overflow-hidden rounded-xl border border-(--diff-panel-border) bg-(--diff-panel-surface) text-sm shadow-lg/5 outline-none"
       role="dialog"
       aria-label="Changes"
       tabIndex={-1}

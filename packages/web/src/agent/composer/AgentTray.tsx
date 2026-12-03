@@ -771,7 +771,7 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
       }
       setFullHistory(target, false);
       onSent?.();
-      if (thenNewChat) client.setUi({ chosen: NEW_CHAT, pinned: null });
+      if (thenNewChat) client.setUi({ chosen: NEW_CHAT });
     } catch (error) {
       client.reportError(error);
       if ((box.current?.text() ?? "") === "") box.current?.setText(message);
@@ -1335,7 +1335,7 @@ export const ToolbarAgentTray = ({ project, close, onMenuOpen }: SlotProps) => {
       variant="toolbar"
       chatId={target}
       newChatTags={artifacts}
-      beforeSend={(chatId) => client.setUi({ open: true, chosen: chatId, pinned: null })}
+      beforeSend={(chatId) => client.setUi({ open: true, chosen: chatId, collapsed: false })}
       onSent={close}
       {...(onMenuOpen ? { onMenuOpen } : {})}
       header={

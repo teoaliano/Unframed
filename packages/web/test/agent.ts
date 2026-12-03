@@ -63,24 +63,73 @@ export { expect };
 
 export const rail = (page: Page): Locator => page.getByRole("complementary", { name: "Agent" });
 
-export const agentChromeButton = (page: Page): Locator => page.getByTestId("bottom-toolbar").getByRole("button", { name: "Agent" });
+/** The sidebar's Agent icon, which opens and closes the Agent panel. */
+export const agentChromeButton = (page: Page): Locator => page.getByTestId("sidebar").getByRole("button", { name: "Agent" });
 
-/** Opens the rail from the top-right chrome and waits until it is at rest. */
+/** The sidebar's open panel. */
+export const sidebarPanel = (page: Page): Locator => page.getByTestId("sidebar-panel");
+
+/** The Agent panel's list of chats. */
+export const chatList = (page: Page): Locator => sidebarPanel(page).getByTestId("chat-list");
+
+/** A chat's row in the Agent panel's list, by its name. */
+export const chatRow = (page: Page, name: string | RegExp): Locator => chatList(page).locator("[data-chat-id]").filter({ hasText: name });
+
+/** The open chat: over the list in the Agent panel, or floating on the canvas. */
+export const openedChat = (page: Page): Locator => page.locator("aside[aria-label='Agent'][data-view='chat']");
+
+/** Opens the sidebar's Agent panel at its list and waits until it is at rest. */
 export const openRail = async (page: Page): Promise<Locator> => {
   await agentChromeButton(page).click();
-  const panel = rail(page);
+  await expect(sidebarPanel(page)).toHaveAttribute("data-state", "open");
+  const panel = sidebarPanel(page).getByRole("complementary", { name: "Agent" });
   await expect(panel).toBeVisible();
-  await expect(panel).toHaveAttribute("data-state", "open");
   return panel;
 };
 
-/** Opens the rail on a window under 1280 px, where it is the Sheet and has no motion state of its own. */
-export const openSheetRail = async (page: Page): Promise<Locator> => {
-  await agentChromeButton(page).click();
-  const panel = rail(page);
-  await expect(panel).toBeVisible();
-  return panel;
+/** Opens a new chat from the Agent panel: in the panel, or floating when the layout floats chats. Returns the open chat. */
+export const openNewChat = async (page: Page): Promise<Locator> => {
+  const list = await openRail(page);
+  await list.locator("header").getByRole("button", { name: "New chat" }).click();
+  const chat = openedChat(page);
+  await expect(chat).toBeVisible();
+  await panelSettled(page);
+  return chat;
 };
+
+/** When choosing a chat closed the panel (a floating layout), waits until it has left and the bottom row has moved back. */
+const panelSettled = async (page: Page): Promise<void> => {
+  if ((await sidebarPanel(page).getAttribute("data-state")) === "closed") await expect(sidebarPanel(page)).not.toHaveAttribute("data-section");
+};
+
+/** Opens a chat by name from the Agent panel's list, going back to the list first from a chat open in the panel. Returns the open chat. */
+export const openChat = async (page: Page, name: string | RegExp): Promise<Locator> => {
+  if ((await sidebarPanel(page).getAttribute("data-state")) !== "open" || (await sidebarPanel(page).getAttribute("data-section")) !== "agent") await openRail(page);
+  const back = sidebarPanel(page).getByRole("button", { name: "Back to chats" });
+  if (await back.isVisible()) await back.click();
+  await chatRow(page, name).first().click();
+  const chat = openedChat(page);
+  await expect(chat).toBeVisible();
+  await panelSettled(page);
+  return chat;
+};
+
+/** The open chat's name, in its header. */
+export const chatTitle = (chat: Locator): Locator => chat.locator("header h2");
+
+/** Goes back from the chat open in the Agent panel to the list. Returns the list. */
+export const backToChats = async (page: Page): Promise<Locator> => {
+  await sidebarPanel(page).getByRole("button", { name: "Back to chats" }).click();
+  const list = sidebarPanel(page).locator("aside[aria-label='Agent'][data-view='list']");
+  await expect(list).toBeVisible();
+  return list;
+};
+
+/** The names the list's rows show, one per row. */
+export const rowNames = (page: Page): Locator => chatList(page).locator("[data-chat-id] > span:first-child");
+
+/** Opens the Agent panel on a window under 1280 px, where chats open in the panel whatever the layout. */
+export const openSheetRail = openRail;
 
 /** The Agent tray's box, in the rail or the toolbar's composer. */
 export const promptBox = (scope: Locator): Locator => scope.getByRole("textbox", { name: "Message the agent" });
@@ -93,7 +142,11 @@ export const say = async (scope: Locator, text: string): Promise<void> => {
   await box.press("Enter");
 };
 
-export const tabs = (page: Page): Locator => rail(page).getByRole("tab");
+/** The chats the Agent panel's list shows, as rows. */
+export const tabs = (page: Page): Locator => chatList(page).locator("[data-chat-id]");
+
+/** The names on the Agent panel's rows, in the list's order. */
+export const chatNames = (page: Page): Locator => tabs(page).locator(":scope > span:first-child");
 
 const sockets = new WeakMap<TestEngine, ReturnType<TestEngine["rpc"]>>();
 

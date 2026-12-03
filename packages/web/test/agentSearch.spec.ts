@@ -1,9 +1,9 @@
 import { openCanvas } from "./canvas.ts";
 import { clickShape } from "./generation.ts";
 import { putRecords } from "./media.ts";
-import { artifactColumn, createChat, engineChat, expect, openRail, sendThrough, tabs, test } from "./agent.ts";
+import { artifactColumn, chatNames, chatRow, createChat, engineChat, expect, openRail, sendThrough, tabs, test } from "./agent.ts";
 
-test("search finds chats by what was said, marks the match, and a chosen result is active even when the selection hides it", async ({ page, agent }) => {
+test("search finds chats by what was said, marks the match, and a chosen result opens even when the selection hides it", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await putRecords(agent, artifactColumn([{ id: "shape:p1", title: "Alpha" }, { id: "shape:p2", title: "Beta" }]));
   const tagged = await createChat(agent, { tags: ["shape:p1"], createdAt: "2026-09-01T10:00:00.000Z" });
@@ -40,13 +40,16 @@ test("search finds chats by what was said, marks the match, and a chosen result 
   await field.fill("lantern");
   await results.first().click();
   await expect(field).toHaveCount(0);
-  await expect(tabs(page)).toHaveText(["What is on the board"]);
-  await expect(tabs(page).first()).toHaveAttribute("aria-selected", "true");
+  await expect(panel).toHaveAttribute("data-view", "chat");
+  await expect(panel.getByRole("heading", { name: "What is on the board" })).toBeVisible();
   await expect(panel.locator("[data-role='user']")).toContainText("where is the lantern kept?");
 
-  // The next selection change ends it: the filter applies again.
+  // Back at the list the filter still applies, and the chat's row is highlighted where it shows.
+  await panel.getByRole("button", { name: "Back to chats" }).click();
+  await expect(tabs(page)).toHaveCount(0);
   await clickShape(page, "shape:p1");
-  await expect(tabs(page)).toHaveText(["What is on the board"]);
+  await expect(chatNames(page)).toHaveText(["What is on the board"]);
+  await expect(chatRow(page, "What is on the board")).toHaveAttribute("aria-current", "true");
   await clickShape(page, "shape:p2");
   await expect(tabs(page)).toHaveCount(0);
 

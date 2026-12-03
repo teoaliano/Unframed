@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeLibrary, LIBRARY_PAGE_SIZE, libraryRange, libraryView, type LibraryControls, type PresetSummary } from "../src/index.ts";
+import { changeLibrary, LIBRARY_PAGE_SIZE, libraryMatches, libraryRange, libraryView, type LibraryControls, type PresetSummary } from "../src/index.ts";
 
 const user = (id: string, name: string, savedAt: string | undefined, extra: Partial<PresetSummary> = {}): PresetSummary => ({
   id,
@@ -99,5 +99,21 @@ describe("changeLibrary", () => {
   it("a page change is kept, and a change to the same value keeps the page", () => {
     expect(changeLibrary(controls({ page: 1 }), { page: 2 }).page).toBe(2);
     expect(changeLibrary(controls({ page: 2, sort: "az" }), { sort: "az" }).page).toBe(2);
+  });
+});
+
+describe("libraryMatches", () => {
+  const many = Array.from({ length: 23 }, (_, index) => user(`u-${index}`, `Preset ${index}`, new Date(Date.UTC(2026, 0, 1 + index)).toISOString()));
+
+  it("is every match in the sort, with no page", () => {
+    expect(libraryMatches(many, { query: "", type: "all", source: "any", sort: "newest" })).toHaveLength(23);
+    expect(libraryMatches(presets, { query: "soft", type: "all", source: "any", sort: "newest" }).map((preset) => preset.id)).toEqual(["u-new"]);
+    expect(libraryMatches(presets, { query: "", type: "recipe", source: "system", sort: "az" }).map((preset) => preset.id)).toEqual(["layerize", "to-json"]);
+  });
+
+  it("is what libraryView pages", () => {
+    const all = libraryMatches(many, controls()).map((preset) => preset.id);
+    const paged = [1, 2, 3].flatMap((page) => ids(many, { page }));
+    expect(paged).toEqual(all);
   });
 });

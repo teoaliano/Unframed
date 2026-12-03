@@ -28,6 +28,6 @@ export const makeComponent = async ({ client, statuses, shapeId, kind, title, el
       { modelSelection: { provider: ready[0]!, model: "", traits: {} }, runtimeMode: DEFAULT_RUNTIME_MODE, interactionMode: "default", tags: [shapeId] },
       instruction,
     ));
-  client.setUi({ open: true, chosen: target, pinned: null });
+  client.setUi({ open: true, chosen: target, collapsed: false });
   await sendMessage(client, target, { text: instruction, selection: [], attachments: [], elements: [elementChip(element, { shapeId })] });
 };
