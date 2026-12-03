@@ -126,8 +126,7 @@ export function dialRules(): DialRules {
       const path = at(key);
       const entry = schema[key]!;
       const inner = entry.kind === "folder" ? { ...entry, of: condition(root, entry.of, conditions, path) } : entry;
-      const declared = Object.prototype.hasOwnProperty.call(conditions, path) ? conditionFor(root, path, conditions[path]) : undefined;
-      let when = declared;
+      let when = Object.prototype.hasOwnProperty.call(conditions, path) ? conditionFor(root, path, conditions[path]) : undefined;
       if (when === undefined && entry.kind === "folder") {
         for (const select of selects) {
           const options = (schema[select] as { options: ReadonlyArray<string> }).options;
