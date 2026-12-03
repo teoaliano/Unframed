@@ -107,6 +107,7 @@ test("the Agent panel is on the kit: the sidebar's solid surface with a right bo
     expect(await styleOf(chatRow(page, "Second"), "background-color")).toBe("rgba(0, 0, 0, 0)");
 
     const actions = chatList(page).getByRole("button", { name: "Second actions" });
+    await chatRow(page, "Second").hover();
     await expectSlot(actions, "tooltip-trigger");
     await actions.click();
     const popup = page.locator("[data-slot='menu-popup']");

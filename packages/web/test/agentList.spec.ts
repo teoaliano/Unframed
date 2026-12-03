@@ -9,6 +9,10 @@ const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOStri
 
 const section = (page: Page, name: string) => chatList(page).getByRole("region", { name, exact: true });
 const actions = (page: Page, name: string) => chatList(page).getByRole("button", { name: `${name} actions`, exact: true });
+const openActions = async (page: Page, name: string) => {
+  await chatRow(page, name).hover();
+  await actions(page, name).click();
+};
 
 test("the list holds every chat of the project: waiting ones under Active, the rest by the day they last moved, latest first", async ({ page, agent }) => {
   await openCanvas(page, agent);
@@ -78,7 +82,7 @@ test("Rename puts a field on the row: Enter and blur commit, Escape abandons, an
   await expect(chatNames(page)).toHaveText(["A named conversation"]);
   const rename = panel.getByRole("textbox", { name: "Rename chat" });
   const startRename = async (name: string) => {
-    await actions(page, name).click();
+    await openActions(page, name);
     await page.getByRole("menu", { name: `${name} actions` }).getByRole("menuitem", { name: "Rename" }).click();
   };
 
@@ -117,7 +121,7 @@ test("the rename field stops at the longest name a chat keeps, so a long name is
   await openCanvas(page, agent);
   await createChat(agent, { title: "Launch", createdAt: at(1) });
   const panel = await openRail(page);
-  await actions(page, "Launch").click();
+  await openActions(page, "Launch");
   await page.getByRole("menu", { name: "Launch actions" }).getByRole("menuitem", { name: "Rename" }).click();
   const rename = panel.getByRole("textbox", { name: "Rename chat" });
   await rename.press("ControlOrMeta+a");
@@ -135,7 +139,7 @@ test("a row's actions menu holds Rename and Delete, and Delete asks first; the o
   const panel = await openRail(page);
   await expect(chatNames(page)).toHaveText(["Second", "First"]);
 
-  await actions(page, "First").click();
+  await openActions(page, "First");
   const menu = page.getByRole("menu", { name: "First actions" });
   await expect(menu.getByRole("menuitem")).toHaveText(["Rename", "Delete"]);
   await menu.getByRole("menuitem", { name: "Rename" }).click();
@@ -146,7 +150,7 @@ test("a row's actions menu holds Rename and Delete, and Delete asks first; the o
   await expect.poll(async () => (await engineChat(agent, first)).title).toBe("Renamed");
   await expect(chatNames(page)).toHaveText(["Renamed", "Second"]);
 
-  await actions(page, "Renamed").click();
+  await openActions(page, "Renamed");
   await page.getByRole("menu", { name: "Renamed actions" }).getByRole("menuitem", { name: "Delete" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Delete this chat?" });
   await expect(confirm).toBeVisible();
@@ -225,7 +229,7 @@ test("a row tagged with an artifact offers Detach in its menu, and right-clicks 
   await panel.getByRole("heading", { name: "Agent" }).click({ button: "right" });
   await expect(canvasMenu).toHaveCount(0);
 
-  await actions(page, "First").click();
+  await openActions(page, "First");
   await expect(page.getByRole("menu", { name: "First actions" }).getByRole("menuitem")).toHaveText(["Rename", "Detach from Alpha", "Delete"]);
   await page.keyboard.press("Escape");
 
@@ -233,4 +237,28 @@ test("a row tagged with an artifact offers Detach in its menu, and right-clicks 
   await chat.getByTestId("transcript").click({ button: "right" });
   await chat.getByRole("heading", { name: "First" }).click({ button: "right" });
   await expect(canvasMenu).toHaveCount(0);
+});
+
+test("a row builds its actions on the first hover or focus, so the first hover shows the button and the menu, and a row reached by Tab has its actions", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  await createChat(agent, { title: "Alpha", createdAt: at(1) });
+  await createChat(agent, { title: "Beta", createdAt: at(2) });
+  await openCanvas(page, agent);
+  await openRail(page);
+  await expect(chatNames(page)).toHaveCount(2);
+  await expect(actions(page, "Alpha")).toHaveCount(0);
+  await expect(actions(page, "Beta")).toHaveCount(0);
+
+  await chatRow(page, "Alpha").hover();
+  await expect(actions(page, "Alpha")).toBeVisible();
+  await actions(page, "Alpha").click();
+  await expect(page.getByRole("menu", { name: "Alpha actions" }).getByRole("menuitem")).toHaveText(["Rename", "Delete"]);
+  await page.keyboard.press("Escape");
+
+  await chatRow(page, "Beta").focus();
+  await page.keyboard.press("Tab");
+  await expect(actions(page, "Beta")).toBeFocused();
+  await expect(actions(page, "Beta")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu", { name: "Beta actions" })).toBeVisible();
 });

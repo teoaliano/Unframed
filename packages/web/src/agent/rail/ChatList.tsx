@@ -226,6 +226,9 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
   const selectionKey = selected.join(" ");
   const [onSelection, setOnSelection] = useState(true);
   const [renaming, setRenaming] = useState<string>();
+  const [warm, setWarm] = useState<ReadonlySet<string>>(() => new Set());
+  const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  const warmUp = (id: string) => setWarm((rows) => (rows.has(id) ? rows : new Set(rows).add(id)));
   useEffect(() => setOnSelection(true), [selectionKey]);
   useLayoutEffect(() => {
     for (const chat of chats) if (!seen.has(chat.id) || chat.id === active) seen.set(chat.id, stateKey(chat));
@@ -261,7 +264,7 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
                 const status = statusOf(chat, active, seen);
                 const waits = status === "waiting";
                 return (
-                  <li key={chat.id} className="group/row relative">
+                  <li key={chat.id} className="group/row relative" onPointerEnter={() => warmUp(chat.id)} onFocus={() => warmUp(chat.id)}>
                     {renaming === chat.id ? (
                       <div className="flex items-center px-1 py-1.5">
                         <RenameField client={client} chat={chat} onDone={() => setRenaming(undefined)} />
@@ -288,7 +291,7 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
                           </button>
                         </Tip>
                         <span className="absolute top-2 right-1.5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[popup-open]:opacity-100 pointer-coarse:opacity-100">
-                          <ChatActions client={client} chat={chat} onRename={() => setRenaming(chat.id)} onDelete={() => onDelete(chat.id)} />
+                          {(touch || warm.has(chat.id)) && <ChatActions client={client} chat={chat} onRename={() => setRenaming(chat.id)} onDelete={() => onDelete(chat.id)} />}
                         </span>
                       </>
                     )}

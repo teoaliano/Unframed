@@ -84,6 +84,7 @@ test("Detach unlinks one artifact from a chat, picked from a submenu when there 
   await expect(chatNames(page)).toHaveText(["About both", "About alpha"]);
 
   // Linked to two artifacts: Detach from opens a submenu naming them.
+  await chatRow(page, "About both").hover();
   await chatList(page).getByRole("button", { name: "About both actions" }).click();
   const menu = page.getByRole("menu", { name: "About both actions" });
   await expect(menu.getByRole("menuitem")).toHaveText(["Rename", "Detach from", "Delete"]);
@@ -95,6 +96,7 @@ test("Detach unlinks one artifact from a chat, picked from a submenu when there 
   await expect.poll(async () => (await engineChat(agent, both)).tags).toEqual(["shape:m1"]);
 
   // Linked to one: a single item names it.
+  await chatRow(page, "About alpha").hover();
   await chatList(page).getByRole("button", { name: "About alpha actions" }).click();
   await page.getByRole("menu", { name: "About alpha actions" }).getByRole("menuitem", { name: "Detach from Alpha" }).click();
   await expect(tabs(page)).toHaveCount(0);
@@ -123,6 +125,7 @@ test("Detach works from the keyboard, says what it did in a toast whose Undo lin
   await expect(chatNames(page)).toHaveText(["Long one", "About both"]);
 
   // The menu keeps its width; the title is cut with an ellipsis and shown whole on hover.
+  await chatRow(page, "Long one").hover();
   await chatList(page).getByRole("button", { name: "Long one actions" }).click();
   const longMenu = page.getByRole("menu", { name: "Long one actions" });
   const item = longMenu.getByRole("menuitem", { name: `Detach from ${long}` });
@@ -134,7 +137,9 @@ test("Detach works from the keyboard, says what it did in a toast whose Undo lin
   await expect(longMenu).toHaveCount(0);
 
   // Keyboard: Enter on the row's actions opens the menu, ArrowRight on Detach from moves focus into the submenu, and Enter there detaches.
-  await chatList(page).getByRole("button", { name: "About both actions" }).focus();
+  await chatRow(page, "About both").focus();
+  await page.keyboard.press("Tab");
+  await expect(chatList(page).getByRole("button", { name: "About both actions" })).toBeFocused();
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu", { name: "About both actions" });
   await expect(menu).toBeVisible();
