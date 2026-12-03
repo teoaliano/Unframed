@@ -320,6 +320,32 @@ test("a page that declares an empty set of Parameters offers Suggest parameters,
   });
 });
 
+test("the Parameters panel, floating or docked, never covers the Screen's toolbar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dials-many" } }]);
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const toolbar = page.getByTestId("selection-toolbar");
+    await toolbar.getByRole("button", { name: "Parameters" }).click();
+    const panel = page.getByTestId("artifact-parameters-panel");
+    await expect(panel.getByRole("slider", { name: "Token30" })).toBeAttached();
+    const uncovered = () =>
+      toolbar.evaluate((bar) =>
+        [...bar.querySelectorAll("button")].every((button) => {
+          const box = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }),
+      );
+    await expect.poll(uncovered).toBe(true);
+    await panel.getByRole("button", { name: "Dock parameters to the right" }).click();
+    await expect(panel).toHaveAttribute("data-shown", "dock");
+    await panel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    await expect.poll(uncovered).toBe(true);
+  });
+});
+
 test("a page that disposes its Parameters on leaving takes them out of the panel, which offers Suggest parameters again", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

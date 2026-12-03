@@ -135,6 +135,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
     return res.end("<!doctype html><html><head><title>Dials</title></head><body><h1 id=\\"title\\">Tuned</h1><button id=\\"empty\\" onclick=\\"window.unframed?.dials('Look', {}, function () {})\\">Empty</button><script>window.unframed?.dials(\\"Look\\", { accent: \\"#ff0000\\" }, function () {});</script></body></html>");
   }
+  if (url.pathname === "/dials-many") {
+    res.writeHead(200, { "content-type": "text/html" });
+    return res.end("<!doctype html><html><head><title>Dials</title></head><body><h1 id=\\"title\\">Tokens</h1><script>var config = {}; for (var i = 1; i <= 30; i++) config[\\"token\\" + i] = i; window.unframed?.dials(\\"Tokens\\", config, function () {});</script></body></html>");
+  }
   if (url.pathname === "/dials-leave") {
     res.writeHead(200, { "content-type": "text/html" });
     return res.end("<!doctype html><html><head><title>Dials</title></head><body><h1 id=\\"title\\">Tuned</h1><button id=\\"leave\\" onclick=\\"window.look?.dispose(); history.pushState({}, '', '/elsewhere'); document.getElementById('title').textContent = 'Elsewhere'\\">Leave</button><script>window.look = window.unframed?.dials(\\"Look\\", { accent: \\"#ff0000\\" }, function (v) { document.getElementById(\\"title\\").dataset.accent = v.accent; });</script></body></html>");
