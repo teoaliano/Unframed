@@ -639,7 +639,6 @@ Components	agent-rail/outside-line-border	COLOR	{border/default}
 Components	agent-rail/outside-line-foreground	COLOR	{text/muted}		
 Components	agent-rail/outside-line-surface	COLOR	{surface/card}		
 Components	agent-rail/title-icon	COLOR	{text/default}		
-Components	agent-rail/width	FLOAT	380		
 Components	alert/default/border	COLOR	{border/default}		
 Components	alert/default/icon	COLOR	{text/muted}		
 Components	alert/default/surface	COLOR	{color-alpha/white/0}	{border/strong}	
@@ -1226,13 +1225,6 @@ Components	chat-markdown/table-border-opacity	FLOAT	{opacity/60}
 Components	chat-markdown/table-foreground	COLOR	{color-alpha/zinc-800/80}	{color-alpha/neutral-100/80}	
 Components	chat-markdown/task-checkbox-border	COLOR	{border/strong}		
 Components	chat-markdown/task-checkbox-surface	COLOR	{surface/background}		
-Components	chat-tabs/border	COLOR	{border/default}		
-Components	chat-tabs/detach-menu-width	FLOAT	260		
-Components	chat-tabs/empty-foreground	COLOR	{text/muted}		
-Components	chat-tabs/more-menu-width	FLOAT	300		
-Components	chat-tabs/status-failed	COLOR	{status/error}		
-Components	chat-tabs/status-finished	COLOR	{status/success}		
-Components	chat-tabs/tab-menu-width	FLOAT	260		
 Components	checkbox/border	COLOR	{border/strong}		
 Components	checkbox/border-invalid	COLOR	{status/error}		
 Components	checkbox/border-invalid-focus	COLOR	{status/error}		
@@ -2004,7 +1996,7 @@ Components	sidebar/item/foreground	COLOR	{text/muted}
 Components	sidebar/item/foreground-active	COLOR	{text/default}		
 Components	sidebar/item/surface-active	COLOR	{surface/accent}		
 Components	sidebar/item/surface-hover	COLOR	{surface/accent}		
-Components	sidebar/panel/width	FLOAT	340		
+Components	sidebar/panel/width	FLOAT	380		
 Components	sidebar/rail/width	FLOAT	48		
 Components	sidebar/surface	COLOR	{surface/background}		
 Components	sidebar/title	COLOR	{text/default}		
