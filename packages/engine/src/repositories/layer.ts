@@ -8,6 +8,7 @@ import {
   NOT_A_FOLDER,
   NOT_A_REPOSITORY,
   NOT_A_REPOSITORY_PROJECT,
+  SETUP_WARNING_UNKNOWN,
   gitRoots,
   hasUncommittedChanges,
   projectSlug,
@@ -41,6 +42,7 @@ export class Repositories extends Context.Service<
     readonly add: (path: string, name?: string) => Effect.Effect<AddedRepository, UnframedError>;
     readonly update: (project: string, change: (stored: StoredRepository) => StoredRepository) => Effect.Effect<Repository, UnframedError>;
     readonly locate: (project: string, path: string) => Effect.Effect<Repository, UnframedError>;
+    readonly dismissWarning: (project: string, warning: string) => Effect.Effect<Repository, UnframedError>;
   }
 >()("unframed/engine/Repositories") {}
 
@@ -145,6 +147,17 @@ export const repositoriesLayer = Layer.effect(
         return yield* update(slug, (stored) => ({ ...stored, root: found.root, gitCommonDir: found.gitCommonDir }));
       });
 
-    return Repositories.of({ kinds, read, add, update, locate });
+    const dismissWarning = (project: string, warning: string) =>
+      Effect.gen(function* () {
+        const current = yield* read(projectSlug(project));
+        if (current === undefined) return yield* unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
+        const setup = current.setup;
+        if (setup === null || !setup.warnings.includes(warning)) return yield* unframedError("bad_request", SETUP_WARNING_UNKNOWN);
+        return yield* update(project, (stored) =>
+          stored.setup === null ? stored : { ...stored, setup: { ...stored.setup, dismissed: [...new Set([...(stored.setup.dismissed ?? []), warning])] } },
+        );
+      });
+
+    return Repositories.of({ kinds, read, add, update, locate, dismissWarning });
   }),
 );

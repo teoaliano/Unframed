@@ -125,6 +125,7 @@ export class SetupTools {
       files: strings(args.files, "files"),
       mocks: strings(args.mocks, "mocks"),
       warnings: strings(args.warnings, "warnings"),
+      notes: strings(args.notes, "notes"),
     };
     const screen = await this.screenOf(binding, undefined);
     const saved = await this.deps.saveSetup(binding.project, setup, screen.props.instance);
@@ -159,7 +160,7 @@ export class SetupTools {
         "setup_save",
         schema(
           "setup_save",
-          { setupCommand: string, runCommand: string, packageManager: { type: "string", enum: ["npm", "pnpm", "yarn", "bun"] }, port: { type: "number" }, files: list, mocks: list, warnings: list },
+          { setupCommand: string, runCommand: string, packageManager: { type: "string", enum: ["npm", "pnpm", "yarn", "bun"] }, port: { type: "number" }, files: list, mocks: list, notes: list, warnings: list },
           ["runCommand", "packageManager", "files", "mocks", "warnings"],
         ),
       ],

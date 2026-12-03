@@ -1,6 +1,6 @@
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
-import { NO_RUN_COMMAND, addScreenParameterInstruction, suggestScreenParametersInstruction, applyScreenParametersInstruction, forkBranchName, logTail, normaliseRoute, screenOverlay, screenSnapshotName, screenUrl, SCREEN_VIEWPORTS, setupTag, startupCover } from "../src/index.ts";
+import { NO_RUN_COMMAND, openSetupWarnings, setupNotes, addScreenParameterInstruction, suggestScreenParametersInstruction, applyScreenParametersInstruction, forkBranchName, logTail, normaliseRoute, screenOverlay, screenSnapshotName, screenUrl, SCREEN_VIEWPORTS, setupTag, startupCover } from "../src/index.ts";
 
 const instance = (state: Instance["state"], extra: Partial<Instance> = {}): Instance => ({
   id: "abc123",
@@ -150,5 +150,17 @@ describe("Screen parameter instructions", () => {
     expect(text).toContain("Leave out data and states");
     expect(text).toContain("`window.unframed?.dials(...)`");
     expect(text).not.toMatch(/<route>|<branch>|<worktree>/);
+  });
+});
+
+describe("Setup's notes and warnings", () => {
+  const setup = { setupCommand: "", runCommand: "npm run dev", packageManager: "npm" as const, portMode: { mode: "free" as const }, files: [], mocks: [], warnings: ["OAuth only works on localhost:3000", "Payments are stubbed."] };
+
+  it("leaves out the warnings the person dismissed, and reads a setup saved before notes existed as having none", () => {
+    expect(openSetupWarnings(null)).toEqual([]);
+    expect(openSetupWarnings(setup)).toEqual(setup.warnings);
+    expect(openSetupWarnings({ ...setup, dismissed: ["Payments are stubbed."] })).toEqual(["OAuth only works on localhost:3000"]);
+    expect(setupNotes(setup)).toEqual([]);
+    expect(setupNotes({ ...setup, notes: ["Each Instance needs two free ports."] })).toEqual(["Each Instance needs two free ports."]);
   });
 });

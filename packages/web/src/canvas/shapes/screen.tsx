@@ -1,5 +1,5 @@
 import type { ScreenMock, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
-import { pictureKeyOf, picturePartsUrl, pictureUrl, screenLabel, tierOf } from "@unframed/domain";
+import { openSetupWarnings, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabel, tierOf } from "@unframed/domain";
 import { useEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
@@ -78,7 +78,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
   const project = useCanvasProject();
   const repositories = useFeature("repositories");
   const props = shape.props as ScreenShapeProps;
-  const setupWarnings = useRepositorySetup(project)?.warnings.length ?? 0;
+  const setupWarnings = openSetupWarnings(useRepositorySetup(project)).length;
   const entry = useValue("screen tier", () => tierEntry(project, shape.id), [project, shape.id]);
   const tier = entry === undefined ? "picture" : tierOf(entry);
   const level = useValue("screen level", () => screenLevel(editor, project, shape.id, props.w), [editor, project, shape.id, props.w]);

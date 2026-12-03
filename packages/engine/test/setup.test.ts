@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { SETUP_FIRST_MESSAGE, SETUP_SYSTEM_PROMPT, setupRejection } from "@unframed/domain";
+import { fixSetupWarningInstruction, SETUP_FIRST_MESSAGE, SETUP_SYSTEM_PROMPT, SETUP_WARNING_UNKNOWN, setupRejection } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
 import { McpClient } from "../src/agent/mcp.ts";
@@ -138,5 +138,32 @@ describe("Setup", () => {
     if (chatId === null) throw new Error("Setup did not open again");
     expect((await agent.rpc.call("repositories.read", { project: agent.project })).repository).toMatchObject({ status: "setting-up", setupChat: chatId });
     expect((await agent.settled(chatId, 1)).messages.at(-1)?.text).toBe("Looking.");
+  });
+
+  it("saves notes apart from warnings; a dismissed warning stays dismissed until Setup saves again, and Fix with agent hands it to a new Setup chat without resetting the Repository", { timeout: 90_000 }, async () => {
+    const OAUTH = "OAuth only works on localhost:3000";
+    const SAVE = { runCommand: "npm run dev", packageManager: "npm", files: [], mocks: [], notes: ["Each Instance needs two free ports."], warnings: [OAUTH] };
+    const agent = await startRepositoryAgent({}, {
+      setup: { when: SETUP_WHEN, turns: [{ text: "Saved.", tools: [call("setup_save", SAVE)] }] },
+      fix: { when: "^Fix this warning from Setup", turns: [{ text: "Cannot fix that without a tracked file.", tools: [call("setup_save", SAVE)] }] },
+    });
+    const first = await setupChatOf(agent);
+    await agent.settled(first, 1);
+    const saved = (await agent.rpc.call("repositories.read", { project: agent.project })).repository!;
+    expect(saved.setup).toMatchObject({ notes: ["Each Instance needs two free ports."], warnings: [OAUTH] });
+    expect(saved.setup?.dismissed).toBeUndefined();
+
+    await expect(agent.rpc.call("repositories.dismissWarning", { project: agent.project, warning: "Something else" })).rejects.toMatchObject({ code: "bad_request", message: SETUP_WARNING_UNKNOWN });
+    const dismissed = await agent.rpc.call("repositories.dismissWarning", { project: agent.project, warning: OAUTH });
+    expect(dismissed.repository.setup).toMatchObject({ warnings: [OAUTH], dismissed: [OAUTH] });
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+
+    const { chatId } = await agent.rpc.call("repositories.setup", { project: agent.project, warning: OAUTH });
+    if (chatId === null) throw new Error("Setup did not open for the warning");
+    expect((await agent.rpc.call("repositories.read", { project: agent.project })).repository).toMatchObject({ status: "ready", setupChat: chatId });
+    const fixed = await agent.settled(chatId, 1);
+    expect(fixed.title).toBe("Setup");
+    expect(fixed.messages[0]).toMatchObject({ role: "user", text: fixSetupWarningInstruction(OAUTH) });
+    expect((await agent.rpc.call("repositories.read", { project: agent.project })).repository?.setup?.dismissed).toBeUndefined();
   });
 });
