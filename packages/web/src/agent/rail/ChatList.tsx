@@ -1,6 +1,6 @@
 import type { ChatSummary } from "@unframed/contracts";
 import { CHAT_TITLE_MAX, chatAge, chatListSections, chatWaits, linkedArtifacts, shapeKind, tabLabel, tabTooltip, type RecapShape } from "@unframed/domain";
-import { Check, CircleAlert, Ellipsis, Pencil, Trash2, Unlink } from "lucide-react";
+import { Check, CircleAlert, Ellipsis, MessagesSquare, Pencil, Plus, Trash2, Unlink } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useValue } from "tldraw";
 import { Button } from "~/components/ui/button";
@@ -212,6 +212,8 @@ export interface ChatListProps {
   readonly selectionLabel: string;
   readonly onOpen: (id: string) => void;
   readonly onDelete: (id: string) => void;
+  readonly onNewChat: () => void;
+  readonly newChatDisabled: boolean;
 }
 
 /**
@@ -219,7 +221,7 @@ export interface ChatListProps {
  * by the day they last moved. With artifacts selected, a switch (on by default, and on again
  * whenever the selection changes) narrows the list to the chats on them.
  */
-export const ChatList = ({ client, chats, active, selected, selectionLabel, onOpen, onDelete }: ChatListProps) => {
+export const ChatList = ({ client, chats, active, selected, selectionLabel, onOpen, onDelete, onNewChat, newChatDisabled }: ChatListProps) => {
   const now = useNow();
   const seen = seenFor(client);
   const switchId = useId();
@@ -246,14 +248,24 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-        {sections.length === 0 && (
+        {chats.length === 0 && (
+          <div data-testid="chat-list-empty" className="flex min-h-full flex-col items-center justify-center gap-1 px-6 pb-12 text-center">
+            <MessagesSquare aria-hidden className="mb-2 size-6 text-(--chat-list-empty-state-icon)" />
+            <p className="m-0 text-sm font-medium text-(--chat-list-empty-state-title)">No chats yet</p>
+            <p className="m-0 max-w-64 text-xs text-(--chat-list-empty-state-description)">
+              Ask the agent about the board, or tell it what to make or change. Select shapes first to start the chat on them.
+            </p>
+            <Button className="mt-3" variant="outline" size="xs" disabled={newChatDisabled} onClick={onNewChat}>
+              <Plus aria-hidden /> New chat
+            </Button>
+          </div>
+        )}
+        {chats.length > 0 && sections.length === 0 && (
           <div className="grid justify-items-start gap-2 px-2 py-3">
-            <p className="m-0 text-xs text-(--chat-list-empty)">{chats.length === 0 ? "No chats yet. New chat starts one." : `No chats on ${selectionLabel} yet. A new chat starts on it.`}</p>
-            {chats.length > 0 && (
-              <Button variant="outline" size="xs" onClick={() => setOnSelection(false)}>
-                Show all chats
-              </Button>
-            )}
+            <p className="m-0 text-xs text-(--chat-list-empty)">No chats on {selectionLabel} yet. A new chat starts on it.</p>
+            <Button variant="outline" size="xs" onClick={() => setOnSelection(false)}>
+              Show all chats
+            </Button>
           </div>
         )}
         {sections.map(({ section, chats: listed }) => (

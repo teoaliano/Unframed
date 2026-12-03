@@ -197,7 +197,7 @@ test("the agent column's composer runs square to the column's edges, under one d
   const at = await centre(shapeOnScreen(page, "shape:landing"));
   await page.mouse.dblclick(at.x, at.y);
   await expect(page.getByRole("region", { name: "Editing Landing" })).toBeVisible();
-  await column(page, "rail").getByRole("button", { name: "New chat" }).click();
+  await column(page, "rail").locator("header").getByRole("button", { name: "New chat" }).click();
   const shell = column(page, "rail").getByTestId("agent-composer");
   const [rail, box] = [(await column(page, "rail").boundingBox())!, (await shell.boundingBox())!];
   expect(box.x).toBeCloseTo(rail.x, 0);
@@ -281,7 +281,7 @@ test("Escape typed in the composer or the parameter box stays in the editor, and
   const region = page.getByRole("region", { name: "Editing Landing" });
   await expect(region).toBeVisible();
 
-  await column(page, "rail").getByRole("button", { name: "New chat" }).click();
+  await column(page, "rail").locator("header").getByRole("button", { name: "New chat" }).click();
   await editor(page).getByRole("textbox", { name: "Message the agent" }).click();
   await page.keyboard.press("Escape");
   await expect(region).toBeVisible();

@@ -90,7 +90,7 @@ export const openRail = async (page: Page): Promise<Locator> => {
 /** Opens a new chat from the Agent panel: in the panel, or floating when the layout floats chats. Returns the open chat. */
 export const openNewChat = async (page: Page): Promise<Locator> => {
   const list = await openRail(page);
-  await list.getByRole("button", { name: "New chat" }).click();
+  await list.locator("header").getByRole("button", { name: "New chat" }).click();
   const chat = openedChat(page);
   await expect(chat).toBeVisible();
   await panelSettled(page);

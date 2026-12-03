@@ -95,7 +95,7 @@ test("the chat rail, its transcript and the work log render every control throug
     await openCanvas(page, agent);
     const list = await openRail(page);
     await sweep(page, false);
-    await list.getByRole("button", { name: "New chat" }).click();
+    await list.locator("header").getByRole("button", { name: "New chat" }).click();
     const panel = openedChat(page);
     await say(panel, "do the work please");
     await expect(panel.locator("[data-role='assistant']")).toContainText("All done.");

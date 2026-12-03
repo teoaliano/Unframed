@@ -638,6 +638,9 @@
   --chain-dialog-meta: var(--text-muted);
   --chain-dialog-width: 440px;
   --chat-list-empty: var(--text-muted);
+  --chat-list-empty-state-description: var(--text-muted);
+  --chat-list-empty-state-icon: var(--text-muted);
+  --chat-list-empty-state-title: var(--text-default);
   --chat-list-filter-foreground: var(--text-muted);
   --chat-list-menu-width: 260px;
   --chat-list-row-meta: var(--text-muted);

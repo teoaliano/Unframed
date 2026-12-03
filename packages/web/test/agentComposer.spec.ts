@@ -547,7 +547,7 @@ test("a chat's unsent draft follows it between the canvas rail and the editor's 
   await expect(promptBox(panel)).toHaveText("Make the title bigger and red");
 
   // A new chat's draft goes once it is sent: the next new chat starts empty.
-  await (await backToChats(page)).getByRole("button", { name: "New chat" }).click();
+  await (await backToChats(page)).locator("header").getByRole("button", { name: "New chat" }).click();
   await expect(promptBox(panel)).toHaveText("");
   await promptBox(panel).click();
   await promptBox(panel).pressSequentially("Start something new");
@@ -555,7 +555,7 @@ test("a chat's unsent draft follows it between the canvas rail and the editor's 
   await expect(chatTitle(panel)).not.toHaveText("New chat");
   await backToChats(page);
   await expect(tabs(page)).toHaveCount(3);
-  await sidebarPanel(page).getByRole("button", { name: "New chat" }).click();
+  await sidebarPanel(page).locator("header").getByRole("button", { name: "New chat" }).click();
   await expect(promptBox(panel)).toHaveText("");
 });
 

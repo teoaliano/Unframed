@@ -1187,6 +1187,9 @@ Components	catalogue/usage/header-surface-opacity	FLOAT	{opacity/40}
 Components	chain-dialog/meta	COLOR	{text/muted}		
 Components	chain-dialog/width	FLOAT	440		
 Components	chat-list/empty	COLOR	{text/muted}		
+Components	chat-list/empty-state/description	COLOR	{text/muted}		
+Components	chat-list/empty-state/icon	COLOR	{text/muted}		
+Components	chat-list/empty-state/title	COLOR	{text/default}		
 Components	chat-list/filter/foreground	COLOR	{text/muted}		
 Components	chat-list/menu-width	FLOAT	260		
 Components	chat-list/row/meta	COLOR	{text/muted}		

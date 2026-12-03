@@ -22,7 +22,7 @@ test("the sidebar's column holds Agent, Library and Design system, the bottom to
   await agentChromeButton(page).click();
   await expect(sidebarPanel(page)).toHaveAttribute("data-state", "open");
   await expect(agentChromeButton(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(sidebarPanel(page).getByText("No chats yet. New chat starts one.", { exact: true })).toBeVisible();
+  await expect(sidebarPanel(page).getByText("No chats yet", { exact: true })).toBeVisible();
   await agentChromeButton(page).click();
   await expect(sidebarPanel(page)).toHaveAttribute("data-state", "closed");
 });

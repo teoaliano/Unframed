@@ -371,7 +371,7 @@ export const AgentRail = ({
               </div>
             )}
             {none && statuses && <NoProvider client={client} />}
-            <ChatList client={client} chats={chats} active={active} selected={selectedArtifacts} selectionLabel={selectionLabel} onOpen={openChat} onDelete={setDeleting} />
+            <ChatList client={client} chats={chats} active={active} selected={selectedArtifacts} selectionLabel={selectionLabel} onOpen={openChat} onDelete={setDeleting} onNewChat={newChat} newChatDisabled={none} />
           </div>
         </>
       ) : (

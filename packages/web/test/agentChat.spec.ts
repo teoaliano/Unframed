@@ -6,8 +6,8 @@ import { expectToken, inBothSchemes, styleOf } from "./kit.ts";
 test("typing and Enter starts a chat: the message shows at once, the reply streams in and the chat gets its name; Shift+Enter breaks the line", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const list = await openRail(page);
-  await expect(chatList(page).getByText("No chats yet. New chat starts one.", { exact: true })).toBeVisible();
-  await list.getByRole("button", { name: "New chat" }).click();
+  await expect(chatList(page).getByText("No chats yet", { exact: true })).toBeVisible();
+  await list.locator("header").getByRole("button", { name: "New chat" }).click();
   const panel = openedChat(page);
   const box = promptBox(panel);
   await box.click();
@@ -62,7 +62,7 @@ test("Delete asks first, then the chat is gone and what it changed on the canvas
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete chat" }).click();
   await expect(tabs(page)).toHaveCount(0);
-  await expect(chatList(page).getByText("No chats yet. New chat starts one.", { exact: true })).toBeVisible();
+  await expect(chatList(page).getByText("No chats yet", { exact: true })).toBeVisible();
   await expect.poll(async () => (await engineChats(agent)).length).toBe(0);
   expect((await roomShapes(agent, "default", "motion")).map((shape) => shape.props.title).sort()).toEqual(["Intro (red)", "Outro (red)"]);
 });

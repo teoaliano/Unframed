@@ -61,17 +61,17 @@ export default function ChatListDemo() {
       <Section title="In the Agent panel">
         <Row label="every chat">
           <div className={panel}>
-            <ChatList client={client} chats={chats} active={active} selected={[]} selectionLabel="the selected artifact" onOpen={setActive} onDelete={() => undefined} />
+            <ChatList client={client} chats={chats} active={active} selected={[]} selectionLabel="the selected artifact" onOpen={setActive} onDelete={() => undefined} onNewChat={() => undefined} newChatDisabled={false} />
           </div>
         </Row>
         <Row label="on a selection">
           <div className={panel}>
-            <ChatList client={client} chats={chats} active={active} selected={["shape:a"]} selectionLabel="the selected artifact" onOpen={setActive} onDelete={() => undefined} />
+            <ChatList client={client} chats={chats} active={active} selected={["shape:a"]} selectionLabel="the selected artifact" onOpen={setActive} onDelete={() => undefined} onNewChat={() => undefined} newChatDisabled={false} />
           </div>
         </Row>
         <Row label="empty">
           <div className={panel}>
-            <ChatList client={client} chats={[]} active={null} selected={[]} selectionLabel="the selected artifact" onOpen={setActive} onDelete={() => undefined} />
+            <ChatList client={client} chats={[]} active={null} selected={[]} selectionLabel="the selected artifact" onOpen={setActive} onDelete={() => undefined} onNewChat={() => undefined} newChatDisabled={false} />
           </div>
         </Row>
         <Row label="status">

@@ -69,7 +69,7 @@ test("a scripted agent write during a timeline burst drops the burst and shows t
 
   await dragPending(page);
   await expect(bar(page)).toHaveAttribute("data-selected", "true");
-  await railOf(page).getByRole("button", { name: "New chat" }).click();
+  await railOf(page).locator("header").getByRole("button", { name: "New chat" }).click();
   await say(railOf(page), "motion race now");
 
   await expect.poll(() => htmlCount(agent), { timeout: 8000 }).toBe(htmlBefore + 1);
@@ -89,7 +89,7 @@ test("a commit that reaches the engine after the agent's version landed is stale
   const htmlBefore = await htmlCount(agent);
 
   await dragPending(page);
-  await railOf(page).getByRole("button", { name: "New chat" }).click();
+  await railOf(page).locator("header").getByRole("button", { name: "New chat" }).click();
   await say(railOf(page), "motion race now");
   await expect.poll(() => htmlCount(agent), { timeout: 8000 }).toBe(htmlBefore + 1);
   await modeGroup(page).getByRole("button", { name: "Interact", exact: true }).click();

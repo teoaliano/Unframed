@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { openCanvas } from "./canvas.ts";
 import { clickShape } from "./generation.ts";
 import { putRecords } from "./media.ts";
-import { artifactColumn, chatList, chatNames, chatRow, createChat, engineChat, engineChats, expect, openChat, openRail, sendThrough, tabs, test } from "./agent.ts";
+import { artifactColumn, chatList, chatNames, chatRow, createChat, engineChat, engineChats, expect, openChat, openedChat, openRail, sendThrough, tabs, test } from "./agent.ts";
 
 const at = (day: number) => `2026-09-${String(day).padStart(2, "0")}T10:00:00.000Z`;
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -17,7 +17,7 @@ const openActions = async (page: Page, name: string) => {
 test("the list holds every chat of the project: waiting ones under Active, the rest by the day they last moved, latest first", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await openRail(page);
-  await expect(chatList(page).getByText("No chats yet. New chat starts one.", { exact: true })).toBeVisible();
+  await expect(chatList(page).getByText("No chats yet", { exact: true })).toBeVisible();
 
   // A name moves a chat to now, so the chats from earlier days keep their default name.
   await createChat(agent, { createdAt: at(1) });
@@ -34,11 +34,21 @@ test("the list holds every chat of the project: waiting ones under Active, the r
   await expect(section(page, "Today").locator("[data-chat-id] > span:first-child")).toHaveText(["Latest", "Earlier today"]);
   await expect(chatRow(page, "Parked").getByTestId("chat-status")).toHaveAttribute("data-status", "waiting");
   await expect(chatRow(page, "Parked")).toContainText("Waiting for your approval");
-  await expect(chatList(page).getByText("No chats yet. New chat starts one.", { exact: true })).toHaveCount(0);
+  await expect(chatList(page).getByText("No chats yet", { exact: true })).toHaveCount(0);
 
   // The open chat's header shows its turn running.
   const chat = await openChat(page, "Parked");
   await expect(chat.locator("header").getByTestId("chat-status")).toHaveAttribute("data-status", "running");
+});
+
+test("with no chats the list explains the agent, and its New chat opens a new chat", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  await openRail(page);
+  const empty = chatList(page).getByTestId("chat-list-empty");
+  await expect(empty.getByText("No chats yet", { exact: true })).toBeVisible();
+  await expect(empty.getByText("Ask the agent about the board, or tell it what to make or change. Select shapes first to start the chat on them.", { exact: true })).toBeVisible();
+  await empty.getByRole("button", { name: "New chat" }).click();
+  await expect(openedChat(page).getByRole("button", { name: "Send" })).toBeVisible();
 });
 
 test("a row's status: a dot while it waits, a checkmark once it finished unseen, a warning when it failed, nothing when idle or once viewed", async ({ page, agent }) => {

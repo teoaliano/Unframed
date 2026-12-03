@@ -25,7 +25,8 @@ test("with no provider ready the Agent panel shows each status and how to instal
     await expect(none.locator("li[data-provider='codex']")).toHaveText("Codex · Codex is not installed or not on PATH. How to install");
 
     // No chat can be started.
-    await expect(panel.getByRole("button", { name: "New chat" })).toBeDisabled();
+    await expect(panel.locator("header").getByRole("button", { name: "New chat" })).toBeDisabled();
+    await expect(panel.getByTestId("chat-list-empty").getByRole("button", { name: "New chat" })).toBeDisabled();
 
     // Codex arrives, slow to answer: Check again shows the check running, then the panel opens up.
     await fakeCodex(join(dir, "bin"), "codex-real");
@@ -35,8 +36,9 @@ test("with no provider ready the Agent panel shows each status and how to instal
     await expect(none.locator("li[data-provider='codex']")).toHaveText("Codex · checking…");
     await expect(none.getByRole("button", { name: "Check again" })).toHaveAttribute("aria-busy", "true");
     await expect(none).toHaveCount(0, { timeout: 15_000 });
-    await expect(panel.getByRole("button", { name: "New chat" })).toBeEnabled();
-    await panel.getByRole("button", { name: "New chat" }).click();
+    await expect(panel.locator("header").getByRole("button", { name: "New chat" })).toBeEnabled();
+    await expect(panel.getByTestId("chat-list-empty").getByRole("button", { name: "New chat" })).toBeEnabled();
+    await panel.locator("header").getByRole("button", { name: "New chat" }).click();
     await expect(openedChat(page).getByRole("button", { name: "Send" })).toBeVisible();
   } finally {
     await engine.dispose();
