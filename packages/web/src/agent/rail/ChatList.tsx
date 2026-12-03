@@ -230,6 +230,7 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
   const [renaming, setRenaming] = useState<string>();
   const [warm, setWarm] = useState<ReadonlySet<string>>(() => new Set());
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  const [keyboard, setKeyboard] = useState(false);
   const warmUp = (id: string) => setWarm((rows) => (rows.has(id) ? rows : new Set(rows).add(id)));
   useEffect(() => setOnSelection(true), [selectionKey]);
   useLayoutEffect(() => {
@@ -237,6 +238,7 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
   }, [chats, active, seen]);
   const filtering = selected.length > 0;
   const sections = useMemo(() => chatListSections({ chats, selected, onSelection, now }), [chats, selected, onSelection, now]);
+  const lastId = sections.at(-1)?.chats.at(-1)?.id;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="chat-list">
       {filtering && (
@@ -247,7 +249,7 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
           </label>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3" onFocus={(event) => event.target.matches(":focus-visible") && setKeyboard(true)}>
         {chats.length === 0 && (
           <div data-testid="chat-list-empty" className="flex min-h-full flex-col items-center justify-center gap-1 px-6 pb-12 text-center">
             <MessagesSquare aria-hidden className="mb-2 size-6 text-(--chat-list-empty-state-icon)" />
@@ -303,7 +305,7 @@ export const ChatList = ({ client, chats, active, selected, selectionLabel, onOp
                           </button>
                         </Tip>
                         <span className="absolute top-2 right-1.5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-[popup-open]:opacity-100 pointer-coarse:opacity-100">
-                          {(touch || warm.has(chat.id)) && <ChatActions client={client} chat={chat} onRename={() => setRenaming(chat.id)} onDelete={() => onDelete(chat.id)} />}
+                          {(touch || keyboard || chat.id === lastId || warm.has(chat.id)) && <ChatActions client={client} chat={chat} onRename={() => setRenaming(chat.id)} onDelete={() => onDelete(chat.id)} />}
                         </span>
                       </>
                     )}

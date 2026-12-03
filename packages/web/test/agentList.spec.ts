@@ -249,26 +249,40 @@ test("a row tagged with an artifact offers Detach in its menu, and right-clicks 
   await expect(canvasMenu).toHaveCount(0);
 });
 
-test("a row builds its actions on the first hover or focus, so the first hover shows the button and the menu, and a row reached by Tab has its actions", async ({ page, agent }) => {
+test("a row builds its actions on the first hover, and once the keyboard enters the list every row has them in both directions", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { title: "Alpha", createdAt: at(1) });
   await createChat(agent, { title: "Beta", createdAt: at(2) });
+  await createChat(agent, { title: "Gamma", createdAt: at(3) });
   await openCanvas(page, agent);
   await openRail(page);
-  await expect(chatNames(page)).toHaveCount(2);
-  await expect(actions(page, "Alpha")).toHaveCount(0);
-  await expect(actions(page, "Beta")).toHaveCount(0);
+  await expect(chatNames(page)).toHaveCount(3);
+  const [top, middle, last] = await chatNames(page).allTextContents();
+  await expect(actions(page, top!)).toHaveCount(0);
+  await expect(actions(page, middle!)).toHaveCount(0);
+  await expect(actions(page, last!)).toHaveCount(1);
 
-  await chatRow(page, "Alpha").hover();
-  await expect(actions(page, "Alpha")).toBeVisible();
-  await actions(page, "Alpha").click();
-  await expect(page.getByRole("menu", { name: "Alpha actions" }).getByRole("menuitem")).toHaveText(["Rename", "Delete"]);
+  await chatRow(page, top!).hover();
+  await expect(actions(page, top!)).toBeVisible();
+  await expect(actions(page, middle!)).toHaveCount(0);
+  await actions(page, top!).click();
+  await expect(page.getByRole("menu", { name: `${top} actions` }).getByRole("menuitem")).toHaveText(["Rename", "Delete"]);
   await page.keyboard.press("Escape");
 
-  await chatRow(page, "Beta").focus();
+  await chatRow(page, middle!).focus();
   await page.keyboard.press("Tab");
-  await expect(actions(page, "Beta")).toBeFocused();
-  await expect(actions(page, "Beta")).toBeVisible();
+  await expect(actions(page, middle!)).toBeFocused();
+  await expect(actions(page, middle!)).toBeVisible();
+
+  await actions(page, last!).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(chatRow(page, last!)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(actions(page, middle!)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(chatRow(page, middle!)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(actions(page, top!)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menu", { name: "Beta actions" })).toBeVisible();
+  await expect(page.getByRole("menu", { name: `${top} actions` })).toBeVisible();
 });
