@@ -8,6 +8,7 @@ export { connectionFailure, reconnectDelay, type ConnectionFailure } from "./rec
 export * from "./settings.ts";
 export * from "./settingsPatch.ts";
 export { projectSlug } from "./slug.ts";
+export * from "./designLink.ts";
 export { acceptTestOrigin } from "./testOrigin.ts";
 export * from "./refs.ts";
 export * from "./mentions.ts";
@@ -60,6 +61,8 @@ export * from "./agent/scriptedAgent.ts";
 export * from "./agent/claudeEvents.ts";
 export * from "./agent/codexEvents.ts";
 export * from "./agent/railRules.ts";
+export * from "./agent/chatLayout.ts";
+export * from "./agent/agentDefaults.ts";
 export * from "./agent/planRules.ts";
 export * from "./agent/shapeLabel.ts";
 export * from "./agent/threadSearch.ts";

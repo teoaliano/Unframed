@@ -10,6 +10,7 @@ import {
   roomShapeId,
   changeNote,
   isProviderCommand,
+  canSteer,
   chatSummary,
   DEFAULT_RUNTIME_MODE,
   classifyToolItem,
@@ -67,6 +68,7 @@ import type { CommittedChange } from "../canvas/loggedStorage.ts";
 import { latestTurnId, OutsideChats } from "./outsideChats.ts";
 import { outsideSelectionTools } from "./selectionTools.ts";
 import { outsideAgentTools, type OutsideToolDeps } from "./outsideTools.ts";
+import { linkReadTool } from "./linkTool.ts";
 import { AgentGeneration } from "./agentGeneration.ts";
 import { generateArguments, generateTool } from "./generateTool.ts";
 import { AgentNodeRuns, nodeRunArguments, nodeRunTool } from "./nodeRunTool.ts";
@@ -210,6 +212,7 @@ export class AgentRuntime {
   private readonly projects = new Map<string, Promise<ProjectAgent>>();
   private readonly chatProjects = new Map<string, string>();
   private readonly activeTurns = new Map<string, ActiveTurn>();
+  private readonly heldMentions = new Map<string, Array<{ readonly project: string; readonly threadId: string; readonly provider: AgentProvider }>>();
   private readonly paidRuns = new Map<string, number>();
   private readonly adapters = new Map<AgentProvider, ProviderAdapter>();
   private readonly settledAgents = new Map<string, ProjectAgent>();
@@ -285,6 +288,7 @@ export class AgentRuntime {
     this.outsideTools = [
       ...outsideSelectionTools({ hub: deps.selection, read: (project) => deps.rooms.read(project) }),
       ...outsideAgentTools({ note: (binding, text) => this.outsideNote(binding, text), save: (project, input) => deps.saveMedia(project, input) }),
+      linkReadTool(() => [...this.registry.list(), ...this.outsideTools]),
     ];
     this.outside = new OutsideChats(
       {
@@ -416,7 +420,12 @@ export class AgentRuntime {
       await this.dispatch({ type: "thread.meta.update", commandId: randomUUID(), projectId: agent.slug, threadId: chatId, title: `Comment #${thread.number}` });
       agent.commentChats.set(threadId, provider, chatId);
     }
-    const running = agent.engine.chat(chatId)?.latestTurn?.state === "running";
+    const current = agent.engine.chat(chatId);
+    const running = current?.latestTurn?.state === "running";
+    if (running && !canSteer(current!, text)) {
+      this.heldMentions.set(chatId, [...(this.heldMentions.get(chatId) ?? []), { project, threadId, provider }]);
+      return;
+    }
     await this.dispatch({
       type: "thread.turn.start",
       commandId: randomUUID(),
@@ -1101,6 +1110,13 @@ export class AgentRuntime {
     } else {
       this.providers.quiet(chatId);
     }
+    const held = this.heldMentions.get(chatId) ?? [];
+    this.heldMentions.delete(chatId);
+    void (async () => {
+      for (const mention of held) {
+        await this.startCommentTurn(mention.project, mention.threadId, mention.provider).catch((error: unknown) => logError(`comment mention in ${mention.project}: ${errorText(error)}`));
+      }
+    })();
     const settled = agent.engine.chat(chatId);
     if (turn.turnCount === 1 && outcome.state === "completed" && settled && settled.titledBy !== "user") void this.title(agent, settled);
   }

@@ -51,6 +51,7 @@ export const OUTSIDE_TOOLS = [
   "canvas_snapshot",
   "chat_note",
   "file_add",
+  "link_read",
 ];
 
 type Distributive<T> = T extends unknown ? Omit<T, "commandId" | "projectId"> : never;
