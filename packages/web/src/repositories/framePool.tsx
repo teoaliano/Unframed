@@ -257,8 +257,8 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     origin ??= layer.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
     const clip = slot.clip()?.getBoundingClientRect() ?? origin;
-    const w = Math.max(1, Math.round(slot.props.w));
-    const h = Math.max(1, Math.round(slot.props.h));
+    const w = slot.editor ? element.offsetWidth : Math.max(1, Math.round(slot.props.w));
+    const h = slot.editor ? element.offsetHeight : Math.max(1, Math.round(slot.props.h));
     const scale = { x: rect.width / w, y: rect.height / h };
     const inset = {
       top: Math.max(0, clip.top - rect.top) / scale.y,

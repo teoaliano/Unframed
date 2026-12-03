@@ -128,3 +128,18 @@ test("a Screen's editor shows Parameters alone: no Design or Layers tabs, no Edi
     await expect(app(page).getByRole("menu")).toBeVisible();
   });
 });
+
+test("a Screen wider than the editor's largest viewport lays its page out at the editor's own size, undistorted", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 5000, h: 800 } }]);
+    await page.keyboard.press("Shift+1");
+    await openFromToolbar(page, first.id);
+    await expect(preview(page)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const box = (await preview(page).boundingBox())!;
+    const frame = page.frames().find((each) => each.url().includes("/app"))!;
+    const size = await frame.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+    expect(size.w).toBeLessThan(5000);
+    expect(Math.abs(size.w / size.h - box.width / box.height)).toBeLessThan(0.02);
+  });
+});
