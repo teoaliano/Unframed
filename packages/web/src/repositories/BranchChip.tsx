@@ -262,7 +262,7 @@ export const BranchChip = ({ owner, shapeId, place }: { readonly owner: StoreOwn
   return (
     <>
       <Menu>
-        <Tip label="Branch and worktree">
+        <Tip label={text.label}>
           <MenuTrigger render={<Button ref={chip} variant="outline" size="sm" aria-label={text.label} data-testid="screen-branch" />}>
             <GitBranch aria-hidden />
             <span className="max-w-40 truncate">{text.name}</span>
