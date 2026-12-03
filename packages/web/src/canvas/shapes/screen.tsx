@@ -100,6 +100,12 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     editor.store.put([{ ...current, props: next } as TLShape]);
     return true;
   };
+  const restore = (next: ScreenShapeProps) => {
+    const current = editor.getShape(shape.id);
+    if (current?.type !== "screen") return;
+    editor.markHistoryStoppingPoint("reset screen");
+    editor.store.put([{ ...current, props: next } as TLShape]);
+  };
   const status = useScreenSlot(project, shape.id, {
     element,
     clip: () => (canvas.current ??= editor.getContainer().querySelector(".tl-canvas")),
@@ -110,6 +116,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     selected,
     editor: false,
     write,
+    restore,
   });
   useEffect(
     () => () => {

@@ -137,8 +137,13 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
     await expect(page.getByTestId("screens-starting")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Map a Flow" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Show states" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reset", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Parameters" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Editor", exact: true })).toHaveCount(0);
+    await screen.locator("[data-shape-label]").click({ button: "right" });
+    await expect(page.getByTestId("context-menu")).toBeVisible();
+    await expect(page.getByTestId("context-menu").getByRole("menuitem", { name: "Reset" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     const at = await centre(screen);
     await page.mouse.dblclick(at.x, at.y);

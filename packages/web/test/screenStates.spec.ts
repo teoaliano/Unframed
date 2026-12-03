@@ -255,3 +255,52 @@ test("Map a Flow on a selected Screen asks for the flow to map: a described flow
     await expect.poll(async () => (await asked()).sort()).toEqual([mapFlowInstruction(input), mapFlowInstruction({ ...input, flow: "opening the menu and picking Settings" })].sort());
   });
 });
+
+test("a live Screen's page gets the Screen's own viewport, the size its state was proved and pictured at, inside the card's border", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [
+      { ...first, props: { ...first.props, route: "/app", w: 1280, h: 800 } },
+      { ...first, id: "shape:phone", y: first.y + 1000, props: { ...first.props, route: "/app", w: 390, h: 844 } },
+    ]);
+    await expect(page.locator("[data-testid=screen]")).toHaveCount(2);
+    await page.keyboard.press("Shift+1");
+    for (const [id, size] of [[first.id, [1280, 800]], ["shape:phone", [390, 844]]] as const) {
+      await selectScreen(page, id);
+      await expect.poll(() => frameOf(page, id).locator("body").evaluate(() => [window.innerWidth, window.innerHeight])).toEqual(size);
+    }
+  });
+});
+
+test("Reset throws away what the person did inside a live Screen, a page they followed included, and brings back its saved state", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, ...MENU_EMPTY } }]);
+    const screen = page.locator("[data-testid=screen]");
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await frame.locator("#search-box").fill("typed by hand");
+    await expect(frame.locator("#echo")).toHaveText("typed by hand");
+
+    await toolbar.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(frame.locator("#echo")).toHaveText("");
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(frame.locator("#list-state")).toHaveText("No items yet");
+
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    await frame.getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(screen).toHaveAttribute("data-route", "/app/about");
+    await expect.poll(async () => (await screenShapes(engine, project))[0].props.steps).toBeUndefined();
+
+    await blurFrame(page);
+    await screen.locator("[data-shape-label]").click({ button: "right" });
+    await page.getByTestId("context-menu").getByRole("menuitem", { name: "Reset" }).click();
+    await expect(screen).toHaveAttribute("data-route", "/app");
+    await expect.poll(async () => (await screenShapes(engine, project))[0].props).toMatchObject({ route: "/app", ...MENU_EMPTY });
+    await expect(frame.locator("#where")).toHaveText("/app");
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(frame.locator("#list-state")).toHaveText("No items yet");
+  });
+});

@@ -42,6 +42,8 @@ import { ungroup, wrapSelection } from "./groups.ts";
 import { platform } from "./platform.ts";
 import { labelJustRightClicked, startRename } from "./rename.ts";
 import { pinnedAtom, togglePin } from "../artifacts/state.ts";
+import { resetScreen } from "../repositories/framePool.tsx";
+import { repositoryState } from "../repositories/store.ts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
 
@@ -51,8 +53,13 @@ const assetSrc = (editor: Editor, shape: TLShape): string | undefined => {
   return (asset?.props as { src?: string | null } | undefined)?.src ?? undefined;
 };
 
+const screenLive = (project: string, shape: TLShape): boolean => {
+  const instance = (shape.props as { instance?: string }).instance;
+  return instance !== undefined && repositoryState(project).instances.get().get(instance)?.state === "live";
+};
+
 /** What the menu rules need to know about a shape. */
-const menuShape = (editor: Editor, shape: TLShape): MenuShape => {
+const menuShape = (editor: Editor, shape: TLShape, project: string): MenuShape => {
   const marker = shape.type === "image" || shape.type === "video" ? parseAssetMarker(assetSrc(editor, shape) ?? "") : undefined;
   const ref = readRef(shape);
   const parent = editor.getShape(shape.parentId as TLShapeId);
@@ -68,6 +75,7 @@ const menuShape = (editor: Editor, shape: TLShape): MenuShape => {
     ...(parent?.type === "frame" ? { parent: parent.id } : {}),
     ...(groupRecipeOf(shape) ? { recipe: true } : {}),
     ...(artifactFile ? { filledArtifact: true } : {}),
+    ...(shape.type === "screen" && screenLive(project, shape) ? { live: true } : {}),
   };
 };
 
@@ -125,8 +133,8 @@ const UnframedSections = () => {
   }, []);
 
   const sections: MenuSection[] = contextMenu({
-    target: opened.clicked ? { kind: "shape", shape: menuShape(editor, opened.clicked) } : { kind: "canvas" },
-    selection: opened.selection.map((shape) => menuShape(editor, shape)),
+    target: opened.clicked ? { kind: "shape", shape: menuShape(editor, opened.clicked, project) } : { kind: "canvas" },
+    selection: opened.selection.map((shape) => menuShape(editor, shape, project)),
     clipboard,
     libraryRegistered: currentSlots().addToLibrary !== undefined,
     platform: platform(),
@@ -197,6 +205,9 @@ const UnframedSections = () => {
         return;
       case "keep-playing":
         if (opened.clicked) togglePin(project, opened.clicked.id);
+        return;
+      case "reset-screen":
+        if (opened.clicked) resetScreen(project, opened.clicked.id);
         return;
       case "add-to-library":
         selectClickedWhenEmpty();

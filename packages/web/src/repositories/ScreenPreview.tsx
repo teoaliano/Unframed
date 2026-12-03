@@ -24,6 +24,7 @@ export const ScreenPreview = ({ shapeId, props, edit, overlay }: { readonly shap
     selected: false,
     editor: true,
     write,
+    restore: (next) => doc.update(shapeId, { steps: undefined, mocks: undefined, state: undefined, ...next }, "reset screen"),
     edit,
     overlay,
   });

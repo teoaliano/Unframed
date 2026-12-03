@@ -1,6 +1,6 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { mapFlowInstruction, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupTag, showStatesInstruction } from "@unframed/domain";
-import { ChevronDown, CopyPlus, ExternalLink, Info, LayoutGrid, MonitorSmartphone, TriangleAlert, Workflow } from "lucide-react";
+import { ChevronDown, CopyPlus, ExternalLink, Info, LayoutGrid, MonitorSmartphone, RotateCcw, TriangleAlert, Workflow } from "lucide-react";
 import { useState } from "react";
 import { useEditor, useValue, type Editor, type TLShape, type TLShapeId } from "tldraw";
 import { Button } from "~/components/ui/button";
@@ -14,6 +14,7 @@ import { showError } from "../toasts.tsx";
 import { useAskAgent } from "./askAgent.ts";
 import { BranchChip, placeScreenBeside, screenPropsOf, useScreenInstance, type PlaceScreen } from "./BranchChip.tsx";
 import type { StoreOwner } from "../canvas/doc.ts";
+import { resetScreen } from "./framePool.tsx";
 import { repositoryState, useRepositorySetup } from "./store.ts";
 
 const updateScreen = (editor: Editor, shapeId: TLShapeId, patch: Partial<ScreenShapeProps>, mark: string) => {
@@ -38,6 +39,18 @@ export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm" }: { readonly o
     <Tip label="Open in browser">
       <Button variant="ghost" size={size} className="shrink-0" aria-label="Open in browser" disabled={url === undefined} onClick={() => url !== undefined && window.open(url, "_blank", "noopener,noreferrer")}>
         <ExternalLink aria-hidden />
+      </Button>
+    </Tip>
+  );
+};
+
+export const ResetScreen = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
+  const project = useCanvasProject();
+  const instance = useScreenInstance(owner, shapeId);
+  return (
+    <Tip label="Reset">
+      <Button variant="ghost" size={size} className="shrink-0" aria-label="Reset" disabled={instance?.state !== "live"} onClick={() => resetScreen(project, shapeId)}>
+        <RotateCcw aria-hidden />
       </Button>
     </Tip>
   );
@@ -238,6 +251,7 @@ export const ScreenActions = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       <BranchChip owner={editor} shapeId={shapeId} place={place} />
       <ViewportMenu shapeId={shapeId} />
       <OpenInBrowser owner={editor} shapeId={shapeId} />
+      <ResetScreen owner={editor} shapeId={shapeId} />
       <SetupNotes />
       <KeepView shapeId={shapeId} />
       <MapFlow shapeId={shapeId} />

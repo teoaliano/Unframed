@@ -21,6 +21,7 @@ interface ScreenSlot {
   readonly selected: boolean;
   readonly editor: boolean;
   readonly write: (next: ScreenShapeProps) => boolean;
+  readonly restore: (next: ScreenShapeProps) => void;
   readonly edit?: ScreenEditHooks | undefined;
   readonly overlay?: ReactNode;
 }
@@ -28,6 +29,7 @@ interface ScreenSlot {
 interface PoolEntry {
   readonly slots: Atom<ReadonlyArray<{ readonly token: object; readonly slot: ScreenSlot }>>;
   readonly status: Atom<FrameStatus>;
+  readonly resets: Atom<number>;
   readonly last: { current: ScreenSlot };
 }
 
@@ -45,7 +47,7 @@ const poolOf = (project: string): Atom<ReadonlyMap<string, PoolEntry>> => {
 };
 
 const entryOf = (project: string, shapeId: string, slot: ScreenSlot): PoolEntry =>
-  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), last: { current: slot } };
+  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), resets: atom(`screen resets ${shapeId}`, 0), last: { current: slot } };
 
 const register = (project: string, shapeId: string, entry: PoolEntry): void => {
   const pool = poolOf(project);
@@ -60,6 +62,10 @@ export const forgetScreenFrame = (project: string, shapeId: string): void => {
     next.delete(shapeId);
     return next;
   });
+};
+
+export const resetScreen = (project: string, shapeId: string): void => {
+  pools.get(project)?.get().get(shapeId)?.resets.update((count) => count + 1);
 };
 
 export const pruneScreenFrames = (project: string, shapeIds: ReadonlySet<string>): void => {
@@ -97,6 +103,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   if (slot !== undefined) entry.last.current = slot;
   const shown = slot ?? entry.last.current;
   const wanted = slot?.interactive === true;
+  const resets = useValue("screen resets", () => entry.resets.get(), [entry]);
   const engine = useEngine();
   const tier = useValue("screen frame tier", () => tiersOf(project).get().entries.get(shapeId), [project, shapeId]);
   const parked = tier?.frame === "parked";
@@ -143,6 +150,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     props: shown.props,
     interactive: wanted,
     write: slot?.write ?? (() => false),
+    restore: shown.restore,
+    resets,
     edit: slot?.edit,
     parked,
     onReady: () => dispatchTier(project, { type: "ready", id: shapeId }),
@@ -248,23 +257,23 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     origin ??= layer.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
     const clip = slot.clip()?.getBoundingClientRect() ?? origin;
-    const w = element.offsetWidth;
-    const h = element.offsetHeight;
-    const scale = rect.width / w;
+    const w = Math.max(1, Math.round(slot.props.w));
+    const h = Math.max(1, Math.round(slot.props.h));
+    const scale = { x: rect.width / w, y: rect.height / h };
     const inset = {
-      top: Math.max(0, clip.top - rect.top) / scale,
-      left: Math.max(0, clip.left - rect.left) / scale,
-      bottom: Math.max(0, rect.bottom - clip.bottom) / scale,
-      right: Math.max(0, rect.right - clip.right) / scale,
+      top: Math.max(0, clip.top - rect.top) / scale.y,
+      left: Math.max(0, clip.left - rect.left) / scale.x,
+      bottom: Math.max(0, rect.bottom - clip.bottom) / scale.y,
+      right: Math.max(0, rect.right - clip.right) / scale.x,
     };
     const visible = inset.top + inset.bottom < h && inset.left + inset.right < w;
     const at = { x: rect.left - origin.left, y: rect.top - origin.top };
     writes.push(() => {
       host.style.width = `${w}px`;
       host.style.height = `${h}px`;
-      host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale})`;
+      host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale.x}, ${scale.y})`;
       host.style.clipPath = `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`;
-      host.style.setProperty("--screen-ring", `${1 / scale}px`);
+      host.style.setProperty("--screen-ring", `${1 / scale.x}px`);
       host.style.visibility = visible ? "visible" : "hidden";
     });
   }

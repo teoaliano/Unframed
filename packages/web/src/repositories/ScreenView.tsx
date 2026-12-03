@@ -217,6 +217,8 @@ interface ScreenFrameInput {
   readonly props: ScreenShapeProps;
   readonly interactive: boolean;
   readonly write: (next: ScreenShapeProps) => boolean;
+  readonly restore: (next: ScreenShapeProps) => void;
+  readonly resets: number;
   readonly edit?: ScreenEditHooks | undefined;
   readonly parked: boolean;
   readonly onReady: () => void;
@@ -251,7 +253,22 @@ const FixButton = ({ shapeId, instruction }: { readonly shapeId: string; readonl
   );
 };
 
-export const useScreenFrame = ({ owner, project, shapeId, props, interactive, write, edit, parked, onReady, onSnapshot, onPost }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
+const loadKey = (props: ScreenShapeProps) => JSON.stringify([props.steps ?? [], props.mocks ?? []]);
+
+const savedState = (props: ScreenShapeProps) => JSON.stringify([props.route, props.steps ?? null, props.mocks ?? null, props.state ?? null]);
+
+const withSavedState = (current: ScreenShapeProps, saved: ScreenShapeProps): ScreenShapeProps => {
+  const { steps: _steps, mocks: _mocks, state: _state, ...rest } = current;
+  return {
+    ...rest,
+    route: saved.route,
+    ...(saved.steps === undefined ? {} : { steps: saved.steps }),
+    ...(saved.mocks === undefined ? {} : { mocks: saved.mocks }),
+    ...(saved.state === undefined ? {} : { state: saved.state }),
+  };
+};
+
+export const useScreenFrame = ({ owner, project, shapeId, props, interactive, write, restore, resets, edit, parked, onReady, onSnapshot, onPost }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
   const engine = useEngine();
   const state = repositoryState(project);
   const proxyPort = useValue(
@@ -264,7 +281,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
   );
   const branch = useScreenBranch(project, props);
   const live = proxyPort !== null;
-  const stateKey = JSON.stringify([props.steps ?? [], props.mocks ?? []]);
+  const stateKey = loadKey(props);
   const holdsState = stateKey !== NO_STATE_KEY;
   const shown = useRef<{ readonly route: string; readonly stateKey: string; readonly port: number; readonly reloads: number } | undefined>(undefined);
   const loads = useRef(0);
@@ -272,8 +289,13 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
   const frameState = useRef<{ applied: boolean; route: string | undefined }>({ applied: false, route: undefined });
   const [reloads, setReloads] = useState(0);
   const retried = useRef(false);
+  const saved = useRef(props);
+  const followed = useRef<string | undefined>(undefined);
   useEffect(() => {
     retried.current = false;
+    if (followed.current !== undefined && followed.current === props.route && stateKey === NO_STATE_KEY) return;
+    followed.current = undefined;
+    saved.current = props;
   }, [props.route, stateKey]);
   const [failure, setFailure] = useState<{ readonly step: number; readonly reason: string } | undefined>(undefined);
   const [painted, setPainted] = useState<string | undefined>(undefined);
@@ -309,12 +331,30 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
     if (next === undefined || shown.current === undefined) return;
     const before = shown.current;
     shown.current = { ...before, route: next.route, stateKey: NO_STATE_KEY };
+    const was = followed.current;
+    followed.current = next.route;
     if (!write(next)) {
       shown.current = before;
+      followed.current = was;
       return;
     }
     setFailure(undefined);
   };
+  const seenResets = useRef(resets);
+  useEffect(() => {
+    if (resets === seenResets.current) return;
+    seenResets.current = resets;
+    retried.current = false;
+    setFailure(undefined);
+    const current = screenPropsOf(owner, shapeId);
+    const back = saved.current;
+    if (current !== undefined && savedState(current) !== savedState(back)) {
+      followed.current = undefined;
+      restore(withSavedState(current, back));
+      if (current.route !== back.route || loadKey(current) !== loadKey(back)) return;
+    }
+    setReloads((count) => count + 1);
+  }, [resets]);
   const events: FrameEvents = {
     onPainted: () => {
       setPainted(load?.url);
