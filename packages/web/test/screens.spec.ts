@@ -302,6 +302,24 @@ test("Suggest parameters on a Screen whose page has none asks the agent to choos
   });
 });
 
+test("a page that declares an empty set of Parameters offers Suggest parameters, as a page without any does", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dials-empty" } }]);
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
+    const panel = page.getByTestId("artifact-parameters-panel");
+    await expect(panel.getByRole("textbox", { name: "Accent color value" })).toHaveValue("#ff0000");
+    const app = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await app.locator("#empty").evaluate((button: HTMLElement) => button.click());
+    await expect(panel.getByRole("textbox", { name: "Accent color value" })).toHaveCount(0);
+    await expect(panel.getByTestId("parameters-note")).toHaveText("No parameters yet.");
+    await expect(panel.getByRole("button", { name: "Suggest parameters" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Apply" })).toHaveCount(0);
+  });
+});
+
 test("a page that disposes its Parameters on leaving takes them out of the panel, which offers Suggest parameters again", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
