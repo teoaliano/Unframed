@@ -3,7 +3,7 @@ import { NodeRuns } from "../nodes/nodeRuns.ts";
 import { MediaStore } from "../media/mediaStore.ts";
 import type { ClientChatCommand, ShellStreamItem, ThreadSearchMatch, ThreadStreamItem, TurnDiff } from "@unframed/contracts";
 import { UnframedError, unframedError } from "@unframed/contracts";
-import { defaultModel, noPagesInRepository, OUTSIDE_ANALYSIS_TOOLS, NO_SETUP_OPEN, NOT_A_REPOSITORY_PROJECT, WHITEBOARD_ONLY_TOOLS, projectSlug, REJECTION_NEEDS_NOTE, SETUP_FIRST_MESSAGE, setupRejection, type AgentProvider, type ClientCommand } from "@unframed/domain";
+import { defaultModel, noPagesInRepository, OUTSIDE_ANALYSIS_TOOLS, NO_SETUP_OPEN, NOT_A_REPOSITORY_PROJECT, WHITEBOARD_ONLY_TOOLS, projectSlug, REJECTION_NEEDS_NOTE, SETUP_FIRST_MESSAGE, fixSetupWarningInstruction, setupRejection, type AgentProvider, type ClientCommand } from "@unframed/domain";
 import type { Repository } from "@unframed/contracts";
 import { randomUUID } from "node:crypto";
 import { SetupTools } from "../repositories/setupTools.ts";
@@ -65,7 +65,7 @@ export class Agents extends Context.Service<
     readonly createUploadUrl: (input: { name: string; mimeType: string; sizeBytes: number }) => Effect.Effect<{ relativeUrl: string; expiresAt: string }, UnframedError>;
     readonly routes: ReadonlyArray<Route>;
     readonly attachmentRoutes: ReadonlyArray<Route>;
-    readonly openSetup: (project: string) => Effect.Effect<string | null, UnframedError>;
+    readonly openSetup: (project: string, warning?: string) => Effect.Effect<string | null, UnframedError>;
     readonly confirmLogin: (project: string) => Effect.Effect<boolean>;
     readonly setupVerdict: (project: string, accepted: boolean, note: string | undefined) => Effect.Effect<Repository, UnframedError>;
     readonly showStates: (project: string, shape: string) => Effect.Effect<{ readonly placed: number; readonly cases: number; readonly route: string }, UnframedError>;
@@ -270,7 +270,7 @@ export const agentsLayer = Layer.effect(
 
     const now = () => new Date().toISOString();
 
-    const openSetup = (project: string) =>
+    const openSetup = (project: string, warning?: string) =>
       Effect.tryPromise({
         try: async (): Promise<string | null> => {
           const slug = projectSlug(project);
@@ -283,13 +283,13 @@ export const agentsLayer = Layer.effect(
           const selected = screen === undefined ? [] : [screen.id as string];
           await runtime.dispatch({ type: "thread.create", commandId: randomUUID(), projectId: slug, threadId: chatId, modelSelection: { provider, model: "", traits: {} }, tags: selected, createdAt: now() });
           await runtime.dispatch({ type: "thread.meta.update", commandId: randomUUID(), projectId: slug, threadId: chatId, title: "Setup" });
-          await run(repositories.update(slug, (stored) => ({ ...stored, status: "setting-up", setupChat: chatId })));
+          await run(repositories.update(slug, (stored) => (warning === undefined ? { ...stored, status: "setting-up", setupChat: chatId } : { ...stored, setupChat: chatId })));
           await runtime.dispatch({
             type: "thread.turn.start",
             commandId: randomUUID(),
             projectId: slug,
             threadId: chatId,
-            message: { messageId: `setup:${randomUUID()}`, text: SETUP_FIRST_MESSAGE, attachments: [], ...(selected.length === 0 ? {} : { context: { selection: selected } }) },
+            message: { messageId: `setup:${randomUUID()}`, text: warning === undefined ? SETUP_FIRST_MESSAGE : fixSetupWarningInstruction(warning), attachments: [], ...(selected.length === 0 ? {} : { context: { selection: selected } }) },
             createdAt: now(),
           });
           return chatId;

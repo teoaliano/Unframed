@@ -44,6 +44,7 @@ import { labelJustRightClicked, startRename } from "./rename.ts";
 import { pinnedAtom, togglePin } from "../artifacts/state.ts";
 import { resetScreen } from "../repositories/framePool.tsx";
 import { repositoryState } from "../repositories/store.ts";
+import { copyLink } from "../chrome/copyLink.ts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
 
@@ -177,6 +178,9 @@ const UnframedSections = () => {
       }
       case "copy-ref":
         navigator.clipboard.writeText(`@${item.ref}`).catch(() => showError(`Could not copy @${item.ref} to the clipboard.`));
+        return;
+      case "copy-link":
+        void copyLink({ project, ...item.link });
         return;
       case "rename":
         if (opened.clicked) startRename(editor, opened.clicked.id);

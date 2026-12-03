@@ -33,6 +33,8 @@ import {
   SETUP_FIRST_MESSAGE,
   SETUP_REJECTION_TEMPLATE,
   SETUP_SYSTEM_PROMPT,
+  FIX_SETUP_WARNING_TEMPLATE,
+  fixSetupWarningInstruction,
   SETUP_TOOL_TEXT,
   setupRejection,
   FLOW_CREATE_TEXT,
@@ -132,6 +134,8 @@ describe("Setup's model-facing text is the asset's text", () => {
     expect(SETUP_FIRST_MESSAGE).toBe(all["First message"]!.text);
     expect(SETUP_REJECTION_TEMPLATE).toBe(all.Rejection!.text);
     expect(setupRejection("  the header is missing ")).toBe("That is not right yet: the header is missing");
+    expect(FIX_SETUP_WARNING_TEMPLATE).toBe(all["Fix a warning"]!.text);
+    expect(fixSetupWarningInstruction("  OAuth only works on localhost:3000 ")).toMatch(/^Fix this warning from Setup: "OAuth only works on localhost:3000"\. /);
     expect(SETUP_TOOL_TEXT).toEqual(
       Object.fromEntries(["ask_login", "screen_snapshot", "setup_save"].map((name) => [name, { description: all[name]!.text, arguments: all[name]!.args }])),
     );

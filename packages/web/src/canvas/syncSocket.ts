@@ -32,6 +32,7 @@ export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
   private disposed = false;
   /** Pushes sent and not yet answered by the room. */
   private pending = 0;
+  private unsent = false;
   private readonly messageListeners = new Set<(message: Message) => void>();
   private readonly statusListeners = new Set<(event: TLSocketStatusChangeEvent) => void>();
   private readonly url: string;
@@ -101,7 +102,10 @@ export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
   sendMessage(message: Message) {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    if (message.type === "push") this.pending++;
+    if (message.type === "push") {
+      this.pending++;
+      this.unsent = false;
+    }
     for (const part of chunk(JSON.stringify(message))) ws.send(part);
   }
 
@@ -126,12 +130,16 @@ export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
     this.open();
   }
 
+  noteLocalChange() {
+    this.unsent = true;
+  }
+
   settled(timeoutMs: number): Promise<void> {
     return new Promise((resolve) => {
       const started = Date.now();
       setTimeout(resolve, timeoutMs);
       const check = () => {
-        if (this.pending === 0 || this.ws === null || Date.now() - started >= timeoutMs) return resolve();
+        if ((this.pending === 0 && !this.unsent) || this.ws === null || Date.now() - started >= timeoutMs) return resolve();
         setTimeout(check, 25);
       };
       const frames = (left: number) => {

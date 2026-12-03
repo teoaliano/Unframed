@@ -48,6 +48,7 @@ export type MenuItem =
   | { readonly action: "copy-path"; readonly label: string; readonly file: string }
   | { readonly action: "copy-as-image"; readonly label: string }
   | { readonly action: "copy-ref"; readonly label: string; readonly ref: string }
+  | { readonly action: "copy-link"; readonly label: string; readonly link: ShapeLinkTarget }
   /** Opens the name field in the right-clicked shape's label; F2 does the same for the one selected shape. */
   | { readonly action: "rename"; readonly label: string; readonly shortcut: string }
   /** Spec 05: a plain prompt with a text result's text, beside it, so its `@` tokens resolve. */
@@ -61,6 +62,13 @@ export type MenuItem =
   | { readonly action: "add-to-library"; readonly label: string; readonly disabled?: boolean; readonly tooltip?: string }
   | { readonly action: "reset-screen"; readonly label: string }
   | { readonly action: AddAction; readonly label: string };
+
+export type ShapeLinkTarget = { readonly kind: "page"; readonly shape: string } | { readonly kind: "shapes"; readonly shapes: ReadonlyArray<string> };
+
+export const shapeLinkTarget = (clicked: MenuShape, selection: ReadonlyArray<MenuShape>): ShapeLinkTarget => {
+  if (selection.length > 1 && selection.some((shape) => shape.id === clicked.id)) return { kind: "shapes", shapes: selection.map((shape) => shape.id) };
+  return clicked.type === "page" ? { kind: "page", shape: clicked.id } : { kind: "shapes", shapes: [clicked.id] };
+};
 
 export type MenuSectionId = "screen" | "image" | "reference" | "artifact" | "edit" | "library" | "inputs" | "artifacts";
 
@@ -164,7 +172,11 @@ export const contextMenu = (input: MenuInput): MenuSection[] => {
 
   const referenceItems: MenuItem[] = [];
   if (clicked?.ref !== undefined) {
-    referenceItems.push({ action: "copy-ref", label: `Copy @${clicked.ref}`, ref: clicked.ref }, { action: "rename", label: "Rename", shortcut: "F2" });
+    referenceItems.push(
+      { action: "copy-ref", label: `Copy @${clicked.ref}`, ref: clicked.ref },
+      { action: "copy-link", label: "Copy link", link: shapeLinkTarget(clicked, selection) },
+      { action: "rename", label: "Rename", shortcut: "F2" },
+    );
   }
   if (clicked?.type === "text" && clicked.textResult) referenceItems.push({ action: "copy-as-prompt", label: "Copy as prompt" });
   add("reference", "Reference", referenceItems);

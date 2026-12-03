@@ -52,14 +52,14 @@ describe("shortcutHint", () => {
 describe("contextMenu", () => {
   it("offers Copy as prompt after Copy @id and Rename on a text result, and only there", () => {
     const answer: MenuShape = { id: "t", type: "text", ref: "107", textResult: true };
-    expect(outline(shape(answer))[0]).toEqual(["reference", ["Copy @107", "Rename F2", "Copy as prompt"]]);
-    expect(outline(shape(prompt))[0]).toEqual(["reference", ["Copy @100", "Rename F2"]]);
+    expect(outline(shape(answer))[0]).toEqual(["reference", ["Copy @107", "Copy link", "Rename F2", "Copy as prompt"]]);
+    expect(outline(shape(prompt))[0]).toEqual(["reference", ["Copy @100", "Copy link", "Rename F2"]]);
   });
 
   it("offers reveal, copy path and copy as image on a filled image, then its reference and the edit items", () => {
     expect(outline(shape(image))).toEqual([
       ["image", ["Reveal in Finder", "Copy path", "Copy as image"]],
-      ["reference", ["Copy @101", "Rename F2"]],
+      ["reference", ["Copy @101", "Copy link", "Rename F2"]],
       ["edit", ["Cut ⌘X", "Copy ⌘C", "Group ⌘G"]],
     ]);
   });
@@ -68,10 +68,10 @@ describe("contextMenu", () => {
     const filled: MenuShape = { id: "pg", type: "page", ref: "106", file: "1-brief.html", filledArtifact: true };
     expect(outline(shape(image, [image], { device: true }))).toEqual([
       ["image", ["Copy as image"]],
-      ["reference", ["Copy @101", "Rename F2"]],
+      ["reference", ["Copy @101", "Copy link", "Rename F2"]],
       ["edit", ["Cut ⌘X", "Copy ⌘C", "Group ⌘G"]],
     ]);
-    expect(outline(shape(video, [video], { device: true }))[0]).toEqual(["reference", ["Copy @103", "Rename F2"]]);
+    expect(outline(shape(video, [video], { device: true }))[0]).toEqual(["reference", ["Copy @103", "Copy link", "Rename F2"]]);
     expect(outline(shape(filled, [filled], { device: true }))[0]).toEqual(["artifact", ["Keep playing"]]);
     expect(outline(shape(filled, [filled]))[0]).toEqual(["artifact", ["Keep playing", "Reveal in Finder", "Copy path"]]);
   });
@@ -106,25 +106,38 @@ describe("contextMenu", () => {
   });
 
   it("offers Copy @id and Rename on every shape with a ref, and neither on a mark", () => {
-    expect(outline(shape(prompt))[0]).toEqual(["reference", ["Copy @100", "Rename F2"]]);
+    expect(outline(shape(prompt))[0]).toEqual(["reference", ["Copy @100", "Copy link", "Rename F2"]]);
     expect(shape(group)[0]!.items).toEqual([
       { action: "copy-ref", ref: "105", label: "Copy @105" },
+      { action: "copy-link", label: "Copy link", link: { kind: "shapes", shapes: ["g"] } },
       { action: "rename", label: "Rename", shortcut: "F2" },
     ]);
     for (const target of [image, emptyImage, video, linkedVideo, page, { id: "mo", type: "motion", ref: "intro" }]) {
-      expect(shape(target).find((section) => section.section === "reference")?.items.map((item) => item.label)).toEqual([`Copy @${target.ref}`, "Rename"]);
+      expect(shape(target).find((section) => section.section === "reference")?.items.map((item) => item.label)).toEqual([`Copy @${target.ref}`, "Copy link", "Rename"]);
     }
     expect(shape(mark).some((section) => section.section === "reference")).toBe(false);
   });
 
+  it("links a page as a page, any other shape as itself, and a shape among several selected as the whole selection", () => {
+    const linkOf = (target: MenuShape, selection: MenuShape[] = [target]) =>
+      shape(target, selection)
+        .flatMap((section) => section.items)
+        .find((item) => item.action === "copy-link");
+    expect(linkOf(page)).toMatchObject({ label: "Copy link", link: { kind: "page", shape: "pg" } });
+    expect(linkOf(image)).toMatchObject({ link: { kind: "shapes", shapes: ["i"] } });
+    expect(linkOf(page, [page, image, mark])).toMatchObject({ link: { kind: "shapes", shapes: ["pg", "i", "m"] } });
+    expect(linkOf(image, [prompt, video])).toMatchObject({ link: { kind: "shapes", shapes: ["i"] } });
+    expect(linkOf(mark)).toBeUndefined();
+  });
+
   it("offers Ungroup on a right-clicked or selected group, and Group only when something may be a member", () => {
     expect(outline(shape(group))).toEqual([
-      ["reference", ["Copy @105", "Rename F2"]],
+      ["reference", ["Copy @105", "Copy link", "Rename F2"]],
       ["edit", ["Cut ⌘X", "Copy ⌘C", "Ungroup ⇧⌘G"]],
     ]);
     expect(outline(shape(prompt, [prompt, group]))[1]).toEqual(["edit", ["Cut ⌘X", "Copy ⌘C", "Group ⌘G", "Ungroup ⇧⌘G"]]);
     expect(outline(shape(page))).toEqual([
-      ["reference", ["Copy @106", "Rename F2"]],
+      ["reference", ["Copy @106", "Copy link", "Rename F2"]],
       ["edit", ["Cut ⌘X", "Copy ⌘C"]],
     ]);
   });
@@ -156,7 +169,7 @@ describe("contextMenu", () => {
   it("offers Clear recipe in the Edit section of a right-clicked recipe group", () => {
     const recipeGroup: MenuShape = { ...group, recipe: true };
     expect(outline(shape(recipeGroup))).toEqual([
-      ["reference", ["Copy @105", "Rename F2"]],
+      ["reference", ["Copy @105", "Copy link", "Rename F2"]],
       ["edit", ["Cut ⌘X", "Copy ⌘C", "Ungroup ⇧⌘G", "Clear recipe"]],
     ]);
     expect(outline(shape(group)).flatMap(([, items]) => items)).not.toContain("Clear recipe");
@@ -236,7 +249,7 @@ describe("contextMenu", () => {
   it("uses Ctrl hints and the platform's reveal label off macOS", () => {
     expect(outline(shape(image, [image], { platform: "win32" }))).toEqual([
       ["image", ["Show in Explorer", "Copy path", "Copy as image"]],
-      ["reference", ["Copy @101", "Rename F2"]],
+      ["reference", ["Copy @101", "Copy link", "Rename F2"]],
       ["edit", ["Cut Ctrl+X", "Copy Ctrl+C", "Group Ctrl+G"]],
     ]);
   });

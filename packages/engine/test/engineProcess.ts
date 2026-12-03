@@ -20,6 +20,8 @@ import { connectRpc, type TestRpcClient } from "./rpcClient.ts";
 export { repoRoot };
 export const sourceEntry = join(repoRoot, "packages/engine/src/main.ts");
 
+const compileCacheDir = join(repoRoot, "node_modules", ".cache", "unframed-engine");
+
 export interface EngineOptions {
   /** Fork with an IPC channel (default true). */
   ipc?: boolean;
@@ -288,6 +290,7 @@ export const startEngine = async (options: EngineOptions = {}): Promise<TestEngi
   if (stub) env.UNFRAMED_TEST_OPENROUTER_ORIGIN = stub.origin;
   if (elevenLabs) env.UNFRAMED_TEST_ELEVENLABS_ORIGIN = elevenLabs.origin;
   if (vercel) env.UNFRAMED_TEST_VERCEL_ORIGIN = vercel.origin;
+  if (options.entry === undefined) env.NODE_COMPILE_CACHE = compileCacheDir;
   if (options.clientDist !== undefined) env.UNFRAMED_CLIENT_DIST = options.clientDist;
   for (const [name, value] of Object.entries(options.env ?? {})) {
     if (value === undefined) delete env[name];
@@ -429,4 +432,10 @@ export const startEngine = async (options: EngineOptions = {}): Promise<TestEngi
     }
   }
   return engine;
+};
+
+export const warmCompileCache = async (): Promise<void> => {
+  const engine = await startEngine({ openRouterStub: false });
+  await engine.stop("SIGTERM");
+  await engine.dispose();
 };

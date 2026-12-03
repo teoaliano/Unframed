@@ -32,7 +32,7 @@ test("All projects lists every project, checks the active one and opens a row in
 
   await trigger.click();
   const items = page.locator("[role=menuitem], [role=menuitemradio]");
-  await expect(items).toHaveText(["beta", "default", "New Whiteboard", "Add Repository…"]);
+  await expect(items).toHaveText(["beta", "default", "Copy link", "New Whiteboard", "Add Repository…"]);
   await expect(page.getByRole("menuitemradio", { name: "default" })).toHaveAttribute("data-active", "true");
   await expect(page.getByRole("menuitemradio", { name: "default" }).getByLabel("Active")).toBeVisible();
   await expect(page.getByRole("menuitemradio", { name: "beta" }).getByLabel("Active")).toHaveCount(0);

@@ -66,6 +66,7 @@ export interface EngineConfig {
   readonly testAgentScript: string | undefined;
   /** `UNFRAMED_TEST_AGENT_IDLE_MS`: the agent session idle close, in place of 10 min. */
   readonly testAgentIdleMs: number | undefined;
+  readonly testRoomIdleMs: number | undefined;
   /** `UNFRAMED_TEST_UPLOAD_URL_TTL_MS`: an attachment upload URL's lifetime, in place of 10 min. */
   readonly testUploadUrlTtlMs: number | undefined;
   /** `UNFRAMED_TEST_RENDERER`: `ok`, `fail` or `no-chrome` stand in for the motion renderer and the Chrome search. */
@@ -78,6 +79,8 @@ export interface EngineConfig {
   readonly features: Features;
   readonly platform: NodeJS.Platform;
 }
+
+const LONGEST_TIMER_MS = 2_147_483_647;
 
 const nonEmpty = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim();
@@ -103,7 +106,7 @@ export const loadConfig = (
   const shutdownHook = nonEmpty(env.UNFRAMED_TEST_SHUTDOWN_HOOK_MS);
   const tunnel = nonEmpty(env.UNFRAMED_TEST_TUNNEL);
   const renderer = nonEmpty(env.UNFRAMED_TEST_RENDERER);
-  const wholeMs = (value: string | undefined) => (value !== undefined && /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : undefined);
+  const wholeMs = (value: string | undefined) => (value !== undefined && /^\d+$/.test(value) && Number(value) > 0 && Number(value) <= LONGEST_TIMER_MS ? Number(value) : undefined);
   return {
     config: {
       installRoot,
@@ -135,6 +138,7 @@ export const loadConfig = (
       testShareTtlMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_SHARE_TTL_MS)),
       testAgentScript: nonEmpty(env.UNFRAMED_TEST_AGENT_SCRIPT) === undefined ? undefined : resolve(nonEmpty(env.UNFRAMED_TEST_AGENT_SCRIPT)!),
       testAgentIdleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_AGENT_IDLE_MS)),
+      testRoomIdleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_ROOM_IDLE_MS)),
       testUploadUrlTtlMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_UPLOAD_URL_TTL_MS)),
       testRenderer: renderer === "ok" || renderer === "fail" || renderer === "no-chrome" ? renderer : undefined,
       testIpadName: nonEmpty(env.UNFRAMED_TEST_IPAD)?.toLowerCase(),

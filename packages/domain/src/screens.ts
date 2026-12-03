@@ -117,6 +117,16 @@ export const logTail = (log: string, lines: number): string =>
 
 export const setupTag = (setup: RepositorySetup | null): string | undefined => (setup === null || setup.mocks.length === 0 ? undefined : setup.mocks.join(" · "));
 
+export const openSetupWarnings = (setup: RepositorySetup | null): ReadonlyArray<string> => {
+  if (setup === null) return [];
+  const dismissed = new Set(setup.dismissed ?? []);
+  return setup.warnings.filter((warning) => !dismissed.has(warning));
+};
+
+export const setupNotes = (setup: RepositorySetup | null): ReadonlyArray<string> => setup?.notes ?? [];
+
+export const SETUP_WARNING_UNKNOWN = "Setup did not save that warning.";
+
 export const forkBranchName = (branch: string, taken: ReadonlyArray<string>): string => {
   const stem = branch.replace(/-\d+$/, "");
   const used = new Set(taken);
