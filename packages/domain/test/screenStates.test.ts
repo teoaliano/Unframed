@@ -96,6 +96,7 @@ describe("the branch chip", () => {
     expect(branchChip({ branch: "feature/pricing", changes: 0 })).toEqual({ name: "feature/pricing", count: undefined, label: "Branch feature/pricing", changes: "Changes" });
     expect(branchChip({ branch: "feature/pricing", changes: 1 })).toEqual({ name: "feature/pricing", count: "1", label: "Branch feature/pricing, 1 changed file", changes: "Changes (1)" });
     expect(branchChip({ branch: "trunk", changes: 12 })).toEqual({ name: "trunk", count: "12", label: "Branch trunk, 12 changed files", changes: "Changes (12)" });
+    expect(branchChip({ branch: "chore/codemod", changes: 1284 })).toEqual({ name: "chore/codemod", count: "1,284", label: "Branch chore/codemod, 1,284 changed files", changes: "Changes (1,284)" });
   });
 });
 
