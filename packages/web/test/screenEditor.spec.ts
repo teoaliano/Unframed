@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { centre, shapeOnScreen } from "./canvas.ts";
 import { expect, test } from "./fixtures.ts";
-import { clickShape } from "./generation.ts";
+import { clickShape, settled } from "./generation.ts";
 import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 
@@ -133,7 +133,9 @@ test("a Screen wider than the editor's largest viewport lays its page out at the
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 5000, h: 800 } }]);
+    await expect(page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`)).toHaveCSS("width", "5000px");
     await page.keyboard.press("Shift+1");
+    await settled(page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`));
     await openFromToolbar(page, first.id);
     await expect(preview(page)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     const box = (await preview(page).boundingBox())!;
