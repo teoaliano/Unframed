@@ -323,7 +323,7 @@ test("the stash drawer takes its keys only from the box, itself or the badge; a 
   await expect(box).toHaveText("");
 
   // An attachment-only entry reads as what it holds.
-  await page.mouse.click(5, 5);
+  await page.mouse.click(60, 5);
   await expect(drawer).toHaveCount(0);
   const chooser = page.waitForEvent("filechooser");
   await panel.getByRole("button", { name: "Attach files" }).click();

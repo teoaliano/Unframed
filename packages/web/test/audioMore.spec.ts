@@ -110,7 +110,7 @@ test("Regenerate's second take lands beside the result; Remove on a result keeps
   const second = (await audioShapes(engine)).find((shape) => shape.id !== first!.id)!;
   expect(second.x! >= first!.x! + first!.props.w || second.y! >= first!.y! + first!.props.h).toBe(true);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.mouse.click(title.x + title.width - 4, title.y + 4);
   await shapeOnScreen(page, first!.id).getByRole("button", { name: /^Remove / }).click();
   await expect(shapeOnScreen(page, first!.id).getByTestId("audio-empty")).toBeVisible();

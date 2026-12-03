@@ -50,14 +50,14 @@ test("labels, the dot grid, empty media, the remove control, the transport and a
     await page.mouse.click(...(Object.values(await centre(landing)) as [number, number]));
     await expect(landing.locator("iframe[data-artifact-frame]")).toBeVisible();
     expect(await styleOf(landing.locator("iframe[data-artifact-frame]"), "background-color")).toBe("rgb(255, 255, 255)");
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
 
     expect(await styleOf(transport.getByTestId("video-time"), "color")).toBe(await tokenColor(page, "--video-transport-foreground"));
 
     await page.mouse.click(...(Object.values(await centre(photo.locator(".tl-html-container").first())) as [number, number]));
     await expectSlot(remove, "button");
     expect((await remove.boundingBox())!.width).toBeCloseTo(20, 0);
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
   });
 });
 

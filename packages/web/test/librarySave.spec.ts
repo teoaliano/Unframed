@@ -58,7 +58,7 @@ test("Add to library: enabled for one group or loose shapes, disabled with the r
   await page.keyboard.press("Escape");
 
   // Two groups cannot become one preset.
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   const character = (await shapeOnScreen(page, "shape:character").boundingBox())!;
   const set = (await shapeOnScreen(page, "shape:set").boundingBox())!;
   await page.mouse.click(character.x + 10, character.y - 8);
@@ -73,13 +73,13 @@ test("Add to library: enabled for one group or loose shapes, disabled with the r
   await page.keyboard.press("Escape");
 
   // A page alone holds nothing a group may.
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await rightClickShape(page, "shape:page");
   await expect(addToLibrary(page)).toHaveAttribute("aria-disabled", "true");
   await expect(addToLibrary(page)).not.toHaveAttribute("title");
   await page.keyboard.press("Escape");
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   const empty = await emptyCanvasPoint(page);
   await page.mouse.click(empty.x, empty.y, { button: "right" });
   await expect(menu(page)).toBeVisible();
@@ -143,7 +143,7 @@ test("loose shapes are saved as a group named after the preset, pages left out",
   await openCanvas(page, engine);
   await putRecords(engine, board);
   await expect(shapeOnScreen(page, "shape:loose")).toBeVisible();
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   const loose = (await shapeOnScreen(page, "shape:loose").boundingBox())!;
   const pageShape = (await shapeOnScreen(page, "shape:page").boundingBox())!;
   await page.mouse.click(loose.x + 12, loose.y + 12);

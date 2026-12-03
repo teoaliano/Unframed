@@ -115,7 +115,7 @@ test("Rename in the right-click menu and F2 open the field on a video, a page an
   await page.keyboard.press("F2");
   await expect(field(page, "Motion")).toBeFocused();
   await page.keyboard.type("intro");
-  await page.mouse.click(40, 40);
+  await page.mouse.click(60, 40);
   await expect.poll(() => refOf(engine, "shape:intro")).toBe("intro");
 
   // A right-click on a label opens the menu of the label's shape.
@@ -196,7 +196,7 @@ generationTest("a prompt that names an image by @ sends that image as a referenc
   await filledMedia(engine, { id: "shape:other", type: "image", ref: "301", at: { x: 480, y: 300 }, bytes: other, name: "other.png", mime: "image/png", natural: { w: 64, h: 40 }, width: 160 });
   await putRecords(engine, [promptRecord("shape:line", "300", "put @hero in the snow beside image 1", { x: -400, y: 120 })]);
   await expect(shapeOnScreen(page, "shape:hero")).toBeVisible();
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.keyboard.press("-");
   await settled(shapeOnScreen(page, "shape:other"));
 

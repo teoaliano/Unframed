@@ -12,7 +12,7 @@ test("a copied text result is still a text result, in this project and pasted in
   await (await engine.rpc()).call("projects.create", { name: "beta" });
   const result = await makeTextResult(page, generation);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, result.id);
   await copySelection(page);
   await page.keyboard.press("ControlOrMeta+v");

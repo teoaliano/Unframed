@@ -118,7 +118,7 @@ test("the system presets insert as text recipe groups with the asset text and th
   expect(text.x + text.width).toBeLessThanOrEqual(box.x + box.width);
 
   await page.keyboard.press("Escape");
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   const beforeJson = await shapeIds(engine);
   await openLibrary(page);
   await presetItem(page, "Prose to JSON").getByRole("button", { name: "Add" }).click();

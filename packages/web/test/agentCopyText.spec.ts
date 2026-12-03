@@ -9,7 +9,7 @@ test("copying text across a person's message and a reply puts that text on the c
   await openCanvas(page, agent);
   await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Intro" }]));
   // Select the canvas shapes first: tldraw's own copy handler only steps aside when nothing is selected.
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.keyboard.press("ControlOrMeta+a");
   const panel = await openNewChat(page);
   await say(panel, "what is on the board?");
@@ -41,7 +41,7 @@ test("copying text across a person's message and a reply puts that text on the c
 test("copying from the composer still copies what the person typed, with shapes selected on the canvas", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Intro" }]));
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.keyboard.press("ControlOrMeta+a");
   const panel = await openNewChat(page);
   const box = promptBox(panel);

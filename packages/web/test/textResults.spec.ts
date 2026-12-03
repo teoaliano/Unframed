@@ -46,7 +46,7 @@ test("a prompt referencing a text result sends its answer literally, @ tokens an
   await putRecords(generation.engine, [promptRecord("shape:uses", "400", `Paint @${result.meta.ref}, twice`, { x: 40, y: 200 })]);
   await expect(shapeOnScreen(page, "shape:uses")).toBeVisible();
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:uses");
   await openComposer(page);
   await mediumOption(page, "image").click();
@@ -61,7 +61,7 @@ test("editing a text result changes what it contributes, runs nothing, and stays
   const result = await makeTextResult(page, generation);
   const calls = generation.chat.length;
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await shapeOnScreen(page, result.id).locator(".tl-rich-text").dblclick();
   await editorFocused(page);
   await page.keyboard.type("tidied, about @100");
@@ -74,7 +74,7 @@ test("editing a text result changes what it contributes, runs nothing, and stays
 
   await putRecords(generation.engine, [promptRecord("shape:uses", "400", `See @${result.meta.ref}`, { x: 40, y: 200 })]);
   await expect(shapeOnScreen(page, "shape:uses")).toBeVisible();
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:uses");
   await openComposer(page);
   await mediumOption(page, "image").click();
@@ -139,7 +139,7 @@ test("a text result with no known cost shows its @id alone, and a failed run say
   await expect(shapeOnScreen(page, result.id).locator("[data-shape-label]")).toHaveText(`@${result.meta.ref}`);
 
   generation.answerText(() => ({ kind: "status", status: 500, body: { error: { message: "model overloaded" } } }));
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:sample-subject");
   await openComposer(page);
   await chooseText(page);

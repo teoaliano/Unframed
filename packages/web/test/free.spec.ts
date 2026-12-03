@@ -20,7 +20,7 @@ const textResultRecord = (id: string, ref: string, text: string, at: { x: number
 
 /** Selects `ids` from nothing, the first by a click and the rest with Shift. */
 const select = async (page: Page, ids: string[]) => {
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   for (const [index, id] of ids.entries()) await clickShape(page, id, index === 0 ? undefined : ["Shift"]);
 };
 

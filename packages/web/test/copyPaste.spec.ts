@@ -6,7 +6,7 @@ test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 test("copied prompts paste with fresh refs, and references between them follow the pasted copies", async ({ page, engine }) => {
   await openCanvas(page, engine);
   const before = new Set((await roomRecords(engine, "default")).map((record) => record.id));
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.keyboard.press("ControlOrMeta+a");
   await copySelection(page);
   await page.keyboard.press("ControlOrMeta+v");
