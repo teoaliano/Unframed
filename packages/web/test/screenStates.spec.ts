@@ -304,3 +304,33 @@ test("Reset throws away what the person did inside a live Screen, a page they fo
     await expect(frame.locator("#list-state")).toHaveText("No items yet");
   });
 });
+
+test("Reset keeps a state label changed while the Screen was live, and is not offered on a Screen with no page open right-clicked inside a selection of several", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const second = { ...first, id: "shape:reset-second", index: "a2V", x: first.x + 800, props: { ...first.props, route: "/app", w: 640, h: 480 } };
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, ...MENU_EMPTY } }, second]);
+    const screen = page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`);
+    const frame = frameOf(page, first.id);
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+
+    const [live] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...live, props: { ...live.props, state: "the menu open, renamed" } }]);
+    await expect(screen).toHaveAttribute("data-state", "the menu open, renamed");
+    await page.getByTestId("selection-toolbar").getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    await expect(screen).toHaveAttribute("data-state", "the menu open, renamed");
+    expect((await screenShapes(engine, project)).find((shape) => shape.id === first.id)!.props.state).toBe("the menu open, renamed");
+
+    await blurFrame(page);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await clickShape(page, first.id);
+    await clickShape(page, second.id, ["Shift"]);
+    await page.locator(`[data-shape-id="${second.id}"] [data-shape-label]`).click({ button: "right" });
+    await expect(page.getByTestId("context-menu")).toBeVisible();
+    await expect(page.getByTestId("context-menu").getByRole("menuitem", { name: "Reset" })).toHaveCount(0);
+  });
+});

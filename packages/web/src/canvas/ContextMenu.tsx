@@ -44,6 +44,7 @@ import { labelJustRightClicked, startRename } from "./rename.ts";
 import { pinnedAtom, togglePin } from "../artifacts/state.ts";
 import { resetScreen } from "../repositories/framePool.tsx";
 import { repositoryState } from "../repositories/store.ts";
+import { tierEntry } from "../repositories/tiers.ts";
 import { copyLink } from "../chrome/copyLink.ts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
@@ -56,7 +57,8 @@ const assetSrc = (editor: Editor, shape: TLShape): string | undefined => {
 
 const screenLive = (project: string, shape: TLShape): boolean => {
   const instance = (shape.props as { instance?: string }).instance;
-  return instance !== undefined && repositoryState(project).instances.get().get(instance)?.state === "live";
+  const frame = tierEntry(project, shape.id)?.frame;
+  return instance !== undefined && repositoryState(project).instances.get().get(instance)?.state === "live" && frame !== undefined && frame !== "none";
 };
 
 /** What the menu rules need to know about a shape. */

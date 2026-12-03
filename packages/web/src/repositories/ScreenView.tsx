@@ -296,7 +296,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
     if (followed.current !== undefined && followed.current === props.route && stateKey === NO_STATE_KEY) return;
     followed.current = undefined;
     saved.current = props;
-  }, [props.route, stateKey]);
+  }, [props.route, stateKey, props.state]);
   const [failure, setFailure] = useState<{ readonly step: number; readonly reason: string } | undefined>(undefined);
   const [painted, setPainted] = useState<string | undefined>(undefined);
   const stepsPending = useRef(false);
