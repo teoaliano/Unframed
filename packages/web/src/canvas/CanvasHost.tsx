@@ -123,6 +123,7 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
   const synced = store.status === "synced-remote" ? store.store : undefined;
   const doc = useMemo(() => (synced ? new CanvasDoc(synced) : undefined), [synced]);
   useEffect(() => () => doc?.dispose(), [doc]);
+  useEffect(() => synced?.listen(() => socket.current?.noteLocalChange(), { source: "user", scope: "document" }), [synced]);
 
   const tabs = useTabState(activation);
   const editing = tabs.active === project && tabs.editing !== undefined ? shapeOfTab(tabs.editing) : undefined;
