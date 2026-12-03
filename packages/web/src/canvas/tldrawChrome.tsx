@@ -35,6 +35,7 @@ export const TLDRAW_CHROME: TLComponents = {
   DebugMenu: null,
   DebugPanel: null,
   SharePanel: null,
+  CollaboratorCursor: null,
   // One toolbar per selection: Unframed's selection toolbar, never tldraw's media bars beside it.
   ImageToolbar: null,
   VideoToolbar: null,

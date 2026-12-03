@@ -1,7 +1,5 @@
 import type { Page } from "@playwright/test";
-import { SCREEN_EDIT_NOTE } from "@unframed/domain";
 import { centre, shapeOnScreen } from "./canvas.ts";
-import { promptBox } from "./agent.ts";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
@@ -13,10 +11,8 @@ const panels = (page: Page) => editor(page).locator('[data-editor-column="parame
 const rail = (page: Page) => editor(page).locator('[data-editor-column="rail"]');
 const preview = (page: Page) => editor(page).getByTestId("screen-preview");
 const SHOWN_FRAME = '[data-screen-of][style*="visibility: visible"] iframe[data-screen-frame]';
-const shownFrame = (page: Page) => page.locator(SHOWN_FRAME);
 const app = (page: Page) => page.frameLocator(SHOWN_FRAME);
 const editorTab = (page: Page) => page.locator("[data-slot=top-bar] [role=tab][data-variant='secondary']");
-const modeButton = (page: Page, name: "Edit" | "Interact") => centreColumn(page).getByRole("group", { name: "Mode" }).getByRole("button", { name, exact: true });
 
 const onRoute = async (page: Page, engine: TestEngine, project: string, route: string) => {
   const [first] = await screenShapes(engine, project);
@@ -45,6 +41,9 @@ test("a Screen opens in the editor from its toolbar and by double-click, live th
     expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x: box.x + box.width / 2, y: box.y + box.height / 2 })).toBe("IFRAME");
     await expect(editorTab(page)).toHaveText(title);
     await expect(rail(page).getByRole("heading", { name: "Agent" })).toBeVisible();
+    const rpc = await engine.rpc();
+    await expect.poll(async () => ((await rpc.call("preferences.get", { keys: ["project.tabs"] })).values["project.tabs"] as { editing?: string } | undefined)?.editing).toBe(`${project}/${first.id}`);
+    await rpc.close();
 
     await page.reload();
     await expect(editor(page)).toBeVisible({ timeout: 20_000 });
@@ -75,7 +74,7 @@ test("a Screen's editor header has its chrome and none of a page's own actions, 
     const first = await onRoute(page, engine, project, "/app");
     await openFromToolbar(page, first.id);
     const header = centreColumn(page);
-    await expect(header.getByRole("group", { name: "Mode" })).toBeVisible();
+    await expect(header.getByRole("group", { name: "Mode" })).toHaveCount(0);
     await expect(header.getByTestId("screen-branch")).toContainText(first.props.title);
     await expect(header.getByRole("button", { name: "Open in browser" })).toBeVisible();
     await expect(header.getByRole("button", { name: "Open in a new tab" })).toHaveCount(0);
@@ -99,11 +98,10 @@ test("a Screen's editor header has its chrome and none of a page's own actions, 
   });
 });
 
-test("navigating in Interact mode moves the Screen and its tab title follows; deleting the Screen closes its editor", async ({ page }) => {
+test("navigating in the live app moves the Screen and its tab title follows; deleting the Screen closes its editor", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const first = await onRoute(page, engine, project, "/app");
     await openFromToolbar(page, first.id);
-    await modeButton(page, "Interact").click();
     await app(page).getByRole("link", { name: "About" }).dispatchEvent("click");
     await expect.poll(async () => (await screenShapes(engine, project))[0].props.route).toBe("/app/about");
     await expect(editorTab(page)).toHaveText(`${first.props.title} · /app/about`);
@@ -118,81 +116,15 @@ test("navigating in Interact mode moves the Screen and its tab title follows; de
   });
 });
 
-test("Edit mode selects an element in the live app; a Design change previews at once and fills the draft, and undo takes it back out", async ({ page }) => {
+test("a Screen's editor shows Parameters alone: no Design or Layers tabs, no Edit mode, and the live app takes clicks", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const first = await onRoute(page, engine, project, "/app");
     await openFromToolbar(page, first.id);
     await expect(app(page).getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
-    await expect(modeButton(page, "Edit")).toHaveAttribute("aria-pressed", "true");
-    await expect(panels(page).getByTestId("screen-edit-note")).toHaveText(SCREEN_EDIT_NOTE);
-
-    await expect(async () => {
-      await app(page).getByRole("heading", { name: "Fake app" }).dispatchEvent("click");
-      await expect(page.locator('[data-edit-outline="selected"]')).toHaveCount(1, { timeout: 1000 });
-    }).toPass({ timeout: 20_000 });
-    const size = panels(page).getByRole("spinbutton", { name: "Size", exact: true });
-    await expect(size).toBeEnabled();
-    await size.fill("48");
-    await size.press("Enter");
-    await expect(app(page).getByRole("heading", { name: "Fake app" })).toHaveCSS("font-size", "48px");
-    await expect(promptBox(rail(page))).toContainText(`Make these changes in the app shown by the Screen ${first.id.replace(/^shape:/, "")}`);
-    await expect(promptBox(rail(page))).toContainText("- Fake app (body > h1): font-size: 48px");
-    await expect(rail(page).getByText("h1 · Fake app", { exact: true })).toBeVisible();
-
-    await centreColumn(page).getByTestId("artifact-editor-title").click();
-    await page.keyboard.press("ControlOrMeta+z");
-    await expect(app(page).getByRole("heading", { name: "Fake app" })).not.toHaveCSS("font-size", "48px");
-    await expect(promptBox(rail(page))).not.toContainText("Make these changes");
-    await expect(rail(page).getByText("h1 · Fake app", { exact: true })).toHaveCount(0);
-    expect((await screenShapes(engine, project))[0].props).not.toHaveProperty("lockedElements");
-  });
-});
-
-test("a reload of the Screen drops its overrides but keeps the draft, and the next change does not take the earlier one out", async ({ page }) => {
-  await withRepository(page, {}, async (engine, project) => {
-    const first = await onRoute(page, engine, project, "/app");
-    await openFromToolbar(page, first.id);
-    const heading = app(page).getByRole("heading", { name: "Fake app" });
-    await expect(heading).toBeVisible({ timeout: 30_000 });
-    const resize = async (value: string) => {
-      await expect(async () => {
-        await heading.dispatchEvent("click");
-        await expect(page.locator('[data-edit-outline="selected"]')).toHaveCount(1, { timeout: 1000 });
-      }).toPass({ timeout: 20_000 });
-      const size = panels(page).getByRole("spinbutton", { name: "Size", exact: true });
-      await expect(size).toBeEnabled();
-      await size.fill(value);
-      await size.press("Enter");
-      await expect(heading).toHaveCSS("font-size", `${value}px`);
-    };
-
-    await resize("48");
-    await expect(promptBox(rail(page))).toContainText("- Fake app (body > h1): font-size: 48px");
-
-    await shownFrame(page).evaluate((frame: HTMLIFrameElement) => {
-      frame.src = frame.src;
-    });
-    await expect(heading).not.toHaveCSS("font-size", "48px", { timeout: 30_000 });
-    await expect(promptBox(rail(page))).toContainText("- Fake app (body > h1): font-size: 48px");
-
-    await resize("30");
-    await expect(promptBox(rail(page))).toContainText("- Fake app (body > h1): font-size: 48px");
-    await expect(rail(page).getByText("h1 · Fake app", { exact: true })).toBeVisible();
-  });
-});
-
-test("Layers lists the live page's elements, with no lock or rename, and hiding one previews and says so in the draft", async ({ page }) => {
-  await withRepository(page, {}, async (engine, project) => {
-    const first = await onRoute(page, engine, project, "/app");
-    await openFromToolbar(page, first.id);
-    await expect(app(page).getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
-    await panels(page).getByRole("tab", { name: "Layers" }).click();
-    await expect(panels(page).getByTestId("screen-edit-note")).toHaveText(SCREEN_EDIT_NOTE);
-    const layers = panels(page).getByRole("list", { name: "Layers" });
-    await expect(layers.locator("[data-layer]", { hasText: "menu-button" })).toBeVisible({ timeout: 20_000 });
-    await expect(layers.getByRole("button", { name: /^Locked / })).toHaveCount(0);
-    await layers.getByRole("button", { name: "Hidden menu-button" }).click();
-    await expect(app(page).locator("#menu-button")).toBeHidden();
-    await expect(promptBox(rail(page))).toContainText("- menu-button (#menu-button): hidden");
+    await expect(panels(page).getByRole("heading", { name: "Parameters" })).toBeVisible();
+    await expect(panels(page).getByRole("tab")).toHaveCount(0);
+    await expect(centreColumn(page).getByRole("group", { name: "Mode" })).toHaveCount(0);
+    await app(page).getByRole("button", { name: "Menu" }).dispatchEvent("click");
+    await expect(app(page).getByRole("menu")).toBeVisible();
   });
 });
