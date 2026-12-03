@@ -223,9 +223,12 @@ const useComposerColumn = (on: boolean): ComposerColumn | undefined => {
     observer.observe(host);
     const bar = container.querySelector<HTMLElement>("[data-unframed-toolbar]");
     if (bar) observer.observe(bar);
+    const sidebar = new MutationObserver(measure);
+    sidebar.observe(host, { subtree: true, attributeFilter: ["data-state", "data-section"] });
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
+      sidebar.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [editor, on]);

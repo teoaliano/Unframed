@@ -93,7 +93,13 @@ export const openNewChat = async (page: Page): Promise<Locator> => {
   await list.getByRole("button", { name: "New chat" }).click();
   const chat = openedChat(page);
   await expect(chat).toBeVisible();
+  await panelSettled(page);
   return chat;
+};
+
+/** When choosing a chat closed the panel (a floating layout), waits until it has left and the bottom row has moved back. */
+const panelSettled = async (page: Page): Promise<void> => {
+  if ((await sidebarPanel(page).getAttribute("data-state")) === "closed") await expect(sidebarPanel(page)).not.toHaveAttribute("data-section");
 };
 
 /** Opens a chat by name from the Agent panel's list, going back to the list first from a chat open in the panel. Returns the open chat. */
@@ -104,6 +110,7 @@ export const openChat = async (page: Page, name: string | RegExp): Promise<Locat
   await chatRow(page, name).first().click();
   const chat = openedChat(page);
   await expect(chat).toBeVisible();
+  await panelSettled(page);
   return chat;
 };
 
