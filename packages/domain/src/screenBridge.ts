@@ -3,6 +3,7 @@ import { editBridgeSource } from "./artifacts/editBridge.ts";
 import { crossSiteCookie } from "./instanceProxy.ts";
 import { blankPixels, inlineViewportUnits, readCanvas, renameSelectors, rewriteCssUrls, snapshotPage, STAND_INS, type SnapshotHelpers } from "./pageSnapshot.ts";
 import { matchMock } from "./screenStates.ts";
+import { sourceModuleSource } from "./screenSource.ts";
 
 export const STATE_PARAM = "__unframed_state";
 export const STEP_TIMEOUT_MS = 5000;
@@ -263,6 +264,42 @@ export function screenBridge(
     }
   };
 
+  win.addEventListener(
+    "dblclick",
+    (event: any) => {
+      try {
+        win.getSelection?.()?.removeAllRanges();
+      } catch {}
+      tell("unframed:screen:dblclick", { x: event.clientX, y: event.clientY });
+    },
+    true,
+  );
+
+  let playing = false;
+  win.addEventListener(
+    "keydown",
+    (event: any) => {
+      if (playing && event.key === "Escape" && event.isTrusted !== false) tell("unframed:screen:escape");
+    },
+    true,
+  );
+  win.addEventListener("message", (event: any) => {
+    if (parent === undefined || event.source !== win.parent || event.origin !== parent) return;
+    const data = event.data;
+    if (data === null || typeof data !== "object") return;
+    if (data.type === "unframed:screen:play") playing = data.on === true;
+    else if (data.type === "unframed:screen:history" && (data.go === -1 || data.go === 1)) win.history?.go(data.go);
+    else if (data.type === "unframed:screen:freeze" && typeof data.id === "string") {
+      let state: unknown = null;
+      try {
+        state = typeof win.__unframedFreeze === "function" ? win.__unframedFreeze() : null;
+      } catch {
+        state = null;
+      }
+      tell("unframed:screen:frozen", { id: data.id, state });
+    }
+  });
+
   let replaying = false;
   let reported = routeOf();
   const report = () => {
@@ -420,6 +457,7 @@ export function screenBridge(
   };
   const replay = async () => {
     replaying = true;
+    win.__unframedReplaying = true;
     try {
       for (let index = 0; index < steps.length; index++) {
         try {
@@ -432,6 +470,7 @@ export function screenBridge(
       return { ok: true };
     } finally {
       replaying = false;
+      win.__unframedReplaying = false;
       reported = routeOf();
     }
   };
@@ -661,6 +700,7 @@ const patchDocumentCookie = (win: any, rewrite: (cookie: string) => string): voi
 export const screenBridgeSource = (): string =>
   [
     `(${readableCanvases.toString()})(window);`,
+    sourceModuleSource(),
     `(${patchDocumentCookie.toString()})(window, ${crossSiteCookie.toString()});`,
     ...dialsBridgeSource().split("\n").slice(1, -1),
     `(${snapshotBridge.toString()})(window, ${JSON.stringify({ settle: SNAPSHOT_SETTLE_MS, gap: SNAPSHOT_GAP_MS, partMax: SNAPSHOT_PART_MAX_BYTES, totalMax: SNAPSHOT_TOTAL_MAX_BYTES, canvasMs: CANVAS_RETRY_MS, canvasFrames: CANVAS_RETRY_FRAMES } satisfies SnapshotConfig)}, ${snapshotPage.toString()}, { units: ${inlineViewportUnits.toString()}, urls: ${rewriteCssUrls.toString()}, selectors: ${renameSelectors.toString()}, standIns: ${JSON.stringify(STAND_INS)}, blank: ${blankPixels.toString()}, canvas: ${readCanvas.toString()} });`,

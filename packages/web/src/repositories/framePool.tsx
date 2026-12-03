@@ -10,6 +10,7 @@ import { installFramesDemand } from "./demand.ts";
 import { ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { registerScreenPost } from "./playMode.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
@@ -21,8 +22,12 @@ interface ScreenSlot {
   readonly selected: boolean;
   readonly editor: boolean;
   readonly write: (next: ScreenShapeProps) => boolean;
+  readonly keep?: ((next: ScreenShapeProps) => boolean) | undefined;
+  readonly playing?: boolean | undefined;
   readonly edit?: ScreenEditHooks | undefined;
   readonly overlay?: ReactNode;
+  readonly design?: boolean;
+  readonly onDoubleClick?: ((at: { readonly x: number; readonly y: number }) => void) | undefined;
 }
 
 interface PoolEntry {
@@ -31,7 +36,7 @@ interface PoolEntry {
   readonly last: { current: ScreenSlot };
 }
 
-const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false };
+const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false, revealed: false };
 
 const pools = new Map<string, Atom<ReadonlyMap<string, PoolEntry>>>();
 
@@ -143,15 +148,33 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     props: shown.props,
     interactive: wanted,
     write: slot?.write ?? (() => false),
+    keep: shown.keep ?? (() => false),
+    playing: slot?.playing === true,
     edit: slot?.edit,
     parked,
     onReady: () => dispatchTier(project, { type: "ready", id: shapeId }),
     onSnapshot: capture,
     onPost: (next) => {
       post.current = next;
+      registerScreenPost(project, shapeId, next);
     },
+    onDoubleClick: (at) => slot?.onDoubleClick?.(at),
   });
   const interactive = wanted && frame.status.settled;
+  const instanceChanges = useValue("screen instance changes", () => repositoryState(project).instances.get().get(shown.props.instance)?.changes ?? 0, [project, shown.props.instance]);
+  const changesSeen = useRef(instanceChanges);
+  const [owned, setOwned] = useState(false);
+  const playingNow = slot?.playing === true;
+  useEffect(() => {
+    if (playingNow) setOwned(true);
+  }, [playingNow]);
+  useEffect(() => {
+    if (instanceChanges === changesSeen.current) return;
+    changesSeen.current = instanceChanges;
+    setOwned(true);
+  }, [instanceChanges]);
+  const revealed = frame.status.painted && (owned || playingNow || slot?.design === true || slot?.editor === true || shownKey === undefined);
+  const status: FrameStatus = { ...frame.status, revealed };
   useEffect(() => {
     if (interactive) return;
     const inside = () => {
@@ -180,7 +203,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       document.removeEventListener("focusout", onFocusOut, true);
     };
   }, [interactive]);
-  const watching = tier?.frame === "live" && frame.status.painted;
+  const watching = tier?.frame === "live" && frame.status.painted && slot?.design !== true && (owned || playingNow || shownKey === undefined);
+  const keepsCopy = !owned && !playingNow && shownKey !== undefined;
   useEffect(() => {
     if (frame.status.painted) post.current?.({ type: "unframed:snapshot:watch", on: watching });
   }, [watching, frame.status.painted]);
@@ -188,7 +212,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   useEffect(() => {
     if (!wantsCapture) return;
     const bridged = repositoryState(project).bridges.get().get(shapeId) !== false;
-    if (post.current === undefined || !bridged) {
+    if (post.current === undefined || !bridged || keepsCopy) {
       dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
     }
@@ -201,7 +225,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   }, [demoting, project, shapeId]);
   useLayoutEffect(() => {
     const current = entry.status.get();
-    if (current.live !== frame.status.live || current.painted !== frame.status.painted || current.settled !== frame.status.settled) entry.status.set(frame.status);
+    if (current.live !== status.live || current.painted !== status.painted || current.settled !== status.settled || current.revealed !== status.revealed) entry.status.set(status);
   });
   useEffect(
     () => () => {
@@ -215,13 +239,15 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
         self.current = element;
         host(shapeId, element);
       }}
-      className="absolute top-0 left-0 overflow-hidden"
+      className={`absolute top-0 left-0 ${slot?.design === true ? "overflow-visible" : "overflow-hidden"}`}
       data-screen-of={shapeId}
+      data-design={slot?.design === true ? "true" : undefined}
       data-parked={parked ? "true" : undefined}
       data-painted={frame.status.painted ? "true" : undefined}
+      data-revealed={revealed ? "true" : undefined}
       style={{ visibility: "hidden", transformOrigin: "0 0", pointerEvents: wanted ? "auto" : "none" }}
     >
-      <div className="absolute inset-0" inert={!interactive} style={{ opacity: frame.status.painted ? 1 : 0 }}>
+      <div className="absolute inset-0" inert={!interactive} style={{ opacity: revealed ? 1 : 0 }}>
         {frame.content}
       </div>
       {frame.failure}
@@ -251,11 +277,12 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     const w = element.offsetWidth;
     const h = element.offsetHeight;
     const scale = rect.width / w;
+    const floor = host.dataset.design === "true" ? Number.NEGATIVE_INFINITY : 0;
     const inset = {
-      top: Math.max(0, clip.top - rect.top) / scale,
-      left: Math.max(0, clip.left - rect.left) / scale,
-      bottom: Math.max(0, rect.bottom - clip.bottom) / scale,
-      right: Math.max(0, rect.right - clip.right) / scale,
+      top: Math.max(floor, clip.top - rect.top) / scale,
+      left: Math.max(floor, clip.left - rect.left) / scale,
+      bottom: Math.max(floor, rect.bottom - clip.bottom) / scale,
+      right: Math.max(floor, rect.right - clip.right) / scale,
     };
     const visible = inset.top + inset.bottom < h && inset.left + inset.right < w;
     const at = { x: rect.left - origin.left, y: rect.top - origin.top };
@@ -265,6 +292,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
       host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale})`;
       host.style.clipPath = `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`;
       host.style.setProperty("--screen-ring", `${1 / scale}px`);
+      host.style.setProperty("--screen-unscale", `${1 / scale}`);
       host.style.visibility = visible ? "visible" : "hidden";
     });
   }

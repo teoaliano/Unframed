@@ -72,7 +72,12 @@ test("Remove branch and worktree removes the Screen's worktree and branch, warni
 const frameOf = (page: Page, shapeId?: string) => page.frameLocator(`${shapeId === undefined ? "[data-screen-of]" : `[data-screen-of="${shapeId}"]`} iframe[data-screen-frame]`);
 
 const selectScreen = async (page: Page, shapeId: string) => {
-  await clickShape(page, shapeId);
+  const shape = page.locator(`[data-testid=screen][id="${shapeId}"]`);
+  if ((await shape.getAttribute("data-playing")) !== "true") {
+    await clickShape(page, shapeId);
+    await expect(shape).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.keyboard.press("Enter");
+  }
   await expect(page.locator(`[data-screen-of="${shapeId}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
 };
 
@@ -184,7 +189,7 @@ test("a Screen whose steps no longer work says Couldn't reach this state with th
   });
 });
 
-test("a selected Screen replaying its steps takes no keyboard focus from the page around it; it takes input once its state is reached", async ({ page }) => {
+test("a selected Screen replaying its steps takes no keyboard focus from the page around it; it takes input once its state is reached and it plays", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/boot?ms=1500", w: 640, h: 480, state: "the menu open", steps: [{ action: "click", target: { role: "button", name: "Open menu" } }] } }]);
@@ -197,9 +202,11 @@ test("a selected Screen replaying its steps takes no keyboard focus from the pag
     });
     const frame = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
     await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true", { timeout: 10_000 });
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("host-input");
+    await blurFrame(page);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true", { timeout: 10_000 });
   });
 });
 
@@ -208,7 +215,8 @@ test("Duplicate leaves a copy of the Screen at its current page, size and Parame
     const [first] = await screenShapes(engine, project);
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 390, h: 844, dials: { accent: "#00ff00" }, ...MENU_EMPTY } }]);
     await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-route", "/app");
-    await selectScreen(page, first.id);
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     await page.getByTestId("selection-toolbar").getByRole("button", { name: "Duplicate", exact: true }).click();
     await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
     const kept = (await screenShapes(engine, project)).find((shape) => shape.id !== first.id);

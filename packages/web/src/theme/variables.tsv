@@ -20,6 +20,7 @@ Primitives	color-alpha/blue-500/16	COLOR	#2b7fff29		color-mix(in srgb, var(--col
 Primitives	color-alpha/blue-500/8	COLOR	#2b7fff14		color-mix(in srgb, var(--color-blue-500) 8%, transparent)
 Primitives	color-alpha/emerald-500/16	COLOR	#00bc7d29		color-mix(in srgb, var(--color-emerald-500) 16%, transparent)
 Primitives	color-alpha/emerald-500/8	COLOR	#00bc7d14		color-mix(in srgb, var(--color-emerald-500) 8%, transparent)
+Primitives	color-alpha/green-500/20	COLOR	#00c95033		color-mix(in srgb, var(--color-green-500) 20%, transparent)
 Primitives	color-alpha/neutral-100/72	COLOR	#f5f5f5b8		color-mix(in srgb, var(--color-neutral-100) 72%, transparent)
 Primitives	color-alpha/neutral-100/80	COLOR	#f5f5f5cc		color-mix(in srgb, var(--color-neutral-100) 80%, transparent)
 Primitives	color-alpha/neutral-50/24	COLOR	#fafafa3d		color-mix(in srgb, var(--color-neutral-50) 24%, transparent)
@@ -27,6 +28,7 @@ Primitives	color-alpha/neutral-900/24	COLOR	#1717173d		color-mix(in srgb, var(--
 Primitives	color-alpha/neutral-950/12	COLOR	#0a0a0a1f		color-mix(in srgb, var(--color-neutral-950) 12%, transparent)
 Primitives	color-alpha/neutral-950/16	COLOR	#0a0a0a29		color-mix(in srgb, var(--color-neutral-950) 16%, transparent)
 Primitives	color-alpha/neutral-950/60	COLOR	#0a0a0a99		color-mix(in srgb, var(--color-neutral-950) 60%, transparent)
+Primitives	color-alpha/purple-500/30	COLOR	#ad46ff4d		color-mix(in srgb, var(--color-purple-500) 30%, transparent)
 Primitives	color-alpha/red-400/25	COLOR	#ff646740		color-mix(in srgb, var(--color-red-400) 25%, transparent)
 Primitives	color-alpha/red-400/70	COLOR	#ff6467b2		color-mix(in srgb, var(--color-red-400) 70%, transparent)
 Primitives	color-alpha/red-500/16	COLOR	#fb2c3629		color-mix(in srgb, var(--color-red-500) 16%, transparent)
@@ -1446,8 +1448,19 @@ Components	ease-picker/icon	COLOR	{text/muted}
 Components	edit-overlay/border-copy	COLOR	{action/primary}		
 Components	edit-overlay/border-hover	COLOR	{border/focus}		
 Components	edit-overlay/border-selected	COLOR	{action/primary}		
+Components	edit-overlay/chip/foreground	COLOR	{color/white}		
+Components	edit-overlay/chip/surface	COLOR	{color/blue/500}		
+Components	edit-overlay/gap/bar	COLOR	{color/purple/700}		
+Components	edit-overlay/gap/hatch	COLOR	{color-alpha/purple-500/30}		
 Components	edit-overlay/halo-inner	COLOR	{color/white}		
 Components	edit-overlay/halo-outer	COLOR	{color/black}		
+Components	edit-overlay/handle	COLOR	{color/white}		
+Components	edit-overlay/measure	COLOR	{color/red/500}		
+Components	edit-overlay/padding/bar	COLOR	{color/green/700}		
+Components	edit-overlay/padding/tint	COLOR	{color-alpha/green-500/20}		
+Components	edit-overlay/pin/foreground	COLOR	{color/white}		
+Components	edit-overlay/pin/surface	COLOR	{color/black}		
+Components	edit-overlay/selection	COLOR	{color/blue/500}		
 Components	edit-overlay/tag/foreground	COLOR	{action/on-primary}		
 Components	edit-overlay/tag/surface	COLOR	{action/primary}		
 Components	empty/description	COLOR	{text/muted}		
@@ -1908,6 +1921,10 @@ Components	rename-field/surface	COLOR	{surface/background}
 Components	render-progress/fill	COLOR	{action/highlight}		
 Components	render-progress/foreground	COLOR	{text/muted}		
 Components	render-progress/track	COLOR	{border/strong}		
+Components	screen-play/bar/border	COLOR	{color/blue/500}		
+Components	screen-play/bar/foreground	COLOR	{text/default}		
+Components	screen-play/bar/route	COLOR	{text/muted}		
+Components	screen-play/bar/surface	COLOR	{surface/card}		
 Components	screens-starting/surface	COLOR	{surface/background}		
 Components	scroll-area/fade-size	FLOAT	24		
 Components	scroll-area/ring	COLOR	{border/focus}		

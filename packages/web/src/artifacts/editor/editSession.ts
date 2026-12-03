@@ -8,15 +8,29 @@ import {
   fieldOwner,
   framePatchesOf,
   releaseDials as releaseHeldDials,
-  addScreenOverride,
+  addDraft,
+  checkResolved,
+  withResolved,
+  draftOf,
+  pickTarget,
   screenOverrideOf,
   screenSourceTree,
-  undoScreenOverride,
+  elementKind,
+  structuralDraftOf,
+  type DraftNeighbour,
+  type StructuralEdit,
   withoutEdit,
+  STRUCTURAL_PROPERTY,
   type EditorKind,
   type ScreenOverride,
+  type DraftChange,
+  type DraftElement,
+  type DraftScope,
+  type ResolvedElement,
   type Burst,
+  type TailwindToken,
   type ComponentDeclaration,
+  type Measured,
   type EditBox,
   type FieldOwner,
   type Kit,
@@ -56,6 +70,37 @@ export interface EditReport {
   readonly sheetOverrides?: ReadonlyArray<SheetRuleReport>;
   readonly path?: string;
   readonly name?: string;
+  readonly className?: string | null;
+  readonly inheritedClasses?: readonly string[];
+  readonly owner?: string | null;
+  readonly instance?: string | null;
+  readonly slot?: string | null;
+  readonly source?: ElementSource | null;
+}
+
+export type ResolvedSource = ResolvedElement;
+
+export interface StructuralOverride {
+  readonly structural: { readonly elementId: string; readonly change: DraftChange; readonly patch: Readonly<Record<string, unknown>> };
+}
+
+export type SessionStep = ScreenOverride | StructuralOverride;
+
+export type StructureCommand = { readonly kind: "duplicate" | "delete" | "wrap" } | { readonly kind: "move"; readonly by: 1 | -1 } | { readonly kind: "moveTo"; readonly to: number };
+
+const isOverride = (step: SessionStep): step is ScreenOverride => "edit" in step;
+
+const sameEdit = (a: ScreenOverride["edit"], b: ScreenOverride["edit"]): boolean =>
+  a.elementId === b.elementId && a.type === b.type && (a.type !== "style" || (b.type === "style" && a.property === b.property));
+export type ElementSource = Omit<ResolvedElement, "source">;
+
+export interface MeasureTarget {
+  readonly stamp?: string;
+  readonly key?: string;
+  readonly index?: number;
+  readonly selector?: string;
+  readonly properties?: readonly string[];
+  readonly attributes?: readonly string[];
 }
 
 interface TweenPatch {
@@ -81,6 +126,8 @@ export interface LiveNode {
   readonly selector: string;
   readonly tag: string;
   readonly name?: string;
+  readonly instance?: string | null;
+  readonly slot?: string | null;
   readonly path?: string;
   readonly children: readonly LiveNode[];
 }
@@ -103,8 +150,7 @@ interface EditSessionInput {
   readonly kit: Kit | null;
   readonly editing: boolean;
   readonly target?: "file" | "screen";
-  readonly onOverrides?: (overrides: readonly ScreenOverride[]) => void;
-  readonly onNewDocument?: () => void;
+  readonly onUndoEmpty?: () => void;
 }
 
 export interface EditSession {
@@ -128,7 +174,12 @@ export interface EditSession {
   readonly hoverLayer: (id: string | null) => void;
   readonly layerHover: string | null;
   readonly startText: (id: string) => void;
+  readonly pickAt: (at: { readonly x: number; readonly y: number }, gesture?: { readonly clicks?: number; readonly deepest?: boolean; readonly additive?: boolean }) => void;
   readonly requestLive: () => void;
+  readonly watch: (ids: readonly string[]) => void;
+  readonly restoreOverrides: (list: readonly SessionStep[], drafts?: ReadonlyMap<SourceEdit, DraftChange>) => void;
+  readonly keptSteps: () => { readonly steps: readonly SessionStep[]; readonly drafts: ReadonlyMap<SourceEdit, DraftChange> };
+  readonly structure: (command: StructureCommand, ids: readonly string[]) => Promise<void>;
   readonly setLocked: (locked: readonly string[]) => void;
   readonly preparing: boolean;
   readonly prepareError: string | undefined;
@@ -138,8 +189,17 @@ export interface EditSession {
   readonly patchDial: (path: string, value: unknown) => void;
   readonly releaseDials: (values: Readonly<Record<string, unknown>>) => void;
   readonly overridden: Readonly<Record<string, boolean>>;
-  readonly overrides: readonly ScreenOverride[];
-  readonly patch: (edit: SourceEdit) => void;
+  readonly overrides: readonly SessionStep[];
+  readonly drafts: readonly DraftChange[];
+  readonly resolved: Readonly<Record<string, ResolvedSource | null>>;
+  readonly resolve: (stamp: string, fresh?: boolean) => Promise<ResolvedSource | null>;
+  readonly measure: (targets: readonly MeasureTarget[]) => Promise<readonly Measured[]>;
+  readonly nextUpdate: (timeout: number) => Promise<boolean>;
+  readonly discardDraft: (id: string) => void;
+  readonly patchStructure: (elementId: string, edit: StructuralEdit) => void;
+  readonly scopeDraft: (id: string, scope: DraftScope) => void;
+  readonly showDrafts: (shown: boolean) => void;
+  readonly patch: (edit: SourceEdit, snapped?: TailwindToken) => void;
   readonly patchTween: (edit: SourceEdit, frame: TweenPatch) => void;
   readonly previewTween: (frame: TweenPatch) => void;
   readonly previewEdits: (edits: readonly SourceEdit[] | null) => void;
@@ -164,7 +224,7 @@ const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.lengt
 const conflictSentence = (kind: EditorKind, reason: unknown): string =>
   reason === "agent" ? "The agent rewrote this. Your last change wasn't saved." : `This ${kind} changed somewhere else. Your last change wasn't saved.`;
 
-export const useEditSession = ({ doc, engine, project, shapeId, kind, file, locked, kit, editing, target = "file", onOverrides, onNewDocument }: EditSessionInput): EditSession => {
+export const useEditSession = ({ doc, engine, project, shapeId, kind, file, locked, kit, editing, target = "file", onUndoEmpty }: EditSessionInput): EditSession => {
   const screen = target === "screen";
   const [mode, setModeState] = useState<EditMode>(editing ? "edit" : "interact");
   const [selection, setSelectionState] = useState<readonly string[]>([]);
@@ -188,12 +248,21 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
   const [settled, setSettled] = useState<{ base: string; result?: string; edits: readonly SourceEdit[] } | undefined>(undefined);
   const [held, setHeld] = useState<Readonly<Record<string, unknown>>>({});
   const [overridden, setOverridden] = useState<Readonly<Record<string, boolean>>>({});
-  const [overrides, setOverridesState] = useState<readonly ScreenOverride[]>([]);
-  const overridesRef = useRef<readonly ScreenOverride[]>([]);
-  const overridesTo = useRef(onOverrides);
-  overridesTo.current = onOverrides;
-  const newDocumentTo = useRef(onNewDocument);
-  newDocumentTo.current = onNewDocument;
+  const [overrides, setOverridesState] = useState<readonly SessionStep[]>([]);
+  const overridesRef = useRef<readonly SessionStep[]>([]);
+  const duplicates = useRef(0);
+  const undoEmptyTo = useRef(onUndoEmpty);
+  undoEmptyTo.current = onUndoEmpty;
+  const [drafts, setDraftsState] = useState<readonly DraftChange[]>([]);
+  const draftFor = useRef(new Map<SourceEdit, DraftChange>());
+  const scopes = useRef(new Map<string, DraftScope>());
+  const [resolved, setResolved] = useState<Readonly<Record<string, ResolvedSource | null>>>({});
+  const resolvedRef = useRef<Readonly<Record<string, ResolvedSource | null>>>({});
+  const resolving = useRef(new Map<string, Promise<ResolvedSource | null>>());
+  const unanswered = useRef(new Set<string>());
+  const asks = useRef(new Map<number, (value: unknown) => void>());
+  const nextAsk = useRef(0);
+  const updateWaiters = useRef(new Set<() => void>());
   const screenTree = useMemo<SourceTree | undefined>(() => (screen ? { ready: true, elements: screenSourceTree(live, reports), offTokens: [] } : undefined), [screen, live, reports]);
   const tree = screen ? screenTree : sourceTree;
   const inFlight = useRef<Readonly<Record<string, unknown>>>({});
@@ -225,16 +294,96 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
 
   const post = useCallback((message: unknown) => postRef.current?.(message), []);
 
-  const setOverrides = (next: readonly ScreenOverride[], tell = true) => {
+  const withSource = (element: DraftElement): DraftElement => (element.source !== null ? element : withResolved(element, resolvedRef.current[element.stamp]));
+  const deriveDrafts = () => {
+    let list: DraftChange[] = [];
+    for (const step of overridesRef.current) {
+      const draft = draftOfStep(step);
+      if (draft !== undefined) list = addDraft(list, draft);
+    }
+    setDraftsState(list.map((draft) => ({ ...draft, scope: scopes.current.get(draft.id) ?? draft.scope, element: withSource(draft.element) })));
+  };
+  const draftOfStep = (step: SessionStep): DraftChange | undefined => (isOverride(step) ? draftFor.current.get(step.edit) : step.structural.change);
+  const editsOf = (list: readonly SessionStep[]) => list.flatMap((step) => (isOverride(step) ? [step.edit] : []));
+  const setOverrides = (next: readonly SessionStep[]) => {
     if (next === overridesRef.current || (next.length === 0 && overridesRef.current.length === 0)) return;
     overridesRef.current = next;
     setOverridesState(next);
-    setPending(next.map((override) => override.edit));
-    if (tell) overridesTo.current?.(next);
+    setPending(editsOf(next));
+    deriveDrafts();
   };
-  const repaint = (list: readonly ScreenOverride[]) => {
+  const ask = <T,>(message: Record<string, unknown>, timeout: number, fallback: T): Promise<T> =>
+    new Promise<T>((resolve) => {
+      nextAsk.current += 1;
+      const id = nextAsk.current;
+      const timer = window.setTimeout(() => {
+        asks.current.delete(id);
+        resolve(fallback);
+      }, timeout);
+      asks.current.set(id, (value) => {
+        window.clearTimeout(timer);
+        asks.current.delete(id);
+        resolve(value as T);
+      });
+      post({ ...message, id });
+    });
+  const resolve = (stamp: string, fresh = false): Promise<ResolvedSource | null> => {
+    if (!fresh && !unanswered.current.has(stamp)) {
+      const known = resolvedRef.current[stamp];
+      if (known !== undefined) return Promise.resolve(known);
+      const running = resolving.current.get(stamp);
+      if (running !== undefined) return running;
+    }
+    const asked: Promise<ResolvedSource | null> = ask<ResolvedSource | null | undefined>({ type: "unframed:source:resolve", target: { stamp } }, 5_000, undefined).then((answer) => {
+      if (resolving.current.get(stamp) === asked) resolving.current.delete(stamp);
+      const found = answer ?? null;
+      if (answer === undefined) unanswered.current.add(stamp);
+      else unanswered.current.delete(stamp);
+      resolvedRef.current = { ...resolvedRef.current, [stamp]: found };
+      setResolved(resolvedRef.current);
+      deriveDrafts();
+      return found;
+    });
+    resolving.current.set(stamp, asked);
+    return asked;
+  };
+  const measure = (targets: readonly MeasureTarget[]): Promise<readonly Measured[]> => ask<readonly Measured[]>({ type: "unframed:source:measure", targets }, 3_000, []);
+  const nextUpdate = (timeout: number): Promise<boolean> =>
+    new Promise<boolean>((done) => {
+      const timer = window.setTimeout(() => {
+        updateWaiters.current.delete(wake);
+        done(false);
+      }, timeout);
+      const wake = () => {
+        window.clearTimeout(timer);
+        updateWaiters.current.delete(wake);
+        done(true);
+      };
+      updateWaiters.current.add(wake);
+    });
+  const updated = () => {
+    for (const wake of [...updateWaiters.current]) wake();
+  };
+  const draftKeyOf = (edit: SourceEdit): string => (edit.type === "style" ? edit.property : edit.type === "text" ? "#text" : "display");
+  const draftElementOf = (stamp: string, known: { readonly name?: string; readonly instance?: string | null; readonly tag: string; readonly path?: string; readonly selector: string }): DraftElement => {
+    const source = checkResolved(reportsRef.current[stamp]?.source);
+    return withSource({
+      stamp,
+      selector: known.path ?? known.selector,
+      name: known.name ?? known.tag,
+      tag: source?.tag ?? known.tag,
+      key: source?.key ?? null,
+      source: null,
+      component: source?.owner ?? null,
+      instance: source?.instanceOf ?? known.instance ?? null,
+      instanceIndex: source?.instanceIndex ?? 0,
+      instanceCount: source?.instanceCount ?? 1,
+      selfMapped: source?.selfMapped ?? false,
+    });
+  };
+  const repaint = (list: readonly SessionStep[]) => {
     post({ type: "unframed:edit:reset" });
-    const patches = list.flatMap((override) => framePatchesOf(override.edit, null));
+    const patches = list.flatMap((step) => (isOverride(step) ? framePatchesOf(step.edit, null) : [step.structural.patch]));
     if (patches.length > 0) post({ type: "unframed:edit:patch", patches });
   };
 
@@ -382,14 +531,25 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
   );
 
   const collect = useCallback(
-    (edit: SourceEdit, showInFrame: boolean) => {
+    (edit: SourceEdit, showInFrame: boolean, snapped?: TailwindToken) => {
       if (screen) {
         const id = "elementId" in edit ? edit.elementId : undefined;
         const known = id === undefined ? undefined : reportsRef.current[id] ?? liveNodeOf(liveRef.current, id);
         const override = known === undefined ? undefined : screenOverrideOf(edit, { name: known.name ?? known.tag, path: known.path ?? known.selector });
         if (override === undefined) return;
         lastEdit.current[override.edit.elementId] = edit;
-        setOverrides(addScreenOverride(overridesRef.current, override));
+        const report = reportsRef.current[override.edit.elementId];
+        const draft = draftOf(edit, {
+          id: `${override.edit.elementId}:${draftKeyOf(edit)}`,
+          element: draftElementOf(override.edit.elementId, known!),
+          className: report?.className ?? null,
+          computed: report?.computed ?? {},
+          text: report?.text ?? null,
+        }, snapped);
+        const replaced = overridesRef.current.find((step): step is ScreenOverride => isOverride(step) && sameEdit(step.edit, override.edit));
+        const earlier = replaced === undefined ? undefined : draftFor.current.get(replaced.edit);
+        if (draft !== undefined) draftFor.current.set(edit, earlier === undefined ? draft : { ...draft, before: draft.kind === earlier.kind ? earlier.before : draft.before, shownBefore: earlier.shownBefore });
+        setOverrides([...overridesRef.current.filter((step) => !isOverride(step) || !sameEdit(step.edit, override.edit)), override]);
         const patches = framePatchesOf(edit, null);
         if (showInFrame && patches.length > 0) post({ type: "unframed:edit:patch", patches });
         return;
@@ -429,7 +589,7 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
     [],
   );
 
-  const patch = useCallback((edit: SourceEdit) => collect(edit, true), [collect]);
+  const patch = useCallback((edit: SourceEdit, snapped?: TailwindToken) => collect(edit, true, snapped), [collect]);
 
   const patchTween = useCallback(
     (edit: SourceEdit, frame: TweenPatch) => {
@@ -449,6 +609,60 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
     },
     [post],
   );
+
+  const neighbourOf = async (id: string): Promise<DraftNeighbour> => {
+    const node = liveNodeOf(liveRef.current, id);
+    const element = treeRef.current?.elements.find((candidate) => candidate.id === id);
+    const tag = node?.tag ?? element?.tag ?? "element";
+    const found = await resolve(id);
+    const label = node?.instance ?? node?.slot ?? elementKind(tag);
+    return { label, tag: found?.tag ?? tag, source: found?.source ?? null };
+  };
+
+  const structure = async (command: StructureCommand, ids: readonly string[]): Promise<void> => {
+    if (!screen) return;
+    for (const id of ids) {
+      const elements = treeRef.current?.elements ?? [];
+      const self = elements.find((element) => element.id === id);
+      const known = reportsRef.current[id] ?? liveNodeOf(liveRef.current, id);
+      if (self === undefined || known === undefined) continue;
+      const siblings = elements.filter((element) => element.parent === self.parent).sort((a, b) => a.index - b.index);
+      const from = siblings.findIndex((element) => element.id === id);
+      const parentId = self.parent;
+      const parent = parentId === null ? null : await neighbourOf(parentId);
+      await resolve(id);
+      const element = draftElementOf(id, known);
+      let edit: StructuralEdit;
+      let patch: Record<string, unknown>;
+      let key: string;
+      if (command.kind === "move" || command.kind === "moveTo") {
+        const earlier = [...overridesRef.current].reverse().find((step): step is StructuralOverride => !isOverride(step) && step.structural.elementId === id && step.structural.change.kind === "reorder");
+        const current = earlier?.structural.change.move?.to ?? from;
+        const to = Math.max(0, Math.min(siblings.length - 1, command.kind === "move" ? current + command.by : command.to));
+        if (to === current || siblings.length < 2) continue;
+        edit = { type: "reorder", from, to, siblings: await Promise.all(siblings.map((sibling) => neighbourOf(sibling.id))), parent };
+        patch = { type: "move", elementId: id, to };
+        key = "#order";
+      } else if (command.kind === "duplicate") {
+        duplicates.current += 1;
+        edit = { type: "duplicate", parent };
+        patch = { type: "duplicate", elementId: id };
+        key = `#duplicate:${duplicates.current}`;
+      } else if (command.kind === "delete") {
+        edit = { type: "delete", parent };
+        patch = { type: "remove", elementId: id };
+        key = "#delete";
+      } else {
+        edit = { type: "wrap" };
+        patch = { type: "wrap", elementId: id };
+        key = "#wrap";
+      }
+      const change = structuralDraftOf(edit, { id: `${id}:${key}`, element });
+      const step: StructuralOverride = { structural: { elementId: id, change, patch } };
+      setOverrides([...overridesRef.current.filter((each) => isOverride(each) || command.kind === "duplicate" || each.structural.elementId !== id || each.structural.change.kind !== change.kind), step]);
+      post({ type: "unframed:edit:patch", patches: [patch] });
+    }
+  };
 
   const lockedInside = (id: string): boolean => {
     for (let current: string | null = id; current !== null; ) {
@@ -518,8 +732,9 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
       selectionRef.current = ids;
       setSelectionState(ids);
       post({ type: "unframed:edit:select", ids });
+      if (screen) for (const id of ids) void resolve(id);
     },
-    [commit, post],
+    [commit, post, screen],
   );
 
   const setTween = useCallback(
@@ -536,8 +751,11 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
 
   const undo = () => {
     if (screen) {
-      if (overridesRef.current.length === 0) return;
-      const next = undoScreenOverride(overridesRef.current);
+      if (overridesRef.current.length === 0) {
+        undoEmptyTo.current?.();
+        return;
+      }
+      const next = overridesRef.current.slice(0, -1);
       setOverrides(next);
       repaint(next);
       return;
@@ -569,6 +787,7 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
       return true;
     }
     if (modified || !editing) return false;
+    if (screen && (key === "Backspace" || key === "Delete") && selectionRef.current.length > 0) return true;
     if (key.toLowerCase() === "v") {
       setMode("edit");
       return true;
@@ -600,11 +819,15 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
         window.clearInterval(helloTimer.current);
         helloTimer.current = undefined;
         if (screen) {
+          updated();
+          resolvedRef.current = {};
+          resolving.current.clear();
+          unanswered.current.clear();
+          setResolved({});
           reportsRef.current = {};
           setReports({});
           setHovered(null);
-          setOverrides([], false);
-          newDocumentTo.current?.();
+          setOverrides([]);
           selectionRef.current = [];
           setSelectionState([]);
         }
@@ -650,10 +873,10 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
         for (const element of judged) {
           const edit = element.overridden === true ? lastEdit.current[element.id!] : undefined;
           if (edit !== undefined) burstRef.current = withoutEdit(burstRef.current, edit);
-          if (edit !== undefined && screen) setOverrides(overridesRef.current.filter((override) => override.edit !== edit));
+          if (edit !== undefined && screen) setOverrides(overridesRef.current.filter((step) => !isOverride(step) || step.edit !== edit));
         }
         settle();
-        setPending(screen ? overridesRef.current.map((override) => override.edit) : burstEdits(burstRef.current));
+        setPending(screen ? editsOf(overridesRef.current) : burstEdits(burstRef.current));
         setHeld(heldNow());
         return;
       }
@@ -680,6 +903,11 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
         const id = element.id;
         reportsRef.current = { ...reportsRef.current, [id]: element };
         setReports((previous) => ({ ...previous, [id]: element }));
+        if (screen && Array.isArray(message.levels)) {
+          const levels = (message.levels as Array<{ id?: unknown }>).map((level) => ({ id: typeof level.id === "string" ? level.id : null }));
+          setSelection(pickTarget({ levels, selection: selectionRef.current, clicks: typeof message.clicks === "number" ? message.clicks : 1, deepest: message.deepest === true, additive }));
+          return;
+        }
         if (additive) {
           const current = selectionRef.current;
           setSelection(current.includes(id) ? current.filter((other) => other !== id) : [...current, id]);
@@ -688,9 +916,20 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
         }
         return;
       }
+      case "unframed:source:resolved":
+      case "unframed:source:measured": {
+        const answer = typeof message.id === "number" ? asks.current.get(message.id) : undefined;
+        answer?.(message.type === "unframed:source:resolved" ? checkResolved(message.element) : Array.isArray(message.results) ? message.results : []);
+        return;
+      }
+      case "unframed:source:commit": {
+        updated();
+        return;
+      }
       case "unframed:edit:textStart": {
         const id = typeof message.id === "string" ? message.id : null;
-        if (id !== null) startText(id);
+        if (id !== null && screen && message.inline === true) textPending.current = id;
+        else if (id !== null) startText(id);
         return;
       }
       case "unframed:edit:text": {
@@ -803,6 +1042,7 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
     tween,
     setTween,
     startText,
+    pickAt: (at, gesture = {}) => post({ type: "unframed:edit:pickAt", x: at.x, y: at.y, clicks: gesture.clicks ?? 1, deepest: gesture.deepest === true, additive: gesture.additive === true }),
     selectMatching,
     hovered,
     reports,
@@ -816,6 +1056,22 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
     hoverLayer,
     layerHover,
     requestLive,
+    watch: (ids) => post({ type: "unframed:edit:watch", ids }),
+    structure,
+    restoreOverrides: (list, drafts) => {
+      if (drafts !== undefined) for (const [edit, draft] of drafts) draftFor.current.set(edit, draft);
+      setOverrides(list);
+      repaint(list);
+    },
+    keptSteps: () => {
+      const kept = new Map<SourceEdit, DraftChange>();
+      for (const step of overridesRef.current) {
+        if (!isOverride(step)) continue;
+        const draft = draftFor.current.get(step.edit);
+        if (draft !== undefined) kept.set(step.edit, draft);
+      }
+      return { steps: overridesRef.current, drafts: kept };
+    },
     setLocked,
     preparing,
     prepareError,
@@ -826,6 +1082,36 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
     releaseDials,
     overridden,
     overrides,
+    drafts,
+    resolved,
+    resolve,
+    measure,
+    nextUpdate,
+    patchStructure: (elementId: string, edit: StructuralEdit) => {
+      const known = reportsRef.current[elementId] ?? liveNodeOf(liveRef.current, elementId);
+      if (!screen || known === undefined) return;
+      const id = `${elementId}:${STRUCTURAL_PROPERTY[edit.type]}`;
+      const earlier = overridesRef.current.find((step): step is StructuralOverride => !isOverride(step) && step.structural.change.id === id)?.structural.change;
+      const merged: StructuralEdit =
+        edit.type === "props" && earlier?.kind === "props" ? { type: "props", props: { ...earlier.props, ...edit.props }, before: { ...edit.before, ...earlier.propsBefore } } : edit;
+      const change = structuralDraftOf(merged, { id, element: draftElementOf(elementId, known) });
+      const step: StructuralOverride = { structural: { elementId, change, patch: { type: edit.type, elementId } } };
+      setOverrides([...overridesRef.current.filter((each) => isOverride(each) || each.structural.change.id !== id), step]);
+    },
+    discardDraft: (id: string) => {
+      const next = overridesRef.current.filter((step) => draftOfStep(step)?.id !== id);
+      if (next.length === overridesRef.current.length) return;
+      setOverrides(next);
+      repaint(next);
+    },
+    scopeDraft: (id: string, scope: DraftScope) => {
+      scopes.current.set(id, scope);
+      deriveDrafts();
+    },
+    showDrafts: (shown: boolean) => {
+      if (shown) repaint(overridesRef.current);
+      else post({ type: "unframed:edit:reset" });
+    },
     patch,
     patchTween,
     previewTween,

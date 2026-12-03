@@ -1,5 +1,5 @@
 import type { OffTokenFound, SourceEdit } from "@unframed/contracts";
-import { cssName, dialAt, DESIGN_FIELDS, fieldOwner, kitCssNames, resolve, styleValueRefusal, TEXT_STYLE_SUFFIX, tokensForField, type EditorKind, type ChipElement, type ComponentDeclaration, type FieldOwner, type Kit, type TextStyleField, type Token } from "@unframed/domain";
+import { cssName, dialAt, DESIGN_FIELDS, elementName, fieldOwner, kitCssNames, resolve, styleValueRefusal, TEXT_STYLE_SUFFIX, tokensForField, type EditorKind, type ChipElement, type ComponentDeclaration, type FieldOwner, type Kit, type TextStyleField, type Token } from "@unframed/domain";
 import { Component, Diamond, Link, MessageSquarePlus, Unlink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Badge } from "~/components/ui/badge";
@@ -12,6 +12,7 @@ import { Tip } from "../../chrome/ui.tsx";
 import { showError } from "../../toasts.tsx";
 import { previewUrl } from "../../canvas/assetStore.ts";
 import { ComponentSection } from "./ComponentSection.tsx";
+import { ScreenDesign, type ScreenDesignContext } from "./ScreenDesign.tsx";
 import { InstanceSection, instanceFieldsOf } from "./InstanceSection.tsx";
 import { chainOf } from "./EditPanels.tsx";
 import { ImagePicker } from "./ImagePicker.tsx";
@@ -416,6 +417,7 @@ interface DesignTabProps {
   readonly onUpdateComponent?: ((tag: string) => void) | undefined;
   readonly onGoToMain?: ((shapeId: string) => void) | undefined;
   readonly onMake?: ((element: ChipElement) => void) | undefined;
+  readonly screen?: ScreenDesignContext | undefined;
 }
 
 const dialValueFor = (current: unknown, css: string): unknown => {
@@ -430,7 +432,7 @@ const normaliserFor = (property: string) => (value: string) => {
   return probe.style.getPropertyValue(property);
 };
 
-export const DesignTab = ({ session, kind, images = true, project, dials, locked, kit, mode, onOpenKit, onTell, onAsk, onShowOnTimeline, component, onAskComponent, componentTitle, componentOf, onGoToMain, onMake, onUpdateComponent }: DesignTabProps) => {
+export const DesignTab = ({ session, kind, images = true, project, dials, locked, kit, mode, onOpenKit, onTell, onAsk, onShowOnTimeline, component, onAskComponent, componentTitle, componentOf, onGoToMain, onMake, onUpdateComponent, screen }: DesignTabProps) => {
   const [openChip, setOpenChip] = useState<{ readonly field: string; readonly named: { readonly token: Token; readonly suffix?: string } } | null>(null);
   const { selection, reports, tree, preparing, prepareError, pending, families, overridden } = session;
   if (preparing) return <p className="m-0 p-2.5 text-sm text-(--artifact-editor-note)">{`Getting this ${kind} ready for editing…`}</p>;
@@ -449,6 +451,20 @@ export const DesignTab = ({ session, kind, images = true, project, dials, locked
   if (selection.some((id) => reports[id] === undefined)) return <p className="m-0 p-2.5 text-sm text-(--artifact-editor-note)">Reading the element…</p>;
 
   const elements = tree?.elements ?? [];
+  if (screen !== undefined) {
+    const picked = selection.map((id) => ({ id, report: reports[id]! }));
+    const [only] = picked;
+    const shownName =
+      picked.length === 1
+        ? elementName({ tag: only!.report.tag, name: elements.find((candidate) => candidate.id === only!.id)?.name ?? only!.report.name, instance: only!.report.instance, owner: session.resolved[only!.id]?.owner ?? only!.report.owner })
+        : `${picked.length} elements`;
+    const chips = () =>
+      picked.map((subject) => {
+        const source = elements.find((candidate) => candidate.id === subject.id);
+        return chipDataFor(subject.id, source, subject.report, source !== undefined && elements.some((candidate) => candidate.parent === subject.id));
+      });
+    return <ScreenDesign session={session} subjects={picked} context={screen} name={shownName} onTell={() => onTell(chips())} />;
+  }
   const subjects: Subject[] = selection.map((id) => {
     const element = elements.find((candidate) => candidate.id === id);
     return {

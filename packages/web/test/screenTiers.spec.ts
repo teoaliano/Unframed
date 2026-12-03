@@ -27,7 +27,7 @@ const marked = (page: Page, id: string) => page.frameLocator(`[data-screen-of="$
 
 const openFrames = (page: Page) => page.locator("iframe[data-screen-frame]:not([data-parked])").count();
 
-test("only the selected Screen runs live; the last ones stay parked, come back with no reload, and Escape parks with a fresh capture", async ({ page }) => {
+test("only the selected Screen runs live; the last ones stay parked, come back with no reload, and leaving it after play parks with a fresh capture", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);
     await expect(page.locator("iframe[data-screen-frame]")).toHaveCount(0);
@@ -55,9 +55,13 @@ test("only the selected Screen runs live; the last ones stay parked, come back w
     await expect.poll(() => openFrames(page)).toBe(1);
 
     const before = await screenOf(page, a).getAttribute("data-picture");
+    await page.keyboard.press("Enter");
+    await expect(screenOf(page, a)).toHaveAttribute("data-playing", "true");
     await page.frameLocator(`[data-screen-of="${a}"] iframe[data-screen-frame]`).locator("body").evaluate(() => {
       document.getElementById("bar")!.textContent = "Changed in the live Screen";
     });
+    await page.keyboard.press("Escape");
+    await expect(screenOf(page, a)).not.toHaveAttribute("data-playing", "true");
     await page.keyboard.press("Escape");
     await expect(screenOf(page, a)).toHaveAttribute("data-tier", "parked");
     await expect(screenOf(page, a)).not.toHaveAttribute("data-painted", "true");
@@ -82,7 +86,7 @@ const watchLeaving = (page: Page, id: string) =>
 
 const pageCopyText = (page: Page, project: string, key: string) => page.evaluate(({ project, key }) => fetch(`/api/pictures/${encodeURIComponent(project)}/${key}.html`).then((response) => response.text()), { project, key });
 
-test("leaving a live Screen keeps its frame in view until the picture of what it showed has landed", async ({ page }) => {
+test("leaving a played Screen keeps its frame in view until the picture of what it showed has landed", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
     await putBusyScreens(page, engine, project, [a], () => "/app");
@@ -90,11 +94,15 @@ test("leaving a live Screen keeps its frame in view until the picture of what it
     await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     await page.waitForTimeout(1500);
     const before = await screenOf(page, a).getAttribute("data-picture");
+    await page.keyboard.press("Enter");
+    await expect(screenOf(page, a)).toHaveAttribute("data-playing", "true");
     await page.frameLocator(`[data-screen-of="${a}"] iframe[data-screen-frame]`).locator("body").evaluate(() => {
       const box = document.getElementById("search-box") as HTMLInputElement;
       box.value = "Typed before leaving";
       box.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    await page.keyboard.press("Escape");
+    await expect(screenOf(page, a)).not.toHaveAttribute("data-playing", "true");
     await watchLeaving(page, a);
     await page.keyboard.press("Escape");
     await expect(screenOf(page, a)).toHaveAttribute("data-tier", "parked", { timeout: 10_000 });
@@ -107,12 +115,16 @@ test("leaving a live Screen keeps its frame in view until the picture of what it
   });
 });
 
-test("a live Screen that draws with WebGL keeps its drawing in the picture it leaves", async ({ page }) => {
+test("a played Screen that draws with WebGL keeps its drawing in the picture it leaves", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
     await putBusyScreens(page, engine, project, [a], () => "/webgl");
     await clickShape(page, a);
     await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.keyboard.press("Enter");
+    await expect(screenOf(page, a)).toHaveAttribute("data-revealed", "true");
+    await page.keyboard.press("Escape");
+    await expect(screenOf(page, a)).not.toHaveAttribute("data-playing", "true");
     await page.keyboard.press("Escape");
     await expect(screenOf(page, a)).toHaveAttribute("data-tier", "parked", { timeout: 10_000 });
     const key = (await screenOf(page, a).getAttribute("data-picture"))!;

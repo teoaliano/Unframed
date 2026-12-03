@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { UnframedError, UnframedRpcs, unframedError, type ResultRecipe } from "@unframed/contracts";
-import { connectionSetup } from "@unframed/domain";
+import { connectionSetup, frozenState } from "@unframed/domain";
 import { AgentConnections } from "../agentConnections/layer.ts";
 import { SelectionHub } from "../selection/liveSelection.ts";
 import { projectSlug } from "@unframed/domain";
@@ -31,6 +31,9 @@ import { Instances } from "../instances/layer.ts";
 import { RpcSockets } from "./sockets.ts";
 import { screenRecord } from "../screens/firstScreen.ts";
 import { screenStatePayload } from "../screens/screenState.ts";
+import { writeFrozen } from "../screens/frozenStates.ts";
+import { makeDirectEdits } from "../screens/directEdits.ts";
+import { makeScreenTokens } from "../screens/tokens.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { InstanceGit } from "../instances/instanceGit.ts";
 import { filePath, revealFiles } from "../reveal.ts";
@@ -91,6 +94,9 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
     const legacy = legacyImportMethods(yield* ProjectDatabase, projects);
     const context = yield* Effect.context<SettingsStore | Projects | Native>();
 
+    const worktreeOf = (project: string, id: string) => Effect.map(instances.status(project, id), (instance) => instance.worktree);
+    const directEdits = makeDirectEdits(worktreeOf);
+    const screenTokens = makeScreenTokens(worktreeOf);
     const testOnly = <A, E>(run: () => Effect.Effect<A, E>) =>
       config.testCanvasRpc ? run() : Effect.fail(unframedError("unavailable", "That method is only for tests."));
 
@@ -168,6 +174,11 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
           const state = screenStatePayload({ steps, mocks });
           return state === undefined ? Effect.succeed({ token: null as string | null }) : Effect.map(instances.stateToken(project, instance, state), (token): { token: string | null } => ({ token }));
         }),
+      "screens.inspect": ({ project, instance, file, line, col, tag }) =>
+        featureOn("repositories", () => directEdits.inspect({ project, instance, file, line, col, tag })),
+      "screens.apply": ({ project, instance, changes }) => featureOn("repositories", () => directEdits.apply({ project, instance, changes })),
+      "screens.revert": ({ project, apply }) => featureOn("repositories", () => directEdits.revert({ project, apply })),
+      "screens.tokens": ({ project, instance }) => featureOn("repositories", () => screenTokens.read({ project, instance })),
       "repositories.setup": ({ project }) => featureOn("repositories", () => Effect.map(agents.openSetup(project), (chatId) => ({ chatId }))),
       "repositories.confirmLogin": ({ project }) => featureOn("repositories", () => Effect.map(agents.confirmLogin(project), (waiting) => ({ waiting }))),
       "repositories.setupVerdict": ({ project, accepted, note }) => featureOn("repositories", () => Effect.map(agents.setupVerdict(project, accepted, note), (repository) => ({ repository }))),
@@ -179,6 +190,17 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "screens.showStates": ({ project, shape }) => featureOn("repositories", () => agents.showStates(project, shape)),
       "instances.gitAction": ({ project, id, action }) => featureOn("repositories", () => instanceGit.act(project, id, action)),
       "screens.snapshots": ({ project }) => artifacts.screenSnapshots(project),
+      "screens.keepState": ({ project, state }) =>
+        featureOn("repositories", () =>
+          Effect.gen(function* () {
+            const frozen = frozenState(state);
+            if (frozen === undefined) return yield* Effect.fail(unframedError("bad_request", "That is not a page state."));
+            const folder = yield* projects.folder(projectSlug(project));
+            if (folder === undefined) return yield* Effect.fail(unframedError("not_found", "This project has no folder."));
+            const id = yield* Effect.tryPromise({ try: () => writeFrozen(folder, frozen), catch: (error) => unframedError("internal", `Could not keep the page state: ${errorText(error)}`) });
+            return { id };
+          }),
+        ),
       "screens.capture": ({ project, shape, w, h, html, parts }) => featureOn("repositories", () => artifacts.screenCapture(project, shape, { w, h, html, parts })),
       "instances.create": ({ project, base, branch }) =>
         featureOn("repositories", () => instances.create(project, { ...(base === undefined ? {} : { base }), ...(branch === undefined ? {} : { branch }) })),

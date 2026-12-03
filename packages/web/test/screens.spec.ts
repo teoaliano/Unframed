@@ -1,6 +1,7 @@
 import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, makeRepo, repoEngineEnv } from "../../engine/test/gitRepos.ts";
+import { prepareReactApp } from "../../engine/test/reactFixture.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas } from "./canvas.ts";
 import { firstScreenId, putShapes, saveSetup, screenShapes, withRepository } from "./screenHarness.ts";
@@ -9,7 +10,7 @@ import { expect, startHostedEngine, test } from "./fixtures.ts";
 import { engineChat, engineChats, FIXTURES, openRail, scriptFolder, tabs } from "./agent.ts";
 import { applyScreenParametersInstruction, NO_BRIDGE, setupRejection, suggestScreenParametersInstruction } from "@unframed/domain";
 
-test("a new Repository's first Screen gets its picture, goes live through the proxy at / when selected, keeps its picture until first paint, and parks when let go", async ({ page }) => {
+test("a new Repository's first Screen gets its picture, goes live through the proxy at / when selected while its picture stays in view, shows the live app once played, and parks when let go", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const screen = page.locator("[data-testid=screen]");
     await expect(screen).toHaveCount(1);
@@ -25,8 +26,16 @@ test("a new Repository's first Screen gets its picture, goes live through the pr
     await expect(frame).toHaveAttribute("allow", "");
     await expect(page.frameLocator("[data-screen-of] iframe[data-screen-frame]").getByRole("heading", { name: "Fake app" })).toBeVisible();
     await expect(screen).toHaveAttribute("data-painted", "true");
+    await expect(frame).toHaveCSS("pointer-events", "none");
+    await expect(screen).not.toHaveAttribute("data-revealed", "true");
+    await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveCount(1);
+    await page.keyboard.press("Enter");
     await expect(frame).toHaveCSS("pointer-events", "auto");
+    await expect(screen).toHaveAttribute("data-revealed", "true");
     await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(frame).toHaveCSS("pointer-events", "none");
+    await expect(screen).toHaveAttribute("data-tier", "live");
 
     await page.keyboard.press("Escape");
     await expect(screen).toHaveAttribute("data-tier", "parked");
@@ -405,5 +414,64 @@ test("a Screen with no run command yet shows Setup waiting for an answer, then t
       await expect(overlay.getByTestId("screen-overlay-detail")).toHaveText("Open the Setup chat to keep it going.");
     },
     noRunScript,
+  );
+});
+
+const STATEFUL_APP = `import { useState } from "react";
+
+export default function App() {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState("");
+  return (
+    <main>
+      <h1>Agent</h1>
+      <button onClick={() => setOpen(true)}>Open</button>
+      {open && <p id="opened">Opened</p>}
+      <form onSubmit={(event) => { event.preventDefault(); setFound(query); }}>
+        <input aria-label="Query" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </form>
+      {found !== "" && <p>Found {found}</p>}
+    </main>
+  );
+}
+`;
+
+test("a Screen with a state, in design mode, replays its clicks, typing and Enter when its app reloads after its worktree changes on disk", async ({ page }) => {
+  await withRepository(
+    page,
+    {},
+    async (engine, project) => {
+      const [first] = await screenShapes(engine, project);
+      await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/react", w: 800, h: 500, state: "opened", steps: [{ action: "click", target: { role: "button", name: "Open" } }, { action: "type", target: { role: "textbox", name: "Query" }, text: "fox" }, { action: "press", key: "Enter", target: { role: "textbox", name: "Query" } }] } }]);
+      await clickShape(page, first.id);
+      const frame = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+      await expect(frame.getByText("Opened")).toBeVisible({ timeout: 30_000 });
+
+      const box = (await page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).boundingBox())!;
+      await expect(async () => {
+        await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(page.getByTestId("design-overlay")).toBeAttached({ timeout: 2000 });
+      }).toPass({ timeout: 20_000 });
+      await expect(frame.getByText("Opened")).toBeVisible();
+
+      const rpc = await engine.rpc();
+      const worktree = (await rpc.call("instances.list", { project })).instances[0]!.worktree;
+      await rpc.close();
+      await frame.locator("body").evaluate((body) => {
+        body.dataset.beforeReload = "true";
+      });
+      await writeFile(join(worktree, "src", "App.jsx"), STATEFUL_APP.replace("<h1>Agent</h1>", "<h1>Agents</h1>"));
+      await expect(frame.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 30_000 });
+      await expect(frame.locator("body[data-before-reload]")).toHaveCount(0);
+      await expect(frame.getByText("Opened")).toBeVisible({ timeout: 30_000 });
+      await expect(frame.getByText("Found fox")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("design-overlay")).toBeAttached();
+    },
+    async (root) => {
+      await prepareReactApp(root);
+      await writeFile(join(root, "src", "App.jsx"), STATEFUL_APP);
+      git(root, "commit", "-qam", "stateful app");
+    },
   );
 });
