@@ -1,6 +1,6 @@
 import { openCanvas } from "./canvas.ts";
 import { putRecords } from "./media.ts";
-import { artifactColumn, expect, openRail, promptBox, say, test } from "./agent.ts";
+import { artifactColumn, expect, openNewChat, promptBox, say, test } from "./agent.ts";
 
 // Copy writes the system clipboard: this runs in the clipboard project (playwright.config.ts).
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
@@ -11,7 +11,7 @@ test("copying text across a person's message and a reply puts that text on the c
   // Select the canvas shapes first: tldraw's own copy handler only steps aside when nothing is selected.
   await page.mouse.click(10, 400);
   await page.keyboard.press("ControlOrMeta+a");
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await say(panel, "what is on the board?");
   await expect(panel.locator("[data-role='assistant']")).toContainText("Three shapes: motion m1");
 
@@ -43,7 +43,7 @@ test("copying from the composer still copies what the person typed, with shapes 
   await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Intro" }]));
   await page.mouse.click(10, 400);
   await page.keyboard.press("ControlOrMeta+a");
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   await box.click();
   await box.pressSequentially("make the titles red");

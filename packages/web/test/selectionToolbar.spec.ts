@@ -23,7 +23,7 @@ test("a usable selection gets Generate and its count; a named group reads by its
   await page.keyboard.press("ControlOrMeta+a");
   await expect(toolbar(page).getByTestId("selection-hint")).toHaveText("3 selected");
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await expect(toolbar(page)).toHaveCount(0);
   await selectGroup(page, "shape:character");
   await expect(toolbar(page).getByTestId("selection-hint")).toHaveText("@character");

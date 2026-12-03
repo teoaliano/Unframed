@@ -81,7 +81,7 @@ test("the mention menu is the kit's popup with its row look", async ({ page, eng
 test("a group is a dashed frame in the border colour on the group fill, solid highlight when selected; its name field and recipe chip are the kit's", async ({ page, engine }) => {
   await openCanvas(page, engine);
   const recipe = { medium: "image", model: "openai/gpt-image-2", params: {}, runs: 2 };
-  await putRecords(engine, [{ ...groupRecord("shape:character", "character", { x: -400, y: -100 }), meta: { unframed: { recipe } } }]);
+  await putRecords(engine, [{ ...groupRecord("shape:character", "character", { x: -340, y: -100 }), meta: { unframed: { recipe } } }]);
   const group = shapeOnScreen(page, "shape:character");
   const frame = group.getByTestId("group-frame");
   await expect(frame).toBeVisible();
@@ -89,7 +89,7 @@ test("a group is a dashed frame in the border colour on the group fill, solid hi
   await expectSlot(chip, "badge");
 
   await inBothSchemes(page, async () => {
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
     expect(await styleOf(frame, "border-top-style")).toBe("dashed");
     expect(await styleOf(frame, "border-top-color")).toBe(await tokenColor(page, "--group-border"));
     expect(await styleOf(frame, "border-top-left-radius")).toBe("14px");

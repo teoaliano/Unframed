@@ -1,17 +1,17 @@
 /**
- * The agent on the canvas (spec 08): the Agent button in the top-right chrome, the
- * composer's Agent tray, and the chat: docked to the left edge, floating as a composer
- * with the conversation above it, or floating as a window, as the chat layout setting says.
+ * The agent on the canvas (spec 08): the sidebar's Agent panel with the project's chats, the
+ * composer's Agent tray, and the open chat: in the sidebar over the list, floating as a
+ * composer with the conversation above it, or floating as a window, as the chat layout
+ * setting says.
  */
-import { CHAT_WINDOW_LIMITS, chatContainer, PANEL_MARGIN, readChatWindow, type ChatContainer, type PanelEdge } from "@unframed/domain";
+import { CHAT_WINDOW_LIMITS, chatContainer, chatWaits, PANEL_MARGIN, readChatWindow, type ChatContainer, type PanelEdge } from "@unframed/domain";
 import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { TldrawUiButtonIcon, TldrawUiToolbarButton, useEditor, type TLShapeId } from "tldraw";
+import { useEditor, type TLShapeId } from "tldraw";
 import { registerSlot, type AgentTrayProps } from "../chrome/slots.ts";
 import { useSlots } from "../chrome/slots.ts";
 import { Button } from "~/components/ui/button";
-import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { TOP_BAR_HEIGHT } from "~/components/ui/top-bar";
 import { cn } from "~/lib/utils";
 import { useFloatingPlacement } from "../artifacts/panelPlacement.ts";
@@ -19,10 +19,11 @@ import { panelPrefsHook } from "../artifacts/panelPrefs.ts";
 import { useCanvasProject, useEngine } from "../context.ts";
 import { AgentRail } from "./rail/AgentRail.tsx";
 import { useNarrowWindow } from "../chrome/narrowWindow.ts";
+import { sidebar } from "../chrome/sidebar.ts";
 import { ToolbarAgentTray } from "./composer/AgentTray.tsx";
 import { providerMessage } from "./providers.ts";
 import { QueueSender } from "./queue.tsx";
-import { EMPTY_DRAFT, NEW_CHAT, useChatClient, useChatLayout, useProviders, useRailUi, type ChatClient } from "./store.ts";
+import { EMPTY_DRAFT, NEW_CHAT, useChatClient, useChatLayout, useChats, useProviders, useRailUi, type ChatClient } from "./store.ts";
 
 export const CHAT_WINDOW_KEY = "agent.chatWindow";
 
@@ -30,6 +31,9 @@ const useChatWindowPrefs = panelPrefsHook(CHAT_WINDOW_KEY, readChatWindow);
 
 /** The floating composer keeps this far above the bottom toolbar, and the conversation this far below the top bar. */
 const COMPOSER_GAP = 12;
+
+/** The floating composer is at least this wide, so its prompt reads in full beside a short toolbar. */
+const COMPOSER_MIN_WIDTH = 640;
 
 const EDGES: ReadonlyArray<readonly [PanelEdge, string]> = [
   ["n", "inset-x-3 top-0 h-1.5 cursor-ns-resize"],
@@ -116,22 +120,11 @@ const ToolbarAgentButton = ({ client, onOpen }: { readonly client: ChatClient; r
   );
 };
 
-/** Agent in the bottom bar: a tldraw toolbar button that opens the rail, pressed while it is open. */
-const AgentBarButton = ({ client }: { readonly client: ChatClient }) => {
-  const ui = useRailUi(client);
-  return (
-    <TldrawUiToolbarButton
-      type="tool"
-      title="Agent"
-      isActive={ui.open}
-      onClick={() => {
-        void client.loadProviders();
-        client.setUi({ open: !ui.open });
-      }}
-    >
-      <TldrawUiButtonIcon icon="sparkles" />
-    </TldrawUiToolbarButton>
-  );
+/** How many chats run or wait for the person: the count on the sidebar's Agent icon. */
+const AgentActivity = ({ client }: { readonly client: ChatClient }) => {
+  const count = useChats(client).filter((chat) => chat.status === "running" || chatWaits(chat)).length;
+  useEffect(() => (count > 0 ? registerSlot("agentActivity", count) : undefined), [count]);
+  return null;
 };
 
 export const AgentHost = () => {
@@ -141,22 +134,30 @@ export const AgentHost = () => {
   const { openArtifact } = useSlots();
   const client = useChatClient(engine, project);
 
+  const locate = useCallback(
+    (id: string) => {
+      const bounds = editor.getShapePageBounds(id as TLShapeId);
+      if (bounds) editor.zoomToBounds(bounds, { inset: 120, targetZoom: Math.min(1, editor.getZoomLevel() * 2), animation: { duration: 220 } });
+    },
+    [editor],
+  );
+
   useEffect(() => {
-    const Button = () => <AgentBarButton client={client} />;
+    const Panel = () => <AgentPanel client={client} onLocate={locate} {...(openArtifact ? { onOpenEditor: (id: string) => openArtifact(editor, id as TLShapeId) } : {})} />;
     const OnToolbar = ({ onOpen }: { readonly onOpen: () => void }) => <ToolbarAgentButton client={client} onOpen={onOpen} />;
     const controls = {
       open: () => {
         void client.loadProviders();
-        client.setUi({ open: true });
+        sidebar.open("agent");
       },
       startChat: (text: string) => {
         void client.loadProviders();
-        client.setUi({ open: true, chosen: NEW_CHAT, pinned: null });
+        client.setUi({ open: true, chosen: NEW_CHAT, collapsed: false });
         client.setDraft(NEW_CHAT, { ...EMPTY_DRAFT, text });
       },
     };
     const stops = [
-      registerSlot("agentButton", Button),
+      registerSlot("agentPanel", Panel),
       registerSlot("agentTray", ToolbarAgentTray),
       registerSlot("agentToolbarButton", OnToolbar),
       registerSlot("agentControls", controls),
@@ -164,15 +165,26 @@ export const AgentHost = () => {
     return () => {
       for (const stop of stops) stop();
     };
-  }, [client]);
+  }, [client, editor, locate, openArtifact]);
 
   return (
     <>
       <QueueSender client={client} />
-      <CanvasRail client={client} openArtifact={openArtifact ? (id: string) => openArtifact(editor, id as TLShapeId) : undefined} />
+      <AgentActivity client={client} />
+      <CanvasRail client={client} onLocate={locate} openArtifact={openArtifact ? (id: string) => openArtifact(editor, id as TLShapeId) : undefined} />
     </>
   );
 };
+
+/** Where the open chat goes: in the sidebar over the list, unless the layout floats it on the canvas. */
+const useContainer = (client: ChatClient): ChatContainer => chatContainer(useChatLayout(client), useNarrowWindow());
+
+const inSidebar = (container: ChatContainer) => container === "rail" || container === "sheet";
+
+/** The sidebar's Agent panel: the list, and the open chat over it when chats open in the sidebar. */
+const AgentPanel = ({ client, onLocate, onOpenEditor }: { readonly client: ChatClient; readonly onLocate: (id: string) => void; readonly onOpenEditor?: (id: string) => void }) => (
+  <AgentRail project={client.project} container="panel" listOnly={!inSidebar(useContainer(client))} onLocate={onLocate} {...(onOpenEditor ? { onOpenEditor } : {})} />
+);
 
 interface ComposerColumn {
   readonly bottom: number;
@@ -181,8 +193,9 @@ interface ComposerColumn {
 }
 
 /**
- * The floating composer's column: it ends a gap above the bottom toolbar and spans the
- * toolbar's width, kept inside the host's sides.
+ * The floating composer's column: it ends a gap above the bottom toolbar and is centred on
+ * it, as wide as the toolbar or COMPOSER_MIN_WIDTH, whichever is wider, kept clear of the
+ * sidebar and inside the host's right side.
  */
 const useComposerColumn = (on: boolean): ComposerColumn | undefined => {
   const editor = useEditor();
@@ -195,10 +208,13 @@ const useComposerColumn = (on: boolean): ComposerColumn | undefined => {
       const found = container.querySelector<HTMLElement>("[data-unframed-toolbar]")?.getBoundingClientRect();
       const bar = found && found.width > 0 && found.height > 0 ? found : undefined;
       const room = host.getBoundingClientRect();
+      const covered = [...host.querySelectorAll<HTMLElement>("[data-slot='sidebar'], [data-slot='sidebar-panel'][data-state='open']")].reduce((edge, element) => Math.max(edge, element.getBoundingClientRect().right - room.left), 0);
+      const centre = bar ? bar.left + bar.width / 2 - room.left : (covered + room.width) / 2;
+      const half = Math.max(bar?.width ?? 0, COMPOSER_MIN_WIDTH) / 2;
       const next = {
         bottom: Math.max(0, Math.round(room.bottom - (bar?.top ?? room.bottom))) + COMPOSER_GAP,
-        left: Math.max(PANEL_MARGIN, Math.round((bar?.left ?? room.left) - room.left)),
-        right: Math.max(PANEL_MARGIN, Math.round(room.right - (bar?.right ?? room.right))),
+        left: Math.round(Math.max(covered + PANEL_MARGIN, centre - half)),
+        right: Math.round(Math.max(PANEL_MARGIN, room.width - (centre + half))),
       };
       setColumn((current) => (current?.bottom === next.bottom && current.left === next.left && current.right === next.right ? current : next));
     };
@@ -233,7 +249,7 @@ const CanvasChat = ({
   chatProps,
 }: {
   readonly client: ChatClient;
-  readonly container: Exclude<ChatContainer, "sheet">;
+  readonly container: "window" | "composer";
   readonly motion: { readonly ref: (element: HTMLElement | null) => void; readonly state: "open" | "closed" };
   readonly chatProps: ChatProps;
 }) => {
@@ -266,7 +282,7 @@ const CanvasChat = ({
   const onConversation = useCallback(
     (open: boolean) => {
       if (open) void client.loadProviders();
-      client.setUi({ open });
+      client.setUi({ collapsed: !open });
     },
     [client],
   );
@@ -275,7 +291,7 @@ const CanvasChat = ({
       project={client.project}
       motion={{ ref, state: motion.state }}
       container={container}
-      conversationOpen={ui.open}
+      conversationOpen={!ui.collapsed}
       onConversation={onConversation}
       onHeaderPointerDown={(event) => {
         if (floating && (event.target as Element).closest("button") === null) placement.startMove(event);
@@ -301,54 +317,24 @@ const CanvasChat = ({
   );
 };
 
-const CanvasRail = ({ client, openArtifact }: { readonly client: ChatClient; readonly openArtifact: ((id: string) => void) | undefined }) => {
+/**
+ * The open chat outside the sidebar. In the sidebar's layouts, opening a chat opens the
+ * Agent panel to show it; floating, the chat shows on the canvas while a chat is open.
+ */
+const CanvasRail = ({ client, onLocate, openArtifact }: { readonly client: ChatClient; readonly onLocate: (id: string) => void; readonly openArtifact: ((id: string) => void) | undefined }) => {
   const editor = useEditor();
   const ui = useRailUi(client);
-  const layout = useChatLayout(client);
-  const narrow = useNarrowWindow();
-  const container = chatContainer(layout, narrow);
-  useEffect(() => (ui.open && container === "rail" ? registerSlot("leftCardDocked", true) : undefined), [ui.open, container]);
+  const container = useContainer(client);
+  const docked = inSidebar(container);
+  useEffect(() => {
+    if (ui.open && docked) sidebar.open("agent");
+  }, [ui.open, ui.chosen, docked]);
   const close = useCallback(() => client.setUi({ open: false }), [client]);
-  const locate = useCallback(
-    (id: string) => {
-      const bounds = editor.getShapePageBounds(id as TLShapeId);
-      if (bounds) editor.zoomToBounds(bounds, { inset: 120, targetZoom: Math.min(1, editor.getZoomLevel() * 2), animation: { duration: 220 } });
-    },
-    [editor],
-  );
-  const props = useMemo(() => ({ onClose: close, onLocate: locate, ...(openArtifact ? { onOpenEditor: openArtifact } : {}) }), [close, locate, openArtifact]);
-  // The Sheet covers the canvas, so going to a shape or into the editor closes it first.
-  const sheetProps = useMemo(
-    () => ({
-      onClose: close,
-      onLocate: (id: string) => {
-        close();
-        locate(id);
-      },
-      ...(openArtifact
-        ? {
-            onOpenEditor: (id: string) => {
-              close();
-              openArtifact(id);
-            },
-          }
-        : {}),
-    }),
-    [close, locate, openArtifact],
-  );
-  if (container === "sheet") {
-    return (
-      <Sheet open={ui.open} onOpenChange={(open) => !open && close()}>
-        <SheetPopup side="left" showCloseButton={false} className="w-[min(88vw,24rem)]">
-          <AgentRail project={client.project} inSheet {...sheetProps} />
-        </SheetPopup>
-      </Sheet>
-    );
-  }
+  const props = useMemo(() => ({ onClose: close, onLocate, ...(openArtifact ? { onOpenEditor: openArtifact } : {}) }), [close, onLocate, openArtifact]);
+  if (docked) return null;
   // Beside tldraw's container, not in it: its own panels (the style panel) would sit on top of the chat.
   const host = editor.getContainer().parentElement;
-  // The floating composer stays on the canvas while its conversation is closed.
-  const chat = <RailMotion open={ui.open || container === "composer"} place={container}>{(ref, state) => <CanvasChat client={client} container={container} motion={{ ref, state }} chatProps={props} />}</RailMotion>;
+  const chat = <RailMotion open={ui.open} place={container}>{(ref, state) => <CanvasChat client={client} container={container} motion={{ ref, state }} chatProps={props} />}</RailMotion>;
   return host ? createPortal(chat, host) : chat;
 };
 

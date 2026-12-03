@@ -13,10 +13,11 @@ export interface AgentTrayProps {
 }
 
 interface ChromeSlots {
-  agentButton?: ComponentType;
   settingsButton?: ComponentType;
-  libraryButton?: ComponentType;
-  kitButton?: ComponentType;
+  agentPanel?: ComponentType;
+  libraryPanel?: ComponentType;
+  kitPanel?: ComponentType;
+  agentActivity?: number;
   toolbarEnd?: ComponentType;
   addToLibrary?: (editor: Editor) => void;
   agentTray?: ComponentType<AgentTrayProps>;
@@ -28,8 +29,6 @@ interface ChromeSlots {
   kitModeButton?: ComponentType<{ shapeId: TLShapeId }>;
   scaleButton?: ComponentType<{ shapeId: TLShapeId }>;
   reloadButton?: ComponentType<{ shapeId: TLShapeId }>;
-  leftCardDocked?: boolean;
-  artifactEditorOpen?: boolean;
 }
 
 let slots: ChromeSlots = {};

@@ -1,7 +1,7 @@
 import { openCanvas } from "./canvas.ts";
-import { expect, openRail, test } from "./agent.ts";
+import { expect, openRail, sidebarPanel, test } from "./agent.ts";
 
-test("the tab strip keeps its left edge with the rail open and closed, and stays above the docked rail", async ({ page, agent }) => {
+test("the tab strip keeps its left edge with the Agent panel open and closed, and stays above the panel", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const strip = page.getByTestId("tab-strip");
   const closed = (await strip.boundingBox())!;
@@ -11,7 +11,7 @@ test("the tab strip keeps its left edge with the rail open and closed, and stays
   expect(open.x).toBe(closed.x);
   expect(open.y).toBe(closed.y);
 
-  // The rail is 380 px wide and runs from the top, so a point on the strip's first tab lies under the rail's top row.
+  // The panel lies below the strip's first tab, so a point on that tab must still hit the strip.
   const point = { x: open.x + 40, y: open.y + open.height / 2 };
   const topmost = await page.evaluate(
     ({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-testid='tab-strip']") !== null,
@@ -20,10 +20,12 @@ test("the tab strip keeps its left edge with the rail open and closed, and stays
   expect(topmost).toBe(true);
 });
 
-test("the docked rail meets the bar's bottom border: no part of it shows in the bar, and the bar has no corner above it", async ({ page, agent }) => {
+test("the Agent panel meets the bar's bottom border beside the sidebar: no part of it shows in the bar, and the bar has no corner above it", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
-  await expect.poll(async () => (await panel.boundingBox())?.x).toBe(0);
+  await openRail(page);
+  const panel = sidebarPanel(page);
+  const icons = (await page.getByTestId("sidebar").boundingBox())!;
+  await expect.poll(async () => (await panel.boundingBox())?.x).toBe(icons.x + icons.width);
   const box = (await panel.boundingBox())!;
   const body = (await page.locator("[data-slot='top-bar-body']").boundingBox())!;
   expect(box.y).toBe(body.y + body.height);

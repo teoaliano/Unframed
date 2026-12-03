@@ -5,7 +5,7 @@ import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { dropFiles, putRecords } from "./media.ts";
 import { artifactShape, filledArtifact, insideComposition, insideFrame, projectPath } from "./artifacts.ts";
-import { createChat, engineChat, rail, openRail, test as agentTest } from "./agent.ts";
+import { chatRow, createChat, engineChat, openRail, test as agentTest } from "./agent.ts";
 
 const COMPOSITION = `<!doctype html><html><head><style>#root{position:relative;width:640px;height:360px;overflow:hidden;background:#123}.clip{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font:700 48px sans-serif}</style></head><body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="4" data-width="640" data-height="360">
@@ -119,6 +119,7 @@ agentTest("deleting an artifact asks nothing and keeps its files and chats; Cmd-
   await expect(shapeOnScreen(page, "shape:landing")).toBeVisible();
   await expect.poll(async () => (await roomRecords(agent, "default")).find((record) => record.id === "shape:landing")?.props.file).toBe(file);
   await clickShape(page, "shape:landing");
-  await openRail(page);
-  await expect(rail(page).getByRole("tab", { name: /About landing/ })).toBeVisible();
+  const list = await openRail(page);
+  await expect(list.getByRole("switch")).toBeChecked();
+  await expect(chatRow(page, "About landing")).toBeVisible();
 });

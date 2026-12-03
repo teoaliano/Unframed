@@ -38,11 +38,21 @@ interface Row {
 }
 
 /**
- * Thread search (t3code's): a field over the tab strip that finds chats by what was said in
+ * Thread search (t3code's): a field over the chat list that finds chats by what was said in
  * them, from two characters and after a short pause, with chat titles matched here as a
- * fallback. Choosing a result makes it the active chat.
+ * fallback. Choosing a result opens that chat.
  */
-export const ThreadSearch = ({ client, chats, onClose }: { readonly client: ChatClient; readonly chats: ReadonlyArray<ChatSummary>; readonly onClose: () => void }) => {
+export const ThreadSearch = ({
+  client,
+  chats,
+  onChoose,
+  onClose,
+}: {
+  readonly client: ChatClient;
+  readonly chats: ReadonlyArray<ChatSummary>;
+  readonly onChoose: (threadId: string) => void;
+  readonly onClose: () => void;
+}) => {
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<ReadonlyArray<ThreadSearchMatch>>();
   const [highlight, setHighlight] = useState(0);
@@ -85,7 +95,7 @@ export const ThreadSearch = ({ client, chats, onClose }: { readonly client: Chat
   }
 
   const choose = (threadId: string) => {
-    client.setUi({ chosen: threadId, pinned: threadId, searchOpen: false });
+    onChoose(threadId);
     onClose();
   };
 

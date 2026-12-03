@@ -83,8 +83,8 @@ test("Rename in the right-click menu and F2 open the field on a video, a page an
   await openCanvas(page, engine);
   await putRecords(engine, [
     emptyMedia("shape:clip", "video", "110", { x: 480, y: 80 }),
-    artifactShape({ id: "shape:landing", kind: "page", ref: "111", at: { x: -400, y: 100 }, size: { w: 300, h: 160 } }),
-    artifactShape({ id: "shape:intro", kind: "motion", ref: "112", at: { x: -400, y: 340 }, size: { w: 300, h: 140 } }),
+    artifactShape({ id: "shape:landing", kind: "page", ref: "111", at: { x: -340, y: 100 }, size: { w: 300, h: 160 } }),
+    artifactShape({ id: "shape:intro", kind: "motion", ref: "112", at: { x: -340, y: 340 }, size: { w: 300, h: 140 } }),
   ]);
   await expect(label(page, "shape:clip")).toHaveText("Video");
 
@@ -135,7 +135,7 @@ test("Rename in the right-click menu and F2 open the field on a video, a page an
 
 agentTest("double-clicking a page's label renames it, and a double-click on its body still opens the editor", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  await filledArtifact(agent, { id: "shape:landing", kind: "page", ref: "150", at: { x: -400, y: 100 }, size: { w: 400, h: 260 }, title: "Landing", html: "<h1>Welcome</h1>" });
+  await filledArtifact(agent, { id: "shape:landing", kind: "page", ref: "150", at: { x: -340, y: 100 }, size: { w: 400, h: 260 }, title: "Landing", html: "<h1>Welcome</h1>" });
   await expect(label(page, "shape:landing")).toHaveText("Landing");
 
   await dblclickLabel(page, "shape:landing");

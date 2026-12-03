@@ -35,12 +35,6 @@ const FLOATING_LAYER = [
   '[data-slot="autocomplete-popup"]:is([data-open],[data-ending-style])',
 ].join(",");
 
-/**
- * A chat tab in the rail's strip: unlike t3code's tabs it has no keys of its own but Space
- * and Enter, so the rest of the printable keys type into the composer.
- */
-const CHAT_TAB = "[data-testid='chat-tabs'] [role='tab'][data-chat-id]";
-
 const pathHas = (event: Event, selector: string): boolean => {
   const path = event.composedPath();
   if (path.length === 0 && event.target) path.push(event.target);
@@ -50,8 +44,7 @@ const pathHas = (event: Event, selector: string): boolean => {
 const redirectable = (event: Event, rail: Element): boolean => {
   if (event.defaultPrevented) return false;
   if (pathHas(event, EDITABLE)) return false;
-  const target = event.target instanceof Element ? event.target : null;
-  if (pathHas(event, INTERACTIVE) && !(target?.matches(CHAT_TAB) ?? false)) return false;
+  if (pathHas(event, INTERACTIVE)) return false;
   // A layer the rail sits in (the narrow window's sheet, the editor view) is not one over it.
   return ![...document.querySelectorAll(FLOATING_LAYER)].some((layer) => !layer.contains(rail));
 };
@@ -59,7 +52,6 @@ const redirectable = (event: Event, rail: Element): boolean => {
 /** Whether a key in the rail types into the composer. */
 export const typesIntoComposer = (event: KeyboardEvent, rail: Element): boolean => {
   if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return false;
-  if (event.key === " " && event.target instanceof Element && event.target.matches(CHAT_TAB)) return false;
   return redirectable(event, rail);
 };
 

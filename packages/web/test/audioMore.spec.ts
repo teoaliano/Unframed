@@ -144,7 +144,7 @@ test("an audio shape is named by double-clicking its label or by canvas_write's 
   await putRecords(engine, [promptRecord("shape:script", "301", "Read @voiceover aloud", { x: -260, y: 60 })]);
   await expect(shapeOnScreen(page, "shape:script")).toBeVisible();
   for (const medium of ["image", "text", "audio"] as const) {
-    await page.mouse.click(10, 400);
+    await page.mouse.click(60, 400);
     await clickShape(page, "shape:script");
     await openComposer(page);
     await composer(page).getByRole("radiogroup", { name: "Medium" }).getByRole("radio", { name: medium }).click();

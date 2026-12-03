@@ -1,6 +1,6 @@
-import { clearAllChats, clearedNotice, railShown, resetMoment, usageLimitHit } from "@unframed/domain";
-import { BrushCleaning, ChevronDown, CircleAlert, Gauge, GripVertical, MessagesSquare, Plus, Search, Sparkles, Trash2, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { clearAllChats, clearedNotice, resetMoment, tabLabel, usageLimitHit } from "@unframed/domain";
+import { BrushCleaning, ChevronDown, ChevronLeft, CircleAlert, Gauge, GripVertical, MessagesSquare, Plus, Search, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useMaybeEditor, useValue } from "tldraw";
 import { Button } from "~/components/ui/button";
 import { Separator } from "~/components/ui/separator";
@@ -11,8 +11,7 @@ import { AgentTray } from "../composer/AgentTray.tsx";
 import { NoticeStack, type ComposerNotice } from "../composer/notices.tsx";
 import { noProviderReady } from "../providers.ts";
 import { ConfirmDialog } from "../ConfirmDialog.tsx";
-import { DrawerGrip, useDrawerWidth } from "../../chrome/drawerGrip.tsx";
-import { RAIL_WIDTH_VAR, useRailWidth } from "./railWidth.ts";
+import { sidebar } from "../../chrome/sidebar.ts";
 // Loaded when first opened: the diff renderer and its highlighter are heavy, and a page that never diffs should not pay for them.
 /** Session failures dismissed while the app runs, by chat and text. */
 const dismissedSessionErrors = new Set<string>();
@@ -21,7 +20,7 @@ const DiffPanel = lazy(() => import("../diff/DiffPanel.tsx").then((module) => ({
 import { NEW_CHAT, useChatClient, useChats, useProviders, useRailUi, useWatchedThread } from "../store.ts";
 import { EMPTY_CHAT, Transcript } from "../transcript/Transcript.tsx";
 import { NoProvider } from "./NoProvider.tsx";
-import { TabStrip } from "./TabStrip.tsx";
+import { ChatActions, ChatList, ChatStatus, RenameField } from "./ChatList.tsx";
 import { ThreadSearch } from "./ThreadSearch.tsx";
 import { platform } from "../../canvas/platform.ts";
 
@@ -31,16 +30,20 @@ export interface AgentRailProps {
   readonly embedded?: boolean;
   /** Inside the kit Sheet, on a window too narrow to dock it: the Sheet is the surface and the motion. */
   readonly inSheet?: boolean;
-  /** The artifacts the tab strip is filtered to, in place of the canvas selection. */
+  /** The artifacts the list's selection filter narrows to, in place of the canvas selection. */
   readonly filterTo?: ReadonlyArray<string>;
   readonly onLocate?: (shapeId: string) => void;
   readonly onOpenEditor?: (shapeId: string) => void;
   /** Close, and in the editor (`embedded`) what Escape does when no field or popup has the key. */
   readonly onClose?: () => void;
-  /** The canvas rail's slide: its element and whether it is arriving or leaving. */
+  /** The floating chat's entrance and exit: its element and whether it is arriving or leaving. */
   readonly motion?: { readonly ref: (element: HTMLElement | null) => void; readonly state: "open" | "closed" };
-  /** On the canvas, what holds the chat: the docked rail, a floating window, or a floating composer with the conversation above it. */
-  readonly container?: "rail" | "window" | "composer";
+  /**
+   * On the canvas, what holds the chat: the sidebar's Agent panel, a floating window, or a floating composer with the
+   * conversation above it. The panel shows the list, and an open chat over it unless chats open on the canvas (`listOnly`).
+   */
+  readonly container?: "panel" | "window" | "composer";
+  readonly listOnly?: boolean;
   /** In the floating composer: whether the conversation above it is showing. */
   readonly conversationOpen?: boolean;
   readonly onConversation?: (open: boolean) => void;
@@ -55,8 +58,6 @@ export interface AgentRailProps {
 
 const ARTIFACT_TYPES = new Set(["page", "motion"]);
 
-const SHORT_TRANSCRIPT = 160;
-
 /** A key typed in a text field or a menu, dialog or list belongs there, not to the editor around the rail. */
 const keyIsTaken = (target: EventTarget | null): boolean => {
   const element = target instanceof HTMLElement ? target : null;
@@ -68,9 +69,6 @@ const keyIsTaken = (target: EventTarget | null): boolean => {
     element.closest("[contenteditable='true'], [role='menu'], [role='dialog'], [role='alertdialog'], [role='listbox']") !== null
   );
 };
-
-const RAIL_CLASS =
-  "pointer-events-auto absolute top-9 left-0 bottom-0 z-[600] box-border flex w-(--agent-rail-width) flex-col border-r border-(--agent-rail-docked-border) bg-(--agent-rail-docked-surface) font-sans text-(--agent-rail-foreground) [transform:none] opacity-100 [transition:transform_260ms_var(--ease-drawer),opacity_200ms_ease-out] starting:data-[state=open]:[transform:translateX(-100%)] starting:data-[state=open]:opacity-0 data-[state=closed]:pointer-events-none data-[state=closed]:[transform:translateX(-100%)] data-[state=closed]:opacity-0 data-[state=closed]:[transition:transform_200ms_var(--ease-drawer),opacity_160ms_ease-out] motion-reduce:[transition:opacity_160ms_ease-out] motion-reduce:data-[state=closed]:[transform:none] motion-reduce:data-[state=closed]:[transition:opacity_160ms_ease-out]";
 
 const WINDOW_CLASS =
   "pointer-events-auto invisible absolute top-0 left-0 z-[600] box-border flex flex-col rounded-xl border border-(--agent-rail-docked-border) bg-(--agent-rail-docked-surface) bg-clip-padding font-sans text-(--agent-rail-foreground) shadow-lg/5 opacity-100 [scale:1] [transition:opacity_150ms_ease-out,scale_150ms_ease-out] starting:opacity-0 starting:[scale:0.97] data-[state=closed]:pointer-events-none data-[state=closed]:opacity-0 data-[state=closed]:[scale:0.97] motion-reduce:[transition:opacity_150ms_ease-out] motion-reduce:starting:[scale:1] motion-reduce:data-[state=closed]:[scale:1]";
@@ -88,13 +86,14 @@ const FLOATING_TRAY_CLASS = "pointer-events-auto flex min-h-0 w-full shrink-0 fl
 const keyInPopup = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("[role='menu'], [role='dialog'], [role='alertdialog'], [role='listbox']") !== null;
 
-/** The editor's left column, or the Sheet: the same rail in place, with no surface or motion of its own. */
+/** The sidebar's panel, the editor's left column, or the editor's Sheet: the chat in place, with no surface or motion of its own. */
 const EMBEDDED_CLASS = "relative box-border flex size-full min-h-0 flex-col font-sans text-(--agent-rail-foreground)";
 
 /**
- * The chat rail (spec 08): the project's chats as folder tabs filtered by the selected
- * artifacts, the active chat's transcript, its pending panels and the composer's Agent
- * tray, behind one component that the canvas and the artifact editor both mount.
+ * The chat (spec 08): the project's chats as a list, and the open chat's transcript, pending
+ * panels and the composer's Agent tray, behind one component that the sidebar, the floating
+ * chat and the artifact editor all mount. In place (the sidebar, the editor) the open chat
+ * covers the list and Back returns to it; floating, it is only ever the open chat.
  */
 export const AgentRail = ({
   project,
@@ -105,7 +104,8 @@ export const AgentRail = ({
   onOpenEditor,
   onClose,
   motion,
-  container = "rail",
+  container = "panel",
+  listOnly = false,
   conversationOpen = true,
   onConversation,
   onHeaderPointerDown,
@@ -118,39 +118,18 @@ export const AgentRail = ({
   const editor = useMaybeEditor();
   const ui = useRailUi(client);
   const onCanvas = !embedded && !inSheet;
-  const docked = onCanvas && container === "rail";
   const floatingComposer = onCanvas && container === "composer";
   const floatingWindow = onCanvas && container === "window";
+  const floating = floatingComposer || floatingWindow;
   const trayPart = useRef<HTMLDivElement | null>(null);
-  const [railWidth, saveRailWidth] = useRailWidth(engine);
-  useDrawerWidth(RAIL_WIDTH_VAR, railWidth);
   const chats = useChats(client);
   const { statuses } = useProviders(client);
   const root = useRef<HTMLElement | null>(null);
   const conversation = useRef<HTMLDivElement | null>(null);
-  /** The chat the delete confirmation is about: the active one from the header, any from its tab menu. */
+  /** The chat the delete confirmation is about: the open one from its header, any from its row menu. */
   const [deleting, setDeleting] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
-  const tabsPart = useRef<HTMLDivElement | null>(null);
-  const bodyPart = useRef<HTMLDivElement | null>(null);
-  const [short, setShort] = useState(false);
-  useLayoutEffect(() => {
-    const body = bodyPart.current;
-    if (!(floatingComposer || floatingWindow) || !body) {
-      setShort(false);
-      return;
-    }
-    let tabsHeight = 0;
-    const measure = () => {
-      const shown = tabsPart.current?.offsetHeight ?? 0;
-      if (shown > 0) tabsHeight = shown;
-      setShort(body.offsetHeight + shown - tabsHeight < SHORT_TRANSCRIPT);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(body);
-    return () => observer.disconnect();
-  }, [floatingComposer, floatingWindow]);
+  const [renaming, setRenaming] = useState(false);
   /** Clear all's counts, taken when its confirmation opens and kept after, so the dialog's words hold still while it closes. */
   const [clearCounts, setClearCounts] = useState(() => clearAllChats([]));
 
@@ -158,28 +137,24 @@ export const AgentRail = ({
     void client.loadProviders();
   }, [client]);
 
+  // The editor's column opens on its list: the chat open on the canvas is not about this artifact.
+  useEffect(() => {
+    if (embedded || inSheet) client.setUi({ open: false });
+  }, [client, embedded, inSheet]);
+
   const selectionKey = useValue(
     "selected artifacts",
     () => (filterTo ? filterTo.join(" ") : (editor?.getSelectedShapes() ?? []).filter((shape) => ARTIFACT_TYPES.has(shape.type)).map((shape) => shape.id).join(" ")),
     [editor, filterTo],
   );
   const selectedArtifacts = useMemo(() => (selectionKey === "" ? [] : selectionKey.split(" ")), [selectionKey]);
+  const selectionLabel = filterTo ? "this artifact" : selectedArtifacts.length === 1 ? "the selected artifact" : "the selected artifacts";
 
-  // A chat chosen from search stays shown until the selection next changes.
-  const lastSelection = useRef(selectionKey);
-  useEffect(() => {
-    if (lastSelection.current === selectionKey) return;
-    lastSelection.current = selectionKey;
-    if (client.ui.pinned !== null) client.setUi({ pinned: null });
-  }, [client, selectionKey]);
-
-  // New chat leaves no tab active: the next message starts a chat.
-  const drafting = ui.chosen === NEW_CHAT;
-  const { visible, active } = useMemo(
-    () => railShown({ chats, selected: selectedArtifacts, chosen: ui.chosen, pinned: ui.pinned, drafting }),
-    [chats, selectedArtifacts, ui.chosen, ui.pinned, drafting],
-  );
-  const activeSummary = visible.find((chat) => chat.id === active);
+  // New chat opens an empty chat: the next message starts it.
+  const active = ui.chosen !== null && ui.chosen !== NEW_CHAT && chats.some((chat) => chat.id === ui.chosen) ? ui.chosen : null;
+  const showsChat = floating || (!listOnly && ui.open);
+  const showsList = !floating && !showsChat;
+  const activeSummary = chats.find((chat) => chat.id === active);
   // The session's failure shows here only when the transcript cannot say it: a failed turn's reply already ends with it.
   const activeChat = useWatchedThread(client, active);
   const lastError = activeChat?.session?.lastError ?? null;
@@ -240,7 +215,16 @@ export const AgentRail = ({
     };
   }, [editor]);
 
-  const newChat = () => client.setUi({ chosen: NEW_CHAT, pinned: null });
+  /** Opens a chat, or a new one: in place it covers the list; from a list whose chats open on the canvas, the list closes. */
+  const openChat = (chosen: string) => {
+    client.setUi({ chosen, open: true, collapsed: false, searchOpen: false });
+    if (listOnly) sidebar.closeIf("agent");
+  };
+  const newChat = () => openChat(NEW_CHAT);
+  const back = () => {
+    setRenaming(false);
+    client.setUi({ open: false, searchOpen: false });
+  };
   const conversationToggle = (
     <Tip label={conversationOpen ? "Hide conversation" : "Show conversation"} side="top">
       <Button
@@ -256,6 +240,20 @@ export const AgentRail = ({
       </Button>
     </Tip>
   );
+  const title = activeSummary ? tabLabel(activeSummary) : "New chat";
+
+  // In place, the keyboard follows the view: into the open chat's prompt, and back to the list.
+  const view = showsList ? "list" : "chat";
+  const lastView = useRef(view);
+  useEffect(() => {
+    if (floating || lastView.current === view) return;
+    lastView.current = view;
+    const frame = requestAnimationFrame(() => {
+      const target = view === "chat" ? root.current?.querySelector<HTMLElement>("[data-agent-prompt]") : root.current?.querySelector<HTMLElement>("[data-chat-id][aria-current], [data-chat-id]");
+      (target ?? root.current)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [view, floating]);
 
   return (
     <aside
@@ -264,12 +262,11 @@ export const AgentRail = ({
         motion?.ref(element);
       }}
       aria-label="Agent"
-      data-slot={docked ? "docked-rail" : undefined}
       data-layout={onCanvas ? container : undefined}
-      data-short={short ? "" : undefined}
+      data-view={showsList ? "list" : "chat"}
       // A click outside a field focuses the rail, not the page, so a key typed next stays here and goes to the composer.
       tabIndex={-1}
-      className={`${!onCanvas ? EMBEDDED_CLASS : floatingWindow ? WINDOW_CLASS : floatingComposer ? COMPOSER_CLASS : RAIL_CLASS} outline-none`}
+      className={`${!onCanvas || container === "panel" ? EMBEDDED_CLASS : floatingWindow ? WINDOW_CLASS : COMPOSER_CLASS} outline-none`}
       data-state={motion?.state}
       style={style}
       data-embedded={embedded ? "" : undefined}
@@ -280,30 +277,36 @@ export const AgentRail = ({
       onKeyDown={(event) => {
         // tldraw's shortcuts listen on the document: keys typed in the rail stop here.
         event.stopPropagation();
+        const inside = root.current?.contains(event.target as Node) === true;
         // So the Sheet never hears Escape: the rail closes it, unless a menu of its own took the key.
-        if (inSheet && event.key === "Escape" && !event.defaultPrevented && root.current?.contains(event.target as Node)) onClose?.();
+        if (inSheet && event.key === "Escape" && !event.defaultPrevented && inside && showsList) onClose?.();
         const handle = event.target instanceof Element && event.target.closest("[data-panel-handle='move']") !== null;
         if (floatingWindow && handle && !event.defaultPrevented && onMoveKey?.(event.key, event.shiftKey)) event.preventDefault();
-        // The floating chat closes on Escape from anywhere inside it, unless a menu or dialog of its own took the key.
         // ProseMirror marks every Escape in the prompt as handled; the prompt's own menus stop theirs before they get here.
         const escape = event.key === "Escape" && (!event.defaultPrevented || (event.target instanceof Element && event.target.closest("[data-agent-prompt]") !== null));
-        if ((floatingWindow || (floatingComposer && conversationOpen)) && escape && root.current?.contains(event.target as Node) && !keyInPopup(event.target)) {
-          event.preventDefault();
-          if (floatingComposer) {
+        if (escape && inside && !keyInPopup(event.target)) {
+          if (floatingComposer && conversationOpen) {
+            event.preventDefault();
             // The conversation goes inert as it closes: the keyboard moves to the composer below it.
             if (!trayPart.current?.contains(event.target as Node)) trayPart.current?.querySelector<HTMLElement>("[data-agent-prompt]")?.focus();
             onConversation?.(false);
-          } else onClose?.();
-        }
-        // The editor's own Escape listener never hears keys the rail stops, so the rail closes the editor itself.
-        if (embedded && event.key === "Escape" && !event.defaultPrevented && !keyIsTaken(event.target)) {
-          event.preventDefault();
-          onClose?.();
+          } else if (floating) {
+            event.preventDefault();
+            onClose?.();
+          } else if (showsChat && (!keyIsTaken(event.target) || (event.target instanceof Element && event.target.closest("[data-agent-prompt]") !== null))) {
+            // In place, Escape outside a field, or in the prompt, goes back to the list.
+            event.preventDefault();
+            back();
+          } else if (embedded && !event.defaultPrevented && !keyIsTaken(event.target)) {
+            // The editor's own Escape listener never hears keys the rail stops, so the rail closes the editor itself.
+            event.preventDefault();
+            onClose?.();
+          }
         }
         const command = platform() === "darwin" ? event.metaKey : event.ctrlKey;
-        if (command && !event.shiftKey && event.key.toLowerCase() === "k") {
+        if (command && !event.shiftKey && event.key.toLowerCase() === "k" && !floating) {
           event.preventDefault();
-          client.setUi({ searchOpen: true });
+          client.setUi({ open: false, searchOpen: true });
         }
       }}
       onKeyUp={(event) => event.stopPropagation()}
@@ -314,93 +317,172 @@ export const AgentRail = ({
         if (!target.closest("input, textarea, [contenteditable='true']")) event.preventDefault();
       }}
     >
-      <div
-        ref={conversation}
-        className={floatingComposer ? CONVERSATION_CLASS : "contents"}
-        data-testid={floatingComposer ? "agent-conversation" : undefined}
-        data-state={floatingComposer ? (conversationOpen ? "open" : "closed") : undefined}
-        inert={floatingComposer && !conversationOpen}
-      >
-      <header
-        className={`flex h-12 shrink-0 items-center gap-1 pr-2 pl-3.5 ${floatingWindow ? "cursor-grab touch-none select-none active:cursor-grabbing" : ""}`}
-        onPointerDown={floatingWindow ? onHeaderPointerDown : undefined}
-      >
-        {floatingWindow && (
-          <Tip label="Move (drag, or arrow keys; Shift resizes)">
-            <span
-              role="button"
-              tabIndex={0}
-              aria-label="Move agent"
-              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight"
-              data-panel-handle="move"
-              className="-ml-2 flex h-6 w-4 shrink-0 items-center justify-center rounded-sm text-(--agent-rail-title-icon) outline-none focus-visible:ring-2 focus-visible:ring-(--agent-rail-docked-border)"
-            >
-              <GripVertical aria-hidden className="size-3.5" />
-            </span>
-          </Tip>
-        )}
-        <Sparkles aria-hidden className="size-4 shrink-0 text-(--agent-rail-title-icon)" />
-        <h2 className="m-0 ml-1 flex-1 text-sm font-medium">Agent</h2>
-        <Tip label="Search chats">
-          <Button variant="ghost" size="icon-sm" aria-label="Search chats" onClick={() => client.setUi({ searchOpen: true })}>
-            <Search aria-hidden />
-          </Button>
-        </Tip>
-        <Tip label={artifactsSelected ? "New chat about the selected artifacts" : "New chat"}>
-          <Button variant="ghost" size="icon-sm" aria-label="New chat" disabled={none} onClick={newChat}>
-            <Plus aria-hidden />
-          </Button>
-        </Tip>
-        <Tip label="Delete this chat">
-          <Button variant="ghost" size="icon-sm" aria-label="Delete chat" disabled={!activeSummary || activeSummary.status === "running"} onClick={() => setDeleting(active)}>
-            <Trash2 aria-hidden />
-          </Button>
-        </Tip>
-        {!embedded && (
-          // aria-disabled, not disabled, so the tooltip can say why it does nothing.
-          <Tip label={clearAll.tooltip}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Clear all chats"
-              aria-disabled={clearAll.disabled || undefined}
-              onClick={() => {
-                if (clearAll.disabled) return;
-                setClearCounts(clearAll);
-                setClearing(true);
-              }}
-            >
-              <BrushCleaning aria-hidden />
-            </Button>
-          </Tip>
-        )}
-        {/* Close stands apart, so reaching for it never lands on Clear all chats. */}
-        {!embedded && <Separator orientation="vertical" className="mx-1 h-4" />}
-        {!embedded && (
-          <Tip label={floatingWindow || floatingComposer ? "Close (Esc)" : "Close"}>
-            <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={floatingComposer ? () => onConversation?.(false) : onClose}>
-              <X aria-hidden />
-            </Button>
-          </Tip>
-        )}
-      </header>
-      <div className="relative shrink-0">
-        <div ref={tabsPart} hidden={short}>
-          <TabStrip client={client} chats={visible} observed={chats} active={active} selectedCount={selectedArtifacts.length} onDelete={setDeleting} />
-        </div>
-        {ui.searchOpen && <ThreadSearch client={client} chats={chats} onClose={() => client.setUi({ searchOpen: false })} />}
-      </div>
-      <div ref={bodyPart} className="relative flex min-h-12 flex-1 flex-col overflow-hidden">
-        {none && statuses ? (
-          <NoProvider client={client} />
-        ) : active ? (
-          <Transcript client={client} chatId={active} embedded={embedded === true} {...(onLocate ? { onLocate } : {})} {...(onOpenEditor ? { onOpenEditor } : {})} />
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col p-3.5" data-testid="transcript">
-            <p className="m-0 mt-auto text-xs text-(--agent-rail-empty-chat)">{EMPTY_CHAT}</p>
+      {showsList ? (
+        <>
+          <header className="flex h-12 shrink-0 items-center gap-1 pr-2 pl-3.5">
+            <h2 className="m-0 flex-1 text-sm font-medium">Agent</h2>
+            <Tip label="Search chats">
+              <Button variant="ghost" size="icon-sm" aria-label="Search chats" onClick={() => client.setUi({ searchOpen: true })}>
+                <Search aria-hidden />
+              </Button>
+            </Tip>
+            <Tip label={artifactsSelected ? "New chat about the selected artifacts" : "New chat"}>
+              <Button variant="ghost" size="icon-sm" aria-label="New chat" disabled={none} onClick={newChat}>
+                <Plus aria-hidden />
+              </Button>
+            </Tip>
+            {!embedded && (
+              // aria-disabled, not disabled, so the tooltip can say why it does nothing.
+              <Tip label={clearAll.tooltip}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Clear all chats"
+                  aria-disabled={clearAll.disabled || undefined}
+                  onClick={() => {
+                    if (clearAll.disabled) return;
+                    setClearCounts(clearAll);
+                    setClearing(true);
+                  }}
+                >
+                  <BrushCleaning aria-hidden />
+                </Button>
+              </Tip>
+            )}
+            {inSheet && (
+              <>
+                <Separator orientation="vertical" className="mx-1 h-4" />
+                <Tip label="Close">
+                  <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+                    <X aria-hidden />
+                  </Button>
+                </Tip>
+              </>
+            )}
+          </header>
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {ui.searchOpen && (
+              <div className="relative h-9 shrink-0">
+                <ThreadSearch client={client} chats={chats} onChoose={openChat} onClose={() => client.setUi({ searchOpen: false })} />
+              </div>
+            )}
+            {none && statuses && <NoProvider client={client} />}
+            <ChatList client={client} chats={chats} active={active} selected={selectedArtifacts} selectionLabel={selectionLabel} onOpen={openChat} onDelete={setDeleting} />
           </div>
-        )}
-      </div>
+        </>
+      ) : (
+        <>
+          <div
+            ref={conversation}
+            className={floatingComposer ? CONVERSATION_CLASS : "contents"}
+            data-testid={floatingComposer ? "agent-conversation" : undefined}
+            data-state={floatingComposer ? (conversationOpen ? "open" : "closed") : undefined}
+            inert={floatingComposer && !conversationOpen}
+          >
+            <header
+              className={`flex h-12 shrink-0 items-center gap-1 pr-2 ${floating ? "pl-3.5" : "pl-1.5"} ${floatingWindow ? "cursor-grab touch-none select-none active:cursor-grabbing" : ""}`}
+              onPointerDown={floatingWindow ? onHeaderPointerDown : undefined}
+            >
+              {floatingWindow && (
+                <Tip label="Move (drag, or arrow keys; Shift resizes)">
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Move agent"
+                    aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight"
+                    data-panel-handle="move"
+                    className="-ml-2 flex h-6 w-4 shrink-0 items-center justify-center rounded-sm text-(--agent-rail-title-icon) outline-none focus-visible:ring-2 focus-visible:ring-(--agent-rail-docked-border)"
+                  >
+                    <GripVertical aria-hidden className="size-3.5" />
+                  </span>
+                </Tip>
+              )}
+              {!floating && (
+                <Tip label="Back to chats (Esc)">
+                  <Button variant="ghost" size="xs" aria-label="Back to chats" onClick={back}>
+                    <ChevronLeft aria-hidden />
+                    Chats
+                  </Button>
+                </Tip>
+              )}
+              {renaming && activeSummary ? (
+                <RenameField client={client} chat={activeSummary} onDone={() => setRenaming(false)} />
+              ) : (
+                <h2 className="m-0 ml-1 min-w-0 flex-1 truncate text-sm font-medium" onDoubleClick={() => activeSummary && setRenaming(true)}>
+                  {title}
+                </h2>
+              )}
+              {activeSummary && <ChatStatus status={activeSummary.status === "running" ? "running" : undefined} />}
+              {activeSummary && <ChatActions client={client} chat={activeSummary} onRename={() => setRenaming(true)} onDelete={() => setDeleting(activeSummary.id)} />}
+              {floating && (
+                <Tip label={artifactsSelected ? "New chat about the selected artifacts" : "New chat"}>
+                  <Button variant="ghost" size="icon-sm" aria-label="New chat" disabled={none} onClick={newChat}>
+                    <Plus aria-hidden />
+                  </Button>
+                </Tip>
+              )}
+              {floatingComposer && (
+                <Tip label="Hide conversation (Esc)">
+                  <Button variant="ghost" size="icon-sm" aria-label="Hide conversation" onClick={() => onConversation?.(false)}>
+                    <ChevronDown aria-hidden />
+                  </Button>
+                </Tip>
+              )}
+              {floating && (
+                <>
+                  {/* Close stands apart, so reaching for it never lands on the chat's own actions. */}
+                  <Separator orientation="vertical" className="mx-1 h-4" />
+                  <Tip label={floatingWindow ? "Close (Esc)" : "Close"}>
+                    <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+                      <X aria-hidden />
+                    </Button>
+                  </Tip>
+                </>
+              )}
+            </header>
+            <div className="relative flex min-h-12 flex-1 flex-col overflow-hidden">
+              {none && statuses ? (
+                <NoProvider client={client} />
+              ) : active ? (
+                <Transcript client={client} chatId={active} embedded={embedded === true} {...(onLocate ? { onLocate } : {})} {...(onOpenEditor ? { onOpenEditor } : {})} />
+              ) : (
+                <div className="flex min-h-0 flex-1 flex-col p-3.5" data-testid="transcript">
+                  <p className="m-0 mt-auto text-xs text-(--agent-rail-empty-chat)">{EMPTY_CHAT}</p>
+                </div>
+              )}
+            </div>
+            {ui.diff && activeChat && ui.diff.threadId === activeChat.id && (
+              <Suspense fallback={null}>
+                <DiffPanel key={activeChat.id} client={client} chat={activeChat} diff={ui.diff} />
+              </Suspense>
+            )}
+          </div>
+          <div ref={trayPart} className={floatingComposer ? FLOATING_TRAY_CLASS : embedded ? "flex min-h-0 flex-col" : TRAY_CLASS} data-testid={floatingComposer ? "agent-floating-composer" : undefined}>
+            {activeChat?.outside === undefined ? (
+              <AgentTray
+                client={client}
+                variant="rail"
+                chatId={active}
+                newChatTags={selectedArtifacts}
+                dropTarget={floatingComposer ? trayPart : root}
+                notices={notices}
+                flush={embedded === true}
+                {...(floatingComposer ? { leadingControl: conversationToggle, inline: true } : {})}
+              />
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <NoticeStack items={notices} />
+                <div className="flex items-center gap-2 rounded-lg border border-(--agent-rail-outside-line-border) bg-(--agent-rail-outside-line-surface) px-3 py-2 text-sm" data-testid="outside-line">
+                  <span className="min-w-0 flex-1 text-(--agent-rail-outside-line-foreground)">{`${activeChat.title} works from outside Unframed. Talk to it where it runs.`}</span>
+                  <Button variant="outline" size="sm" onClick={newChat}>
+                    New chat
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
@@ -412,7 +494,7 @@ export const AgentRail = ({
             destructive: true,
             onClick: () => {
               if (!deleting) return;
-              if (deleting === active) client.setUi({ chosen: null, pinned: null });
+              if (deleting === active) client.setUi({ chosen: null, open: floating ? ui.open : false });
               client.dispatch({ type: "thread.delete", threadId: deleting }).catch((error: unknown) => client.reportError(error));
             },
           },
@@ -428,7 +510,7 @@ export const AgentRail = ({
             label: clearCounts.action,
             destructive: true,
             onClick: () => {
-              if (activeSummary && activeSummary.status !== "running") client.setUi({ chosen: null, pinned: null });
+              if (activeSummary && activeSummary.status !== "running") client.setUi({ chosen: null });
               const before = new Set(client.chats().map((chat) => chat.id));
               client.dispatch({ type: "project.chats.clear" }).then(
                 // Counted from what the engine removed, which may differ from what the dialog counted.
@@ -444,37 +526,6 @@ export const AgentRail = ({
           },
         ]}
       />
-      {ui.diff && activeChat && ui.diff.threadId === activeChat.id && (
-        <Suspense fallback={null}>
-          <DiffPanel key={activeChat.id} client={client} chat={activeChat} diff={ui.diff} />
-        </Suspense>
-      )}
-      </div>
-      <div ref={trayPart} className={floatingComposer ? FLOATING_TRAY_CLASS : embedded ? "flex min-h-0 flex-col" : TRAY_CLASS} data-testid={floatingComposer ? "agent-floating-composer" : undefined}>
-        {activeChat?.outside === undefined ? (
-          <AgentTray
-            client={client}
-            variant="rail"
-            chatId={active}
-            newChatTags={selectedArtifacts}
-            dropTarget={floatingComposer ? trayPart : root}
-            notices={notices}
-            flush={embedded === true}
-            {...(floatingComposer ? { leadingControl: conversationToggle, inline: true } : {})}
-          />
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            <NoticeStack items={notices} />
-            <div className="flex items-center gap-2 rounded-lg border border-(--agent-rail-outside-line-border) bg-(--agent-rail-outside-line-surface) px-3 py-2 text-sm" data-testid="outside-line">
-              <span className="min-w-0 flex-1 text-(--agent-rail-outside-line-foreground)">{`${activeChat.title} works from outside Unframed. Talk to it where it runs.`}</span>
-              <Button variant="outline" size="sm" onClick={newChat}>
-                New chat
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-      {docked && <DrawerGrip edge="right" label="Resize agent rail" cssVar={RAIL_WIDTH_VAR} onCommit={saveRailWidth} />}
       {children}
     </aside>
   );
