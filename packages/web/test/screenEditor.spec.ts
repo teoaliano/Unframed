@@ -41,6 +41,9 @@ test("a Screen opens in the editor from its toolbar and by double-click, live th
     expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x: box.x + box.width / 2, y: box.y + box.height / 2 })).toBe("IFRAME");
     await expect(editorTab(page)).toHaveText(title);
     await expect(rail(page).getByRole("heading", { name: "Agent" })).toBeVisible();
+    const rpc = await engine.rpc();
+    await expect.poll(async () => ((await rpc.call("preferences.get", { keys: ["project.tabs"] })).values["project.tabs"] as { editing?: string } | undefined)?.editing).toBe(`${project}/${first.id}`);
+    await rpc.close();
 
     await page.reload();
     await expect(editor(page)).toBeVisible({ timeout: 20_000 });
