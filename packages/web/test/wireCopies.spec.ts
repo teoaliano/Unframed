@@ -16,7 +16,7 @@ const selectBoth = async (page: Parameters<typeof selectNode>[0]) => {
 test("duplicating a node with its wired source keeps the wire between the copies; a node copied alone comes without it", async ({ page, generation }) => {
   const { engine } = generation;
   await openCanvas(page, engine);
-  await seedBoard(engine, [promptShape("fox", "201", "a fox", { x: -440, y: 0 }), nodeShape("n", "202", { medium: "image" }, { x: 120, y: -60 }), wireShape("w", "fox", "n", "prompt")]);
+  await seedBoard(engine, [promptShape("fox", "201", "a fox", { x: -340, y: 0 }), nodeShape("n", "202", { medium: "image" }, { x: 120, y: -60 }), wireShape("w", "fox", "n", "prompt")]);
   await selectBoth(page);
   await page.keyboard.press("ControlOrMeta+d");
   const copied = await waitForRoom(engine, "default", (records) => {
@@ -39,7 +39,7 @@ test("duplicating a node with its wired source keeps the wire between the copies
 test("copy and paste of a node with its wired source brings the wire, rewired to the pasted shapes", async ({ page, generation }) => {
   const { engine } = generation;
   await openCanvas(page, engine);
-  await seedBoard(engine, [promptShape("fox", "201", "a fox", { x: -440, y: 0 }), nodeShape("n", "202", { medium: "image" }, { x: 120, y: -60 }), wireShape("w", "fox", "n", "prompt")]);
+  await seedBoard(engine, [promptShape("fox", "201", "a fox", { x: -340, y: 0 }), nodeShape("n", "202", { medium: "image" }, { x: 120, y: -60 }), wireShape("w", "fox", "n", "prompt")]);
   await selectBoth(page);
   await copySelection(page);
   await page.keyboard.press("ControlOrMeta+v");
