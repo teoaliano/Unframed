@@ -346,6 +346,45 @@ test("the Parameters panel, floating or docked, never covers the Screen's toolba
   });
 });
 
+test("docking Parameters beside a low right-hand Screen moves its toolbar left, still just above the Screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const low = { ...first, id: "shape:low", x: first.x + first.props.w + 160, y: first.y + first.props.h + 200, props: { ...first.props, route: "/plain" } };
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/plain" } }, low]);
+    const lowShape = page.locator("[data-shape-id='shape:low']");
+    await expect(lowShape).toBeAttached();
+    await page.keyboard.press("Shift+1");
+    let last = "";
+    await expect
+      .poll(async () => {
+        const box = await lowShape.boundingBox();
+        const now = JSON.stringify(box);
+        const settled = box !== null && box.width < 700 && now === last;
+        last = now;
+        return settled;
+      })
+      .toBe(true);
+    await clickShape(page, "shape:low");
+    const screen = page.locator("[data-shape-id='shape:low'] [data-testid=screen]");
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const toolbar = page.getByTestId("selection-toolbar");
+    await toolbar.getByRole("button", { name: "Parameters" }).click();
+    const panel = page.getByTestId("artifact-parameters-panel");
+    await panel.getByRole("button", { name: "Dock parameters to the right" }).click();
+    await expect(panel).toHaveAttribute("data-shown", "dock");
+    await panel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    const drawer = (await panel.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const bar = (await toolbar.boundingBox())!;
+        const top = (await screen.boundingBox())!.y;
+        return bar.x + bar.width <= drawer.x && bar.y + bar.height <= top && top - (bar.y + bar.height) <= 24;
+      })
+      .toBe(true);
+  });
+});
+
 test("a page that disposes its Parameters on leaving takes them out of the panel, which offers Suggest parameters again", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

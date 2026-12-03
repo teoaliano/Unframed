@@ -39,9 +39,10 @@ export const placeFloating = (target: ScreenBox, size: { readonly w: number; rea
   // Above the selection, unless the top bar is in the way: then below it, which keeps the labels above the
   // selection visible. Only when neither side is clear does it sit at the band's bottom edge.
   const above = target.y - GAP - size.h;
-  if (above >= MARGIN) {
+  const card = canvas.card;
+  if (above >= MARGIN && !(card && overlapsBox({ left, top: above }, size, card))) {
     const clear = clearOfCard({ left, top: above }, size, canvas);
-    if (clear.left === left && clear.top === above) return { ...clear, side: "above" };
+    if (!(card && overlapsBox(clear, size, card))) return { ...clear, side: "above" };
   }
   const below = target.y + target.h + GAP;
   if (below + size.h <= canvas.h - MARGIN) return { ...clearOfCard({ left, top: below }, size, canvas), side: "below" };
