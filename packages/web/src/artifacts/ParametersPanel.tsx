@@ -146,6 +146,7 @@ export const ParametersPanel = ({ shapeId }: { readonly shapeId: TLShapeId }) =>
       data-mode={prefs.mode}
       data-shown={shown}
       data-slot={shown === "dock" ? "parameters-dock" : undefined}
+      data-unframed-parameters-panel={shown === "sheet" ? undefined : ""}
       className={shown === "float" ? FLOAT_CLASS : shown === "dock" ? DOCK_CLASS : SHEET_CLASS}
       style={shown === "dock" ? { top: TOP_BAR_HEIGHT } : undefined}
       onPointerDown={stop}

@@ -90,10 +90,10 @@ const ViewportMenu = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
         >
           {SCREEN_VIEWPORTS.map((choice) => (
             <MenuRadioItem key={choice.name} value={`${choice.w}×${choice.h}`} closeOnClick>
-              <span className="flex w-full items-center justify-between gap-3">
+              <span className="flex w-full items-center gap-3">
                 {choice.name}
-                <span className="tabular-nums opacity-72">{`${choice.w}×${choice.h}`}</span>
-                <MenuRadioItemIndicator />
+                <span className="ms-auto tabular-nums opacity-72">{`${choice.w}×${choice.h}`}</span>
+                <MenuRadioItemIndicator keepMounted className="data-unchecked:invisible" />
               </span>
             </MenuRadioItem>
           ))}

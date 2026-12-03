@@ -14,6 +14,7 @@ export interface CanvasRoom {
   readonly card?: ScreenBox | undefined;
   /** tldraw's style panel, when it is showing: it sits above floating UI, so floating UI moves clear of it. */
   readonly panel?: ScreenBox | undefined;
+  readonly parameters?: ScreenBox | undefined;
 }
 
 export interface FloatingPlace {
@@ -38,9 +39,10 @@ export const placeFloating = (target: ScreenBox, size: { readonly w: number; rea
   // Above the selection, unless the top bar is in the way: then below it, which keeps the labels above the
   // selection visible. Only when neither side is clear does it sit at the band's bottom edge.
   const above = target.y - GAP - size.h;
-  if (above >= MARGIN) {
+  const card = canvas.card;
+  if (above >= MARGIN && !(card && overlapsBox({ left, top: above }, size, card))) {
     const clear = clearOfCard({ left, top: above }, size, canvas);
-    if (clear.left === left && clear.top === above) return { ...clear, side: "above" };
+    if (!(card && overlapsBox(clear, size, card))) return { ...clear, side: "above" };
   }
   const below = target.y + target.h + GAP;
   if (below + size.h <= canvas.h - MARGIN) return { ...clearOfCard({ left, top: below }, size, canvas), side: "below" };
@@ -65,8 +67,8 @@ const overlapsBox = (place: { readonly left: number; readonly top: number }, siz
   place.left < box.x + box.w + MARGIN && place.left + size.w > box.x - MARGIN && place.top < box.y + box.h + MARGIN && place.top + size.h > box.y - MARGIN;
 
 /**
- * Keeps a box off the top band (the top-left card and the tab strip) and off tldraw's style panel. A box over the band moves to the band's
- * right when it fits there, else below the band. A box then left under the style panel moves to the
+ * Keeps a box off the top band (the top-left card and the tab strip), off tldraw's style panel and off the Parameters panel. A box over the band moves to the band's
+ * right when it fits there, else below the band. A box then left under either panel moves to the
  * panel's left when it fits there. The panel rule runs last, so the band move cannot put it back under the panel.
  */
 const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom): { readonly left: number; readonly top: number } => {
@@ -76,10 +78,11 @@ const clearOfCard = (place: { readonly left: number; readonly top: number }, siz
     const right = card.x + card.w + MARGIN;
     at = right + size.w <= canvas.w - MARGIN ? { left: right, top: at.top } : { left: at.left, top: card.y + card.h + MARGIN };
   }
-  const panel = canvas.panel;
-  if (panel && overlapsBox(at, size, panel)) {
-    const left = panel.x - MARGIN - size.w;
-    if (left >= MARGIN) at = { left, top: at.top };
+  for (const panel of [canvas.panel, canvas.parameters]) {
+    if (panel && overlapsBox(at, size, panel)) {
+      const left = panel.x - MARGIN - size.w;
+      if (left >= MARGIN) at = { left, top: at.top };
+    }
   }
   return at;
 };
@@ -97,6 +100,8 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
     .map((selector) => doc.querySelector<HTMLElement>(selector)?.getBoundingClientRect())
     .filter((rect): rect is DOMRect => rect !== undefined && rect.width > 0);
   const panelRect = doc.querySelector<HTMLElement>("[data-unframed-design-panel]")?.getBoundingClientRect();
+  const parametersPanel = container.querySelector<HTMLElement>("[data-unframed-parameters-panel]");
+  const parametersRect = parametersPanel?.dataset.shown === "dock" ? new DOMRect(bounds.x + bounds.w - parametersPanel.offsetWidth, bounds.y + parametersPanel.offsetTop, parametersPanel.offsetWidth, parametersPanel.offsetHeight) : parametersPanel?.getBoundingClientRect();
   const left = Math.min(...band.map((rect) => rect.left));
   const right = Math.max(...band.map((rect) => rect.right));
   const top = Math.min(...band.map((rect) => rect.top));
@@ -106,5 +111,6 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
     h: bar ? Math.min(bounds.h, bar.top - bounds.y) : bounds.h,
     card: band.length > 0 ? { x: left - bounds.x, y: top - bounds.y, w: right - left, h: bottom - top } : undefined,
     panel: panelRect === undefined ? undefined : { x: panelRect.left - bounds.x, y: panelRect.top - bounds.y, w: panelRect.width, h: panelRect.height },
+    parameters: parametersRect === undefined ? undefined : { x: parametersRect.left - bounds.x, y: parametersRect.top - bounds.y, w: parametersRect.width, h: parametersRect.height },
   };
 };

@@ -343,6 +343,89 @@ test("Suggest parameters on a Screen whose page has none asks the agent to choos
   });
 });
 
+test("a page that declares an empty set of Parameters offers Suggest parameters, as a page without any does", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dials-empty" } }]);
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
+    const panel = page.getByTestId("artifact-parameters-panel");
+    await expect(panel.getByRole("textbox", { name: "Accent color value" })).toHaveValue("#ff0000");
+    const app = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await app.locator("#empty").evaluate((button: HTMLElement) => button.click());
+    await expect(panel.getByRole("textbox", { name: "Accent color value" })).toHaveCount(0);
+    await expect(panel.getByTestId("parameters-note")).toHaveText("No parameters yet.");
+    await expect(panel.getByRole("button", { name: "Suggest parameters" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Apply" })).toHaveCount(0);
+  });
+});
+
+test("the Parameters panel, floating or docked, never covers the Screen's toolbar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dials-many" } }]);
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const toolbar = page.getByTestId("selection-toolbar");
+    await toolbar.getByRole("button", { name: "Parameters" }).click();
+    const panel = page.getByTestId("artifact-parameters-panel");
+    await expect(panel.getByRole("slider", { name: "Token30" })).toBeAttached();
+    const uncovered = () =>
+      toolbar.evaluate((bar) =>
+        [...bar.querySelectorAll("button")].every((button) => {
+          const box = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }),
+      );
+    await expect.poll(uncovered).toBe(true);
+    await panel.getByRole("button", { name: "Dock parameters to the right" }).click();
+    await expect(panel).toHaveAttribute("data-shown", "dock");
+    await panel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    await expect.poll(uncovered).toBe(true);
+  });
+});
+
+test("docking Parameters beside a low right-hand Screen moves its toolbar left, still just above the Screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const low = { ...first, id: "shape:low", x: first.x + first.props.w + 160, y: first.y + first.props.h + 200, props: { ...first.props, route: "/plain" } };
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/plain" } }, low]);
+    const lowShape = page.locator("[data-shape-id='shape:low']");
+    await expect(lowShape).toBeAttached();
+    await page.keyboard.press("Shift+1");
+    let last = "";
+    await expect
+      .poll(async () => {
+        const box = await lowShape.boundingBox();
+        const now = JSON.stringify(box);
+        const settled = box !== null && box.width < 700 && now === last;
+        last = now;
+        return settled;
+      })
+      .toBe(true);
+    await clickShape(page, "shape:low");
+    const screen = page.locator("[data-shape-id='shape:low'] [data-testid=screen]");
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const toolbar = page.getByTestId("selection-toolbar");
+    await toolbar.getByRole("button", { name: "Parameters" }).click();
+    const panel = page.getByTestId("artifact-parameters-panel");
+    await panel.getByRole("button", { name: "Dock parameters to the right" }).click();
+    await expect(panel).toHaveAttribute("data-shown", "dock");
+    await panel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    const drawer = (await panel.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const bar = (await toolbar.boundingBox())!;
+        const top = (await screen.boundingBox())!.y;
+        return bar.x + bar.width <= drawer.x && bar.y + bar.height <= top && top - (bar.y + bar.height) <= 24;
+      })
+      .toBe(true);
+  });
+});
+
 test("a page that disposes its Parameters on leaving takes them out of the panel, which offers Suggest parameters again", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
