@@ -183,6 +183,27 @@ describe("the built bridge", () => {
     expect(applied.filter((item) => item === "old")).toHaveLength(1);
   });
 
+  it("withdraws a declaration on dispose: the canvas hears it is gone, and hello and set reach nothing until the next declaration", () => {
+    const { win, posted, send } = stubWindow();
+    const applied: unknown[] = [];
+    win.unframed.dials("Look", { accent: "#000000" }, (values: unknown) => applied.push(values)).dispose();
+    send({ type: "unframed:dials:hello" }, { origin: "http://localhost:8787" });
+    send({ type: "unframed:dials:set", values: { accent: "#ffffff" } });
+    expect(posted.map((post) => post.message.type)).toEqual(["unframed:dials", "unframed:dials:gone"]);
+    expect(posted[1]).toEqual({ message: { type: "unframed:dials:gone", name: "Look" }, targetOrigin: "http://127.0.0.1:5001" });
+    expect(applied).toEqual([{ accent: "#000000" }]);
+  });
+
+  it("leaves a newer declaration in place when an older one is disposed", () => {
+    const { win, posted, send } = stubWindow();
+    const old = win.unframed.dials("Old", { gone: 1 }, () => {});
+    win.unframed.dials("Look", { accent: "#000000" }, () => {});
+    old.dispose();
+    posted.length = 0;
+    send({ type: "unframed:dials:hello" }, { origin: "http://localhost:8787" });
+    expect(posted).toEqual([{ message: expect.objectContaining({ type: "unframed:dials", name: "Look" }), targetOrigin: "http://localhost:8787" }]);
+  });
+
   it("hands a right-click to a canvas that asked for menus, and leaves it to the page otherwise", () => {
     const { posted, send, rightClick } = stubWindow();
     expect(rightClick()).toBe(false);

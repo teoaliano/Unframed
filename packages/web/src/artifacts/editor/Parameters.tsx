@@ -1,5 +1,5 @@
 import { addParameterInstruction, applyParametersInstruction, continuableChat, DEFAULT_RUNTIME_MODE, railShown, type ArtifactKind, type DialsAnnouncement } from "@unframed/domain";
-import { Check, Sparkles } from "lucide-react";
+import { Check, Sparkles, WandSparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { repositoryState } from "../../repositories/store.ts";
@@ -22,6 +22,8 @@ export const ColumnHeader = ({ children, className }: { readonly children: React
 
 type Place = "canvas" | "editor";
 
+type Asking = "add" | "apply" | "suggest";
+
 interface ParametersProps {
   readonly shapeId: string;
   readonly kind: ArtifactKind;
@@ -39,6 +41,7 @@ interface ParametersProps {
 export interface ParameterInstructions {
   readonly add: (wanted: string) => string;
   readonly apply: (name: string, values: Readonly<Record<string, unknown>>) => string;
+  readonly suggest?: () => string;
 }
 
 const NO_PROVIDER = "Connect Claude or Codex first.";
@@ -51,8 +54,8 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
   const client = useChatClient(useEngine(), useCanvasProject());
   const { statuses } = useProviders(client);
   const inFlight = useRef(false);
-  const [sending, setSending] = useState<"add" | "apply">();
-  const [error, setError] = useState<{ readonly by: "add" | "apply"; readonly text: string }>();
+  const [sending, setSending] = useState<Asking>();
+  const [error, setError] = useState<{ readonly by: Asking; readonly text: string }>();
   const visible = useRef(railVisible);
   visible.current = railVisible;
 
@@ -62,7 +65,7 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
     return railShown({ chats: client.chats(), selected: [shapeId], chosen: ui.chosen, pinned: ui.pinned, drafting: ui.chosen === NEW_CHAT }).active;
   };
 
-  const send = async (by: "add" | "apply", instruction: string, toShown: boolean): Promise<Sent> => {
+  const send = async (by: Asking, instruction: string, toShown: boolean): Promise<Sent> => {
     if (inFlight.current) return NOT_SENT;
     inFlight.current = true;
     setSending(by);
@@ -310,6 +313,13 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
   );
   const toggler = <AddParameterToggle open={composing} controls={composerId} disabled={busy && !composing} onToggle={toggle} button={toggleButton} />;
 
+  const suggest = instructions?.suggest;
+  const suggestParameters = async () => {
+    if (suggest === undefined) return;
+    fold(false);
+    await chat.send("suggest", suggest(), false);
+  };
+
   if (announcement === undefined) {
     return (
       <div className="flex flex-col gap-2 px-2.5 pt-2.5">
@@ -320,6 +330,17 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
           {notice === undefined && toggler}
         </div>
         {composer}
+        {notice === undefined && suggest !== undefined && !composing && (
+          <div className="flex flex-col gap-1.5 pb-2.5">
+            <Tip label="Let the agent choose what to tune on this page">
+              <Button variant="outline" size="sm" className="self-start" disabled={busy} onClick={() => void suggestParameters()}>
+                <WandSparkles aria-hidden />
+                {chat.sending === "suggest" ? "Asking…" : "Suggest parameters"}
+              </Button>
+            </Tip>
+            <Failure error={chat.error?.by === "suggest" ? chat.error.text : undefined} />
+          </div>
+        )}
       </div>
     );
   }

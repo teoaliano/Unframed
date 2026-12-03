@@ -1,6 +1,6 @@
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
-import { NO_RUN_COMMAND, addScreenParameterInstruction, applyScreenParametersInstruction, forkBranchName, logTail, normaliseRoute, screenOverlay, screenSnapshotName, screenUrl, SCREEN_VIEWPORTS, setupTag, startupCover } from "../src/index.ts";
+import { NO_RUN_COMMAND, addScreenParameterInstruction, suggestScreenParametersInstruction, applyScreenParametersInstruction, forkBranchName, logTail, normaliseRoute, screenOverlay, screenSnapshotName, screenUrl, SCREEN_VIEWPORTS, setupTag, startupCover } from "../src/index.ts";
 
 const instance = (state: Instance["state"], extra: Partial<Instance> = {}): Instance => ({
   id: "abc123",
@@ -140,5 +140,15 @@ describe("Screen parameter instructions", () => {
   it("ask to add a parameter, or several", () => {
     expect(addScreenParameterInstruction({ ...screen, wanted: " the accent colour " })).toMatch(/^Add the accent colour as a parameter in the app shown at \/settings/);
     expect(addScreenParameterInstruction({ ...screen, wanted: "accent and radius" })).toMatch(/^Add accent and radius as parameters/);
+  });
+
+  it("ask the agent to choose the page's parameters itself, from the app's tokens and copy, leaving data and states out", () => {
+    const text = suggestScreenParametersInstruction(screen);
+    expect(text).toMatch(/^Choose the parameters a person would want to tune on the page shown at \/settings on the branch "try\/darker", and add them\./);
+    expect(text).toContain("Work in the Instance's worktree at /data/worktrees/my-app/try-darker-ab12, and nowhere else.");
+    expect(text).toContain("design_search");
+    expect(text).toContain("Leave out data and states");
+    expect(text).toContain("`window.unframed?.dials(...)`");
+    expect(text).not.toMatch(/<route>|<branch>|<worktree>/);
   });
 });

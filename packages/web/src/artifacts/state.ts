@@ -168,6 +168,16 @@ export const reachFrame = (editor: StoreOwner, id: string, post: (values: unknow
   artifactsOf(editor).posts.set(id, post);
 };
 
+export const unhearFrame = (editor: StoreOwner, id: string): void => {
+  const state = artifactsOf(editor);
+  if (!state.heard.get().has(id)) return;
+  state.heard.update((current) => {
+    const next = new Map(current);
+    next.delete(id);
+    return next;
+  });
+};
+
 export const forgetFrame = (editor: StoreOwner, id: string): void => {
   const state = artifactsOf(editor);
   state.posts.delete(id);

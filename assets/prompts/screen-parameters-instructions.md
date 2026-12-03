@@ -19,3 +19,11 @@ Work in the Instance's worktree at <worktree>, and nowhere else. Apply these val
 ````text
 Add <wanted> as <a parameter | parameters> in the app shown at <route> on the branch "<branch>". Work in the Instance's worktree at <worktree>, and nowhere else. Expose them with a single `window.unframed?.dials(...)` call in the component that renders that route, guarded so the app runs unchanged outside Unframed, give each one a short description of what it changes in the call's fourth argument (an object from each parameter's path to its description), and make the callback actually apply each value. Keep every parameter it already has, change nothing else, and leave the change uncommitted.
 ````
+
+## Suggest
+
+Sent by Suggest parameters on a Screen whose page has none: the agent chooses the parameters itself.
+
+````text
+Choose the parameters a person would want to tune on the page shown at <route> on the branch "<branch>", and add them. Work in the Instance's worktree at <worktree>, and nowhere else. Find the component that renders that route with code_map_read, and the app's own design tokens with design_search. Pick three to eight parameters: colours, spacing and type sizes taken from those tokens, the page's key copy such as its headline and its call to action, and switches or lists that show or hide its optional sections or pick between layouts it already has. Leave out data and states: Screens and mocks show those. Expose them with a single `window.unframed?.dials(...)` call in that component, guarded so the app runs unchanged outside Unframed, give each one a short description of what it changes in the call's fourth argument (an object from each parameter's path to its description), and make the callback actually apply each value. Change nothing else, leave the change uncommitted, and say in one sentence which parameters you added.
+````

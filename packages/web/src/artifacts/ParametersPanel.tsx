@@ -2,6 +2,7 @@ import type { ArtifactShapeProps, ScreenShapeProps } from "@unframed/contracts";
 import {
   addScreenParameterInstruction,
   applyScreenParametersInstruction,
+  suggestScreenParametersInstruction,
   artifactTitle,
   isArtifactKind,
   NO_BRIDGE,
@@ -36,6 +37,7 @@ export const screenInstructions = (screen: ScreenParametersContext | undefined):
     : {
         add: (wanted) => addScreenParameterInstruction({ ...screen, wanted }),
         apply: (name, values) => applyScreenParametersInstruction({ ...screen, name, values }),
+        suggest: () => suggestScreenParametersInstruction(screen),
       };
 
 type Shown = "float" | "dock" | "sheet";
