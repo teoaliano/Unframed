@@ -228,7 +228,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       data-screen-of={shapeId}
       data-parked={parked ? "true" : undefined}
       data-painted={frame.status.painted ? "true" : undefined}
-      style={{ visibility: "hidden", transformOrigin: "0 0", pointerEvents: wanted ? "auto" : "none" }}
+      style={{ visibility: "hidden", contentVisibility: parked ? "hidden" : "visible", transformOrigin: "0 0", pointerEvents: wanted ? "auto" : "none" }}
     >
       <div className="absolute inset-0" inert={!interactive} style={{ opacity: frame.status.painted ? 1 : 0 }}>
         {frame.content}

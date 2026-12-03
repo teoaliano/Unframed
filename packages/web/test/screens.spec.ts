@@ -590,3 +590,30 @@ test("a clicked Screen takes input once the click's hold ends, without a second 
     expect(interactive - up).toBeLessThan(900);
   });
 });
+
+test("a parked Screen's page stops drawing until it is picked again, and comes back where it left off instead of reloading", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const second = { ...first, id: "shape:busy-second", index: "a2V", y: first.y + first.props.h + 200 };
+    await putShapes(engine, project, [
+      { ...first, props: { ...first.props, route: "/busy?n=0" } },
+      { ...second, props: { ...first.props, route: "/busy?n=1" } },
+    ]);
+    await expect(page.locator("[data-testid=screen]")).toHaveCount(2);
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    await page.waitForTimeout(800);
+    const ticks = () => page.frames().find((frame) => frame.url().includes("/busy?n=0"))!.evaluate(() => Number(document.getElementById("tick")!.textContent));
+    await clickShape(page, first.id);
+    await expect(page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect.poll(ticks).toBeGreaterThan(30);
+    await clickShape(page, second.id);
+    await expect(page.locator(`[data-screen-of="${first.id}"][data-parked=true]`)).toHaveCount(1, { timeout: 30_000 });
+    const parkedAt = await ticks();
+    await page.waitForTimeout(1000);
+    expect(await ticks()).toBe(parkedAt);
+    await clickShape(page, first.id);
+    await expect.poll(ticks).toBeGreaterThan(parkedAt);
+    expect(await ticks()).toBeLessThan(parkedAt + 600);
+  });
+});
