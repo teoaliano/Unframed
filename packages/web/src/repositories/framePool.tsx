@@ -345,9 +345,18 @@ const ReportAppearance = () => {
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
     const report = () => void engine.call("preferences.set", { key: SCREEN_APPEARANCE_KEY, value: query.matches ? "dark" : "light" }).catch(() => undefined);
+    const shown = () => {
+      if (document.visibilityState === "visible") report();
+    };
     report();
     query.addEventListener("change", report);
-    return () => query.removeEventListener("change", report);
+    window.addEventListener("focus", report);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      query.removeEventListener("change", report);
+      window.removeEventListener("focus", report);
+      document.removeEventListener("visibilitychange", shown);
+    };
   }, [engine]);
   return null;
 };

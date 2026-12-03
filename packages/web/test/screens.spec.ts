@@ -617,3 +617,25 @@ test("a parked Screen's page stops drawing until it is picked again, and comes b
     expect(await ticks()).toBeLessThan(parkedAt + 600);
   });
 });
+
+test("the window in use sets the appearance Screens are pictured in: one opened later in another appearance does not keep it once the first is focused again", async ({ page, browser }) => {
+  await withRepository(page, {}, async (engine) => {
+    const appearance = async () => {
+      const rpc = await engine.rpc();
+      try {
+        return (await rpc.call("preferences.get", { keys: ["screens.appearance"] })).values["screens.appearance"];
+      } finally {
+        await rpc.close();
+      }
+    };
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect.poll(appearance).toBe("dark");
+    const other = await browser.newPage({ colorScheme: "light" });
+    await other.goto(engine.origin);
+    await expect(other.locator(".tl-canvas").first()).toBeVisible({ timeout: 20_000 });
+    await expect.poll(appearance).toBe("light");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(appearance).toBe("dark");
+    await other.close();
+  });
+});
