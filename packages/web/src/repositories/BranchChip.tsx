@@ -6,7 +6,7 @@ import { createShapeId, useValue, type Editor, type TLShapeId } from "tldraw";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { messageOf } from "../agent/store.ts";
@@ -294,11 +294,11 @@ export const BranchChip = ({ owner, shapeId, place }: { readonly owner: StoreOwn
               </MenuItem>
               <MenuItem disabled={gone} onClick={() => setPanel("fork")}>
                 New branch and worktree…
-                <MenuShortcut>New worktree</MenuShortcut>
+                <span className="ms-auto font-medium text-(--menu-shortcut) text-xs">New worktree</span>
               </MenuItem>
               <MenuItem onClick={() => setPanel("pick")}>
                 Open another branch…
-                <MenuShortcut>New worktree</MenuShortcut>
+                <span className="ms-auto font-medium text-(--menu-shortcut) text-xs">New worktree</span>
               </MenuItem>
               <MenuSeparator />
             </>
