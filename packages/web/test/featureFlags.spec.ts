@@ -76,7 +76,7 @@ test("with element editing off, the editor opens on the preview and a Parameters
   await expect(region(page).getByRole("group", { name: "Mode" })).toHaveCount(0);
 });
 
-test("with repositories off, the project menu offers Add project alone and still lists an existing Repository with its kind", async ({ page }) => {
+test("with repositories off, the project menu offers Add project and no Repository actions, and still lists an existing Repository with its kind", async ({ page }) => {
   const root = await makeRepo("shop");
   const dataDir = await makeTempDir();
   const on = await startHostedEngine({ dataDir });
@@ -86,12 +86,12 @@ test("with repositories off, the project menu offers Add project alone and still
   try {
     await openCanvas(page, off, "default");
     await page.getByRole("button", { name: "All projects" }).click();
-    await expect(page.locator("[role=menuitem], [role=menuitemradio]")).toHaveText(["default", "shop", "Add project"]);
+    await expect(page.locator("[role=menuitem], [role=menuitemradio]")).toHaveText(["default", "shop", "Copy link", "Add project"]);
     await expect(page.getByRole("menuitemradio", { name: "shop" }).getByLabel("Repository")).toBeVisible();
     await page.getByRole("menuitemradio", { name: "shop" }).click();
     await expect(page.locator("[role=tab][data-active='true']")).toHaveText("shop");
     await page.getByRole("button", { name: "All projects" }).click();
-    await expect(page.locator("[role=menuitem], [role=menuitemradio]")).toHaveText(["default", "shop", "Add project"]);
+    await expect(page.locator("[role=menuitem], [role=menuitemradio]")).toHaveText(["default", "shop", "Copy link", "Add project"]);
   } finally {
     await off.dispose();
   }

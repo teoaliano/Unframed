@@ -11,3 +11,6 @@ export type RevealMessage = { type: "reveal"; files: string[] };
 export type KeepAwakeMessage = { type: "keep-awake"; on: boolean };
 
 export type EngineIpcMessage = ReadyMessage | RevealMessage | KeepAwakeMessage;
+
+/** Hosting contract: the shell dispatches this event on window, with the link as its detail. */
+export const OPEN_LINK_EVENT = "unframed:open-link";

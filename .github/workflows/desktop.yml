@@ -11,17 +11,92 @@ on:
   pull_request:
   workflow_dispatch:
 
-# The shell lives in apps/desktop and is not a pnpm workspace member, so every run
-# step below starts there. The engine's own CI (ci.yml, engine-release.yml) is
-# unaffected: it never reads this directory.
+# The shell lives in apps/desktop and is not a pnpm workspace member, so its steps start there.
 defaults:
   run:
     working-directory: apps/desktop
 
 jobs:
+  engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The tldraw license key secret is set for a release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+        run: |
+          if [ -z "$TLDRAW_LICENSE_KEY" ]; then
+            echo "::error::The TLDRAW_LICENSE_KEY repository secret is empty."
+            exit 1
+          fi
+
+      - name: Build the engine bundle
+        run: pnpm build
+        env:
+          TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+
+      - name: The bundle carries its LICENSE
+        run: test -f dist/LICENSE
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-bundle
+          path: dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
   draft:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+
+      # electron-updater installs only a higher version, so the tag must sit above the latest Release.
+      - name: The tag is a version above the latest Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! LATEST=$(gh api repos/teoaliano/Unframed/releases/latest --jq .tag_name 2>"$RUNNER_TEMP/latest.err"); then
+            grep -q 'Not Found' "$RUNNER_TEMP/latest.err" || { cat "$RUNNER_TEMP/latest.err" >&2; exit 1; }
+            LATEST=""
+          fi
+          node build/release-version.js "$TAG" "$LATEST"
+
+      - name: CI passed on main for the tagged commit
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 60); do
+            RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
+              --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion)"')
+            case "$RUN" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::CI on main for $GITHUB_SHA ended ${RUN#completed }. Fix main by PR and tag the next version."; exit 1 ;;
+              "") if [ "$i" -gt 4 ]; then echo "::error::No CI push run on main for $GITHUB_SHA. Tag a commit on main."; exit 1; fi ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI on main for $GITHUB_SHA did not finish within 30 minutes."
+          exit 1
+
       - name: Open a draft Release for the tag
         if: startsWith(github.ref, 'refs/tags/v')
         working-directory: .
@@ -33,7 +108,7 @@ jobs:
             || gh release create "$TAG" --repo teoaliano/Unframed --draft --title "$TAG" --notes ""
 
   build:
-    needs: draft
+    needs: [engine, draft]
     strategy:
       fail-fast: false
       matrix:
@@ -77,11 +152,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 
-      # npm rewrites GitHub dependencies to git+ssh:// in the lockfile no matter
-      # what package.json says. That resolves on a machine with an SSH key and
-      # fails on a runner without one, even though the engine repo is public.
-      - name: Let git fetch the engine over HTTPS
-        run: git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-bundle
+          path: dist
 
       - run: npm ci
 
@@ -89,12 +163,15 @@ jobs:
         if: runner.os == 'macOS'
         run: npm test
 
-      # Fail loudly if the pin did not resolve to what package.json claims, since
-      # that failure is otherwise silent -- npm honours a stale lockfile happily.
-      - name: Report the engine version actually installed
+      # npm ci keeps a stale lockfile without a word, so fail when the engine's dependencies drift.
+      - name: The installed engine dependencies are the ones it asks for
         shell: bash
-        run: |
-          node -p "'engine ' + require('./node_modules/unframed/package.json').version"
+        run: node build/check-engine.js
+
+      - name: Take the app version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: echo "APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
       # APPLE_API_KEY wants a PATH to the .p8, while the secret holds its base64
       # CONTENT -- the near-identical names make this easy to get backwards, and
@@ -118,7 +195,8 @@ jobs:
       # so the Release got the unstapled DMG and a feed hashed from it. Mac uploads
       # happen in a later step, once the feed is re-hashed. Windows is unchanged.
       - name: Package
-        run: npx electron-builder --publish never
+        shell: bash
+        run: npx electron-builder --publish never ${APP_VERSION:+-c.extraMetadata.version=$APP_VERSION}
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           # electron-builder reads these two by default, which is why no config
@@ -179,6 +257,7 @@ jobs:
           kill "$ENGINE_PID" 2>/dev/null || true
           cat "$RUNNER_TEMP/engine.log"
           grep -q 'Unframed server' "$RUNNER_TEMP/engine.log"
+          ESBUILD_BINARY_PATH="$ESBUILD" node ../../scripts/electronSmoke.ts "$RES/app.asar/node_modules/unframed" "$APP/Contents/MacOS/Unframed"
 
       # Not on pull requests: electron-builder refuses to code sign a PR build --
       # deliberately, since a PR from a fork could otherwise exfiltrate the
@@ -249,6 +328,14 @@ jobs:
           SIZE=$(stat -f %z "$DMG")
           grep -qF "sha512: $SHA" dist/latest-mac.yml
           grep -qF "size: $SIZE" dist/latest-mac.yml
+
+      - name: Prove the update feed carries the tag's version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          FEED=$([ "$RUNNER_OS" = macOS ] && echo dist/latest-mac.yml || echo dist/latest.yml)
+          cat "$FEED"
+          grep -qx "version: $APP_VERSION" "$FEED"
 
       - name: List what was produced
         shell: bash

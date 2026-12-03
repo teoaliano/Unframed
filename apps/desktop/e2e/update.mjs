@@ -143,6 +143,7 @@ function systemLog(sinceIso) {
 async function main() {
   if (process.platform !== 'darwin') throw new Error('this test drives Squirrel.Mac and runs on macOS only');
   if (realAppRunning()) throw new Error('quit /Applications/Unframed.app first: it shares the bundle id, the ShipIt job and the background item');
+  if (!fs.existsSync(path.join(desktop, 'node_modules', 'unframed', 'server', 'index.js'))) throw new Error('no engine in node_modules: run pnpm build at the repository root, then npm ci in apps/desktop');
   fs.mkdirSync(runDir, { recursive: true });
 
   build(FROM);

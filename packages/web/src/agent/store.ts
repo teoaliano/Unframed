@@ -1,7 +1,7 @@
 import type { ElementChip } from "@unframed/contracts";
 import { rememberDrafts, takeDrafts } from "../project/tabMemory.ts";
 import { UnframedError, type ChatAttachment, type ChatSummary, type ClientChatCommand, type ProviderStatuses, type ShellStreamItem, type ThreadStreamItem } from "@unframed/contracts";
-import { projectChat, readStoredDrafts, sendShortcutOf, storedDraftsValue, type Chat, type ChatEvent, type ChatMessage, type SendShortcut } from "@unframed/domain";
+import { AGENT_DEFAULTS_KEY, agentDefaultsOf, chatLayoutOf, projectChat, readStoredDrafts, sendShortcutOf, storedDraftsValue, type AgentDefaults, type Chat, type ChatEvent, type ChatLayout, type ChatMessage, type SendShortcut } from "@unframed/domain";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { EngineConnection } from "../rpc/engine.ts";
 
@@ -107,6 +107,10 @@ export class ChatClient {
   private planModeWatch: (() => void) | undefined;
   private sendShortcutValue: SendShortcut = "enter";
   private sendShortcutWatch: (() => void) | undefined;
+  private chatLayoutValue: ChatLayout = "panel";
+  private chatLayoutWatch: (() => void) | undefined;
+  private agentDefaultsValue: AgentDefaults = {};
+  private readonly stopAgentDefaults: () => void;
   private readonly stopShell: () => void;
 
   constructor(engine: EngineConnection, project: string) {
@@ -116,6 +120,11 @@ export class ChatClient {
     this.draftsKey = `agent.drafts.${project}`;
     this.stopDrafts = engine.subscribe("preferences.subscribe", { keys: [this.draftsKey] }, (change) => {
       if (change.key === this.draftsKey) this.onStoredDrafts(change.value);
+    });
+    this.stopAgentDefaults = engine.subscribe("preferences.subscribe", { keys: [AGENT_DEFAULTS_KEY] }, (change) => {
+      if (change.key !== AGENT_DEFAULTS_KEY) return;
+      this.agentDefaultsValue = agentDefaultsOf(change.value);
+      this.changed("ui");
     });
     if (typeof window !== "undefined") window.addEventListener("pagehide", this.flushDrafts);
   }
@@ -137,8 +146,10 @@ export class ChatClient {
     this.stopDrafts();
     this.stopShell();
     this.followUpWatch?.();
+    this.stopAgentDefaults();
     this.planModeWatch?.();
     this.sendShortcutWatch?.();
+    this.chatLayoutWatch?.();
     for (const entry of this.threads.values()) entry.stop();
     this.threads.clear();
   }
@@ -451,6 +462,21 @@ export class ChatClient {
     return this.planModeValue;
   }
 
+  get chatLayout(): ChatLayout {
+    if (!this.chatLayoutWatch) {
+      this.chatLayoutWatch = this.engine.subscribe("preferences.subscribe", { keys: ["agent.chatLayout"] }, (change) => {
+        if (change.key !== "agent.chatLayout") return;
+        this.chatLayoutValue = chatLayoutOf(change.value);
+        this.changed("ui");
+      });
+    }
+    return this.chatLayoutValue;
+  }
+
+  get agentDefaults(): AgentDefaults {
+    return this.agentDefaultsValue;
+  }
+
   get ui(): RailUi {
     return this.uiState;
   }
@@ -559,6 +585,16 @@ export const usePlanMode = (client: ChatClient): boolean => {
 export const useSendShortcut = (client: ChatClient): SendShortcut => {
   useKey(client, "ui");
   return client.sendShortcut;
+};
+
+export const useChatLayout = (client: ChatClient): ChatLayout => {
+  useKey(client, "ui");
+  return client.chatLayout;
+};
+
+export const useAgentDefaults = (client: ChatClient): AgentDefaults => {
+  useKey(client, "ui");
+  return client.agentDefaults;
 };
 
 export const useFollowUp = (client: ChatClient): "queue" | "steer" => {

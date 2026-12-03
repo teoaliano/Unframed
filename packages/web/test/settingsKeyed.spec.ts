@@ -266,7 +266,7 @@ test("Send shortcut sits next to Follow-up behavior: Enter by default, t3code's 
     const chord = mac ? "⌘Enter" : "Ctrl+Enter";
     const agents = dialog.getByRole("region", { name: "Local agents" });
     // Send shortcut, then Follow-up behavior, as t3code orders them.
-    await expect(agents.getByRole("combobox")).toHaveText(["Enter", "Queue"]);
+    await expect(agents.getByRole("combobox")).toHaveText(["Scripted", "Scripted", "Enter", "Queue", "Side panel"]);
     const select = dialog.getByRole("combobox", { name: "Send shortcut" });
     await expect(select).toHaveText("Enter");
     await select.click();
@@ -306,7 +306,7 @@ test("the settings dialog is the kit's dialog at 760 px with a sidebar of sectio
     await expectSlot(dialog, "dialog-popup");
     // The layout width: the box scales while the dialog animates in.
     expect(await dialog.evaluate((element) => (element as HTMLElement).offsetWidth)).toBe(760);
-    await expect(dialog.getByRole("tablist", { name: "Settings sections" }).getByRole("tab")).toHaveText(["Generation", "Agents", "Connections", "General"]);
+    await expect(dialog.getByRole("tablist", { name: "Settings sections" }).getByRole("tab")).toHaveText(["General", "Generation", "Agents", "Connections"]);
     for (const tab of await dialog.getByRole("tab").all()) await expectSlot(tab, "tabs-tab");
     const title = dialog.locator("[data-slot='dialog-title']");
     await expect(title).toHaveText("Settings");
