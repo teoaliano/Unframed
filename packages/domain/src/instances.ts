@@ -15,7 +15,9 @@ export const uncommittedWork = (branch: string): string =>
 export const exitedBeforeListening = (code: number | null, port: number): string =>
   `The dev server exited${code === null ? "" : ` with code ${code}`} before it listened on port ${port}.`;
 export const movedPort = (expected: number, actual: number): string =>
-  `The dev server listened on port ${actual} instead of ${expected}, so its port cannot be chosen.`;
+  `The dev server listened on port ${actual}, never on port ${expected}, the port Unframed gave it. Make its run command listen on $PORT or the --port flag.`;
+export const portTakenRetry = (port: number): string => `A port the dev server needs was taken, so Unframed starts it again on port ${port}.`;
+export const mentionsTakenPort = (output: string): boolean => /EADDRINUSE|already in use/i.test(output);
 export const serverExited = (code: number | null): string => `The dev server exited${code === null ? "" : ` with code ${code}`}.`;
 export const neverListened = (port: number, seconds: number): string => `The dev server did not listen on port ${port} within ${seconds} seconds.`;
 export const portInUse = (port: number): string =>
