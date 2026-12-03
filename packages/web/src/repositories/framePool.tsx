@@ -224,7 +224,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
         self.current = element;
         host(shapeId, element);
       }}
-      className="absolute top-0 left-0 overflow-hidden"
+      className="absolute top-0 left-0 overflow-clip"
       data-screen-of={shapeId}
       data-parked={parked ? "true" : undefined}
       data-painted={frame.status.painted ? "true" : undefined}
@@ -331,7 +331,7 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   }, [project, pool]);
   return (
     <CanvasProjectContext.Provider value={project}>
-      <div ref={layer} className={`pointer-events-none absolute inset-0 overflow-hidden ${editing ? "z-[701]" : ""}`} data-screen-frames={project}>
+      <div ref={layer} className={`pointer-events-none absolute inset-0 overflow-clip ${editing ? "z-[701]" : ""}`} data-screen-frames={project}>
         {entries.map(([shapeId, entry]) => (
           <PooledScreen key={shapeId} project={project} shapeId={shapeId} entry={entry} host={host} />
         ))}
