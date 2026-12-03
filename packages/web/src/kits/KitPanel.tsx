@@ -7,23 +7,26 @@ import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { useCanvasDoc } from "../canvas/doc.ts";
 import { SidebarHeader } from "../chrome/Sidebar.tsx";
-import { Tip } from "../chrome/ui.tsx";
+import { HitArea, Tip } from "../chrome/ui.tsx";
 import { useEngine } from "../context.ts";
 import { systemKitPresets } from "../library/systemKits.ts";
 import { useLibraryKit } from "./KitApply.tsx";
 import { kitOf } from "./kitRoom.ts";
 import { kitUi } from "./state.ts";
 
-const Swatches = ({ colours, label }: { readonly colours: ReadonlyArray<string>; readonly label: string }) =>
-  colours.length === 0 ? (
-    <span aria-hidden className="block h-8 w-2.5 shrink-0 rounded-md border border-dashed border-(--kit-panel-swatch-border)" />
-  ) : (
-    <span role="img" aria-label={label} data-testid="kit-swatches" className="flex shrink-0 overflow-hidden rounded-md border border-(--kit-panel-swatch-border)">
-      {colours.map((colour) => (
-        <span key={colour} data-swatch={colour} className="block h-8 w-2.5" style={{ background: colour }} />
-      ))}
-    </span>
-  );
+const Swatches = ({ colours, label }: { readonly colours: ReadonlyArray<string>; readonly label: string }) => (
+  <span className="flex w-20 shrink-0">
+    {colours.length === 0 ? (
+      <span aria-hidden className="block h-8 w-2.5 shrink-0 rounded-md border border-dashed border-(--kit-panel-swatch-border)" />
+    ) : (
+      <span role="img" aria-label={label} data-testid="kit-swatches" className="flex shrink-0 overflow-hidden rounded-md border border-(--kit-panel-swatch-border)">
+        {colours.map((colour) => (
+          <span key={colour} data-swatch={colour} className="block h-8 w-2.5" style={{ background: colour }} />
+        ))}
+      </span>
+    )}
+  </span>
+);
 
 const KitName = ({ name, fonts }: { readonly name: string; readonly fonts: ReadonlyArray<string> }) => {
   const { names, more } = fontsLineParts(fonts);
@@ -84,8 +87,9 @@ export const KitPanel = () => {
     <div className="flex min-h-0 flex-1 flex-col" data-testid="kit-panel">
       <SidebarHeader title="Design system">
         <Tip label="Edit kit">
-          <Button variant="ghost" size="icon-xs" aria-label="Edit kit" onClick={openDialog}>
+          <Button variant="ghost" size="icon-sm" aria-label="Edit kit" onClick={openDialog}>
             <Pencil />
+            <HitArea />
           </Button>
         </Tip>
       </SidebarHeader>
@@ -100,14 +104,12 @@ export const KitPanel = () => {
               </Button>
             </div>
           ) : (
-            <div className="px-1">
-              <div
-                data-testid="kit-panel-current"
-                className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 rounded-lg border border-(--kit-panel-current-border) bg-(--kit-panel-current-surface) px-2 py-2"
-              >
-                <Swatches colours={summary.swatches} label={`${kit.name} colours`} />
-                <KitName name={kit.name} fonts={summary.fonts} />
-              </div>
+            <div
+              data-testid="kit-panel-current"
+              className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 rounded-lg bg-(--kit-panel-current-surface) px-2 py-2 outline -outline-offset-1 outline-(--kit-panel-current-border)"
+            >
+              <Swatches colours={summary.swatches} label={`${kit.name} colours`} />
+              <KitName name={kit.name} fonts={summary.fonts} />
             </div>
           )}
         </section>

@@ -27,7 +27,7 @@ export const SidebarHeader = ({ title, children }: { readonly title: ReactNode; 
 );
 
 const ICON_CLASS =
-  "relative grid size-9 cursor-pointer place-items-center rounded-lg text-(--sidebar-item-foreground) outline-none [transition:background-color_120ms_ease-out,color_120ms_ease-out] hover:bg-(--sidebar-item-surface-hover) hover:text-(--sidebar-item-foreground-active) focus-visible:ring-2 focus-visible:ring-(--border-focus) active:scale-[0.97] aria-pressed:bg-(--sidebar-item-surface-active) aria-pressed:text-(--sidebar-item-foreground-active) motion-reduce:active:scale-100";
+  "relative grid size-9 cursor-pointer before:absolute before:-inset-0.5 place-items-center rounded-lg text-(--sidebar-item-foreground) outline-none [transition:background-color_120ms_ease-out,color_120ms_ease-out] hover:bg-(--sidebar-item-surface-hover) hover:text-(--sidebar-item-foreground-active) focus-visible:ring-2 focus-visible:ring-(--border-focus) active:scale-[0.97] aria-pressed:bg-(--sidebar-item-surface-active) aria-pressed:text-(--sidebar-item-foreground-active) motion-reduce:active:scale-100";
 
 const PANEL_CLASS =
   "pointer-events-auto absolute top-9 bottom-0 left-(--sidebar-rail-width) z-[590] box-border flex w-(--sidebar-panel-width) flex-col border-r border-(--sidebar-border) bg-(--sidebar-surface) font-sans [transform:none] opacity-100 [transition:transform_260ms_var(--ease-drawer),opacity_200ms_ease-out] data-[state=closed]:pointer-events-none data-[state=closed]:[transform:translateX(-100%)] data-[state=closed]:opacity-0 data-[state=closed]:[transition:transform_200ms_var(--ease-drawer),opacity_160ms_ease-out] motion-reduce:[transition:opacity_160ms_ease-out] motion-reduce:data-[state=closed]:[transform:none]";

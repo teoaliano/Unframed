@@ -7,7 +7,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/in
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { SidebarHeader } from "../chrome/Sidebar.tsx";
-import { Tip } from "../chrome/ui.tsx";
+import { HitArea, Tip } from "../chrome/ui.tsx";
 import { useFeature } from "../features.ts";
 import { useLibraryEntries } from "./entries.ts";
 import { Chip, CHIPS, usePresetDelete } from "./parts.tsx";
@@ -81,8 +81,9 @@ export const LibraryPanel = ({ onAdd, onOpenFull }: { readonly onAdd: (preset: L
     <div className="flex min-h-0 flex-1 flex-col" data-testid="library-panel">
       <SidebarHeader title="Library">
         <Tip label="Open full library">
-          <Button variant="ghost" size="icon-xs" aria-label="Open full library" onClick={onOpenFull}>
+          <Button variant="ghost" size="icon-sm" aria-label="Open full library" onClick={onOpenFull}>
             <Maximize2 aria-hidden />
+            <HitArea />
           </Button>
         </Tip>
       </SidebarHeader>
@@ -124,7 +125,7 @@ export const LibraryPanel = ({ onAdd, onOpenFull }: { readonly onAdd: (preset: L
           </ul>
         )}
       </div>
-      <p className="m-0 border-t border-(--library-panel-footer-border) px-4 py-2 text-xs text-(--library-panel-footer-foreground)">{HINT}</p>
+      <p className="m-0 border-t border-(--library-panel-footer-border) px-3.5 py-2 text-xs text-(--library-panel-footer-foreground)">{HINT}</p>
       {deleteDialog}
     </div>
   );

@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSPropertie
 import { useMaybeEditor, useValue } from "tldraw";
 import { Button } from "~/components/ui/button";
 import { Separator } from "~/components/ui/separator";
-import { Tip } from "../../chrome/ui.tsx";
+import { HitArea, Tip } from "../../chrome/ui.tsx";
 import { useEngine } from "../../context.ts";
 import { showNotice } from "../../toasts.tsx";
 import { AgentTray } from "../composer/AgentTray.tsx";
@@ -324,11 +324,13 @@ export const AgentRail = ({
             <Tip label="Search chats">
               <Button variant="ghost" size="icon-sm" aria-label="Search chats" onClick={() => client.setUi({ searchOpen: true })}>
                 <Search aria-hidden />
+                <HitArea />
               </Button>
             </Tip>
             <Tip label={artifactsSelected ? "New chat about the selected artifacts" : "New chat"}>
               <Button variant="ghost" size="icon-sm" aria-label="New chat" disabled={none} onClick={newChat}>
                 <Plus aria-hidden />
+                <HitArea />
               </Button>
             </Tip>
             {!embedded && (
@@ -346,6 +348,7 @@ export const AgentRail = ({
                   }}
                 >
                   <BrushCleaning aria-hidden />
+                  <HitArea />
                 </Button>
               </Tip>
             )}
@@ -355,6 +358,7 @@ export const AgentRail = ({
                 <Tip label="Close">
                   <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
                     <X aria-hidden />
+                    <HitArea />
                   </Button>
                 </Tip>
               </>
