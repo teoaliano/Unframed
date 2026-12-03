@@ -58,6 +58,10 @@ export const chatListSections = <C extends ListChat>(input: {
   });
 };
 
+const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
+const MONTH_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const MONTH_DAY_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
 /** When a chat last moved, as the list shows it: now, minutes, hours, then a weekday or a date. */
 export const chatAge = (updatedAt: string, now: Date): string => {
   const at = new Date(updatedAt);
@@ -67,6 +71,6 @@ export const chatAge = (updatedAt: string, now: Date): string => {
   const today = startOfDay(now);
   if (at.getTime() >= today) return `${Math.floor(minutes / 60)}h`;
   if (at.getTime() >= today - DAY) return "Yesterday";
-  if (at.getTime() >= today - 6 * DAY) return at.toLocaleDateString("en-US", { weekday: "short" });
-  return at.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  if (at.getTime() >= today - 6 * DAY) return WEEKDAY.format(at);
+  return (at.getFullYear() === now.getFullYear() ? MONTH_DAY : MONTH_DAY_YEAR).format(at);
 };
