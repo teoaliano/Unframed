@@ -142,11 +142,12 @@ const deactivate = (draft: Draft) => {
 
 const activate = (draft: Draft, id: string) => {
   if (draft.active === id) return;
+  const frame = draft.get(id).frame;
+  const kept = frame === "parked" || frame === "demoting";
+  if (kept) draft.parked = draft.parked.filter((parked) => parked !== id);
   deactivate(draft);
   draft.active = id;
-  const frame = draft.get(id).frame;
-  if (frame === "parked" || frame === "demoting") {
-    draft.parked = draft.parked.filter((parked) => parked !== id);
+  if (kept) {
     draft.set(id, { frame: "live", capture: false });
     return;
   }

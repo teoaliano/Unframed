@@ -86,6 +86,22 @@ describe("reduceTiers", () => {
     expect(state.active).toBeUndefined();
   });
 
+  it("brings back the oldest parked Screen live at once when it is picked while another is live, instead of dropping it to make room for that one", () => {
+    const events: TierEvent[] = [board(5)];
+    let previous: string | undefined;
+    for (const id of ["s0", "s1", "s2", "s3"]) {
+      events.push({ type: "activate", id }, { type: "ready", id });
+      if (previous !== undefined) events.push({ type: "captured", id: previous });
+      previous = id;
+    }
+    let state = run(events);
+    expect(state.parked).toEqual(["s2", "s1", "s0"]);
+    state = reduceTiers(state, { type: "activate", id: "s0" });
+    expect(tiers(state)).toMatchObject({ s0: "live", s3: "demoting", s2: "parked", s1: "parked" });
+    expect(state.parked).toEqual(["s3", "s2", "s1"]);
+    expect(state.active).toBe("s0");
+  });
+
   it("deactivating keeps the live Screen's frame shown while it captures, and parks it when the capture lands or fails", () => {
     let state = run([board(2), { type: "activate", id: "s0" }, { type: "ready", id: "s0" }, { type: "deactivate" }]);
     expect(tiers(state).s0).toBe("demoting");
