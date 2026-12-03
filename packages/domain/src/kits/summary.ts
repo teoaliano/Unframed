@@ -31,6 +31,12 @@ export const kitSummary = (kit: KitLike, limit = 8): KitSummary => {
   return { swatches, fonts };
 };
 
-/** The fonts as one line: "Inter, Fraunces", or "Inter and 2 more" past two. */
-export const fontsLine = (fonts: ReadonlyArray<string>): string =>
-  fonts.length === 0 ? "No type set" : fonts.length <= 2 ? fonts.join(", ") : `${fonts.slice(0, 2).join(", ")} and ${fonts.length - 2} more`;
+/** The fonts as one line in two parts: the names, which may be cut, and the count of the rest, which is not. */
+export const fontsLineParts = (fonts: ReadonlyArray<string>): { readonly names: string; readonly more: string } =>
+  fonts.length === 0 ? { names: "No type set", more: "" } : { names: fonts.slice(0, 2).join(", "), more: fonts.length <= 2 ? "" : ` and ${fonts.length - 2} more` };
+
+/** The fonts as one line: "Inter, Fraunces", or "Inter, Fraunces and 2 more" past two. */
+export const fontsLine = (fonts: ReadonlyArray<string>): string => {
+  const { names, more } = fontsLineParts(fonts);
+  return `${names}${more}`;
+};

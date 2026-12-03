@@ -15,4 +15,4 @@ export { parseStylesheet, type CssRule } from "./css.ts";
 export { fromDesignMd, skippedList, isDesignMd } from "./designMd.ts";
 export { SYSTEM_KITS, SYSTEM_KIT_REVISION, systemKitPreset, type SystemKit } from "./systemKits.ts";
 export { KIT_READ_DESCRIPTION, KIT_WRITE_DESCRIPTION, KIT_OPS_DESCRIPTION } from "./prompts.ts";
-export { kitSummary, fontsLine, type KitSummary } from "./summary.ts";
+export { kitSummary, fontsLine, fontsLineParts, type KitSummary } from "./summary.ts";

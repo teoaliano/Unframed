@@ -1,5 +1,5 @@
 import type { ChatSummary } from "@unframed/contracts";
-import { chatAge, chatListSections, chatWaits, linkedArtifacts, shapeKind, tabLabel, tabTooltip, type RecapShape } from "@unframed/domain";
+import { CHAT_TITLE_MAX, chatAge, chatListSections, chatWaits, linkedArtifacts, shapeKind, tabLabel, tabTooltip, type RecapShape } from "@unframed/domain";
 import { Check, CircleAlert, Ellipsis, Pencil, Trash2, Unlink } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useValue } from "tldraw";
@@ -163,6 +163,7 @@ export const RenameField = ({ client, chat, onDone }: { readonly client: ChatCli
       size="compact"
       className="min-w-0 flex-1"
       aria-label="Rename chat"
+      maxLength={CHAT_TITLE_MAX}
       value={value}
       placeholder={tabLabel({ ...chat, title: "" })}
       autoFocus

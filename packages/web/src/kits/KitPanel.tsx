@@ -1,4 +1,4 @@
-import { fontsLine, kitSummary, type KitPreset, type LibraryEntry } from "@unframed/domain";
+import { fontsLine, fontsLineParts, kitSummary, type KitPreset, type LibraryEntry } from "@unframed/domain";
 import { Check, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useValue } from "tldraw";
@@ -24,6 +24,21 @@ const Swatches = ({ colours, label }: { readonly colours: ReadonlyArray<string>;
       ))}
     </span>
   );
+
+const KitName = ({ name, fonts }: { readonly name: string; readonly fonts: ReadonlyArray<string> }) => {
+  const { names, more } = fontsLineParts(fonts);
+  return (
+    <Tip label={`${name} · ${fontsLine(fonts)}`} side="right">
+      <span className="min-w-0">
+        <span className="block truncate text-sm text-(--kit-panel-row-title)">{name}</span>
+        <span className="flex min-w-0 text-xs text-(--kit-panel-row-meta)">
+          <span className="min-w-0 truncate">{names}</span>
+          {more !== "" && <span className="shrink-0 whitespace-pre">{more}</span>}
+        </span>
+      </span>
+    </Tip>
+  );
+};
 
 const SectionLabel = ({ id, children }: { readonly id: string; readonly children: string }) => (
   <h3 id={id} className="m-0 px-2 pt-1 pb-1 text-2xs font-medium tracking-wide text-(--kit-panel-section-label) uppercase">
@@ -91,10 +106,7 @@ export const KitPanel = () => {
                 className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 rounded-lg border border-(--kit-panel-current-border) bg-(--kit-panel-current-surface) px-2 py-2"
               >
                 <Swatches colours={summary.swatches} label={`${kit.name} colours`} />
-                <span className="min-w-0">
-                  <span className="block truncate text-sm text-(--kit-panel-row-title)">{kit.name}</span>
-                  <span className="block truncate text-xs text-(--kit-panel-row-meta)">{fontsLine(summary.fonts)}</span>
-                </span>
+                <KitName name={kit.name} fonts={summary.fonts} />
               </div>
             </div>
           )}
@@ -120,10 +132,7 @@ export const KitPanel = () => {
                       <li key={preset.id} data-kit={preset.id}>
                         <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2.5 rounded-md px-2 py-2 [transition:background-color_120ms_ease-out] hover:bg-(--kit-panel-row-surface-hover)">
                           <Swatches colours={each.swatches} label={`${preset.name} colours`} />
-                          <span className="min-w-0">
-                            <span className="block truncate text-sm text-(--kit-panel-row-title)">{preset.name}</span>
-                            <span className="block truncate text-xs text-(--kit-panel-row-meta)">{fontsLine(each.fonts)}</span>
-                          </span>
+                          <KitName name={preset.name} fonts={each.fonts} />
                           {appliedId === preset.id ? (
                             <Badge variant="success" size="sm">
                               <Check aria-hidden /> Applied

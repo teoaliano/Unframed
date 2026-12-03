@@ -113,6 +113,21 @@ test("Rename puts a field on the row: Enter and blur commit, Escape abandons, an
   await expect.poll(async () => (await engineChat(agent, chatId)).titledBy).toBeNull();
 });
 
+test("the rename field stops at the longest name a chat keeps, so a long name is never cut after Enter", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  await createChat(agent, { title: "Launch", createdAt: at(1) });
+  const panel = await openRail(page);
+  await actions(page, "Launch").click();
+  await page.getByRole("menu", { name: "Launch actions" }).getByRole("menuitem", { name: "Rename" }).click();
+  const rename = panel.getByRole("textbox", { name: "Rename chat" });
+  await rename.press("ControlOrMeta+a");
+  const typed = "Aleksandra Wiśniewska-Kowalczyk's launch checklist, final pass for legal";
+  await rename.pressSequentially(typed);
+  await expect(rename).toHaveValue(typed.slice(0, 60));
+  await rename.press("Enter");
+  await expect(chatNames(page)).toHaveText([typed.slice(0, 60)]);
+});
+
 test("a row's actions menu holds Rename and Delete, and Delete asks first; the open chat's header has the same menu and renames on double-click", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const first = await createChat(agent, { title: "First", createdAt: at(1) });

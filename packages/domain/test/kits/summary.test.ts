@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fontsLine, kitSummary } from "../../src/kits/summary.ts";
+import { fontsLine, fontsLineParts, kitSummary } from "../../src/kits/summary.ts";
 
 const kit = {
   name: "Brand",
@@ -42,5 +42,11 @@ describe("fontsLine", () => {
     expect(fontsLine([])).toBe("No type set");
     expect(fontsLine(["Inter", "Fraunces"])).toBe("Inter, Fraunces");
     expect(fontsLine(["Inter", "Fraunces", "Mono", "Serif"])).toBe("Inter, Fraunces and 2 more");
+  });
+
+  it("keeps the count of the rest apart from the names", () => {
+    expect(fontsLineParts([])).toEqual({ names: "No type set", more: "" });
+    expect(fontsLineParts(["Inter", "Fraunces"])).toEqual({ names: "Inter, Fraunces", more: "" });
+    expect(fontsLineParts(["Söhne Breit", "GT Sectra Display", "IBM Plex Mono", "Noto Sans"])).toEqual({ names: "Söhne Breit, GT Sectra Display", more: " and 2 more" });
   });
 });
