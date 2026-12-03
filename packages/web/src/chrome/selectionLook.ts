@@ -1,4 +1,8 @@
 import {
+  CollaboratorBrushOverlayUtil,
+  CollaboratorHintOverlayUtil,
+  CollaboratorScribbleOverlayUtil,
+  CollaboratorShapeIndicatorOverlayUtil,
   SelectionForegroundOverlayUtil,
   ShapeIndicatorOverlayUtil,
   strokeShapeIndicators,
@@ -138,4 +142,28 @@ export class SelectedOutlines extends ShapeIndicatorOverlayUtil {
   }
 }
 
-export const OVERLAY_UTILS = [SelectionLook, SelectedOutlines];
+class NoCollaboratorBrush extends CollaboratorBrushOverlayUtil {
+  override isActive(): boolean {
+    return false;
+  }
+}
+
+class NoCollaboratorHint extends CollaboratorHintOverlayUtil {
+  override isActive(): boolean {
+    return false;
+  }
+}
+
+class NoCollaboratorScribble extends CollaboratorScribbleOverlayUtil {
+  override isActive(): boolean {
+    return false;
+  }
+}
+
+class NoCollaboratorShapeIndicator extends CollaboratorShapeIndicatorOverlayUtil {
+  override isActive(): boolean {
+    return false;
+  }
+}
+
+export const OVERLAY_UTILS = [SelectionLook, SelectedOutlines, NoCollaboratorBrush, NoCollaboratorHint, NoCollaboratorScribble, NoCollaboratorShapeIndicator];
