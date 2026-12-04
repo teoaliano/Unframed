@@ -64,7 +64,7 @@ import { SyncSocket } from "./syncSocket.ts";
 import { CommentTool } from "../comments/CommentTool.ts";
 import { registerCanvas } from "../project/designLinks.ts";
 import { recalledCamera, rememberCamera } from "../project/tabMemory.ts";
-import { TLDRAW_ASSET_URLS, TLDRAW_CHROME, TLDRAW_OPTIONS } from "./tldrawChrome.tsx";
+import { SCREENS_TLDRAW_OPTIONS, TLDRAW_ASSET_URLS, TLDRAW_CHROME, TLDRAW_OPTIONS } from "./tldrawChrome.tsx";
 import { featureOn, useFeature } from "../features.ts";
 import { CanvasDoc, CanvasDocContext } from "./doc.ts";
 
@@ -104,7 +104,11 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
   const engine = useEngine();
   useChatClient(engine, project);
   const content = useRef<ContentContext | undefined>(undefined);
-  const options = useMemo(() => ({ ...TLDRAW_OPTIONS, ...clipboardOptions({ project, context: () => content.current }) }), [project]);
+  const repositoriesOn = useFeature("repositories");
+  const options = useMemo(
+    () => ({ ...TLDRAW_OPTIONS, ...(repositoriesOn ? SCREENS_TLDRAW_OPTIONS : {}), ...clipboardOptions({ project, context: () => content.current }) }),
+    [project, repositoriesOn],
+  );
   const socket = useRef<SyncSocket | undefined>(undefined);
   const previews = useMemo(() => new Previews(project), [project]);
   const assets = useMemo(() => createAssetStore(project, previews), [project, previews]);
@@ -150,7 +154,6 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
   }, [doc, activation, project]);
 
   useEffect(() => watchRunReports(engine, project), [engine, project]);
-  const repositoriesOn = useFeature("repositories");
   useEffect(() => (repositoriesOn ? watchRepository(engine, project) : undefined), [engine, project, repositoriesOn]);
   const nodesOn = useFeature("nodes");
   useEffect(() => (nodesOn ? watchChainReports(engine, project) : undefined), [engine, project, nodesOn]);

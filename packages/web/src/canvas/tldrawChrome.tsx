@@ -16,7 +16,6 @@ export const TLDRAW_ASSET_URLS = { ...tldrawAssets, icons: { ...tldrawAssets.ico
 export const TLDRAW_OPTIONS: Partial<TldrawOptions> = {
   maxPages: 1,
   actionShortcutsLocation: "toolbar",
-  debouncedZoomThreshold: 0,
   // A resize pins a prompt from its first move of 2 px.
   dragDistanceSquared: 4,
   camera: {
@@ -27,6 +26,8 @@ export const TLDRAW_OPTIONS: Partial<TldrawOptions> = {
     wheelBehavior: "pan",
   },
 };
+
+export const SCREENS_TLDRAW_OPTIONS: Partial<TldrawOptions> = { debouncedZoomThreshold: 0 };
 
 /** tldraw's main, page, help and debug menus, its share panel and its media toolbars are hidden. */
 export const TLDRAW_CHROME: TLComponents = {

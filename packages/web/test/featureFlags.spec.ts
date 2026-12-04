@@ -68,6 +68,47 @@ test("with the activity log off, clicks, selections, toasts and errors leave no 
   expect(existsSync(join(plain.dataDir, "logs", "activity.jsonl"))).toBe(false);
 });
 
+test("with repositories off, the canvas's zoom variable follows the zoom while the camera moves", async ({ page, plain }) => {
+  await openCanvas(page, plain);
+  await seedBoard(plain, [promptShape("fox", "201", "a lone red fox", { x: -440, y: 0 })]);
+  await expect(shapeOnScreen(page, "shape:fox")).toBeVisible();
+  const empty = await emptyCanvasPoint(page);
+  await page.mouse.move(empty.x, empty.y);
+  const seen = page.evaluate(
+    () =>
+      new Promise<{ scales: number; variables: number }>((resolve) => {
+        const layer = document.querySelector(".tl-html-layer") as HTMLElement;
+        const container = document.querySelector(".tl-container")!;
+        const scale = () => /scale\(([\d.]+)\)/.exec(layer.style.transform)?.[1];
+        const start = scale();
+        const scales = new Set<string>();
+        const variables = new Set<string>();
+        const look = () => {
+          const now = scale();
+          if (now !== start && now !== undefined) {
+            scales.add(now);
+            variables.add(getComputedStyle(container).getPropertyValue("--tl-zoom"));
+            if (scales.size >= 4) {
+              resolve({ scales: scales.size, variables: variables.size });
+              return;
+            }
+          }
+          requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+  await page.keyboard.down("Control");
+  for (let step = 0; step < 10; step++) {
+    await page.mouse.wheel(0, -2);
+    await page.waitForTimeout(16);
+  }
+  await page.keyboard.up("Control");
+  const { scales, variables } = await seen;
+  expect(scales).toBe(4);
+  expect(variables).toBeGreaterThan(1);
+});
+
 const PAGE = `<!doctype html><html><body><main><h1>Welcome</h1></main></body></html>`;
 
 test("with element editing off, the editor opens on the preview and a Parameters header set like the Agent one, with no Mode toggle and no tabs", async ({ page, plain }) => {
