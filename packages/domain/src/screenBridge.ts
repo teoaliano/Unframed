@@ -272,7 +272,7 @@ export function screenBridge(
     touched = true;
     tell("unframed:screen:input");
   };
-  for (const type of ["pointerdown", "keydown", "wheel", "input"]) win.addEventListener(type, used, { capture: true, passive: true });
+  for (const type of ["pointerdown", "keydown", "input"]) win.addEventListener(type, used, { capture: true, passive: true });
 
   let replaying = false;
   let reported = routeOf();
