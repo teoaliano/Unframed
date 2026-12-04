@@ -2,9 +2,17 @@ import { randomBytes } from "node:crypto";
 import type { Instance } from "@unframed/contracts";
 import { nextRef, SCREEN_DEFAULT_VIEWPORT, SCREEN_GAP } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
+import { getIndexAbove, type IndexKey } from "@tldraw/utils";
+
+const topIndexUnder = (records: ReadonlyArray<TLRecord>, parentId: string): IndexKey | null =>
+  records.reduce<IndexKey | null>((highest, record) => {
+    if (record.typeName !== "shape" || record.parentId !== parentId) return highest;
+    return highest === null || record.index > highest ? record.index : highest;
+  }, null);
 
 export const screenRecord = (records: ReadonlyArray<TLRecord>, instance: Instance, at: { readonly x: number; readonly y: number; readonly route?: string; readonly w?: number; readonly h?: number; readonly parentId?: string }): TLRecord => {
   const pageId = records.find((record) => record.typeName === "page")?.id ?? "page:page";
+  const parentId = at.parentId ?? pageId;
   return {
     id: `shape:${randomBytes(8).toString("hex")}`,
     typeName: "shape",
@@ -12,8 +20,8 @@ export const screenRecord = (records: ReadonlyArray<TLRecord>, instance: Instanc
     x: at.x,
     y: at.y,
     rotation: 0,
-    index: "a1",
-    parentId: at.parentId ?? pageId,
+    index: getIndexAbove(topIndexUnder(records, parentId)),
+    parentId,
     isLocked: false,
     opacity: 1,
     props: { w: at.w ?? SCREEN_DEFAULT_VIEWPORT.w, h: at.h ?? SCREEN_DEFAULT_VIEWPORT.h, instance: instance.id, route: at.route ?? "/", title: instance.branch },
