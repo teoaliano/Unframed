@@ -9,7 +9,6 @@ const set = (next: boolean): void => {
   for (const listener of listeners) listener();
 };
 
-export const openHome = (): void => set(true);
 export const closeHome = (): void => set(false);
 export const toggleHome = (): void => set(!open);
 
