@@ -70,14 +70,14 @@ struct ItemThumbnail: View {
             Rectangle().fill(.quaternary)
             switch item.kind {
             case .image:
-                RemoteImage(item: item)
+                ThumbnailImage(item: item)
             case .text:
                 Text(item.text ?? "").font(.caption2).padding(6).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             case .video:
                 Image(systemName: "play.rectangle").font(.title2)
             case .page, .motion:
                 if item.picture != nil {
-                    RemoteImage(item: item)
+                    ThumbnailImage(item: item)
                 } else {
                     Image(systemName: item.kind == .page ? "doc.richtext" : "film").font(.title2)
                 }
@@ -91,7 +91,11 @@ struct ItemTile: View {
     let item: Item
 
     var body: some View {
-        ItemThumbnail(item: item).aspectRatio(1, contentMode: .fill).clipShape(RoundedRectangle(cornerRadius: 6))
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay { ItemThumbnail(item: item) }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
     }
 }
 
@@ -111,7 +115,16 @@ struct ItemRow: View {
     }
 }
 
-struct RemoteImage: View {
+@MainActor
+enum ThumbnailCache {
+    static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 400
+        return cache
+    }()
+}
+
+struct ThumbnailImage: View {
     @Environment(AppModel.self) private var app
     let item: Item
     @State private var image: UIImage?
@@ -124,13 +137,40 @@ struct RemoteImage: View {
                 ProgressView()
             }
         }
-        .task(id: item.picture) {
+        .task(id: item.pictureKey) {
+            guard let key = item.pictureKey else { return }
+            if let cached = ThumbnailCache.images.object(forKey: key as NSString) {
+                image = cached
+                return
+            }
+            if image == nil, let saved = app.offline.thumbnail(itemId: item.id) { image = UIImage(data: saved) }
+            guard let path = item.thumbnailPath, let client = app.client, app.online else { return }
+            guard let data = try? await client.thumbnail(at: path, fallback: item.picture), let made = UIImage(data: data) else { return }
+            let small = made.preparingThumbnail(of: CGSize(width: 320, height: 320)) ?? made
+            ThumbnailCache.images.setObject(small, forKey: key as NSString)
+            image = small
+            if let jpeg = small.jpegData(compressionQuality: 0.7) { app.offline.saveThumbnail(itemId: item.id, data: jpeg) }
+        }
+    }
+}
+
+struct RemoteImage: View {
+    @Environment(AppModel.self) private var app
+    let item: Item
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: item.pictureKey) {
             if let saved = app.offline.thumbnail(itemId: item.id), let made = UIImage(data: saved) { image = made }
             guard let url = item.picture, let client = app.client, app.online, let data = try? await client.data(at: url), let made = UIImage(data: data) else { return }
             image = made
-            if let small = made.preparingThumbnail(of: CGSize(width: 320, height: 320))?.jpegData(compressionQuality: 0.7) {
-                app.offline.saveThumbnail(itemId: item.id, data: small)
-            }
         }
     }
 }

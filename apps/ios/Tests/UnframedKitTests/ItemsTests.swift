@@ -91,6 +91,14 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(model.groups(.text, now: now, calendar: calendar).first?.items.first?.text, "A haiku\nabout foxes")
     }
 
+    func testKeysThumbnailsByWhatTheyShowNotByTheirSignedLink() throws {
+        let answer = try example("items").decoded(as: ItemsAnswer.self)
+        XCTAssertEqual(answer.items.map(\.pictureKey), ["/api/file/board/card.html?snapshot=480x320&mode=none&kit=none&v=1", "/api/file/board/fox.png", nil])
+        XCTAssertEqual(answer.items.map(\.thumbnailPath), ["/api/file/board/card.html?t=tok&snapshot=480x320&mode=none&kit=none&v=1", "/api/file/board/fox.png?t=tok&preview=512", nil])
+        XCTAssertEqual(unsignedPath("/api/file/b/x.png?t=a&v=2"), "/api/file/b/x.png?v=2")
+        XCTAssertEqual(unsignedPath("/api/file/b/x.png?v=2&t=a"), "/api/file/b/x.png?v=2")
+    }
+
     func testReadsMadeWithFromARecipe() throws {
         let recipe = try JSONValue.object([
             "medium": .string("image"), "model": .string("openai/gpt-image-2"), "params": .object([:]),

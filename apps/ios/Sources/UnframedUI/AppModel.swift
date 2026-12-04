@@ -27,6 +27,7 @@ public final class AppModel {
     public private(set) var agentDefaults: [String: AgentDefault] = [:]
 
     private var itemsTask: Task<Void, Never>?
+    private var following: String?
     private var shellTask: Task<Void, Never>?
     private let monitor = NWPathMonitor()
 
@@ -69,22 +70,24 @@ public final class AppModel {
         guard let machine else { return }
         let endpoint = pairing.endpoint(for: machine)
         let next = await Probe(endpoint: endpoint, machine: machine.machine).check()
+        let open: Bool
+        if let client { open = await client.rpc.isOpen } else { open = false }
+        if case .offline = next, open, online, following == project { return }
         reach = next
         guard case .online = next else {
             loadSaved()
             return
         }
-        let open: Bool
-        if let client { open = await client.rpc.isOpen } else { open = false }
         if !open {
             await client?.close()
             client = EngineClient(endpoint: endpoint)
+            following = nil
         }
         projects = (try? await client?.projects()) ?? projects
         statuses = try? await client?.providers()
         agentDefaults = (try? await client?.agentDefaults()) ?? agentDefaults
         if project == nil || !projects.contains(project!) { project = projects.first }
-        followProject()
+        if following != project { followProject() }
     }
 
     public var endpoint: Endpoint? { machine.map { pairing.endpoint(for: $0) } }
@@ -101,12 +104,14 @@ public final class AppModel {
     private func followProject() {
         itemsTask?.cancel()
         shellTask?.cancel()
+        following = nil
         guard let project else { return }
         model = ProjectModel(project: project, items: offline.items(project: project)?.value.items ?? [])
         guard let client, online else {
             loadSaved()
             return
         }
+        following = project
         itemsTask = Task { [weak self] in
             do {
                 for try await answer in client.items(project: project) {
@@ -136,6 +141,7 @@ public final class AppModel {
 
     private func dropped(_ error: Error) async {
         guard !(error is CancellationError), let machine else { return }
+        following = nil
         reach = classify(error, machine: machine.machine)
         if case .unpaired = reach { return }
         try? await Task.sleep(for: .seconds(2))

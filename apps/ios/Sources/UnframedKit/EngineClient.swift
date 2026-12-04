@@ -97,6 +97,27 @@ public final class EngineClient: Sendable {
         return AttachmentRef(id: id, name: attachment["name"]?.string ?? name, type: attachment["type"]?.string, kind: attachment["kind"]?.string, size: attachment["size"]?.number.map(Int.init))
     }
 
+    public func thumbnail(at path: String, fallback: String?) async throws -> Data {
+        do {
+            return try await data(at: path, session: Self.thumbnails)
+        } catch EngineError.http(status: 404, _) where fallback != nil {
+            return try await data(at: fallback!, session: Self.thumbnails)
+        }
+    }
+
+    private static let thumbnails: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpMaximumConnectionsPerHost = 3
+        configuration.timeoutIntervalForRequest = 30
+        return URLSession(configuration: configuration)
+    }()
+
+    private func data(at path: String, session: URLSession) async throws -> Data {
+        let (data, response) = try await session.data(for: endpoint.request(path))
+        try check(response, data)
+        return data
+    }
+
     public func data(at path: String) async throws -> Data {
         let (data, response) = try await session.data(for: endpoint.request(path))
         try check(response, data)

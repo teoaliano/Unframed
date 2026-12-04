@@ -61,6 +61,19 @@ public struct Item: Codable, Equatable, Sendable, Identifiable {
         case .video, .text: nil
         }
     }
+
+    public var pictureKey: String? { picture.map(unsignedPath) }
+
+    public var thumbnailPath: String? {
+        guard let picture else { return nil }
+        return kind == .image ? "\(picture)\(picture.contains("?") ? "&" : "?")preview=512" : picture
+    }
+}
+
+public func unsignedPath(_ path: String) -> String {
+    guard let mark = path.firstIndex(of: "?") else { return path }
+    let kept = path[path.index(after: mark)...].split(separator: "&").filter { !$0.hasPrefix("t=") }
+    return kept.isEmpty ? String(path[..<mark]) : "\(path[..<mark])?\(kept.joined(separator: "&"))"
 }
 
 public struct ItemsAnswer: Codable, Equatable, Sendable {
