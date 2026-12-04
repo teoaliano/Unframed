@@ -21,8 +21,8 @@ describe("UNFRAMED_FEATURES", () => {
     ["nodes", ["nodes"]],
     ["element-editing", ["element-editing"]],
     [" Element-Editing , nodes ", ["nodes", "element-editing"]],
-    ["all", ["nodes", "element-editing", "repositories"]],
-    ["nodes,all", ["nodes", "element-editing", "repositories"]],
+    ["all", ["nodes", "element-editing", "repositories", "activity-log"]],
+    ["nodes,all", ["nodes", "element-editing", "repositories", "activity-log"]],
     ["teleport,nodes,,", ["nodes"]],
     ["teleport", []],
   ])("reads %j as %j", (value, expected) => {

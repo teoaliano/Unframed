@@ -23,6 +23,7 @@ import {
 import { useSyncExternalStore } from "react";
 import { isConnectionFailure, type EngineConnection } from "../rpc/engine.ts";
 import { showError } from "../toasts.tsx";
+import { recordActivity, setActivityProject } from "../activity.ts";
 
 export const ACTIVE_PROJECT_KEY = "project.active";
 export const TABS_KEY = "project.tabs";
@@ -137,7 +138,12 @@ export class ProjectActivation {
   }
 
   private update(next: Partial<Omit<TabState, "loaded">> & { loaded?: boolean }): void {
+    const before = this.state;
     this.state = { ...this.state, ...next };
+    if (before.active !== this.state.active || before.editing !== this.state.editing) {
+      setActivityProject(this.state.active);
+      recordActivity("tab.switch", { project: this.state.active, from: before.active, to: this.state.active, editor: this.state.editing, tabs: this.state.order.length });
+    }
     for (const listener of this.listeners) listener();
   }
 

@@ -9,6 +9,7 @@ import { UnframedError, unframedError, type Instance, type InstanceState, type R
 import type { MockLogEntry } from "@unframed/domain";
 import {
   INSTANCE_IDLE_MS,
+  lastLines,
   INSTANCE_NOT_FOUND,
   INSTANCE_REMOVED,
   NO_RUN_COMMAND,
@@ -36,6 +37,7 @@ import {
   projectSlug,
   serverExited,
   setupFailed,
+  changedFields,
   setupFileMissing,
   setupFileOutside,
   setupFilePath,
@@ -55,6 +57,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import { errorText } from "../log.ts";
+import { activity } from "../activity.ts";
 import { LoginShell } from "../loginShell.ts";
 import { ProjectDatabase } from "../projectDatabase.ts";
 import { Projects } from "../projects.ts";
@@ -187,6 +190,18 @@ export const instancesLayer = Layer.effect(
     };
 
     const setState = (live: Live, state: InstanceState, patch: Partial<Pick<Live, "upstreamPort" | "error">> = {}) => {
+      const from = live.state;
+      const failedAgain = state === "failed" && patch.error !== undefined && patch.error !== live.error;
+      if (from !== state || failedAgain) {
+        activity("instance.state", {
+          project: live.project,
+          instance: live.stored.id,
+          from,
+          to: state,
+          ...(patch.upstreamPort === undefined || patch.upstreamPort === null ? {} : { port: patch.upstreamPort }),
+          ...(state === "failed" ? { error: patch.error ?? live.error, lastLines: lastLines(live.log, 12) } : {}),
+        });
+      }
       live.state = state;
       if (patch.upstreamPort !== undefined) live.upstreamPort = patch.upstreamPort;
       if (patch.error !== undefined) live.error = patch.error;
@@ -273,7 +288,7 @@ export const instancesLayer = Layer.effect(
         return inferredSetup({ packageJson, files });
       });
 
-    const spawnFor = (live: Live, command: string, extraEnv: Record<string, string>, onOutput?: (chunk: string) => void) =>
+    const spawnFor = (live: Live, role: "setup" | "run", command: string, extraEnv: Record<string, string>, onOutput?: (chunk: string) => void) =>
       Effect.map(loginShell.setup, ({ env }) => {
         const tracked = spawnTracked({
           command,
@@ -286,6 +301,18 @@ export const instancesLayer = Layer.effect(
           },
         });
         live.process = tracked;
+        const startedAt = Date.now();
+        void tracked.exited.then((code) =>
+          activity("instance.exit", {
+            project: live.project,
+            instance: live.stored.id,
+            role,
+            code,
+            ms: Date.now() - startedAt,
+            expected: live.stopping || live.state === "removed",
+            lastLines: lastLines(live.log, 12),
+          }),
+        );
         return tracked;
       });
 
@@ -293,7 +320,8 @@ export const instancesLayer = Layer.effect(
       Effect.gen(function* () {
         setState(live, "installing", { error: null });
         appendLog(live, `$ ${command}\n`);
-        const tracked = yield* spawnFor(live, command, {});
+        activity("instance.setup", { project: live.project, instance: live.stored.id, command });
+        const tracked = yield* spawnFor(live, "setup", command, {});
         const code = yield* Effect.promise(() => tracked.exited);
         if (live.process === tracked) live.process = undefined;
         if (live.state === "removed") return false;
@@ -402,12 +430,14 @@ export const instancesLayer = Layer.effect(
         live.reservedPort = port;
         setState(live, "starting", { upstreamPort: null, error: null });
         appendLog(live, `$ ${shaped.command}\n`);
+        activity("instance.start", { project: live.project, instance: live.stored.id, command: shaped.command, port, portMode: setup.portMode.mode, env: shaped.env });
         let output = "";
-        const tracked = yield* spawnFor(live, shaped.command, shaped.env, (chunk) => (output = appendLogTail(output, chunk, LOG_TAIL_CHARS)));
+        const tracked = yield* spawnFor(live, "run", shaped.command, shaped.env, (chunk) => (output = appendLogTail(output, chunk, LOG_TAIL_CHARS)));
         const verdict = yield* Effect.promise(() => awaitListening(live, tracked, port, () => output, single));
         if (verdict.kind === "live") {
           const upstream = verdict.port;
           if (upstream !== port) {
+            activity("instance.movedPort", { project: live.project, instance: live.stored.id, from: port, to: upstream });
             appendLog(live, `${singlePortMoved(port, upstream)}\n`);
             live.reservedPort = upstream;
             yield* recordSinglePort(context.slug, upstream);
@@ -430,6 +460,7 @@ export const instancesLayer = Layer.effect(
             live.lastProxyPort = proxied.success.port;
             live.lastChangeAt = Date.now();
             live.watcher = watchWorktree(live);
+            activity("instance.listening", { project: live.project, instance: live.stored.id, port: upstream, proxyPort: proxied.success.port });
             setState(live, "live", { upstreamPort: upstream });
             void tracked.exited.then(async (code) => {
               if (live.process !== tracked) return;
@@ -541,7 +572,13 @@ export const instancesLayer = Layer.effect(
     const saveSetup = (project: string, setup: RepositorySetup, from: string) =>
       Effect.gen(function* () {
         const { context, files, copiedInto } = yield* shareFiles(project, from, setup.files);
-        yield* writeDb(context.slug, (db) => writeRepository(db, { ...(readRepository(db) ?? context.repository), setup: { ...setup, files } }));
+        let previous: RepositorySetup | null = null;
+        yield* writeDb(context.slug, (db) => {
+          const current = readRepository(db) ?? context.repository;
+          previous = current.setup;
+          writeRepository(db, { ...current, setup: { ...setup, files } });
+        });
+        activity("setup.save", { project: context.slug, instance: from, changed: changedFields(previous, { ...setup, files }), copiedInto, runCommand: setup.runCommand, portMode: setup.portMode, warnings: setup.warnings.length, mocks: setup.mocks.length, files });
         return { copiedInto };
       });
 
@@ -579,6 +616,7 @@ export const instancesLayer = Layer.effect(
           return yield* unframedError("internal", `Could not create the worktree: ${added.kind === "exited" ? added.output.trim() : added.kind}`);
         }
         const stored: StoredInstance = { id, branch, baseRef, baseCommit, worktree, installed: false, createdAt: new Date().toISOString(), removedAt: null };
+        activity("instance.create", { project: context.slug, instance: id, branch, base: baseRef });
         yield* writeDb(context.slug, (db) => insertInstance(db, stored));
         const live = fresh(context.slug, stored, "creating");
         lives.set(keyOf(context.slug, id), live);
@@ -620,6 +658,7 @@ export const instancesLayer = Layer.effect(
             if (ahead !== "0") return yield* unframedError("conflict", unsavedWork(branch));
           }
         }
+        activity("instance.stop", { project: context.slug, instance: id, reason: "removed", from: live.state });
         yield* halt(live);
         yield* git(root, ["worktree", "remove", "--force", "--force", worktree]);
         yield* Effect.promise(() => rm(worktree, { recursive: true, force: true }));
@@ -637,8 +676,9 @@ export const instancesLayer = Layer.effect(
 
     const status = (project: string, id: string) => Effect.map(find(project, id), ({ live }) => view(live));
 
-    const stopNow = async (live: Live, note?: string) => {
+    const stopNow = async (live: Live, reason: "requested" | "single port" | "budget" | "idle", note?: string) => {
       if (live.state === "removed") return;
+      activity("instance.stop", { project: live.project, instance: live.stored.id, reason, from: live.state, ...(reason === "budget" ? { rssBytes: live.rss, budgetBytes: budget } : {}) });
       await Effect.runPromise(halt(live));
       if (note !== undefined) appendLog(live, `${note}\n`);
       if (!isRemoved(live)) setState(live, "stopped", { upstreamPort: null });
@@ -652,7 +692,7 @@ export const instancesLayer = Layer.effect(
       if (!singlePort(context)) return enqueue(live, startNow(context, live));
       const run = (repositoryLocks.get(context.slug) ?? Promise.resolve()).then(async () => {
         for (const other of lives.values()) {
-          if (other !== live && other.project === context.slug && (other.state === "live" || other.state === "starting")) await stopNow(other);
+          if (other !== live && other.project === context.slug && (other.state === "live" || other.state === "starting")) await stopNow(other, "single port");
         }
         return enqueue(live, startNow(context, live));
       });
@@ -675,7 +715,7 @@ export const instancesLayer = Layer.effect(
     const stop = (project: string, id: string) =>
       Effect.gen(function* () {
         const { live } = yield* find(project, id);
-        yield* Effect.promise(() => stopNow(live));
+        yield* Effect.promise(() => stopNow(live, "requested"));
         return view(live);
       });
 
@@ -721,7 +761,7 @@ export const instancesLayer = Layer.effect(
       for (const key of evicted) {
         const instance = byKey.get(key)!;
         if (isDemanded(instance)) instance.suppressed = true;
-        await stopNow(instance, stoppedForBudget);
+        await stopNow(instance, "budget", stoppedForBudget);
       }
     };
 
@@ -729,7 +769,7 @@ export const instancesLayer = Layer.effect(
       const now = Date.now();
       for (const instance of running()) {
         if (idleToStop({ demanded: isDemanded(instance), lastDemandedAt: instance.lastDemandedAt, lastChangeAt: instance.lastChangeAt, now, idleMs })) {
-          await stopNow(instance, stoppedWhenIdle);
+          await stopNow(instance, "idle", stoppedWhenIdle);
         }
       }
     };
@@ -794,6 +834,9 @@ export const instancesLayer = Layer.effect(
         live.retry = true;
       }
       for (const id of after) lives.get(keyOf(slug, id))!.lastDemandedAt = now;
+      const added = [...after].filter((id) => !before.has(id));
+      const removed = [...before].filter((id) => !after.has(id));
+      if (added.length > 0 || removed.length > 0) activity("instance.demand", { project: slug, added, removed, demanded: [...after] });
       kick();
       return after;
     };

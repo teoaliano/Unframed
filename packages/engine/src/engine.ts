@@ -1,6 +1,8 @@
 import type http from "node:http";
 import { UnframedRpcs, type EngineIpcMessage, type Settings } from "@unframed/contracts";
-import { readPort, readPreviewPort } from "@unframed/domain";
+import { ACTIVITY_MAX_BYTES, featureList, readPort, readPreviewPort } from "@unframed/domain";
+import { activity, settleActivity, startActivity } from "./activity.ts";
+import { ENGINE_VERSION } from "./agent/version.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -93,6 +95,7 @@ const stopListening = (server: http.Server) => {
 export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
   const { config, warnings } = loadConfig(host.env, installRoot(), host.platform);
   for (const warning of warnings) logInfo(warning);
+  startActivity(config.features.has("activity-log") ? { dir: config.activityDir, maxBytes: config.testActivityBytes ?? ACTIVITY_MAX_BYTES } : undefined);
 
   let fileVars: Record<string, string> = {};
   try {
@@ -201,6 +204,7 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
     logError(`could not write mcp-endpoint.json: ${errorText(error)}`);
   }
   host.send?.({ type: "ready", port: apiPort, previewPort });
+  activity("engine.start", { version: ENGINE_VERSION, port: apiPort, previewPort, hosted: config.clientDist !== undefined, features: featureList(config.features) });
 
   const stop = async () => {
     const startedAt = Date.now();
@@ -212,6 +216,8 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
     await runtime.runPromise(shutdown.runHooks(startedAt));
     api.closeAllConnections();
     preview.closeAllConnections();
+    activity("engine.stop", { ms: Date.now() - startedAt });
+    await settleActivity();
   };
   return { port: apiPort, previewPort, stop };
 };

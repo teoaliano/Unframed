@@ -14,6 +14,7 @@ import { screenPropsOf } from "./BranchChip.tsx";
 import { useAskAgent } from "./askAgent.ts";
 import { noteBridge, repositoryState } from "./store.ts";
 import { ScreenPicture } from "./ScreenPicture.tsx";
+import { recordActivity } from "../activity.ts";
 
 export const SCREEN_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals";
 
@@ -319,6 +320,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
       if (token !== null) countScreens("replays");
       frameState.current = { applied: false, route: undefined };
       stepsPending.current = false;
+      recordActivity("screen.frame.load", { project, shape: shapeId, route: props.route, port: proxyPort, state: token !== null, reloads });
       setLoad({ url: screenUrl(proxyPort, token === null ? props.route : stateRoute(props.route, token), previewHostFor(window.location.hostname)), n: seq, token: token !== null });
     };
     if (!holdsState) begin(null);
@@ -357,6 +359,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
   }, [resets]);
   const events: FrameEvents = {
     onPainted: () => {
+      if (painted !== load?.url) recordActivity("screen.frame.paint", { project, shape: shapeId, load: load?.n });
       setPainted(load?.url);
       if (!stepsPending.current) setSettledLoad(load?.n);
       onReady();
@@ -366,6 +369,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
       noteBridge(project, shapeId, bridged);
     },
     onReady: (route, applied) => {
+      recordActivity("screen.frame.ready", { project, shape: shapeId, route, applied });
       const frame = frameState.current;
       if (applied) {
         frameState.current = { applied: true, route };
@@ -381,6 +385,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
       if (!replaying) follow(route);
     },
     onSteps: (result) => {
+      recordActivity("screen.frame.steps", { project, shape: shapeId, ok: result.ok, step: result.step, reason: result.reason, retried: result.ok ? undefined : retried.current });
       stepsPending.current = false;
       if (result.ok) {
         setSettledLoad(load?.n);

@@ -16,6 +16,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import { CanvasRooms, type ChangeOrigin } from "../canvas/rooms.ts";
 import { errorText, logError, logInfo } from "../log.ts";
+import { activity } from "../activity.ts";
 import { TLDOCUMENT_ID } from "@tldraw/tlschema";
 import { MediaStore } from "../media/mediaStore.ts";
 import { OpenProjects } from "../openProjects.ts";
@@ -150,7 +151,10 @@ export const artifactsLayer = Layer.effect(
       Stream.runForEach(preferences.subscribe([SCREEN_APPEARANCE_KEY]), ({ value }) =>
         Effect.sync(() => {
           const next = screenAppearanceOf(value);
-          if (shownAppearance !== null && next !== shownAppearance) screens.appearanceChanged();
+          if (shownAppearance !== null && next !== shownAppearance) {
+            activity("screen.appearance", { from: shownAppearance ?? "unset", to: next ?? "unset" });
+            screens.appearanceChanged();
+          }
           shownAppearance = next;
         }),
       ),

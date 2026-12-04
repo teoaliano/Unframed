@@ -19,6 +19,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { errorText } from "../log.ts";
+import { activity } from "../activity.ts";
 import { Instances } from "../instances/layer.ts";
 import { LoginShell } from "../loginShell.ts";
 import { ProjectDatabase } from "../projectDatabase.ts";
@@ -124,8 +125,10 @@ export const repositoriesLayer = Layer.effect(
         const { db } = yield* database.open(slug);
         return yield* Effect.try({
           try: () => {
-            const next = change(readRepository(db) ?? known);
+            const before = readRepository(db) ?? known;
+            const next = change(before);
             writeRepository(db, next);
+            if (before.status !== next.status) activity("setup.status", { project: slug, from: before.status, to: next.status });
             return asRepository(next);
           },
           catch: (error) => unframedError("internal", `Could not save the repository: ${errorText(error)}`),
