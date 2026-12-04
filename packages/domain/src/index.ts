@@ -91,6 +91,7 @@ export * from "./artifacts/artifactEdits.ts";
 export * from "./artifacts/artifactChecks.ts";
 export * from "./kits/index.ts";
 export * from "./artifacts/chromeCandidates.ts";
+export * from "./artifacts/chromeLaunch.ts";
 export * from "./artifacts/viewer.ts";
 export * from "./artifacts/editBridge.ts";
 export * from "./artifacts/fieldOwner.ts";

@@ -81,4 +81,26 @@ describe("the Chrome candidate list", () => {
       "C:\\Users\\me\\.cache\\puppeteer\\chrome-headless-shell\\1.0.0\\chrome-headless-shell-win64\\chrome-headless-shell.exe",
     );
   });
+
+  it("on Linux tries T3 Code's headless shell, newest first, after the installed browsers and before the caches", () => {
+    const versions: Record<string, string[]> = {
+      "/home/me/.t3/tools/chrome-headless-shell": ["linux64"],
+      "/home/me/.t3/tools/chrome-headless-shell/linux64": ["154.0.8037.92", "157.0.8103.78"],
+      "/home/me/.cache/puppeteer/chrome-headless-shell": ["linux-158.0.8127.107"],
+    };
+    const list = chromeCandidates({ platform: "linux", env: { UNFRAMED_CHROME_PATH: "/opt/my/chrome" }, home: "/home/me", versionsIn: (dir) => versions[dir] ?? [] });
+    expect(list[0]).toBe("/opt/my/chrome");
+    expect(list.slice(-3)).toEqual([
+      "/home/me/.t3/tools/chrome-headless-shell/linux64/157.0.8103.78/chrome-headless-shell",
+      "/home/me/.t3/tools/chrome-headless-shell/linux64/154.0.8037.92/chrome-headless-shell",
+      "/home/me/.cache/puppeteer/chrome-headless-shell/linux-158.0.8127.107/chrome-headless-shell-linux64/chrome-headless-shell",
+    ]);
+    expect(list.indexOf("/opt/google/chrome/brave-browser")).toBeLessThan(list.indexOf("/home/me/.t3/tools/chrome-headless-shell/linux64/157.0.8103.78/chrome-headless-shell"));
+  });
+
+  it("leaves T3 Code's shell out on macOS and Windows", () => {
+    const t3 = (dir: string) => (dir.endsWith("chrome-headless-shell") && dir.includes(".t3") ? ["mac-arm64"] : dir.includes(".t3") ? ["157.0.8103.78"] : []);
+    expect(chromeCandidates({ platform: "darwin", env: {}, home: "/Users/me", versionsIn: t3 }).some((path) => path.includes(".t3"))).toBe(false);
+    expect(chromeCandidates({ platform: "win32", env: {}, home: "C:\\Users\\me", versionsIn: t3 }).some((path) => path.includes(".t3"))).toBe(false);
+  });
 });
