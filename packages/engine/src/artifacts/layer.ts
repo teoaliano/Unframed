@@ -22,7 +22,7 @@ import { Runs } from "../runs/runs.ts";
 import { Config } from "../services.ts";
 import { ensureLibrary, writeUploadedArtifact } from "./artifactStore.ts";
 import { pinComponents } from "./componentRegistry.ts";
-import { ensureTokensFor, kitOf, TOKENS_FILE, ensureTokens } from "../kits/tokensFile.ts";
+import { ensureTokensFor, kitOf, kitSourceOf, shapeKitIn, TOKENS_FILE, ensureTokens } from "../kits/tokensFile.ts";
 import { findChrome } from "./chrome.ts";
 import { producerBackend, Renderer, RenderRefused, stubBackend } from "./renderer.ts";
 import { sweepChromeProfiles } from "./chromeProfiles.ts";
@@ -107,7 +107,7 @@ export const artifactsLayer = Layer.effect(
     let lastStamp = 0;
     const nextStamp = () => (lastStamp = Math.max(lastStamp + 1, Date.now()));
     yield* rooms.afterOpen((project, room) => {
-      snapshots.opened(project, room.read(), kitOf(room.read()));
+      snapshots.opened(project, room.read(), kitSourceOf(room.read()));
       let closed = false;
       let unwatch: (() => void) | undefined;
       void run(
@@ -129,7 +129,7 @@ export const artifactsLayer = Layer.effect(
         logInfo(`${project}: following artifact files`);
         unwatch = watchFolder(folder, (names) => {
           const records = room.read();
-          snapshots.filesChanged(project, names, records, kitOf(records)).then(
+          snapshots.filesChanged(project, names, records, kitSourceOf(records)).then(
             (files) => {
               if (closed) return;
               for (const file of files) void run(PubSub.publish(fileChanges, { project, change: { file, stamp: nextStamp() } }));
@@ -140,16 +140,16 @@ export const artifactsLayer = Layer.effect(
       });
     });
     yield* rooms.afterCommit((project, change, room) => {
-      const kit = kitOf(room.read());
+      const kit = kitSourceOf(room.read());
       if (change.records.has(TLDOCUMENT_ID)) snapshots.kitChanged(project, room.read(), kit);
       snapshots.committed(project, [...change.records.values()], kit);
     });
 
-    const writeTokens = (project: string, kit: ReturnType<typeof kitOf>) =>
-      ensureTokensFor(() => media.folder(project), kit, (error) => logError(`${project}: could not write ${TOKENS_FILE}: ${errorText(error)}`));
-    yield* rooms.afterOpen((project, room) => writeTokens(project, kitOf(room.read())));
+    const writeTokens = (project: string, records: ReadonlyArray<TLRecord>) =>
+      ensureTokensFor(() => media.folder(project), records, (error) => logError(`${project}: could not write ${TOKENS_FILE}: ${errorText(error)}`));
+    yield* rooms.afterOpen((project, room) => writeTokens(project, room.read()));
     yield* rooms.afterCommit((project, change, room) => {
-      if (change.records.has(TLDOCUMENT_ID)) writeTokens(project, kitOf(room.read()));
+      if (change.records.has(TLDOCUMENT_ID)) writeTokens(project, room.read());
     });
 
     const edits = artifactEditService({
@@ -203,7 +203,7 @@ export const artifactsLayer = Layer.effect(
       Effect.gen(function* () {
         const records = yield* rooms.read(project);
         const opened = yield* Effect.tryPromise({
-          try: () => pointers.open(projectSlug(project), records.find((record) => record.id === shapeId), kitOf(records)),
+          try: () => pointers.open(projectSlug(project), records.find((record) => record.id === shapeId), shapeKitIn(records, records.find((record) => record.id === shapeId))),
           catch: (error) => unframedError("internal", `Could not open the live viewer: ${errorText(error)}`),
         });
         if (opened === false) return yield* unframedError("not_found", `There is no page or motion ${shapeId} on this canvas.`);
@@ -233,7 +233,7 @@ export const artifactsLayer = Layer.effect(
         return yield* Effect.tryPromise({
           try: async () => {
             await ensureLibrary(folder);
-            await ensureTokens(folder, kitOf(await run(rooms.read(input.project))));
+            await ensureTokens(folder, await run(rooms.read(input.project)));
             const saved = await writeUploadedArtifact(folder, { html, fileName });
             return { file: saved.file, fileName, bytes: saved.bytes, mime: "text/html" as const };
           },

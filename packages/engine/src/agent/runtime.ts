@@ -58,6 +58,7 @@ import { errorText, logError, logInfo } from "../log.ts";
 import type { AdapterContext, ProviderAdapter, TurnAttachment } from "./adapter.ts";
 import { scriptedAdapter } from "./adapters/scripted.ts";
 import { AttachmentStore } from "./attachmentStore.ts";
+import type { AgentKits } from "../kits/agentKits.ts";
 import { KitTools } from "../kits/kitTools.ts";
 import { CanvasTools } from "./canvasTools.ts";
 import { CommentTools } from "./commentTools.ts";
@@ -104,6 +105,7 @@ import { artifactDiff } from "./turnDiff.ts";
 
 interface AgentRuntimeDeps {
   readonly dataDir: string;
+  readonly kits?: AgentKits | undefined;
   readonly selection: LiveSelection;
   readonly generationRuns: GenerationRuns;
   readonly outsideTurnIdleMs?: number;
@@ -202,6 +204,7 @@ export class AgentRuntime {
   private readonly settledAgents = new Map<string, ProjectAgent>();
   private apiPort = 0;
   private readonly deps: AgentRuntimeDeps;
+  private readonly pageKitTool: McpTool | undefined;
 
   constructor(deps: AgentRuntimeDeps) {
     this.deps = deps;
@@ -214,6 +217,7 @@ export class AgentRuntime {
       chatTurn: (project, chatId) => this.chatTurn(project, chatId),
       isOutside: (project, chatId) => this.settledAgents.get(projectSlug(project))?.engine.chat(chatId)?.outside !== undefined,
       liveSelection: (project) => deps.selection.current(projectSlug(project)),
+      kits: deps.kits,
       tag: (project, chatId, ids) => void this.tag(project, chatId, ids),
       activity: (project, chatId, activity) =>
         void this.project(project).then(
@@ -223,7 +227,9 @@ export class AgentRuntime {
     };
     for (const tool of new CanvasTools(context, deps.features).tools()) this.registry.register(tool);
     for (const tool of new CommentTools({ ...context, author: (project, chatId) => this.commentAuthor(project, chatId) }).tools()) this.registry.register(tool);
-    for (const tool of new KitTools(context).tools()) this.registry.register(tool);
+    const kitTools = new KitTools(context);
+    for (const tool of kitTools.tools()) this.registry.register(tool);
+    this.pageKitTool = deps.kits === undefined ? undefined : kitTools.pageKitTool();
     this.generation = new AgentGeneration({
       records: (project) => deps.rooms.read(project),
       recordsOf: async (project, ids) => {
@@ -316,6 +322,7 @@ export class AgentRuntime {
       book: deps.generationRuns.book,
     });
     if (deps.features.has("nodes")) this.registry.register(nodeRunTool((binding, args) => this.nodeRunFor(binding, args)));
+    if (this.pageKitTool !== undefined) this.registry.register(this.pageKitTool);
     this.providers = new ProviderService({
       adapterFor: (provider) => this.adapterFor(provider),
       tokens: this.tokens,

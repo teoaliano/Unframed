@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fromDesignMd, isDesignMd, kitRefusal, skippedList, SYSTEM_KITS, systemKitPreset, type ImportFragment } from "../../src/index.ts";
+import { fromDesignMd, isDesignMd, kitRefusal, readBrandFile, skippedList, SYSTEM_KITS, systemKitPreset, type ImportFragment } from "../../src/index.ts";
 
 
 const designMd = join(import.meta.dirname, "../../../../assets/design-md");
@@ -126,5 +126,57 @@ describe("the ten shipped DESIGN.md files", () => {
 
   it("ships ten kits with distinct ids", () => {
     expect(new Set(SYSTEM_KITS.map((entry) => entry.id)).size).toBe(10);
+  });
+});
+
+describe("reading a brand file for app-wide kits (kits v2, task 2)", () => {
+  const TABLES = [
+    "# Vercel brand",
+    "",
+    "Use black ink on white.",
+    "",
+    "## Foundation values",
+    "",
+    "| Token | Light | Dark |",
+    "| --- | --- | --- |",
+    "| `--color-background` | #FFFFFF | #000000 |",
+    "| color/text | `#171717` | `#EDEDED` |",
+    "| hairline | #EAEAEA | #2E2E2E |",
+    "| Mood | calm | calm |",
+    "",
+    "| Name | Value |",
+    "|------|-------|",
+    "| radius.control | 6px |",
+    "| space-4 | 16px |",
+    "| accent | oklch(0.6 0.2 250) |",
+  ].join("\n");
+
+  it("reads token tables in the body, with Light and Dark columns as modes, and keeps the prose as guidance", () => {
+    const read = readBrandFile(TABLES);
+    if (read.found !== "tokens") throw new Error("expected tokens");
+    expect(read.fragment.name).toBe("Vercel brand");
+    expect(read.fragment.modes).toEqual(["light", "dark"]);
+    expect(read.fragment.tokens).toEqual([
+      { path: "color/background", type: "color", values: { light: "#FFFFFF", dark: "#000000" } },
+      { path: "color/text", type: "color", values: { light: "#171717", dark: "#EDEDED" } },
+      { path: "color/hairline", type: "color", values: { light: "#EAEAEA", dark: "#2E2E2E" } },
+      { path: "radius/control", type: "dimension", value: "6px" },
+      { path: "space/4", type: "dimension", value: "16px" },
+      { path: "color/accent", type: "color", value: "oklch(0.6 0.2 250)" },
+    ]);
+    expect(read.fragment.skippedNames).toEqual(["Mood"]);
+    expect(read.fragment.guidance).toContain("Use black ink on white.");
+  });
+
+  it("reads front matter and body tables together", () => {
+    const read = readBrandFile(["---", "name: Acme", "colors:", '  primary: "#533afd"', "---", "", "| Token | Value |", "| - | - |", "| canvas | #ffffff |"].join("\n"));
+    if (read.found !== "tokens") throw new Error("expected tokens");
+    expect(read.fragment.tokens.map((token) => token.path)).toEqual(["color/primary", "color/canvas"]);
+  });
+
+  it("finds nothing in a brand file whose values are prose, and keeps the prose and its name", () => {
+    const prose = "# Vercel\n\nOur background is pure white (#FFFFFF) and text is near black.";
+    expect(readBrandFile(prose)).toEqual({ found: "nothing", name: "Vercel", guidance: prose });
+    expect(readBrandFile("   ")).toEqual({ found: "nothing", guidance: "" });
   });
 });

@@ -5,6 +5,8 @@ import { pageShape } from "./canvasRecords.ts";
 
 const KIT_TURN = [{ name: "kit_write", input: { ops: [{ op: "create", name: "Brand", modes: ["light", "dark"] }, { op: "setToken", path: "color/brand/primary", type: "color", values: { light: "#1a73e8", dark: "#8ab4f8" } }] } }];
 
+const KITS_V2_OFF = "nodes,element-editing";
+
 const KIT_OPS = [
   { op: "create", name: "Brand", modes: ["light", "dark"] },
   { op: "setToken", path: "color/brand/primary", type: "color", values: { light: "#1a73e8", dark: "#8ab4f8" } },
@@ -24,6 +26,7 @@ const kitOnRoom = async (agent: AgentEngine) => (await roomRecords(agent)).find(
 describe("kit_read and kit_write (spec 19, task 11)", () => {
   it("answers no kit before one exists, then writes the kit and reads back its tokens with their CSS names", async () => {
     const agent = await startAgentEngine({
+      env: { UNFRAMED_FEATURES: KITS_V2_OFF },
       script: await script([
         [{ name: "kit_read", input: {} }],
         [{ name: "kit_write", input: { ops: KIT_OPS } }],
@@ -53,6 +56,7 @@ describe("kit_read and kit_write (spec 19, task 11)", () => {
 
   it("refuses all of a batch when one op breaks a rule, naming the op, and writes nothing", async () => {
     const agent = await startAgentEngine({
+      env: { UNFRAMED_FEATURES: KITS_V2_OFF },
       script: await script([[{ name: "kit_write", input: { ops: [...KIT_OPS, { op: "setToken", path: "color/bad", type: "color", value: "#12345" }] } }]]),
     });
     await seed(agent, []);
@@ -64,7 +68,7 @@ describe("kit_read and kit_write (spec 19, task 11)", () => {
   });
 
   it("refuses kit_write in plan mode, as the other write tools are", async () => {
-    const agent = await startAgentEngine({ script: await script([[{ name: "kit_write", input: { ops: KIT_OPS } }]]) });
+    const agent = await startAgentEngine({ env: { UNFRAMED_FEATURES: KITS_V2_OFF }, script: await script([[{ name: "kit_write", input: { ops: KIT_OPS } }]]) });
     await seed(agent, []);
     const chat = await runTurn(agent, "plan");
     expect(toolResults(chat, "kit_write")[0]?.status).not.toBe("completed");
@@ -73,6 +77,7 @@ describe("kit_read and kit_write (spec 19, task 11)", () => {
 
   it("moves the pages and motions on a renamed mode to the new name in the same write", async () => {
     const agent = await startAgentEngine({
+      env: { UNFRAMED_FEATURES: KITS_V2_OFF },
       script: await script([
         [{ name: "kit_write", input: { ops: KIT_OPS } }],
         [{ name: "kit_write", input: { ops: [{ op: "renameMode", name: "dark", to: "night" }] } }],
@@ -91,7 +96,7 @@ describe("kit_read and kit_write (spec 19, task 11)", () => {
 
   it("reverts a token the turn set, and leaves alone one a later turn changed", async () => {
     const red = (light: string) => [{ name: "kit_write", input: { ops: [{ op: "setToken", path: "color/brand/primary", type: "color", values: { light, dark: "#8ab4f8" } }] } }];
-    const agent = await startAgentEngine({ script: await script([KIT_TURN, red("#ff0000"), red("#00ff00")]) });
+    const agent = await startAgentEngine({ env: { UNFRAMED_FEATURES: KITS_V2_OFF }, script: await script([KIT_TURN, red("#ff0000"), red("#00ff00")]) });
     await seed(agent, []);
     const chatId = await agent.createChat();
     for (let turn = 1; turn <= 3; turn++) {
@@ -106,7 +111,7 @@ describe("kit_read and kit_write (spec 19, task 11)", () => {
 
   it("puts a token back to what the turn left before it, in one revert", async () => {
     const red = (light: string) => [{ name: "kit_write", input: { ops: [{ op: "setToken", path: "color/brand/primary", type: "color", values: { light, dark: "#8ab4f8" } }] } }];
-    const agent = await startAgentEngine({ script: await script([KIT_TURN, red("#ff0000")]) });
+    const agent = await startAgentEngine({ env: { UNFRAMED_FEATURES: KITS_V2_OFF }, script: await script([KIT_TURN, red("#ff0000")]) });
     await seed(agent, []);
     const chatId = await agent.createChat();
     for (let turn = 1; turn <= 2; turn++) {
@@ -125,7 +130,7 @@ describe("the kit's guidance through kit_read and kit_write (spec 19)", () => {
   const GUIDE = [{ name: "kit_write", input: { ops: [{ op: "setGuidance", guidance: "## Voice\n\nShort sentences. One accent per screen." }] } }];
 
   it("sets the guidance with setGuidance and reads it back", async () => {
-    const agent = await startAgentEngine({ script: await script([KIT_TURN, GUIDE, [{ name: "kit_read", input: {} }]]) });
+    const agent = await startAgentEngine({ env: { UNFRAMED_FEATURES: KITS_V2_OFF }, script: await script([KIT_TURN, GUIDE, [{ name: "kit_read", input: {} }]]) });
     await seed(agent, []);
     const chatId = await agent.createChat();
     for (let turn = 1; turn <= 3; turn++) {
@@ -139,7 +144,7 @@ describe("the kit's guidance through kit_read and kit_write (spec 19)", () => {
   });
 
   it("reverts the guidance a turn set, recorded as its own row", async () => {
-    const agent = await startAgentEngine({ script: await script([KIT_TURN, GUIDE]) });
+    const agent = await startAgentEngine({ env: { UNFRAMED_FEATURES: KITS_V2_OFF }, script: await script([KIT_TURN, GUIDE]) });
     await seed(agent, []);
     const chatId = await agent.createChat();
     for (let turn = 1; turn <= 2; turn++) {

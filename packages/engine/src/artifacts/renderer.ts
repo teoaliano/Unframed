@@ -12,7 +12,7 @@ import { clearChange, fillFor, indexOnTop, isShape, PLACEHOLDER_WIDTH, videoPlac
 import { shapePageBoxes } from "../runs/shapeBounds.ts";
 import { ensureLibrary, ensurePinnedComponents, placeRenderOutput } from "./artifactStore.ts";
 import { kitStamp } from "@unframed/domain";
-import { ensureTokens, kitOf } from "../kits/tokensFile.ts";
+import { ensureTokens, shapeKitIn } from "../kits/tokensFile.ts";
 
 const COMPOSITION_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.html?$/;
 
@@ -159,14 +159,15 @@ export class Renderer {
     }
     const title = (input.title ?? "").slice(0, ARTIFACT_TITLE_MAX);
     const dials = isPlainObject(input.dials) ? input.dials : null;
-    const kit = kitOf(await this.deps.read(project));
+    const shapeRecords = await this.deps.read(project);
+    const kit = shapeKitIn(shapeRecords, shapeRecords.find((record) => record.id === input.shapeId));
     const mode = input.mode !== undefined && kit !== null && kit.modes.includes(input.mode) && input.mode !== kit.modes[0] ? input.mode : undefined;
     const startedAt = Date.now();
     const id = `r-${startedAt.toString(36)}-${[...randomBytes(6)].map((byte) => (byte % 36).toString(36)).join("")}`;
 
     const size = compositionSize(await readFile(path, "utf8").catch(() => ""));
     const records = await this.deps.read(project);
-    await ensureTokens(folder, kitOf(records)).catch((error) => {
+    await ensureTokens(folder, records).catch((error) => {
       throw new RenderRefused("internal", `Could not prepare the tokens script: ${errorText(error)}`);
     });
     const pageId = records.find((record) => record.typeName === "page")?.id ?? "page:page";

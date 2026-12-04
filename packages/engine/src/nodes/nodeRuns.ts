@@ -443,7 +443,7 @@ export const nodeRunsLayer = Layer.effect(
             const records = await runPromise(rooms.read(project));
             const html = (await pinComponents(folder, records, prepareArtifactHtml(answer.html, "page"))).html;
             await ensureBridge(folder);
-            await ensureTokens(folder, kitOf(records));
+            await ensureTokens(folder, records);
             const title = pageTitle(html) ?? "";
             const written = await writeNodePage(folder, {
               html,

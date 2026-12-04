@@ -15,6 +15,7 @@ import { catalogueLayer } from "./openRouter/catalogue.ts";
 import { videoCatalogueLayer } from "./openRouter/videoCatalogue.ts";
 import { runsLayer } from "./runs/runs.ts";
 import { presetStoreLayer } from "./library/presetStore.ts";
+import { appKitsLayer } from "./kits/appKitsLayer.ts";
 import { shareLinksLayer } from "./share/shareLinks.ts";
 import { renderJobsLayer } from "./video/renderJobs.ts";
 import { artifactsLayer } from "./artifacts/layer.ts";
@@ -118,7 +119,7 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
     Layer.provideMerge(Layer.provideMerge(nodeRunsLayer, Layer.mergeAll(artifactsLayer, renderJobsLayer))),
     Layer.provideMerge(shareLinksLayer),
     Layer.provideMerge(runsLayer),
-    Layer.provideMerge(presetStoreLayer),
+    Layer.provideMerge(Layer.provideMerge(appKitsLayer, presetStoreLayer)),
     Layer.provideMerge(catalogueLayer),
     Layer.provideMerge(videoCatalogueLayer),
     Layer.provideMerge(mediaStoreLayer),

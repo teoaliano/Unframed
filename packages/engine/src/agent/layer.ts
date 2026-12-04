@@ -28,6 +28,7 @@ import { RenderJobs } from "../video/renderJobs.ts";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 import { PreferencesStore } from "../preferencesStore.ts";
+import { AppKits } from "../kits/appKitsLayer.ts";
 import { Projects } from "../projects.ts";
 import { GENERATION_PROVIDERS, providerKeysOf } from "@unframed/domain";
 import { providerCatalogues } from "../runs/providers.ts";
@@ -73,6 +74,7 @@ export const agentsLayer = Layer.effect(
     const connections = yield* AgentConnections;
     const projects = yield* Projects;
     const preferences = yield* PreferencesStore;
+    const appKits = yield* AppKits;
     const context = yield* Effect.context<never>();
     const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
       Effect.runPromiseWith(context)(effect).catch((error: unknown) => {
@@ -136,6 +138,15 @@ export const agentsLayer = Layer.effect(
       },
       testAgentScript: config.testAgentScript,
       features: config.features,
+      kits: config.features.has("kits-v2")
+        ? {
+            forWrite: (project, records, target, html) => run(appKits.forWrite(project, records, target, html)),
+            list: () => run(appKits.list),
+            find: (id) => appKits.files.find(id),
+            setDraft: (id, kit) => run(appKits.setDraft(id, kit, "agent")),
+            pageKitChange: (project, shapeId, id, mode) => run(appKits.pageKitChange(project, shapeId, id, mode)),
+          }
+        : undefined,
       idleMs: config.testAgentIdleMs,
       outsideTurnIdleMs: config.outsideTurnIdleMs,
       uploadUrlTtlMs: config.testUploadUrlTtlMs,

@@ -12,7 +12,9 @@ export { offTokenNote, OFF_TOKEN_NOTE_LIMIT, OFF_TOKEN_ADVICE } from "./offToken
 export { tokensForField } from "./tokenFields.ts";
 export { tokenUses } from "./tokenUses.ts";
 export { parseStylesheet, type CssRule } from "./css.ts";
-export { fromDesignMd, skippedList, isDesignMd } from "./designMd.ts";
+export { fromDesignMd, skippedList, isDesignMd, readBrandFile, type BrandFileRead } from "./designMd.ts";
 export { SYSTEM_KITS, SYSTEM_KIT_REVISION, systemKitPreset, type SystemKit } from "./systemKits.ts";
-export { KIT_READ_DESCRIPTION, KIT_WRITE_DESCRIPTION, KIT_OPS_DESCRIPTION } from "./prompts.ts";
+export { KIT_READ_DESCRIPTION, KIT_WRITE_DESCRIPTION, KIT_OPS_DESCRIPTION, KIT_READ_V2_DESCRIPTION, KIT_WRITE_V2_DESCRIPTION, PAGE_KIT_DESCRIPTION, KIT_V2_ARGUMENTS } from "./prompts.ts";
 export { kitSummary, fontsLine, fontsLineParts, type KitSummary } from "./summary.ts";
+export { NO_KIT, asKit, documentKits, withDocumentKits, shapeKit, withShapeKit, shapeKitId, shapeKitOf, kitStampText, kitAttribute, withKitAttribute, projectTokensScript, kitUses, type DocumentKits, type ShapeKit } from "./projectKits.ts";
+export { useKitPrompt } from "./useKit.ts";

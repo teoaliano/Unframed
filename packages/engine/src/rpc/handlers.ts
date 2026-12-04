@@ -33,6 +33,7 @@ import { Config } from "../services.ts";
 import { SettingsStore } from "../settingsStore.ts";
 import { guardHandlers } from "./guardHandlers.ts";
 import { copyPresetFiles } from "../library/presetCopier.ts";
+import { AppKits } from "../kits/appKitsLayer.ts";
 import { PresetStore } from "../library/presetStore.ts";
 import { ProviderDetection } from "../agent/detection.ts";
 import { Agents } from "../agent/layer.ts";
@@ -78,6 +79,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
     const selectionHub = yield* SelectionHub;
     const ipad = yield* IpadAccess;
     const nodeRuns = yield* NodeRuns;
+    const appKits = yield* AppKits;
     const legacy = legacyImportMethods(yield* ProjectDatabase, projects);
     const context = yield* Effect.context<SettingsStore | Projects | Native>();
 
@@ -310,6 +312,21 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
             catch: (error) => unframedError("internal", `Could not write the export: ${errorText(error)}`),
           });
         }),
+      "kits.list": () => featureOn("kits-v2", () => Effect.map(appKits.list, (kits) => ({ kits }))),
+      "kits.create": ({ name, kit }) => featureOn("kits-v2", () => Effect.map(appKits.create(name, kit), (made) => ({ kit: made }))),
+      "kits.save": ({ id, kit }) => featureOn("kits-v2", () => Effect.map(appKits.save(id, kit), (saved) => ({ kit: saved }))),
+      "kits.duplicate": ({ id }) => featureOn("kits-v2", () => Effect.map(appKits.duplicate(id), (made) => ({ kit: made }))),
+      "kits.usage": ({ id }) => featureOn("kits-v2", () => Effect.map(appKits.usage(id), (projects) => ({ projects }))),
+      "kits.remove": ({ id }) => featureOn("kits-v2", () => Effect.map(appKits.remove(id), ({ fellBack }) => ({ ok: true as const, fellBack }))),
+      "kits.setDraft": ({ id, kit, source }) => featureOn("kits-v2", () => Effect.map(appKits.setDraft(id, kit, source), (saved) => ({ kit: saved }))),
+      "kits.saveDraft": ({ id }) => featureOn("kits-v2", () => Effect.map(appKits.saveDraft(id), (saved) => ({ kit: saved }))),
+      "kits.discardDraft": ({ id }) => featureOn("kits-v2", () => Effect.map(appKits.discardDraft(id), (saved) => ({ kit: saved }))),
+      "kits.project": ({ project }) => featureOn("kits-v2", () => appKits.project(project)),
+      "kits.setDefault": ({ project, id }) => featureOn("kits-v2", () => Effect.map(appKits.setDefault(project, id), (applied) => ({ clock: applied.clock }))),
+      "page.setKit": ({ project, shapeId, id, mode }) =>
+        featureOn("kits-v2", () => Effect.map(appKits.pageKitChange(project, shapeId, id, mode), (prepared) => ({ file: prepared.file, kit: prepared.kit, put: prepared.change.put }))),
+      "kits.export": ({ id, project, format }) => featureOn("kits-v2", () => appKits.exportFile(id, project, format)),
+      "kits.subscribe": () => (config.features.has("kits-v2") ? appKits.changes : Stream.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES["kits-v2"]))),
       "artifact.sourceTree": ({ project, file }) => artifacts.sourceTree(project, file),
       "artifact.prepareEdit": ({ project, shapeId }) => featureOn("element-editing", () => artifacts.prepareEdit(project, shapeId)),
       "artifact.edit": ({ project, shapeId, baseFile, edits }) => featureOn("element-editing", () => artifacts.edit(project, shapeId, baseFile, [...edits])),

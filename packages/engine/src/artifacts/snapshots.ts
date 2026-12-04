@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import type { ArtifactSnapshot } from "@unframed/contracts";
 import { artifactLayoutSize, artifactUrl, isArtifactKind, kitStamp, parseSnapshotFileName, type ArtifactKind, snapshotFileName, snapshotFits, snapshotSeekSeconds, type Kit } from "@unframed/domain";
+import { kitFor, type KitSource } from "../kits/tokensFile.ts";
 import type { TLRecord } from "@tldraw/tlschema";
 import { errorText, logError } from "../log.ts";
 import { ArtifactLoads } from "./artifactLoads.ts";
@@ -134,19 +135,19 @@ export class Snapshots {
     return found;
   }
 
-  opened(project: string, records: ReadonlyArray<TLRecord>, kit: Kit | null = null): void {
+  opened(project: string, records: ReadonlyArray<TLRecord>, kit: KitSource = null): void {
     this.of(project);
     void this.know(project, records);
     for (const record of records) if (isArtifact(record)) this.consider(project, record, kit);
   }
 
-  committed(project: string, put: ReadonlyArray<TLRecord>, kit: Kit | null = null): void {
+  committed(project: string, put: ReadonlyArray<TLRecord>, kit: KitSource = null): void {
     if (!this.projects.has(project)) return;
     void this.know(project, put);
     for (const record of put) if (isArtifact(record)) this.consider(project, record, kit);
   }
 
-  kitChanged(project: string, records: ReadonlyArray<TLRecord>, kit: Kit | null): void {
+  kitChanged(project: string, records: ReadonlyArray<TLRecord>, kit: KitSource): void {
     if (!this.projects.has(project)) return;
     for (const record of records) if (isArtifact(record)) this.consider(project, record, kit, true);
   }
@@ -162,7 +163,7 @@ export class Snapshots {
     }
   }
 
-  async filesChanged(project: string, names: ReadonlyArray<string>, records: ReadonlyArray<TLRecord>, kit: Kit | null): Promise<ReadonlyArray<string>> {
+  async filesChanged(project: string, names: ReadonlyArray<string>, records: ReadonlyArray<TLRecord>, kit: KitSource): Promise<ReadonlyArray<string>> {
     const state = this.projects.get(project);
     const folder = state === undefined || names.length === 0 ? undefined : await this.deps.folder(project);
     if (state === undefined || folder === undefined) return [];
@@ -191,7 +192,8 @@ export class Snapshots {
     this.projects.delete(project);
   }
 
-  private consider(project: string, shape: ArtifactRecord, kit: Kit | null, fromKit = false): void {
+  private consider(project: string, shape: ArtifactRecord, source: KitSource, fromKit = false): void {
+    const kit = kitFor(source, shape as unknown as TLRecord);
     if (this.deps.renderer === undefined || shape.props.file === "") return;
     const state = this.of(project);
     const mode = kit === null ? null : (typeof shape.props.mode === "string" && kit.modes.includes(shape.props.mode) ? shape.props.mode : kit.modes[0]!);

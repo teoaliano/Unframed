@@ -10,7 +10,7 @@
  *   LICENSE, THIRD_PARTY_NOTICES
  */
 import { existsSync, realpathSync } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";
 import { buildWeb, repoRoot } from "./buildWeb.ts";
@@ -157,6 +157,8 @@ export const buildBundle = async (out: string, env: Record<string, string | unde
     packages: { "": { name: CLIENT_SHIM_NAME, version: engineManifest.version } },
   };
   await writeFile(join(out, "client", "package-lock.json"), `${JSON.stringify(lock, null, 2)}\n`);
+
+  await cp(join(repoRoot, "assets", "design-md"), join(out, "server", "design-md"), { recursive: true });
 
   const license = join(repoRoot, "LICENSE");
   if (existsSync(license)) await copyFile(license, join(out, "LICENSE"));

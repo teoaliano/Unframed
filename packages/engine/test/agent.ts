@@ -40,6 +40,7 @@ export const UNFRAMED_TOOLS = [
   "preview_wait_for",
   "generate",
   "node_run",
+  "page_kit",
 ];
 
 type Distributive<T> = T extends unknown ? Omit<T, "commandId" | "projectId"> : never;

@@ -47,7 +47,9 @@ import { lockRefusal, sourceTreeOf } from "@unframed/domain/html";
 import { byteSize, prepareArtifactHtml } from "./artifactHtml.ts";
 import { pinComponents } from "./componentRegistry.ts";
 import { ensureBridge, ensureLibrary, readArtifact, writeAgentArtifact } from "./artifactStore.ts";
-import { ensureTokens, kitOf } from "../kits/tokensFile.ts";
+import { ensureTokens, shapeKitIn } from "../kits/tokensFile.ts";
+import type { AgentKits } from "../kits/agentKits.ts";
+import { withShapeKit, type ShapeKit } from "@unframed/domain";
 
 const PAGE_ID = "page:page";
 
@@ -64,6 +66,7 @@ export interface AgentToolContext {
   readonly activity: (project: string, chatId: string, activity: ActivityInput) => void;
   readonly isOutside: (project: string, chatId: string) => boolean;
   readonly liveSelection: (project: string) => { shapeIds: string[]; note?: string };
+  readonly kits?: AgentKits | undefined;
 }
 
 type Shape = TLRecord & { type: string; props: Record<string, unknown>; meta: Record<string, unknown> };
@@ -140,7 +143,17 @@ export class ArtifactTools {
     const { turn, records, target } = input;
     const folder = await context.folder(binding.project);
     const pinned = await pinComponents(folder, records, prepareArtifactHtml(input.source, kind));
-    const html = pinned.html;
+    let html = pinned.html;
+    let stamp: ShapeKit | undefined;
+    try {
+      const kitted = await context.kits?.forWrite(binding.project, records, target, html);
+      if (kitted !== undefined) {
+        html = kitted.html;
+        stamp = kitted.kit;
+      }
+    } catch (error) {
+      return refuse(`the ${kind}'s kit could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    }
     const size = byteSize(html);
     if (size > ARTIFACT_SIZE_LIMIT) return refuse(`the ${kind} is too large (${size} bytes; the limit is ${ARTIFACT_SIZE_LIMIT})`);
 
@@ -158,7 +171,7 @@ export class ArtifactTools {
     let written: { file: string; bytes: number };
     try {
       await (kind === "motion" ? ensureLibrary(folder) : ensureBridge(folder));
-      await ensureTokens(folder, kitOf(records));
+      await ensureTokens(folder, records);
       written = await writeAgentArtifact(folder, {
         kind,
         html,
@@ -174,7 +187,7 @@ export class ArtifactTools {
     const pageId = records.find((record) => record.typeName === "page")?.id ?? PAGE_ID;
     let next: Shape;
     if (target !== undefined) {
-      next = { ...target, props: { ...target.props, file: written.file, ...(given !== undefined && title !== target.props.title ? { title } : {}) } } as Shape;
+      next = { ...target, props: { ...target.props, file: written.file, ...(given !== undefined && title !== target.props.title ? { title } : {}) }, ...(stamp === undefined ? {} : { meta: withShapeKit(target.meta, stamp) }) } as Shape;
     } else {
       const boxes = shapeBoxes(records);
       const selected = turn.selection.flatMap((id) => {
@@ -194,7 +207,7 @@ export class ArtifactTools {
         isLocked: false,
         opacity: 1,
         props: { ...AGENT_ARTIFACT_SIZE[kind], file: written.file, title, fileName: "" },
-        meta: { ref: nextRef(records as ReadonlyArray<{ typeName: string; type?: string; meta?: unknown }>) },
+        meta: { ref: nextRef(records as ReadonlyArray<{ typeName: string; type?: string; meta?: unknown }>), ...(stamp === undefined ? {} : { unframed: { kit: stamp } }) },
       } as unknown as Shape;
     }
 
@@ -219,7 +232,7 @@ export class ArtifactTools {
       turnId: turn.turnId ?? null,
       createdAt: new Date().toISOString(),
     });
-    const kit = kitOf(records);
+    const kit = shapeKitIn(records, next);
     const offToken = kit === null ? undefined : offTokenNote(offTokenValues(html, kit));
     return {
       value: {
