@@ -12,7 +12,7 @@ export interface HomeImage {
 
 const Picture = ({ image, className }: { readonly image: HomeImage; readonly className: string }) => {
   const [broken, setBroken] = useState(false);
-  return <img src={broken ? image.full : image.preview} alt="" draggable={false} className={className} onError={() => setBroken(true)} />;
+  return <img src={broken ? image.full : image.preview} alt="" loading="lazy" decoding="async" draggable={false} className={className} onError={() => setBroken(true)} />;
 };
 
 const seeded = (seed: string) => {
