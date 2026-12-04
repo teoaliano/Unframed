@@ -2,6 +2,7 @@ import type { ScreenShapeProps } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, useValue, type Atom } from "tldraw";
+import { perProject } from "./perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
@@ -33,16 +34,9 @@ interface PoolEntry {
 
 const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false };
 
-const pools = new Map<string, Atom<ReadonlyMap<string, PoolEntry>>>();
+const pools = perProject<ReadonlyMap<string, PoolEntry>>("screen frames", () => new Map());
 
-const poolOf = (project: string): Atom<ReadonlyMap<string, PoolEntry>> => {
-  let pool = pools.get(project);
-  if (pool === undefined) {
-    pool = atom(`screen frames ${project}`, new Map());
-    pools.set(project, pool);
-  }
-  return pool;
-};
+const poolOf = pools.of;
 
 const entryOf = (project: string, shapeId: string, slot: ScreenSlot): PoolEntry =>
   poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), last: { current: slot } };
@@ -314,9 +308,9 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   );
   useEffect(() => watchTierVisibility(project), [project]);
   useEffect(() => {
-    pools.set(project, pool);
+    const drop = pools.keep(project, pool);
     return () => {
-      if (pools.get(project) === pool) pools.delete(project);
+      drop();
       forgetTiers(project);
     };
   }, [project, pool]);

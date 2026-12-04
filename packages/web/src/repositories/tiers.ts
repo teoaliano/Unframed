@@ -1,21 +1,15 @@
 import { emptyTiers, pictureKeyOf, pictureLevel, reduceTiers, tierOf, type PictureLevel, type ScreenTier, type TierEntry, type TierEvent, type TierState, type ViewScreen } from "@unframed/domain";
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { atom, react, unsafe__withoutCapture, type Atom, type Editor, type TLShapeId } from "tldraw";
+import { atom, react, unsafe__withoutCapture, type Editor, type TLShapeId } from "tldraw";
 import { setTierCounts } from "../fps/screens.ts";
+import { perProject } from "./perProject.ts";
 import { repositoryState } from "./store.ts";
 
 const NEAR_MARGIN = 0.5;
 
-const stores = new Map<string, Atom<TierState>>();
+const stores = perProject<TierState>("screen tiers", emptyTiers);
 
-export const tiersOf = (project: string): Atom<TierState> => {
-  let found = stores.get(project);
-  if (found === undefined) {
-    found = atom(`screen tiers ${project}`, emptyTiers());
-    stores.set(project, found);
-  }
-  return found;
-};
+export const tiersOf = stores.of;
 
 export const dispatchTier = (project: string, event: TierEvent): void => {
   const store = tiersOf(project);
@@ -59,16 +53,7 @@ const watchPixelRatio = (): (() => void) => {
   return () => query?.removeEventListener("change", changed);
 };
 
-const placed = new Map<string, Atom<boolean>>();
-
-const placedOf = (project: string): Atom<boolean> => {
-  let found = placed.get(project);
-  if (found === undefined) {
-    found = atom(`screen camera placed ${project}`, false);
-    placed.set(project, found);
-  }
-  return found;
-};
+const placedOf = perProject("screen camera placed", () => false).of;
 
 export const screenLevel = (editor: Editor, project: string, id: string, w: number): PictureLevel | undefined => {
   const entry = tierEntry(project, id);
