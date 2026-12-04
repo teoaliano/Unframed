@@ -1,10 +1,13 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas, roomRecords } from "./canvas.ts";
 import { expect, test } from "./fixtures.ts";
 import { pngBytes } from "./images.ts";
+
+const { openLinkScript } = createRequire(import.meta.url)("../../../apps/desktop/src/links.js") as { openLinkScript: (url: string) => string };
 
 const home = (page: Page) => page.getByTestId("home");
 const card = (page: Page, name: string) => home(page).locator(`[data-home-card][data-name='${name}']`);
@@ -90,6 +93,35 @@ test("opening a project from home shows its canvas in a tab", async ({ page, eng
   await card(page, "beta").getByRole("button", { name: "Open beta" }).click();
   await expect(home(page)).toBeHidden();
   await expect(page.locator("[data-canvas-project='beta'] .tl-canvas")).toBeVisible();
+  await expect(page.locator("[role=tab][data-active='true']")).toHaveText("beta");
+});
+
+test("a project link closes home and shows the linked canvas", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await (await engine.rpc()).call("projects.create", { name: "beta" });
+  await openHome(page);
+
+  await page.evaluate(openLinkScript("unframed://project/beta"));
+  await expect(home(page)).toBeHidden();
+  await expect(page.locator("[data-canvas-project='beta'] .tl-canvas")).toBeVisible();
+  await expect(page.locator("[role=tab][data-active='true']")).toHaveText("beta");
+});
+
+test("Ctrl+Tab and Cmd+1 close home and show the tab they switch to", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await (await engine.rpc()).call("projects.create", { name: "beta" });
+  await openHome(page);
+  await card(page, "beta").getByRole("button", { name: "Open beta" }).click();
+  await expect(page.locator("[role=tab][data-active='true']")).toHaveText("beta");
+
+  await openHome(page);
+  await page.keyboard.press("Control+Tab");
+  await expect(home(page)).toBeHidden();
+  await expect(page.locator("[role=tab][data-active='true']")).toHaveText("default");
+
+  await openHome(page);
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(home(page)).toBeHidden();
   await expect(page.locator("[role=tab][data-active='true']")).toHaveText("beta");
 });
 

@@ -21,7 +21,6 @@ import { announceProjectsChanged, OPEN_PROJECT_LIST, PROJECT_ACTION, type Projec
 import { useActiveProject } from "../project/activation.ts";
 import { showError } from "../toasts.tsx";
 import { copyLink } from "./copyLink.ts";
-import { closeHome } from "../home/state.ts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
 
@@ -203,7 +202,6 @@ export const ProjectMenu = () => {
       if (listed.includes(slug)) return `A project named “${slug}” already exists.`;
       const created = await engine.call("projects.create", { name });
       close();
-      closeHome();
       await activation.activate(created.name);
     } catch (error) {
       if (error instanceof UnframedError && error.code === "conflict") return `A project named “${slug}” already exists.`;
@@ -228,7 +226,7 @@ export const ProjectMenu = () => {
       setProjects((current) => [...current.map((project) => (project === from ? renamed.name : project))].sort());
       activation.renameTab(from, renamed.name);
       announceProjectsChanged();
-      if (from === active) await activation.activate(renamed.name);
+      if (from === active) await activation.activate(renamed.name, { reveal: false });
     } catch (error) {
       return messageOf(error);
     }
@@ -252,7 +250,7 @@ export const ProjectMenu = () => {
       const created = await engine.call("projects.create", { name: "default" }).catch(() => undefined);
       if (created !== undefined) {
         announceProjectsChanged();
-        await activation.activate(created.name);
+        await activation.activate(created.name, { reveal: false });
       }
     }
   };
@@ -296,10 +294,7 @@ export const ProjectMenu = () => {
           {/* The current project is the kit's checked radio item: its check and its tint. */}
           <MenuRadioGroup value={active ?? ""}>
             {projects.map((project) => (
-              <MenuRadioItem key={project} value={project} closeOnClick data-active={project === active ? "true" : undefined} onClick={() => {
-                closeHome();
-                void activation.activate(project);
-              }}>
+              <MenuRadioItem key={project} value={project} closeOnClick data-active={project === active ? "true" : undefined} onClick={() => void activation.activate(project)}>
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="flex size-4 shrink-0 items-center justify-center">
                     <MenuRadioItemIndicator>

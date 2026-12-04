@@ -94,10 +94,7 @@ export const HomePage = () => {
   const folder = folders.folders.find((each) => each.id === openFolder);
   const shown = folder === undefined ? recent(looseProjects(folders, all)) : recent(projectsIn(folders, folder.id, all));
 
-  const openProject = (project: string) => {
-    closeHome();
-    void activation.activate(project);
-  };
+  const openProject = (project: string) => void activation.activate(project);
 
   const enterFolder = (id: string) => {
     setEditing(undefined);
@@ -121,7 +118,7 @@ export const HomePage = () => {
         return next;
       });
       setProjects((current) => (current ?? []).map((project) => (project === from ? renamed.name : project)));
-      if (from === active) await activation.activate(renamed.name);
+      if (from === active) await activation.activate(renamed.name, { reveal: false });
     } catch (error) {
       showError(messageOf(error));
     }
