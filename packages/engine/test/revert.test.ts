@@ -37,10 +37,10 @@ describe("reverting a turn", () => {
     await writeFile(join(agent.folder, "landing-v1.html"), "<h1>v1</h1>");
     await writeFile(join(agent.folder, "landing-v2.html"), "<h1>v2</h1>");
     await seed(agent, [
-      motionShape("m1", "100", "Intro"),
-      motionShape("m2", "101", "Outro", {}, { x: 700 }),
-      promptShape("p1", "102", "doomed"),
-      pageShape("pg1", "103", { file: "landing-v1.html", title: "Landing" }, { y: 800 }),
+      motionShape("m1", "100", "Intro", {}, { index: "a1" }),
+      motionShape("m2", "101", "Outro", {}, { x: 700, index: "a2" }),
+      promptShape("p1", "102", "doomed", { index: "a3" }),
+      pageShape("pg1", "103", { file: "landing-v1.html", title: "Landing" }, { y: 800, index: "a4" }),
     ]);
     const chatId = await agent.createChat();
     await agent.send(chatId, "rework the board");
