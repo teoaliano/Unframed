@@ -1,5 +1,5 @@
 export * from "./types.ts";
-export { ANALYSIS_MAX_FILE_BYTES, ANALYSIS_MAX_FILES, analysedPath } from "./paths.ts";
+export { ANALYSIS_FILES, ANALYSIS_MAX_FILE_BYTES, ANALYSIS_MAX_FILES, analysedPath } from "./paths.ts";
 export { importClosure } from "./imports.ts";
 export { discoverRoutes } from "./routes.ts";
 export { codeMapOf, findDialogs, findFlags, mergeCodeMap } from "./codeMap.ts";
