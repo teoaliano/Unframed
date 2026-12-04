@@ -172,6 +172,40 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
   });
 });
 
+test("Fix with agent on a second warning while Setup is still working on the first goes into the same Setup chat", async ({ page }) => {
+  const PORTS = "Each Instance needs two free ports.";
+  const KEYS = "Generations stay off until a key is set.";
+  const scripts = await scriptFolder({
+    setup: { when: "^Set up this Repository", turns: [{ text: "Looking." }] },
+    fix: {
+      when: "^Fix this warning from Setup",
+      turns: [{ question: { questions: [{ id: "go", header: "Go", question: "Go on?", options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], multiSelect: false }] }, text: "Looked at both." }],
+    },
+  });
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
+    saveSetup(engine, project, { warnings: [PORTS, KEYS] });
+    await page.reload();
+    await clickShape(page, (await screenShapes(engine, project))[0].id);
+    const notes = page.getByTestId("screen-setup-notes");
+    await expect(notes).toHaveAttribute("aria-label", "2 Setup warnings");
+    const fix = async (warning: string) => {
+      if ((await page.getByTestId("setup-warning").count()) === 0) await notes.click();
+      await page.getByTestId("setup-warning").filter({ hasText: warning }).getByRole("button", { name: "Fix with agent" }).click();
+    };
+    await fix(PORTS);
+    await expect.poll(async () => (await engineChats(engine, project)).filter((chat) => chat.title === "Setup").length, { timeout: 10_000 }).toBe(2);
+    await fix(KEYS);
+    const rpc = await engine.rpc();
+    const { repository } = await rpc.call("repositories.read", { project });
+    await rpc.close();
+    await expect
+      .poll(async () => (await engineChat(engine, repository!.setupChat!, project)).messages.filter((message) => message.role === "user").map((message) => message.text), { timeout: 10_000 })
+      .toEqual([fixSetupWarningInstruction(PORTS), fixSetupWarningInstruction(KEYS)]);
+    expect((await engineChats(engine, project)).filter((chat) => chat.title === "Setup")).toHaveLength(2);
+    expect(repository?.status).toBe("ready");
+  });
+});
+
 test("a Repository whose folder moved says so on its Screens, and Locate Repository… finds it again", async ({ page }) => {
   const root = await makeRepo("My App");
   const moved = `${root}-moved`;

@@ -137,7 +137,7 @@ describe("Setup's model-facing text is the asset's text", () => {
     expect(FIX_SETUP_WARNING_TEMPLATE).toBe(all["Fix a warning"]!.text);
     expect(fixSetupWarningInstruction("  OAuth only works on localhost:3000 ")).toMatch(/^Fix this warning from Setup: "OAuth only works on localhost:3000"\. /);
     expect(SETUP_TOOL_TEXT).toEqual(
-      Object.fromEntries(["ask_login", "screen_snapshot", "setup_save"].map((name) => [name, { description: all[name]!.text, arguments: all[name]!.args }])),
+      Object.fromEntries(["ask_login", "screen_snapshot", "setup_read", "setup_save"].map((name) => [name, { description: all[name]!.text, arguments: all[name]!.args }])),
     );
   });
 });
