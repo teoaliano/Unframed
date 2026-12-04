@@ -1,7 +1,7 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { atom, useValue, type Atom } from "tldraw";
+import { atom, computed, useValue, type Atom } from "tldraw";
 import { perProject } from "./perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
@@ -274,8 +274,9 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   const engine = useEngine();
   const pool = poolOf(project);
   const tiers = tiersOf(project);
-  const framed = useValue("screen frames", () => framedIds(pool, tiers).join(" "), [pool, tiers]);
-  const entries = framed === "" ? [] : framed.split(" ").flatMap((shapeId) => {
+  const framedList = useMemo(() => computed("screen frames", () => framedIds(pool, tiers), { isEqual: (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]) }), [pool, tiers]);
+  const framed = useValue(framedList);
+  const entries = framed.flatMap((shapeId) => {
     const entry = pool.get().get(shapeId);
     return entry === undefined ? [] : [[shapeId, entry] as const];
   });
