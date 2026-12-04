@@ -196,10 +196,14 @@ const takeShadows = (root: ParentNode, shadows: CSSStyleSheet[]): void => {
   }
 };
 
-const build = async (url: string, partsUrl: string): Promise<PreparedPageCopy> => {
+const fetchText = async (url: string): Promise<string> => {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`the page copy answered ${response.status}`);
-  const text = (await response.text()).replace(PARTS, (_, name: string) => `${partsUrl}${name}`);
+  return response.text();
+};
+
+const build = (source: string, partsUrl: string): PreparedPageCopy => {
+  const text = source.replace(PARTS, (_, name: string) => `${partsUrl}${name}`);
   const parsed = new DOMParser().parseFromString(text, "text/html");
   let css = "";
   for (const style of Array.from(parsed.head.querySelectorAll("style"))) css += style.textContent ?? "";
@@ -233,10 +237,21 @@ const build = async (url: string, partsUrl: string): Promise<PreparedPageCopy> =
   return { template, sheet, shadows };
 };
 
-export const preparePageCopy = (url: string, partsUrl: string): Promise<PreparedPageCopy> => {
+export const preparePageCopy = (url: string, partsUrl: string, when: (run: () => void) => void = (run) => run()): Promise<PreparedPageCopy> => {
   const known = prepared.get(url);
   if (known !== undefined) return known;
-  const pending = build(url, partsUrl);
+  const pending = fetchText(url).then(
+    (text) =>
+      new Promise<PreparedPageCopy>((resolve, reject) =>
+        when(() => {
+          try {
+            resolve(build(text, partsUrl));
+          } catch (error) {
+            reject(error);
+          }
+        }),
+      ),
+  );
   prepared.set(url, pending);
   pending.catch(() => {
     if (prepared.get(url) === pending) prepared.delete(url);
