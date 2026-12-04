@@ -10,9 +10,21 @@ export interface HomeImage {
   readonly full: string;
 }
 
-const Picture = ({ image, className }: { readonly image: HomeImage; readonly className: string }) => {
+const Picture = ({ image, className, placeholder }: { readonly image: HomeImage; readonly className: string; readonly placeholder?: string }) => {
   const [broken, setBroken] = useState(false);
-  return <img src={broken ? image.full : image.preview} alt="" loading="lazy" decoding="async" draggable={false} className={className} onError={() => setBroken(true)} />;
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <img
+      src={broken ? image.full : image.preview}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      className={cn(className, !loaded && placeholder)}
+      onLoad={() => setLoaded(true)}
+      onError={() => setBroken(true)}
+    />
+  );
 };
 
 const seeded = (seed: string) => {
@@ -83,7 +95,7 @@ export const PolaroidVisual = ({ images, seed, hover }: { readonly images: Reado
             {image === undefined ? (
               <div className="aspect-square bg-(--home-polaroid-placeholder)" />
             ) : (
-              <Picture image={image} className="block aspect-square w-full object-cover" />
+              <Picture image={image} className="block aspect-square w-full object-cover" placeholder="bg-(--home-polaroid-placeholder)" />
             )}
             <div className="aspect-5/1" />
           </div>
