@@ -43,6 +43,11 @@ describe("the run environment", () => {
     expect(spawnEnvironment(env)).toEqual({ LANG: "en_GB.UTF-8" });
     expect(runEnvironment({ ...base, env })).toEqual({ LANG: "en_GB.UTF-8", PATH: "/usr/bin", HOME: "/Users/os" });
   });
+
+  it("leaves out the variables of an agent session the app was started from, so a dev server doesn't think an agent runs it and gets no session token", () => {
+    const env = { LANG: "en_GB.UTF-8", CLAUDECODE: "1", AI_AGENT: "claude-code", CLAUDE_CODE_ENTRYPOINT: "sdk-ts", CLAUDE_CODE_MESSAGING_TOKEN: "secret", CLAUDE_CODE_SESSION_ID: "abc", CLAUDE_AGENT_SDK_VERSION: "1", CLAUDE_PID: "42", CLAUDE_CONFIG_DIR: "/Users/me/.claude-work", CLAUDE_CODE_USE_BEDROCK: "1" };
+    expect(spawnEnvironment(env)).toEqual({ LANG: "en_GB.UTF-8", CLAUDE_CONFIG_DIR: "/Users/me/.claude-work", CLAUDE_CODE_USE_BEDROCK: "1" });
+  });
 });
 
 describe("Windows shims", () => {
