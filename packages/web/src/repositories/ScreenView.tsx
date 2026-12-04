@@ -368,8 +368,10 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       }
       if (route === undefined) return;
       if (holdsState && load?.token === true && frame.applied && route === frame.route) setReloads((count) => count + 1);
-      else if (again && route === (frame.route ?? props.route)) setPainted(undefined);
-      else if (!first && route !== props.route) navigated(route);
+      else if (again && route === (frame.route ?? props.route)) {
+        setPainted(undefined);
+        reporting.current.onPage(route);
+      } else if (!first && route !== props.route) navigated(route);
     },
     onRoute: (route, replaying) => {
       frameState.current = { ...frameState.current, route };

@@ -117,6 +117,26 @@ test("navigating inside a live Screen leaves its saved route alone; Keep this pa
   });
 });
 
+test("a Screen moving between server-rendered pages offers Keep this page only while its frame shows a page other than its saved route", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/mpa" } }]);
+    const keep = page.getByTestId("selection-toolbar").getByRole("button", { name: "Keep this page", exact: true });
+    await selectScreen(page, first.id);
+    await expect(frameOf(page).locator("#where")).toHaveText("/mpa");
+    await expect(keep).toBeDisabled();
+
+    await frameOf(page).getByRole("link", { name: "Other" }).dispatchEvent("click");
+    await expect(frameOf(page).locator("#where")).toHaveText("/mpa/other");
+    await expect(keep).toBeEnabled();
+
+    await frameOf(page).getByRole("link", { name: "Home" }).dispatchEvent("click");
+    await expect(frameOf(page).locator("#where")).toHaveText("/mpa");
+    await expect(keep).toBeDisabled();
+    expect((await savedProps(engine, project, first.id)).route).toBe("/mpa");
+  });
+});
+
 const MENU_EMPTY = { state: "the menu open with no items", steps: [{ action: "click", target: { role: "button", name: "Menu" } }], mocks: [{ url: "/api/items", status: 200, headers: { "content-type": "application/json" }, body: "[]", delay: 0 }] };
 
 test("a Screen holding a state replays its steps with its own mocks on every load; navigating keeps the state until Keep this page moves it to a plain page, undoably", async ({ page }) => {
