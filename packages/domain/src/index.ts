@@ -149,6 +149,7 @@ export * from "./mockRuntime.ts";
 export * from "./routeBoard.ts";
 export * from "./agent/analysisPrompts.ts";
 export * from "./pageSnapshot.ts";
+export * from "./staticSelectors.ts";
 export * from "./screenTiers.ts";
 export * from "./screenPictures.ts";
 export * from "./flows.ts";

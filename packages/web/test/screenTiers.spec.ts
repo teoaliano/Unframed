@@ -518,6 +518,63 @@ test("a page copy registers no custom property in the canvas document, and its i
   });
 });
 
+test("a page copy resolves :has() once when it is built, so its sheets hold none and the same elements keep their styles", async ({ page }) => {
+  await page.addInitScript(() => {
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) {
+      const root = attach.call(this, init);
+      (this as any).__copyRoot = root;
+      return root;
+    };
+  });
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a]);
+    const html = [
+      "<!doctype html><html><head><style>",
+      ":is(.wrap:has([data-x]) *):is(input) { padding-left: 7px }",
+      ".wrap input { padding-left: 2px }",
+      '.card:has(> img)::after { content: "x" }',
+      "@media screen { .gone:has(video), .card:has(> img) { outline: 3px solid rgb(1, 2, 3) } }",
+      "</style></head><body>",
+      '<div class="wrap"><span data-x></span><input id="marked"></div>',
+      '<div class="wrap"><input id="plain"></div>',
+      '<div class="card" id="pictured"><img alt=""></div>',
+      '<div class="card" id="bare"><p>No picture</p></div>',
+      '<div id="host"><template shadowrootmode="open"><style>.box:has(b) { color: rgb(4, 5, 6) }</style><div class="box" id="inside"><b>Bold</b></div></template></div>',
+      "</body></html>",
+    ].join("");
+    const rpc = await engine.rpc();
+    let key: string | null;
+    try {
+      ({ key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null });
+    } finally {
+      await rpc.close();
+    }
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
+    await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    expect(
+      await copy.evaluate((element) => {
+        const root = (element as any).__copyRoot as ShadowRoot;
+        const style = (id: string, pseudo?: string) => getComputedStyle(root.getElementById(id)!, pseudo);
+        const inner = root.getElementById("host")!.shadowRoot!;
+        const sheets = [...root.adoptedStyleSheets, ...inner.adoptedStyleSheets].flatMap((sheet) => Array.from(sheet.cssRules, (rule) => rule.cssText)).join("\n");
+        return {
+          marked: style("marked").paddingLeft,
+          plain: style("plain").paddingLeft,
+          pictured: style("pictured", "::after").content,
+          bare: style("bare", "::after").content,
+          outlined: style("pictured").outlineColor,
+          inside: getComputedStyle(inner.getElementById("inside")!).color,
+          has: sheets.includes(":has("),
+        };
+      }),
+    ).toEqual({ marked: "7px", plain: "2px", pictured: '"x"', bare: "none", outlined: "rgb(1, 2, 3)", inside: "rgb(4, 5, 6)", has: false });
+  });
+});
+
 test("one Screen is live and three stay parked at most: a fifth selection drops the oldest frame", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project, MORE);
