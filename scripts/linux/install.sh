@@ -122,7 +122,7 @@ if [ -z "$CHROME" ] && [ ! -d "$HOME/.cache/puppeteer/chrome-headless-shell" ]; 
     CHROME_PATH="$(find_shell)"
     if [ -z "$CHROME_PATH" ]; then
       say "No Chrome found. Downloading Chromium's headless build for previews and renders…"
-      PLAYWRIGHT_BROWSERS_PATH="$SHELL_CACHE" "$NODE" "$(dirname "$NPM")/npx" --yes playwright@1.63.0 install chromium-headless-shell >/dev/null || true
+      PLAYWRIGHT_BROWSERS_PATH="$SHELL_CACHE" "$NODE" "$(dirname "$NPM")/npx" --yes playwright@1.63.0 install chromium-headless-shell >/dev/null 2>&1 || true
       CHROME_PATH="$(find_shell)"
     fi
     [ -n "$CHROME_PATH" ] || say "Could not download Chromium. Install it (for example: sudo apt install chromium) for previews and renders."
