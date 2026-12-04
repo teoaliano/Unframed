@@ -127,6 +127,16 @@ const server = http.createServer((req, res) => {
       "</script></body></html>",
     ].join(""));
   }
+  if (url.pathname === "/lazy-sheet") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end([
+      "<!doctype html><html><head><title>Lazy sheet</title></head><body style=\\"margin: 0\\"><button id=\\"open\\">Open sheet</button>",
+      "<div id=\\"sheet\\" style=\\"visibility: hidden; position: absolute; left: 0; top: 40px; width: 100px; height: 100px; overflow: auto\\"><div style=\\"position: relative; height: 1000px\\"><img id=\\"scrolled\\" alt=\\"\\" loading=\\"lazy\\" src=\\"/logo.png?lazy-scrolled\\" width=\\"10\\" height=\\"10\\" style=\\"position: absolute; top: 600px\\"></div></div>",
+      "<img id=\\"below\\" alt=\\"\\" loading=\\"lazy\\" src=\\"/logo.png?lazy-below\\" width=\\"10\\" height=\\"10\\" style=\\"position: absolute; left: 0; top: 900px\\"><script>",
+      "document.getElementById('open').onclick = function () { var sheet = document.getElementById('sheet'); Promise.all([document.getElementById('scrolled').decode(), document.getElementById('below').decode()]).then(function () { sheet.className = 'on'; sheet.style.visibility = 'visible'; }); };",
+      "</script></body></html>",
+    ].join(""));
+  }
   if (url.pathname === "/dials") {
     res.writeHead(200, { "content-type": "text/html" });
     return res.end("<!doctype html><html><head><title>Dials</title></head><body><h1 id=\\"title\\">Tuned</h1><script>window.unframed?.dials(\\"Look\\", { accent: \\"#ff0000\\" }, function (v) { document.getElementById(\\"title\\").dataset.accent = v.accent; }, { accent: \\"The heading colour\\" });</script></body></html>");

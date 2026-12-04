@@ -334,3 +334,15 @@ test("Reset keeps a state label changed while the Screen was live, and is not of
     await expect(page.getByTestId("context-menu").getByRole("menuitem", { name: "Reset" })).toHaveCount(0);
   });
 });
+
+test("a live Screen loads lazy images near its viewport as the page on its own would, so steps waiting on one reach the state", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const lazy = { state: "the sheet open", steps: [{ action: "click", target: { role: "button", name: "Open sheet" } }, { action: "wait", target: { selector: "#sheet.on" } }] };
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/lazy-sheet", w: 640, h: 480, ...lazy } }]);
+    await clickShape(page, first.id);
+    await expect(frameOf(page, first.id).locator("#sheet.on")).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    await expect(page.locator(`[data-screen-of="${first.id}"] [data-testid=screen-state-failed]`)).toHaveCount(0);
+  });
+});
