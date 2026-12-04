@@ -172,7 +172,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
   - It serves read-only GET and HEAD for the same routes as the loopback preview port, and checks the device's signed URL token on every request.
   - Preview pages keep `connect-src 'none'`.
   - It runs only while device access runs and `native-app` is on.
-- **Allowed parents:** each device preview port names its exact parents in `frame-ancestors` and the bridges' parent check, worked out at run time and never a wildcard. The device preview port allows the machine's address, which serves the iPhone host page, and the device app origin, which loads the iPad canvas. The `pnpm dev:share` address belongs to the open pull request "Serve artifact previews and dials over pnpm dev:share", which adds it to the loopback preview port.
+- **Allowed parents:** each device preview port names its exact parents in `frame-ancestors` and the bridges' parent check, worked out at run time and never a wildcard. The device preview port allows the machine's address, which serves the iPhone host page, and the device app origin, which loads the iPad canvas. A phone reaches live previews through the native app, so `pnpm dev:share` does not serve them.
 - **iPhone host page:** the device app listener serves a small host page that frames a preview full screen. It relays the existing `unframed:dials:hello` and `unframed:dials:set` messages to Swift through a web view message handler. The dial schema comes from the running page, and values are saved with `native.setDials`.
 - **Safari access:** with the flag on, the Safari Home Screen iPad access also gets live previews. Its listener opens a second HTTPS port on the same local name and certificate, serves previews there read-only behind signed links, and allows only the iPad canvas origin as a parent.
 
@@ -287,7 +287,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
 10. Hand device sessions signed file URLs, and serve files only with a valid token. Seam: engine.
 11. Stream `native.items` for a project and send it again when the project changes. Seam: engine.
 12. Save dial values with `native.setDials`, so an open canvas session sees the change. Seam: engine.
-13. Run the device preview listener (read-only, token checked) and add the one extra exact parent origin to `frame-ancestors` and the bridges, building on the open `pnpm dev:share` preview pull request. Seam: engine for the listener and policy, browser for the bridges' parent check.
+13. Run the device preview listener (read-only, token checked) and add the one extra exact parent origin to `frame-ancestors` and the bridges. Seam: engine for the listener and policy, browser for the bridges' parent check.
 14. Serve the iPhone host page that frames a preview and relays the dials messages. Seam: engine for serving it, browser for the relay.
 15. Add the "iPhone and iPad app" Settings section: switch, "Pair a device" with QR and code, device list, and the Tailscale-missing line. Seam: browser.
 16. Hide Reveal, the folder picker and OpenRouter sign-in when the engine reports no desktop. Seam: browser.
