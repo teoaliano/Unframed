@@ -19,7 +19,8 @@ import { hasDifferences, mergeWith } from "./KitApply.tsx";
 import { kitUi } from "./state.ts";
 import { ImportKitDialog } from "./KitImport.tsx";
 import { KitGuidance } from "./KitGuidance.tsx";
-import { showError, showReveal } from "../toasts.tsx";
+import { showError, showNotice, showReveal } from "../toasts.tsx";
+import { machineActionsHidden } from "../deviceMode.ts";
 
 const NO_KIT_MESSAGE = "This project has no kit yet. A kit holds the colours, sizes, fonts and motion values its pages and motions share.";
 const DEFAULT_KIT_NAME = "Kit";
@@ -114,7 +115,11 @@ export const KitDialog = ({ onClose, onFromLibrary }: { readonly onClose: () => 
   const exportKit = (format: KitExportFormat) => {
     engine
       .call("kit.exportFile", { project, format })
-      .then(({ file }) => showReveal(`Saved ${file} in the project folder.`, () => void engine.call("files.reveal", { project, fileNames: [file] })))
+      .then(({ file }) =>
+        machineActionsHidden()
+          ? showNotice(`Saved ${file} in the project folder.`, "info")
+          : showReveal(`Saved ${file} in the project folder.`, () => void engine.call("files.reveal", { project, fileNames: [file] })),
+      )
       .catch((error: unknown) => showError(error instanceof Error ? error.message : String(error)));
   };
 

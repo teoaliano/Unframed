@@ -31,7 +31,7 @@ import { currentSlots } from "../chrome/slots.ts";
 import { copyAsPrompt } from "../generate/copyAsPrompt.ts";
 import { isTextResult } from "../generate/facts.ts";
 import { useActivation, useEngine } from "../context.ts";
-import { useIsDevice } from "../deviceMode.ts";
+import { useMachineActionsHidden } from "../deviceMode.ts";
 import { useFeatures } from "../features.ts";
 import { useActiveProject } from "../project/activation.ts";
 import { showError, showNotice } from "../toasts.tsx";
@@ -110,7 +110,7 @@ const UnframedSections = () => {
   const engine = useEngine();
   const project = useActiveProject(useActivation()) ?? "";
   const actions = useActions();
-  const device = useIsDevice();
+  const device = useMachineActionsHidden();
   const features = useFeatures();
   const [opened] = useState<Opened>(() => {
     const point = editor.inputs.getCurrentPagePoint().clone();

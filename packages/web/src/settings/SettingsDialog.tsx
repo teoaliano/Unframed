@@ -1,6 +1,6 @@
 import { UnframedError, type ProviderStatuses, type Settings, type SettingsPatch } from "@unframed/contracts";
 import { AGENT_DEFAULTS_KEY, agentDefaultsOf, chatLayoutOf, ELEVENLABS_KEY, elevenLabsStatusCopy, GENERATION_PROVIDERS, VERCEL_KEY_SAVED_MESSAGE, vercelCreditsCopy, keyStatusCopy, OPENROUTER_KEY, sendShortcutOf, VERCEL_KEY, type AgentDefaults, type ChatLayout, type SendShortcut } from "@unframed/domain";
-import { Bot, CircleAlert, CircleCheck, FolderOpen, Plug, SlidersHorizontal, Sparkles, Tablet, type LucideIcon } from "lucide-react";
+import { Bot, CircleAlert, CircleCheck, FolderOpen, Plug, SlidersHorizontal, Smartphone, Sparkles, Tablet, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -18,8 +18,10 @@ import { showNotice } from "../toasts.tsx";
 import { Copy, linkClass, ModelSelect, SectionHeading } from "./fields.tsx";
 import { CHAT_LAYOUT_KEY, FOLLOW_UP_KEY, LocalAgents, PLAN_MODE_KEY, SEND_SHORTCUT_KEY, type FollowUp } from "./LocalAgents.tsx";
 import { ConfirmDialog } from "../agent/ConfirmDialog.tsx";
-import { useIsDevice } from "../deviceMode.ts";
+import { useIsDevice, useMachineActionsHidden } from "../deviceMode.ts";
 import { IpadAccess, useIpadAvailable } from "./IpadAccess.tsx";
+import { NativeApp } from "./NativeApp.tsx";
+import { useFeature } from "../features.ts";
 import { OutsideAgents } from "./OutsideAgents.tsx";
 import type { SettingsSection } from "./settingsEvents.ts";
 import { useSettingsUi, type SettingsUi } from "./settingsUi.ts";
@@ -77,6 +79,7 @@ const SECTIONS: ReadonlyArray<{ readonly id: SettingsSection; readonly label: st
   { id: "agents", label: "Agents", icon: Bot },
   { id: "connections", label: "Connections", icon: Plug },
   { id: "ipad", label: "iPad", icon: Tablet },
+  { id: "native", label: "iPhone and iPad app", icon: Smartphone },
 ];
 
 const SECTION_OF_FIELD: Record<keyof SettingsPatch, SettingsSection> = {
@@ -131,7 +134,9 @@ const ModelGroup = ({ title, children }: { readonly title: string; readonly chil
 export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
   const engine = useEngine();
   const device = useIsDevice();
+  const machineHidden = useMachineActionsHidden();
   const ipadHere = useIpadAvailable() && !device;
+  const nativeHere = useFeature("native-app");
   const activation = useActivation();
   const state = useSettingsUi(ui);
   const { settings, open, section, connection, starting } = state;
@@ -422,7 +427,7 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
               </a>
               , which runs the model and bills your OpenRouter account per image (a few cents for most models). Connecting takes you there to approve Unframed; the key it gives back is saved on this machine and used only by your local server.
             </p>
-            {!device && <Button onClick={connect}>Connect OpenRouter</Button>}
+            {!machineHidden && <Button onClick={connect}>Connect OpenRouter</Button>}
           </div>
         )}
 
@@ -478,7 +483,7 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
                 {copy.expiry}
               </p>
             )}
-            {copy.reconnect && !pending && !device && (
+            {copy.reconnect && !pending && !machineHidden && (
               <Button className="self-start" onClick={connect}>
                 Reconnect OpenRouter
               </Button>
@@ -634,7 +639,7 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
         <p className="m-0 text-xs text-(--settings-dialog-description)">Every project is a folder in here, with its files, sidecars and chats.</p>
         <div className="flex items-center gap-2">
           <Input aria-label="Output folder" placeholder="./output" font="mono" spellCheck={false} autoComplete="off" value={draft.outputDir} onChange={(event) => edit({ outputDir: event.target.value })} />
-          {!device && (
+          {!machineHidden && (
             <Button variant="outline" onClick={() => void browse()}>
               <FolderOpen aria-hidden />
               Browse…
@@ -697,7 +702,7 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
           <Tabs orientation="vertical" value={section} onValueChange={(next) => showSection(next as SettingsSection)} className="min-h-0 flex-1 flex-row">
             <div className="w-48 shrink-0 border-e border-(--settings-dialog-nav-border) bg-(--settings-dialog-nav-surface)/(--settings-dialog-nav-surface-opacity) p-3">
               <TabsList aria-label="Settings sections" variant="sidebar">
-                {SECTIONS.filter(({ id }) => id !== "ipad" || ipadHere).map(({ id, label, icon: Icon }) => (
+                {SECTIONS.filter(({ id }) => (id !== "ipad" || ipadHere) && (id !== "native" || nativeHere)).map(({ id, label, icon: Icon }) => (
                   <TabsTab key={id} value={id} data-section={id} data-unsaved={changed.has(id) ? "true" : undefined} aria-description={changed.has(id) ? "Unsaved changes" : undefined}>
                     <Icon aria-hidden />
                     {label}
@@ -724,6 +729,15 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
                     }}
                     port={draft.ipadPort}
                     onPort={(value) => edit({ ipadPort: value })}
+                  />
+                )}
+                {section === "native" && nativeHere && settings !== undefined && (
+                  <NativeApp
+                    access={device || settings.nativeAccess}
+                    canSwitch={!device}
+                    onAccess={async (on) => {
+                      ui.setSettings(await engine.call("settings.update", { nativeAccess: on ? "on" : "" }));
+                    }}
                   />
                 )}
                 {section === "general" && general}

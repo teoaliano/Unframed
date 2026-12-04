@@ -4,6 +4,7 @@ import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { filledArtifact } from "./artifacts.ts";
 import { column, frameOf, region } from "./editorHarness.ts";
 import { toolbar } from "./generation.ts";
+import { openSettings } from "./settings.ts";
 import { clickShape, nodeCard, nodeShape, promptShape, seedBoard, wireShape } from "./nodes.ts";
 
 const test = base.extend<{ plain: TestEngine }>({
@@ -72,4 +73,11 @@ test("with element editing off, the editor opens on the preview and a Parameters
   await region(page).getByTestId("artifact-editor-title").click();
   await page.keyboard.press("v");
   await expect(region(page).getByRole("group", { name: "Mode" })).toHaveCount(0);
+});
+
+test("with native-app off, Settings has no iPhone and iPad app section", async ({ page, plain }) => {
+  await openCanvas(page, plain);
+  const dialog = await openSettings(page);
+  await expect(dialog.getByRole("tab", { name: "General", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: "iPhone and iPad app" })).toHaveCount(0);
 });
