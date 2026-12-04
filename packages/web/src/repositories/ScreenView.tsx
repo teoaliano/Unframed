@@ -29,7 +29,7 @@ interface StepsResult {
 interface FrameEvents {
   readonly onPainted: () => void;
   readonly onBridge: (bridge: boolean) => void;
-  readonly onReady: (route: string | undefined, state: boolean) => void;
+  readonly onReady: (route: string | undefined, state: boolean, again: boolean) => void;
   readonly onRoute: (route: string, replaying: boolean) => void;
   readonly onInput: () => void;
   readonly onSteps: (result: StepsResult) => void;
@@ -92,10 +92,11 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
         return;
       }
       if (data.type === "unframed:screen:ready") {
+        const again = ready.current;
         ready.current = true;
         unhearFrame(owner, shapeId);
         handlers.current.onBridge(true);
-        handlers.current.onReady(typeof data.route === "string" ? data.route : undefined, data.state === true);
+        handlers.current.onReady(typeof data.route === "string" ? data.route : undefined, data.state === true, again);
         post({ type: "unframed:dials:hello" });
       } else if (data.type === "unframed:screen:paint") handlers.current.onPainted();
       else if (data.type === "unframed:screen:route" && typeof data.route === "string") handlers.current.onRoute(data.route, data.replaying === true);
@@ -166,6 +167,18 @@ const useSetupChat = (project: string): SetupChatState | undefined => {
   return chat.status === "running" ? "running" : "idle";
 };
 
+export const ScreenProgressBadge = ({ label, testId, overlay }: { readonly label: string; readonly testId: string; readonly overlay?: string }) => (
+  <div
+    className="pointer-events-none absolute top-2 right-2 flex items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm"
+    data-testid={testId}
+    data-overlay={overlay}
+    data-compact="true"
+  >
+    <Spinner size="sm" tone="muted" />
+    <span>{label}</span>
+  </div>
+);
+
 export const ScreenOverlay = ({ project, instance, pictured = false }: { readonly project: string; readonly instance: string; readonly pictured?: boolean }) => {
   const state = repositoryState(project);
   const setupChat = useSetupChat(project);
@@ -175,18 +188,7 @@ export const ScreenOverlay = ({ project, instance, pictured = false }: { readonl
     [state, instance, setupChat],
   );
   if (overlay.kind === "none") return null;
-  if (pictured && overlay.kind === "progress")
-    return (
-      <div
-        className="pointer-events-none absolute top-2 right-2 flex items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm"
-        data-testid="screen-overlay"
-        data-overlay={overlay.kind}
-        data-compact="true"
-      >
-        <Spinner size="sm" tone="muted" />
-        <span>{overlay.label}</span>
-      </div>
-    );
+  if (pictured && overlay.kind === "progress") return <ScreenProgressBadge label={overlay.label} testId="screen-overlay" overlay={overlay.kind} />;
   return (
     <div
       className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-(--artifact-card-surface) p-6 text-center font-sans text-sm text-(--artifact-card-foreground)"
@@ -209,6 +211,7 @@ export interface FrameStatus {
   readonly live: boolean;
   readonly painted: boolean;
   readonly settled: boolean;
+  readonly failed: boolean;
 }
 
 interface ScreenFrameInput {
@@ -349,7 +352,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     onBridge: (bridged) => {
       noteBridge(project, shapeId, bridged);
     },
-    onReady: (route, applied) => {
+    onReady: (route, applied, again) => {
       const frame = frameState.current;
       const first = !use.current.ready;
       use.current.ready = true;
@@ -360,6 +363,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       }
       if (route === undefined) return;
       if (holdsState && load?.token === true && frame.applied && route === frame.route) setReloads((count) => count + 1);
+      else if (again && route === (frame.route ?? props.route)) setPainted(undefined);
       else if (!first && route !== props.route) navigated(route);
     },
     onRoute: (route, replaying) => {
@@ -412,7 +416,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       <FixButton shapeId={shapeId} instruction={instruction} />
     </div>
   );
-  return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled } };
+  return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled, failed: live && failure !== undefined } };
 };
 
 export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: string; readonly shapeId: string; readonly live: boolean }) => {

@@ -85,6 +85,14 @@ export const screenOverlay = (input: {
   return { kind: "none" };
 };
 
+export const SCREEN_LOADING_PAGE = "Loading the page…";
+export const SCREEN_REACHING_STATE = "Reaching the saved state…";
+
+export const frameProgress = (status: { readonly live: boolean; readonly painted: boolean; readonly settled: boolean; readonly failed: boolean }): string | undefined => {
+  if (!status.live || status.failed || status.settled) return undefined;
+  return status.painted ? SCREEN_REACHING_STATE : SCREEN_LOADING_PAGE;
+};
+
 export const STARTUP_GRACE_MS = 3000;
 
 const STARTING_STATES: ReadonlySet<Instance["state"]> = new Set(["creating", "installing", "starting"]);

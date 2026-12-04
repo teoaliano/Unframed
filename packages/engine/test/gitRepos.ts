@@ -125,6 +125,25 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end("<!doctype html><html><head><title>Flaky</title></head><body><p id=\\"load\\">Load " + hits[key] + "</p><div id=\\"menu\\" role=\\"menu\\" hidden><div role=\\"menuitem\\">Settings</div></div>" + (ready ? "<button onclick=\\"document.getElementById('menu').hidden = false\\">Open menu</button>" : "") + "</body></html>");
   }
+  if (url.pathname === "/__fake/slow.js") {
+    return setTimeout(() => {
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+      res.end("document.documentElement.dataset.module = 'loaded';\\n");
+    }, Number(url.searchParams.get("ms") || 1000));
+  }
+  if (url.pathname === "/modules") {
+    const key = url.searchParams.get("key") || "";
+    hits[key] = (hits[key] || 0) + 1;
+    const ms = Number(url.searchParams.get("ms") || 2000);
+    const reload = hits[key] <= Number(url.searchParams.get("reloads") || 0);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end([
+      "<!doctype html><html><head><title>Modules</title><script type=\\"module\\" src=\\"/__fake/slow.js?ms=" + (hits[key] === 1 && reload ? 0 : ms) + "&n=" + hits[key] + "\\"></script></head>",
+      "<body><p id=\\"load\\">Load " + hits[key] + "</p><div id=\\"menu\\" role=\\"menu\\" hidden><div role=\\"menuitem\\">Settings</div></div><button onclick=\\"document.getElementById('menu').hidden = false\\">Open menu</button>",
+      reload ? "<script>addEventListener('load', function () { setTimeout(function () { location.reload(); }, 300); });</script>" : "",
+      "</body></html>",
+    ].join(""));
+  }
   if (url.pathname === "/boot") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([
