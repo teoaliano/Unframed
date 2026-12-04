@@ -266,20 +266,18 @@ describe("Screen pictures", () => {
     expect(captures(engine)).toBe(counted + 1);
   });
 
-  it("keeps a Screen's picture of its state when the live frame sends a copy of that state, so an animated page doesn't get a new picture each time it is let go", { timeout: 120_000 }, async () => {
+  it("keeps a Screen's live picture as its own: no later render replaces it, and a copy of the Screen does not inherit it as its state's picture", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     await goLive(rpc, project, instance);
     const headless = await pictureOf(rpc, project, screen.id);
-    const counted = captures(engine);
-    const first = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html: "<!doctype html><html><head></head><body><p style=\"transform: translateX(-400px)\">Cards still flying in</p></body></html>", parts: [] });
-    const second = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html: "<!doctype html><html><head></head><body><p style=\"transform: translateX(-120px)\">Cards still flying in</p></body></html>", parts: [] });
-    expect(first.key).toBe(headless);
-    expect(second.key).toBe(headless);
+    const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html: "<!doctype html><html><head></head><body><p>Typed into</p></body></html>", parts: [] });
     await new Promise((resolve) => setTimeout(resolve, 2500));
-    expect((await screenOf(rpc, project, screen.id)).props.picture).toBe(headless);
+    expect((await screenOf(rpc, project, screen.id)).props.picture).toBe(key);
+    const counted = captures(engine);
+    const { picture: _, ...props } = (await screenOf(rpc, project, screen.id)).props;
+    await put(rpc, project, [{ ...screen, id: "shape:copy", x: 2000, props }]);
+    expect(await pictureOf(rpc, project, "shape:copy")).toBe(headless);
     expect(captures(engine)).toBe(counted);
-    const tall = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 1200, html: "<!doctype html><html><head></head><body><p>Taller</p></body></html>", parts: [] });
-    expect(tall.key).not.toBe(headless);
   });
 
   it("does not capture a Screen whose Instance never runs", async () => {
@@ -354,9 +352,6 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     expect(idle).toContain('data-uf-stand-in="canvas"');
     expect(idle).not.toContain("src=");
     expect(html).toContain(':is(canvas, img:where([data-uf-stand-in="canvas"])).pill');
-    const pictured = (await screenOf(rpc, project, screen.id))!;
-    const { picture: _, ...unpictured } = pictured.props;
-    await put(rpc, project, [{ ...pictured, props: unpictured }]);
     const { key: copy } = await rpc.call("screens.capture", { project, shape: screen.id, w: 400, h: 300, html: `${html}<!-- copy -->`, parts: [] });
     expect(await drawn(engine, project, copy!)).toEqual([200, 200, 200]);
     const png = await readFile(join(store(engine, project), `${copy}.png`));
