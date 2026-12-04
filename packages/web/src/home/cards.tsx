@@ -169,9 +169,9 @@ export const HomeCard = ({
         </Button>
       </span>
       <div className="relative mt-3.5">
-        <div className={cn("flex min-w-0 items-center justify-center gap-2 text-sm font-medium text-(--home-card-name)", editing && "invisible")} onDoubleClick={onEdit}>
+        <div className={cn("flex min-w-0 items-center justify-center gap-2 ps-2 text-sm font-medium text-(--home-card-name)", editing && "invisible")} onDoubleClick={onEdit}>
           {dot}
-          <span data-slot="home-card-name" title={title} className="line-clamp-2 min-w-0 text-center wrap-anywhere">
+          <span data-slot="home-card-name" title={title} className="line-clamp-2 min-w-0 pe-2 text-center wrap-anywhere">
             {title}
           </span>
         </div>
