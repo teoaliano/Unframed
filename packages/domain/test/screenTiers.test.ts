@@ -119,6 +119,31 @@ describe("reduceTiers", () => {
     expect(state.parked).toEqual(["s1", "s0"]);
   });
 
+  it("drops a Screen the person used instead of parking it when it is let go, and takes no capture of what they did", () => {
+    let state = run([board(3), { type: "activate", id: "s0" }, { type: "ready", id: "s0" }, { type: "used", id: "s0", used: true }]);
+    expect(state.entries.get("s0")!.used).toBe(true);
+    state = reduceTiers(state, { type: "deactivate" });
+    expect(tiers(state).s0).toBe("picture");
+    expect(state.entries.get("s0")!.capture).toBe(false);
+    expect(state.parked).toEqual([]);
+    state = run([{ type: "activate", id: "s0" }, { type: "ready", id: "s0" }, { type: "used", id: "s0", used: true }, { type: "activate", id: "s1" }], state);
+    expect(tiers(state)).toMatchObject({ s0: "picture", s1: "warming" });
+    expect(state.parked).toEqual([]);
+  });
+
+  it("parks a used Screen again once a fresh load has put it back in its saved state, and starts every new frame unused", () => {
+    let state = run([board(2), { type: "activate", id: "s0" }, { type: "ready", id: "s0" }, { type: "used", id: "s0", used: true }, { type: "used", id: "s0", used: false }, { type: "deactivate" }]);
+    expect(tiers(state).s0).toBe("demoting");
+    state = run([{ type: "activate", id: "s1" }, { type: "ready", id: "s1" }, { type: "used", id: "s1", used: true }, { type: "deactivate" }, { type: "activate", id: "s1" }], state);
+    expect(state.entries.get("s1")!.used).toBe(false);
+    expect(tiers(state).s1).toBe("warming");
+  });
+
+  it("ignores use reported for a Screen with no frame", () => {
+    const state = run([board(2), { type: "used", id: "s1", used: true }]);
+    expect(state.entries.get("s1")!.used).toBe(false);
+  });
+
   it("brings a demoting Screen back live at once when it is selected again", () => {
     const state = run([board(2), { type: "activate", id: "s0" }, { type: "ready", id: "s0" }, { type: "deactivate" }, { type: "activate", id: "s0" }]);
     expect(tiers(state).s0).toBe("live");

@@ -1,4 +1,4 @@
-import { parseAssetMarker, UnframedError } from "@unframed/contracts";
+import { parseAssetMarker, UnframedError, type ScreenShapeProps } from "@unframed/contracts";
 import { contextMenu, isArtifactKind, readRef, type MenuItem, type MenuSection, type MenuShape } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -42,7 +42,7 @@ import { ungroup, wrapSelection } from "./groups.ts";
 import { platform } from "./platform.ts";
 import { labelJustRightClicked, startRename } from "./rename.ts";
 import { pinnedAtom, togglePin } from "../artifacts/state.ts";
-import { resetScreen } from "../repositories/framePool.tsx";
+import { keepablePage, keepScreenPage, resetScreen } from "../repositories/framePool.tsx";
 import { repositoryState } from "../repositories/store.ts";
 import { tierEntry } from "../repositories/tiers.ts";
 import { copyLink } from "../chrome/copyLink.ts";
@@ -79,6 +79,7 @@ const menuShape = (editor: Editor, shape: TLShape, project: string): MenuShape =
     ...(groupRecipeOf(shape) ? { recipe: true } : {}),
     ...(artifactFile ? { filledArtifact: true } : {}),
     ...(shape.type === "screen" && screenLive(project, shape) ? { live: true } : {}),
+    ...(shape.type === "screen" && keepablePage(project, shape.id, shape.props as ScreenShapeProps) !== undefined ? { navigated: true } : {}),
   };
 };
 
@@ -214,6 +215,9 @@ const UnframedSections = () => {
         return;
       case "reset-screen":
         if (opened.clicked) resetScreen(project, opened.clicked.id);
+        return;
+      case "keep-screen-page":
+        if (opened.clicked) keepScreenPage(project, opened.clicked.id);
         return;
       case "add-to-library":
         selectClickedWhenEmpty();

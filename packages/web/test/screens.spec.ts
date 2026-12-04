@@ -376,7 +376,8 @@ test("the Parameters panel, floating or docked, never covers the Screen's toolba
       toolbar.evaluate((bar) =>
         [...bar.querySelectorAll("button")].every((button) => {
           const box = button.getBoundingClientRect();
-          return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return button.contains(hit) || (button.disabled && bar.contains(hit));
         }),
       );
     await expect.poll(uncovered).toBe(true);

@@ -58,7 +58,7 @@ A person testing Repositories in the dev app found the Screen toolbar hard to re
 29. As a person, I want a button on that message that asks the agent to fix the steps, so that a renamed button costs me one click.
 30. As a person, I want the agent to check that a state works by replaying it before saving it, so that saved states are known to work.
 31. As a person, I want "Another view of this branch" and "New branch and worktree…" to carry a Screen's state along, so that I can compare one state across branches.
-32. As a person, I want navigating inside a Screen that holds a state to move it to a plain page, undoably, so that the Screen keeps following me.
+32. As a person, I want navigating or typing inside a live Screen to leave its saved state alone, so that letting go of it brings the saved state back; "Keep this page" saves the page it is on as its state, undoably, when I want that page instead.
 
 ### Flows
 

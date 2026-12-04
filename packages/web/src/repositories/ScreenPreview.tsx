@@ -11,10 +11,7 @@ export const ScreenPreview = ({ shapeId, props, edit, overlay }: { readonly shap
   const project = useCanvasProject();
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => holdScreen(project, shapeId), [project, shapeId]);
-  const write = (next: ScreenShapeProps) => {
-    doc.update(shapeId, { ...next, steps: undefined, mocks: undefined, state: undefined }, "screen navigation");
-    return true;
-  };
+  const write = (next: ScreenShapeProps) => doc.update(shapeId, { ...next, steps: undefined, mocks: undefined, state: undefined }, "keep this page");
   const status = useScreenSlot(project, shapeId, {
     element,
     clip: () => element.current?.parentElement ?? null,
@@ -24,7 +21,6 @@ export const ScreenPreview = ({ shapeId, props, edit, overlay }: { readonly shap
     selected: false,
     editor: true,
     write,
-    restore: (next) => doc.update(shapeId, { steps: undefined, mocks: undefined, state: undefined, ...next }, "reset screen"),
     edit,
     overlay,
   });
