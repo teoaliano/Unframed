@@ -1,6 +1,6 @@
 # Before each TestFlight build
 
-Run this on a real iPhone and a real iPad, both signed in to the same tailnet as the machine. The machine runs an engine built from the commit you are about to ship, with `nativeApp` on.
+Run this on a real iPhone and a real iPad, both signed in to the same tailnet as the machine. The machine runs an engine built from the commit you are about to ship, with the `native-app` flag on.
 
 ## Pairing
 
