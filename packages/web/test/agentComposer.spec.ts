@@ -3,7 +3,7 @@ import { openCanvas, shapeOnScreen, toast } from "./canvas.ts";
 import { clickShape, composer, toolbar } from "./generation.ts";
 import { pngBytes } from "./images.ts";
 import { filledMedia, putRecords } from "./media.ts";
-import { artifactColumn, chosenControl, createChat, enablePlanMode, engineChats, expect, onlyChat, openRail, promptBox, rail, rpcOf, say, scriptFolder, startAgentEngine, tabs, test, userTexts } from "./agent.ts";
+import { agentChromeButton, artifactColumn, backToChats, chatTitle, chosenControl, createChat, enablePlanMode, engineChats, expect, onlyChat, openChat, openedChat, openNewChat, openRail, promptBox, rpcOf, say, scriptFolder, sidebarPanel, startAgentEngine, tabs, test, userTexts } from "./agent.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { expectSlot, expectToken, inBothSchemes, resolvedColor, styleOf } from "./kit.ts";
 import { platformOf } from "./platform.ts";
@@ -52,7 +52,7 @@ test("the selection enters the Agent tray as chips; removing one trims the messa
   await composer(page).getByRole("button", { name: "Remove 2 images" }).click();
   await promptBox(composer(page)).pressSequentially("what is on the board?");
   await promptBox(composer(page)).press("Enter");
-  await expect(rail(page)).toBeVisible();
+  await expect(openedChat(page)).toBeVisible();
   await expect(composer(page)).toHaveCount(0);
   await expect(toolbar(page).getByTestId("selection-hint")).toHaveText("3 selected");
 
@@ -66,7 +66,7 @@ test("@ lists the project's shapes and files; choosing one puts a chip in the te
   await putRecords(agent, artifactColumn([{ id: "shape:p1", title: "Alpha" }]));
   const { file } = await filledMedia(agent, { id: "shape:i1", type: "image", ref: "800", at: { x: -360, y: 60 }, bytes: pngBytes(40, 40), name: "still.png", mime: "image/png", natural: { w: 40, h: 40 }, width: 120 });
   await expect(shapeOnScreen(page, "shape:i1")).toHaveCount(1);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   const menu = page.getByRole("listbox", { name: "Mentions" });
   await box.click();
@@ -123,7 +123,7 @@ const fileEvents = (page: Page, selector: string, events: string[], files: Array
 
 test("attach by button, by drag and by paste: thumbnails and file chips, a remove, and the limit said in words", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const chooser = page.waitForEvent("filechooser");
   await panel.getByRole("button", { name: "Attach files" }).click();
   await (await chooser).setFiles([
@@ -137,9 +137,9 @@ test("attach by button, by drag and by paste: thumbnails and file chips, a remov
   await expect(shelf.locator("[data-chip='file']")).toHaveCount(0);
 
   // Dragging files over the rail shows the overlay; dropping them attaches them.
-  await fileEvents(page, "aside[aria-label='Agent'] [data-testid='chat-tabs']", ["dragenter", "dragover"], [{ name: "brief.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 brief") }]);
+  await fileEvents(page, "aside[aria-label='Agent'][data-view='chat'] [data-testid='transcript']", ["dragenter", "dragover"], [{ name: "brief.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 brief") }]);
   await expect(panel.getByTestId("drop-overlay")).toHaveText("Drop files to attach");
-  await fileEvents(page, "aside[aria-label='Agent'] [data-testid='chat-tabs']", ["drop"], [{ name: "brief.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 brief") }]);
+  await fileEvents(page, "aside[aria-label='Agent'][data-view='chat'] [data-testid='transcript']", ["drop"], [{ name: "brief.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 brief") }]);
   await expect(panel.getByTestId("drop-overlay")).toHaveCount(0);
   await expect(shelf.locator("[data-chip='file']")).toHaveText(["brief.pdf14 B"]);
 
@@ -148,7 +148,7 @@ test("attach by button, by drag and by paste: thumbnails and file chips, a remov
   await expect(shelf.getByRole("link", { name: "Preview pasted.png" })).toBeVisible();
 
   // Over the limit: the exact sentence, and nothing staged.
-  await fileEvents(page, "aside[aria-label='Agent'] [data-testid='chat-tabs']", ["dragenter", "drop"], [{ name: "huge.bin", mime: "application/octet-stream", size: 51 * 1024 * 1024 }]);
+  await fileEvents(page, "aside[aria-label='Agent'][data-view='chat'] [data-testid='transcript']", ["dragenter", "drop"], [{ name: "huge.bin", mime: "application/octet-stream", size: 51 * 1024 * 1024 }]);
   await expect(panel.getByRole("alert")).toHaveText("'huge.bin' exceeds the 50 MB attachment limit.");
   await expect(shelf.locator("[data-chip='file']")).toHaveText(["brief.pdf14 B"]);
 
@@ -169,9 +169,9 @@ test("attach by button, by drag and by paste: thumbnails and file chips, a remov
 
 test("the error line is a notice above the composer: it fades in, a clipped one shows its whole text on demand, and Dismiss clears it", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const name = `${"a-very-long-file-name-".repeat(6)}.bin`;
-  await fileEvents(page, "aside[aria-label='Agent'] [data-testid='chat-tabs']", ["dragenter", "drop"], [{ name, mime: "application/octet-stream", size: 51 * 1024 * 1024 }]);
+  await fileEvents(page, "aside[aria-label='Agent'][data-view='chat'] [data-testid='transcript']", ["dragenter", "drop"], [{ name, mime: "application/octet-stream", size: 51 * 1024 * 1024 }]);
   const sentence = `'${name}' exceeds the 50 MB attachment limit.`;
   const notice = panel.getByTestId("composer-notices").getByRole("alert");
   await expect(notice).toHaveText(sentence);
@@ -199,7 +199,7 @@ const pasteText = (page: Page, text: string) =>
 
 test("a large paste becomes pasted-text.txt with a toast; Cmd+Shift+V keeps it inline", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   await box.click();
   const big = "log line\n".repeat(4000);
@@ -208,9 +208,9 @@ test("a large paste becomes pasted-text.txt with a toast; Cmd+Shift+V keeps it i
   await expect(files).toHaveText(["pasted-text.txt"]);
   const notice = toast(page, "Large paste attached as pasted-text.txt");
   await expect(notice).toBeVisible();
-  // With the docked rail open, the toast starts right of it, clear of the composer.
+  // With the Agent panel open, the toast starts right of it, clear of the composer.
   const noticeBox = (await notice.boundingBox())!;
-  const railBox = (await panel.boundingBox())!;
+  const railBox = (await sidebarPanel(page).boundingBox())!;
   expect(noticeBox.x).toBeGreaterThanOrEqual(railBox.x + railBox.width);
   const { mac } = await platformOf(page);
   const hint = mac ? "⌘⇧V" : "Ctrl+Shift+V";
@@ -231,7 +231,7 @@ test("a large paste becomes pasted-text.txt with a toast; Cmd+Shift+V keeps it i
 
 test("Cmd+S stashes the draft and clears it; the badge's drawer restores and deletes; the 21st drops the oldest", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   const badge = panel.getByTestId("stash-badge");
   const drawer = panel.getByTestId("stash-drawer");
@@ -299,7 +299,8 @@ test("Cmd+S stashes the draft and clears it; the badge's drawer restores and del
 
 test("the stash drawer takes its keys only from the box, itself or the badge; a click outside closes it", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  await createChat(agent, { title: "Ideas" });
+  const panel = await openChat(page, "Ideas");
   const box = promptBox(panel);
   const drawer = panel.getByTestId("stash-drawer");
   const rows = drawer.getByRole("list", { name: "Stashed prompts" }).getByRole("listitem");
@@ -309,20 +310,20 @@ test("the stash drawer takes its keys only from the box, itself or the badge; a 
     await page.keyboard.press("ControlOrMeta+s");
   }
   // Keys in another field are that field's (t3code's scoping): the badge keeps the focus where it was.
-  await panel.getByRole("button", { name: "Search chats" }).click();
-  const search = panel.getByRole("textbox", { name: "Search chats" });
-  await expect(search).toBeFocused();
+  await chatTitle(panel).dblclick();
+  const rename = panel.getByRole("textbox", { name: "Rename chat" });
+  await expect(rename).toBeFocused();
   await panel.getByTestId("stash-badge").click();
   await expect(rows).toHaveCount(2);
-  await expect(search).toBeFocused();
+  await expect(rename).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
   await page.keyboard.press("ControlOrMeta+Backspace");
+  await page.keyboard.press("Enter");
   await expect(rows).toHaveCount(2);
   await expect(box).toHaveText("");
 
   // An attachment-only entry reads as what it holds.
-  await page.mouse.click(5, 5);
+  await page.mouse.click(60, 5);
   await expect(drawer).toHaveCount(0);
   const chooser = page.waitForEvent("filechooser");
   await panel.getByRole("button", { name: "Attach files" }).click();
@@ -339,7 +340,7 @@ test("ArrowUp in an empty box recalls this chat's earlier messages, newest first
   const agent = await startAgentEngine({ script: await scriptFolder({ history: { when: "^history", turns: [{ text: "One." }, { text: "Two." }, { text: "Three." }] } }) });
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     const box = promptBox(panel);
     const lines = panel.locator(".ProseMirror p");
     await box.click();
@@ -383,7 +384,7 @@ test("ArrowUp in an empty box recalls this chat's earlier messages, newest first
 
 test("restoring a stashed prompt puts it after the draft and adds only the files the draft lacks", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   const shelf = panel.getByTestId("attachments");
   const attach = async () => {
@@ -409,7 +410,7 @@ test("restoring a stashed prompt puts it after the draft and adds only the files
 
 test("a prompt over 120,000 characters says by how much under the box and cannot be sent", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   await box.click();
   await page.keyboard.insertText("x".repeat(120_002));
@@ -429,7 +430,7 @@ test("ArrowUp recalls a repeated message once, moves through a wrapped line befo
   const agent = await startAgentEngine({ script: await scriptFolder({ history: { when: "^history", turns: [{ text: "One." }, { text: "Two." }, { text: "Three." }] } }) });
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     const box = promptBox(panel);
     const lines = panel.locator(".ProseMirror p");
     const long = `history long ${"word ".repeat(40).trim()}`;
@@ -514,14 +515,14 @@ test("a chat's unsent draft follows it between the canvas rail and the editor's 
   await createChat(agent, { title: "Brief", tags: ["shape:p1"] });
   await createChat(agent, { title: "Other", tags: ["shape:p1"] });
   const panel = await openRail(page);
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await promptBox(panel).click();
   await promptBox(panel).pressSequentially("Make the title bigger");
 
   // Another chat starts empty, and coming back brings the draft back.
-  await panel.getByRole("tab", { name: "Other" }).click();
+  await openChat(page, "Other");
   await expect(promptBox(panel)).toHaveText("");
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await expect(promptBox(panel)).toHaveText("Make the title bigger");
 
   const editor = page.getByTestId("artifact-editor");
@@ -529,7 +530,7 @@ test("a chat's unsent draft follows it between the canvas rail and the editor's 
   const at = (await shapeOnScreen(page, "shape:p1").boundingBox())!;
   await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
   await expect(editor).toBeVisible();
-  await editorRail.getByRole("tab", { name: "Brief" }).click();
+  await editorRail.locator("[data-chat-id]").filter({ hasText: "Brief" }).click();
   await expect(promptBox(editorRail)).toHaveText("Make the title bigger");
 
   await promptBox(editorRail).click();
@@ -539,20 +540,22 @@ test("a chat's unsent draft follows it between the canvas rail and the editor's 
   await expect(editor).toHaveCount(0);
   await expect(promptBox(panel)).toHaveText("Make the title bigger and red");
 
-  // Closed and opened again, the rail still has it.
-  await panel.getByRole("button", { name: "Close" }).click();
-  await expect(panel).toHaveCount(0);
-  await openRail(page);
+  // Closed and opened again, the chat still has it.
+  await agentChromeButton(page).click();
+  await expect(sidebarPanel(page)).toHaveAttribute("data-state", "closed");
+  await openChat(page, "Brief");
   await expect(promptBox(panel)).toHaveText("Make the title bigger and red");
 
   // A new chat's draft goes once it is sent: the next new chat starts empty.
-  await panel.getByRole("button", { name: "New chat" }).click();
+  await (await backToChats(page)).locator("header").getByRole("button", { name: "New chat" }).click();
   await expect(promptBox(panel)).toHaveText("");
   await promptBox(panel).click();
   await promptBox(panel).pressSequentially("Start something new");
   await promptBox(panel).press("Enter");
-  await expect(panel.getByRole("tab")).toHaveCount(3);
-  await panel.getByRole("button", { name: "New chat" }).click();
+  await expect(chatTitle(panel)).not.toHaveText("New chat");
+  await backToChats(page);
+  await expect(tabs(page)).toHaveCount(3);
+  await sidebarPanel(page).locator("header").getByRole("button", { name: "New chat" }).click();
   await expect(promptBox(panel)).toHaveText("");
 });
 
@@ -564,30 +567,30 @@ test("a context chip from a draft's @ mention follows the draft between chats; t
   await createChat(agent, { title: "Other" });
   const panel = await openRail(page);
   const context = panel.getByRole("list", { name: "Context" }).getByRole("listitem");
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await promptBox(panel).click();
   await promptBox(panel).pressSequentially("@alp");
   await page.keyboard.press("Tab");
   await expect(context).toHaveText(["Alpha"]);
 
-  await panel.getByRole("tab", { name: "Other" }).click();
+  await openChat(page, "Other");
   await expect(promptBox(panel)).toHaveText("");
   await expect(context).toHaveCount(0);
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await expect(promptBox(panel).locator("[data-agent-chip]")).toHaveText(["Alpha"]);
   await expect(context).toHaveText(["Alpha"]);
 });
 
-test("a draft shown again after a tab switch is not an undo step", async ({ page, agent }) => {
+test("a draft shown again after a chat switch is not an undo step", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { title: "Brief" });
   await createChat(agent, { title: "Other" });
   const panel = await openRail(page);
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await promptBox(panel).click();
   await promptBox(panel).pressSequentially("Make the title bigger");
-  await panel.getByRole("tab", { name: "Other" }).click();
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Other");
+  await openChat(page, "Brief");
   await expect(promptBox(panel)).toHaveText("Make the title bigger");
   await promptBox(panel).click();
   await page.keyboard.press("ControlOrMeta+z");
@@ -607,7 +610,7 @@ test("each chat's draft keeps its attachments, and every draft survives a reload
   const panel = await openRail(page);
   const box = promptBox(panel);
   const shelf = panel.getByTestId("attachments");
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   const chooser = page.waitForEvent("filechooser");
   await panel.getByRole("button", { name: "Attach files" }).click();
   await (await chooser).setFiles([
@@ -620,12 +623,12 @@ test("each chat's draft keeps its attachments, and every draft survives a reload
   await box.pressSequentially("Keep this for later");
 
   // Another chat has neither the text nor the file; coming back brings both.
-  await panel.getByRole("tab", { name: "Other" }).click();
+  await openChat(page, "Other");
   await expect(box).toHaveText("");
   await expect(shelf).toHaveCount(0);
   await box.click();
   await box.pressSequentially("Other thoughts");
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await expect(box).toHaveText("Keep this for later");
   await expect(shelf.locator("[data-chip='file']")).toHaveText(["notes.txt11 B"]);
   await expect(shelf.getByRole("link", { name: "Preview hero.png" })).toBeVisible();
@@ -639,17 +642,17 @@ test("each chat's draft keeps its attachments, and every draft survives a reload
     .toEqual({ text: "Keep this for later", names: ["hero.png", "notes.txt"] });
   await page.reload();
   const again = await openRail(page);
-  await again.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await expect(promptBox(again)).toHaveText("Keep this for later");
   await expect(again.getByTestId("attachments").locator("[data-chip='file']")).toHaveText(["notes.txt11 B"]);
   await expect(again.getByTestId("attachments").getByLabel("Preview hero.png")).toBeVisible();
   // The restored image's thumbnail is the stored file, loaded, not a blank tile.
   await expect.poll(() => again.getByTestId("attachments").getByLabel("Preview hero.png").locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(20);
-  await again.getByRole("tab", { name: "Other" }).click();
+  await openChat(page, "Other");
   await expect(promptBox(again)).toHaveText("Other thoughts");
 
   // Sent, the draft goes, here and in the store.
-  await again.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await promptBox(again).click();
   await page.keyboard.press("Enter");
   await expect(again.locator("[data-role='user']")).toHaveCount(1);
@@ -667,13 +670,13 @@ test("the toolbar's Agent tray keeps its own draft across a reload", async ({ pa
   await clickShape(page, "shape:p1");
   await openAgentTray(page);
   await expect(promptBox(composer(page))).toHaveText("from the toolbar");
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await expect(promptBox(panel)).toHaveText("");
 });
 
 test("a file pasted or dropped into a prompt with text puts its chip at the caret; removing the file or the chip removes the other", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   const shelf = panel.getByTestId("attachments");
   const inline = box.locator("[data-agent-chip]");
@@ -710,7 +713,7 @@ test("a file pasted or dropped into a prompt with text puts its chip at the care
 
   // A dropped file joins the text too; deleting its chip removes the file, and undo brings both back.
   await page.keyboard.press("End");
-  await fileEvents(page, "aside[aria-label='Agent'] [data-testid='chat-tabs']", ["dragenter", "drop"], [{ name: "brief.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 brief") }]);
+  await fileEvents(page, "aside[aria-label='Agent'][data-view='chat'] [data-testid='transcript']", ["dragenter", "drop"], [{ name: "brief.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 brief") }]);
   await expect(inline).toHaveText(["brief.pdf"]);
   await expect(shelf.locator("[data-chip='file']")).toHaveText(["brief.pdf14 B"]);
   await box.click();
@@ -741,7 +744,7 @@ test("the model reads an attachment's chip by its id; a chip copied from one uns
   const panel = await openRail(page);
   const box = promptBox(panel);
   const shelf = panel.getByTestId("attachments");
-  await panel.getByRole("tab", { name: "Brief" }).click();
+  await openChat(page, "Brief");
   await box.click();
   await box.pressSequentially("look at");
   await fileEvents(page, "aside[aria-label='Agent'] .ProseMirror", ["paste"], [{ name: "pasted.png", mime: "image/png", bytes: pngBytes(12, 12, 3) }]);
@@ -749,7 +752,7 @@ test("the model reads an attachment's chip by its id; a chip copied from one uns
   const chipHtml = await box.locator("[data-agent-chip]").evaluate((element) => element.outerHTML);
 
   // Pasted into another chat's draft, the chip brings the image with it.
-  await panel.getByRole("tab", { name: "Other" }).click();
+  await openChat(page, "Other");
   await expect(shelf).toHaveCount(0);
   await box.click();
   await box.pressSequentially("and this ");
@@ -771,7 +774,7 @@ test("the model reads an attachment's chip by its id; a chip copied from one uns
 test("the Send shortcut: Cmd+Enter for several lines sends one line on Enter and breaks a multiline one; Cmd+Enter always leaves Enter to break the line", async ({ page, agent }) => {
   await (await rpcOf(agent)).call("preferences.set", { key: "agent.sendShortcut", value: "mod-enter-multiline" });
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   const lines = panel.locator(".ProseMirror p");
   await box.click();
@@ -802,32 +805,34 @@ test("the Send shortcut: Cmd+Enter for several lines sends one line on Enter and
 
 test("Cmd+Option+Enter sends and opens a new chat, from a chat and from a new one", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   await say(panel, "start here");
   await expect(panel.locator("[data-role='assistant']")).toHaveCount(1);
-  await expect(tabs(page)).toHaveCount(1);
   const first = (await onlyChat(agent)).id;
+  await expect(chatTitle(panel)).not.toHaveText("New chat");
 
   await box.click();
   await page.keyboard.type("one more, then a new chat");
   await page.keyboard.press("ControlOrMeta+Alt+Enter");
   await expect.poll(async () => (await userTexts(agent, first)).at(-1)).toBe("one more, then a new chat");
-  await expect(tabs(page).and(page.locator("[aria-selected='true']"))).toHaveCount(0);
+  await expect(chatTitle(panel)).toHaveText("New chat");
   await expect(box).toHaveText("");
   await expect(box).toBeFocused();
 
   await page.keyboard.type("a fresh one");
   await page.keyboard.press("ControlOrMeta+Alt+Enter");
   await expect.poll(async () => (await engineChats(agent)).length).toBe(2);
-  await expect(tabs(page)).toHaveCount(2);
-  await expect(tabs(page).and(page.locator("[aria-selected='true']"))).toHaveCount(0);
+  await expect(chatTitle(panel)).toHaveText("New chat");
   await expect(box).toHaveText("");
+  await backToChats(page);
+  await expect(tabs(page)).toHaveCount(2);
+  await expect(tabs(page).and(page.locator("[aria-current='true']"))).toHaveCount(0);
 });
 
-test("in the rail, a key or a paste outside a field goes to the composer: after a click on the transcript or a chat tab, never from the canvas, a menu or a field", async ({ page, agent }) => {
+test("in the open chat, a key or a paste outside a field goes to the composer: after a click on the transcript, never from the canvas, a menu or a field", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   const box = promptBox(panel);
   await say(panel, "hello there");
   await expect(panel.locator("[data-role='assistant']")).toHaveCount(1);
@@ -849,22 +854,18 @@ test("in the rail, a key or a paste outside a field goes to the composer: after 
   });
   await expect(box).toHaveText("draft typed pasted");
 
-  // From the chat's tab as well.
-  await tabs(page).first().focus();
-  await page.keyboard.type("!");
-  await expect(box).toHaveText("draft typed pasted!");
 
   // An open menu keeps its keys.
   await panel.getByRole("button", { name: "More composer controls" }).click();
   await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.type("x");
   await page.keyboard.press("Escape");
-  await expect(box).toHaveText("draft typed pasted!");
+  await expect(box).toHaveText("draft typed pasted");
 
   // The canvas keeps its keys: tldraw's shortcuts, not the composer.
   await page.mouse.click(700, 400);
   await page.keyboard.type("q");
-  await expect(box).toHaveText("draft typed pasted!");
+  await expect(box).toHaveText("draft typed pasted");
 });
 
 const LONG_REPLY = Array.from({ length: 60 }, (_, index) => `Line ${index + 1} of a long answer.`).join("\n\n");
@@ -872,7 +873,7 @@ const LONG_REPLY = Array.from({ length: 60 }, (_, index) => `Line ${index + 1} o
 /** A chat whose one reply is longer than the rail, open in the rail, its box empty and focused. */
 const longChat = async (page: Page, agent: TestEngine) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await say(panel, "long answer please");
   await expect(panel.locator("[data-role='assistant']")).toContainText("Line 60 of a long answer.");
   return panel;

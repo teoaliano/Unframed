@@ -37,7 +37,7 @@ test("tldraw's toolbar, the Design panel, zoom controls, menus and shortcuts dia
     expect(await afterStyle(row, "background-color")).toBe(await tokenColor(page, "--tldraw-muted-2"));
     await page.keyboard.press("Escape");
 
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
     await page.keyboard.press("ControlOrMeta+Alt+/");
     const dialog = page.locator(".tlui-dialog__content");
     await expect(dialog).toBeVisible();

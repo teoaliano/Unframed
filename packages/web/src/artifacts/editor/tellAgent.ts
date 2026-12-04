@@ -42,7 +42,7 @@ export const tellAgent = (client: ChatClient, shapeId: string, elements: Readonl
   const current = stored.elements ?? [];
   const text = instruction !== undefined && stored.text.trim() === "" ? instruction : stored.text;
   client.setDraft(key, { ...stored, text, elements: [...current, ...unlisted(chips, current)] });
-  client.setUi({ chosen: key, pinned: null });
+  client.setUi({ chosen: key, open: true, collapsed: false });
 };
 
 export interface ScreenDraft {
@@ -60,6 +60,6 @@ export const draftScreenEdits = (client: ChatClient, shapeId: string, elements: 
   const fresh = unlisted(chips, kept);
   const ours = stored.text.trim() === "" || stored.text === written.text;
   client.setDraft(key, { ...stored, text: ours ? instruction : stored.text, elements: [...kept, ...fresh] });
-  client.setUi({ chosen: key, pinned: null });
+  client.setUi({ chosen: key, open: true, collapsed: false });
   return { text: ours ? instruction : written.text, chips: fresh };
 };

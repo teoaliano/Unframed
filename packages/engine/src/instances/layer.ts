@@ -989,7 +989,7 @@ export const instancesLayer = Layer.effect(
       const key = prestarts.running;
       const current = key === undefined ? undefined : lives.get(key);
       if (current === undefined || current === live || current.project !== slug || isDemanded(current)) return;
-      void stopNow(current);
+      void stopNow(current, "single port");
     };
 
     const prestart = (project: string, id?: string) =>

@@ -229,7 +229,7 @@ const SetupWarning = ({ project, warning }: { readonly project: string; readonly
       }
       const { chatId } = await engine.call("repositories.setup", { project, warning });
       if (chatId === null) throw new Error(NO_PROVIDER);
-      client.setUi({ open: true, chosen: chatId, pinned: null });
+      client.setUi({ open: true, chosen: chatId, collapsed: false });
     } catch (error) {
       showError(messageOf(error));
     } finally {

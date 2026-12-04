@@ -34,6 +34,8 @@ import { screenRecord } from "../screens/firstScreen.ts";
 import { screenStatePayload } from "../screens/screenState.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { InstanceGit } from "../instances/instanceGit.ts";
+import { updateHomeFolders, writeStartKit } from "../homeProjects.ts";
+import { forgetMember, renameMember } from "@unframed/domain";
 import { filePath, revealFiles } from "../reveal.ts";
 import { Config } from "../services.ts";
 import { SettingsStore } from "../settingsStore.ts";
@@ -148,8 +150,10 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "oauth.pending": () => oauth.pending,
       "oauth.cancel": () => lifecycle.cancelConnection,
       "oauth.status": () => oauth.status,
-      "projects.rename": ({ name, to }) => lifecycle.renameProject(name, to),
-      "projects.delete": ({ name, confirmRenders }) => lifecycle.deleteProject(name, confirmRenders === true),
+      "projects.rename": ({ name, to }) =>
+        Effect.tap(lifecycle.renameProject(name, to), (renamed) => updateHomeFolders(preferences, (state) => renameMember(state, projectSlug(name), renamed.name))),
+      "projects.delete": ({ name, confirmRenders }) =>
+        Effect.tap(lifecycle.deleteProject(name, confirmRenders === true), () => updateHomeFolders(preferences, (state) => forgetMember(state, projectSlug(name)))),
       "settings.pickFolder": () =>
         Effect.map(Effect.flatMap(settings.outputDir, native.pickFolder), (path) => ({ path })),
       "projects.list": () => Effect.flatMap(projects.list, (list) => Effect.map(repositories.kinds(list), (kinds) => ({ projects: [...list], kinds }))),
@@ -208,7 +212,12 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
               return { running: liveRuns + chats.running, needsYou: chats.needsYou };
             }),
         }).pipe(Stream.mapError(asUnframed)),
-      "projects.create": ({ name }) => Effect.map(projects.create(name), (slug) => ({ name: slug })),
+      "projects.create": ({ name, kit }) =>
+        Effect.gen(function* () {
+          const slug = yield* projects.create(name);
+          if (kit !== undefined) yield* writeStartKit(rooms, slug, kit);
+          return { name: slug };
+        }),
       "files.reveal": (input) => revealFiles(input).pipe(Effect.provideContext(context)),
       "files.path": (input) => filePath(input).pipe(Effect.provideContext(context)),
       "files.copy": (input) => Effect.map(media.copy(input.project, input.file, input.from), (file) => ({ file })),
@@ -373,7 +382,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "artifact.sourceTree": ({ project, file }) => artifacts.sourceTree(project, file),
       "artifact.prepareEdit": ({ project, shapeId }) => featureOn("element-editing", () => artifacts.prepareEdit(project, shapeId)),
       "artifact.edit": ({ project, shapeId, baseFile, edits }) => featureOn("element-editing", () => artifacts.edit(project, shapeId, baseFile, [...edits])),
-      "artifact.images": ({ project }) => artifacts.images(project),
+      "artifact.images": ({ project, originalNames }) => artifacts.images(project, originalNames !== false),
       "legacyImport.status": ({ project }) => legacy.status(project),
       "legacyImport.report": ({ project }) => legacy.report(project),
       "legacyImport.markSeen": ({ project }) => legacy.markSeen(project),

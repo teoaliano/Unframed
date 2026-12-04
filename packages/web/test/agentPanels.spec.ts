@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Locator } from "@playwright/test";
 import { openCanvas } from "./canvas.ts";
-import { createChat, engineChat, expect, FIXTURES, openRail, pendingRequest, promptBox, say, scriptFolder, sendThrough, startAgentEngine, test } from "./agent.ts";
+import { createChat, engineChat, expect, FIXTURES, openChat, openNewChat, pendingRequest, promptBox, say, scriptFolder, sendThrough, startAgentEngine, test } from "./agent.ts";
 import { expectSlot, expectToken, inBothSchemes, resolvedColor, styleOf } from "./kit.ts";
 
 const reply = (panel: Locator) => panel.locator("[data-role='assistant']");
@@ -10,7 +10,7 @@ const reply = (panel: Locator) => panel.locator("[data-role='assistant']");
 test("an approval shows its header, tool and target above the composer; Approve lets the turn finish and Decline ends it with the refused text", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { runtimeMode: "approval-required", title: "Cleanup" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Cleanup");
   await say(panel, "clean the build please");
 
   const approval = panel.getByTestId("approval-panel");
@@ -33,7 +33,7 @@ test("an approval shows its header, tool and target above the composer; Approve 
 test("Always allow this session answers this ask and skips the next one", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { runtimeMode: "approval-required", title: "Cleanup" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Cleanup");
   await say(panel, "clean the build please");
   const approval = panel.getByTestId("approval-panel");
   await approval.getByRole("button", { name: "More approval options" }).click();
@@ -48,7 +48,7 @@ test("Always allow this session answers this ask and skips the next one", async 
 test("an approval offers the provider's answers: its reason under the target, no standing grant when it says so, and a warning on an answer", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { runtimeMode: "approval-required", title: "Guarded" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Guarded");
   await say(panel, "a guarded delete please");
 
   const approval = panel.getByTestId("approval-panel");
@@ -75,7 +75,7 @@ test("an approval offers the provider's answers: its reason under the target, no
 test("a padded command shows its first 300 characters with the padding kept, and says how many it held back", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { runtimeMode: "approval-required", title: "Tidy" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Tidy");
   await say(panel, "tidy up the repo");
 
   const approval = panel.getByTestId("approval-panel");
@@ -94,7 +94,7 @@ test("a padded command shows its first 300 characters with the padding kept, and
 test("a question shows its header, i/N and options; choosing and submitting sends the answers and releases the turn", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { title: "Asking" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Asking");
   await say(panel, "ask me first about the page");
 
   const question = panel.getByTestId("question-panel");
@@ -126,7 +126,7 @@ test("a question shows its header, i/N and options; choosing and submitting send
 test("an answer of one's own is typed in the composer and wins over the chosen option", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { title: "Asking" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Asking");
   await say(panel, "ask me first about the page");
   const question = panel.getByTestId("question-panel");
   await expect(question.getByTestId("panel-count")).toHaveText("1/2");
@@ -145,7 +145,7 @@ test("an answer of one's own is typed in the composer and wins over the chosen o
 test("the approval panel is t3code's pending approval: the warning-tinted banner with its kit action Buttons", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { runtimeMode: "approval-required", title: "Cleanup" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Cleanup");
   await say(panel, "clean the build please");
   const approval = panel.getByTestId("approval-panel");
   await expect(approval.getByTestId("approval-target")).toHaveText("rm -rf build");
@@ -167,7 +167,7 @@ test("the approval panel is t3code's pending approval: the warning-tinted banner
 test("the question panel is t3code's: kit Buttons in its header and for its options, which take a key and show the choice", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { title: "Asking" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Asking");
   await say(panel, "ask me first about the page");
   const question = panel.getByTestId("question-panel");
   await expect(question.getByTestId("panel-title")).toHaveText("Look");
@@ -188,7 +188,7 @@ test("the question panel is t3code's: kit Buttons in its header and for its opti
 test("a question that arrives over a draft sets the draft aside: the box takes the answer, and the draft comes back once it is answered", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { title: "Asking" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Asking");
   const box = promptBox(panel);
   await box.click();
   await box.pressSequentially("my own draft");
@@ -213,7 +213,7 @@ test("a question that arrives over a draft sets the draft aside: the box takes t
 test("files attached while a question waits go with its answer, each question keeps its own, and the draft's files come back after", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { title: "Asking" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Asking");
   const shelf = panel.getByTestId("attachments");
   const attach = async (name: string, body: string) => {
     const chooser = page.waitForEvent("filechooser");
@@ -274,7 +274,7 @@ test("a question's text is markdown: a link opens in a new tab and markup shows 
   const agent = await startAgentEngine({ script: await scriptFolder({ asking }) });
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await say(panel, "ask about the look");
     const text = panel.getByTestId("question-panel").getByTestId("panel-question");
     const link = text.getByRole("link", { name: "the brief" });
@@ -292,7 +292,7 @@ test("an approval that arrives while the person types waits until they pause for
   await page.clock.install();
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { runtimeMode: "approval-required", title: "Cleanup" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Cleanup");
   const box = promptBox(panel);
   const approval = panel.getByTestId("approval-panel");
   await box.click();

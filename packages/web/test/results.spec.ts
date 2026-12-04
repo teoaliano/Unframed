@@ -11,7 +11,7 @@ const results = async (generation: GenerationEngine) => (await roomShapes(genera
 const makeResult = async (page: Page, generation: GenerationEngine, instruction = "") => {
   const before = (await results(generation)).length;
   // From nothing selected, so the click selects the prompt rather than editing it.
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:sample-subject");
   await openComposer(page);
   if (instruction !== "") await page.keyboard.type(instruction);
@@ -47,7 +47,7 @@ test("results land to the right of the selection, placeholder first, and a selec
 
   held.release();
   await expect(shapeOnScreen(page, placeholder!.id).locator("img")).toBeVisible();
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, placeholder!.id);
   await expect(toolbar(page).locator("button:not([data-testid='style-row'] *)")).toHaveText(["Regenerate", "Agent", "Generate"]);
   await expect(toolbar(page).getByTestId("result-line")).toHaveText("gpt-image-2 · 96×64 · $0.1900");
@@ -76,7 +76,7 @@ test("results land to the right of the selection, placeholder first, and a selec
   // Its Regenerate shows the reference it sends; there is no recorded prompt, only the instruction.
   await expect.poll(async () => (await results(generation)).filter((shape) => shape.props.assetId && !shape.meta.unframed.run).length).toBe(2);
   const sketch = (await results(generation)).find((shape) => shape.id !== placeholder!.id)!;
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.keyboard.press("Shift+1");
   await settled(shapeOnScreen(page, sketch.id));
   await clickShape(page, sketch.id);
@@ -127,7 +127,7 @@ test("the tether runs from each surviving source to the selected result, selects
   const [result] = await results(generation);
   expect(result!.meta.unframed.result.sources.sort()).toEqual(["shape:sample-scene", "shape:sample-subject"]);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await expect(page.getByTestId("tether")).toHaveCount(0);
   await clickShape(page, result!.id);
   const lines = page.locator("[data-tether-from]");
@@ -136,20 +136,20 @@ test("the tether runs from each surviving source to the selected result, selects
   await expect(page.getByTestId("tether")).toHaveCSS("pointer-events", "none");
 
   // Delete one source: its line goes, the other stays.
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:sample-scene");
   await page.keyboard.press("Delete");
   await clickShape(page, result!.id);
   await expect(lines).toHaveCount(1);
   await expect(lines).toHaveAttribute("data-tether-from", "shape:sample-subject");
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await expect(page.getByTestId("tether")).toHaveCount(0);
 });
 
 test("Regenerate sends the recorded run again from the composer, beside the old result, even after its source is deleted", async ({ page, generation }) => {
   await openCanvas(page, generation.engine);
   const first = await makeResult(page, generation, "at dawn");
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:sample-subject");
   await page.keyboard.press("Delete");
   await expect(shapeOnScreen(page, "shape:sample-subject")).toHaveCount(0);
@@ -186,7 +186,7 @@ test("Regenerate reopens the composer on the recorded run to change it; a select
   await expect.poll(async () => (await results(generation)).filter((shape) => shape.props.assetId).length).toBe(1);
   const [result] = await results(generation);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, result!.id);
   await toolbar(page).getByRole("button", { name: "Regenerate" }).click();
   await expect(composer(page)).toBeVisible();
@@ -219,7 +219,7 @@ test("Regenerate reopens the composer on the recorded run to change it; a select
   expect((await sidecarOf(generation, remade)).recipe.of).toEqual({ sidecar: result!.meta.unframed.result.sidecar, action: "recipe" });
 
   // Regenerate again, then a click that changes the selection: the live selection, same tray and box.
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, result!.id);
   await toolbar(page).getByRole("button", { name: "Regenerate" }).click();
   await expect(composer(page).getByTestId("source-count")).toHaveText("recipe · 1 source");

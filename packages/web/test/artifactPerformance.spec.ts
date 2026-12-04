@@ -73,7 +73,7 @@ const panBusyBoard = async (page: Page, engine: TestEngine, running: { pinned: n
     await page.mouse.click(at.x, at.y, { button: "right" });
     await page.getByRole("menuitemcheckbox", { name: "Keep playing" }).click();
     await page.keyboard.press("Escape");
-    await page.mouse.click(4, 400);
+    await page.mouse.click(60, 400);
   }
   const selected = ["shape:busy-5", "shape:busy-6", "shape:busy-7"].slice(0, running.selected);
   for (const [index, id] of selected.entries()) await clickShape(page, id, index === 0 ? undefined : ["Shift"]);

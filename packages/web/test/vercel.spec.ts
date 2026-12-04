@@ -127,7 +127,7 @@ test("with both keys: the provider switch, the vercel's catalogue and price, a v
     expect(vercel.calls.some((call) => call.path === "/v1/images/generations" && call.body.model === "bfl/flux-2-pro")).toBe(true);
     expect(images).toHaveLength(0);
     const [made] = await results(engine);
-    await page.mouse.click(10, 400);
+    await page.mouse.click(60, 400);
     await clickShape(page, made!.id);
     await expect(toolbar(page).getByTestId("result-line")).toHaveText("flux-2-pro · 40×20 · ≈$0.0300 · Vercel");
 
@@ -138,7 +138,7 @@ test("with both keys: the provider switch, the vercel's catalogue and price, a v
     await expect.poll(async () => (await results(engine)).length).toBe(2);
     expect(vercel.calls.filter((call) => call.path === "/v1/images/generations")).toHaveLength(2);
 
-    await page.mouse.click(10, 400);
+    await page.mouse.click(60, 400);
     await clickShape(page, "shape:sample-subject");
     await openComposer(page);
     await expect(providerSwitch(page).getByRole("radio", { name: "Vercel" })).toHaveAttribute("aria-checked", "true");
@@ -182,7 +182,7 @@ test("a recipe made through Vercel runs through OpenRouter once Vercel key is go
     await (await engine.rpc()).call("settings.removeVercelKey");
 
     const [made] = await results(engine);
-    await page.mouse.click(10, 400);
+    await page.mouse.click(60, 400);
     await clickShape(page, made!.id);
     await toolbar(page).getByRole("button", { name: "Regenerate" }).click();
     await expect(providerSwitch(page)).toHaveCount(0);

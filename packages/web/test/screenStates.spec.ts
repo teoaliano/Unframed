@@ -348,7 +348,7 @@ test("deselecting a Screen the person navigated or typed in shows its saved stat
     await frame.locator("#search-box").fill("typed by hand");
     await expect(frame.locator("#echo")).toHaveText("typed by hand");
     await page.waitForTimeout(2000);
-    await page.mouse.click(5, 300);
+    await page.mouse.click(60, 300);
     await expect(screen).toHaveAttribute("data-tier", /^(picture|snapshot)$/);
     await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCount(0);
     expect((await savedProps(engine, project, first.id)).picture).toBe(picture);
@@ -363,7 +363,7 @@ test("deselecting a Screen the person navigated or typed in shows its saved stat
     await frame.getByRole("link", { name: "About" }).dispatchEvent("click");
     await expect(frame.locator("#where")).toHaveText("/app/about");
     await page.waitForTimeout(2000);
-    await page.mouse.click(5, 300);
+    await page.mouse.click(60, 300);
     await expect(screen).toHaveAttribute("data-tier", /^(picture|snapshot)$/);
     expect(await savedProps(engine, project, first.id)).toMatchObject({ route: "/app", picture, ...MENU_EMPTY });
 
@@ -371,7 +371,7 @@ test("deselecting a Screen the person navigated or typed in shows its saved stat
     await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
     await expect(frame.locator("#where")).toHaveText("/app");
 
-    await page.mouse.click(5, 300);
+    await page.mouse.click(60, 300);
     await expect(screen).toHaveAttribute("data-tier", "parked");
   });
 });

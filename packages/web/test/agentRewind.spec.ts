@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { openCanvas, roomShapes } from "./canvas.ts";
 import { putRecords } from "./media.ts";
-import { artifactColumn, engineChats, expect, openRail, promptBox, scriptFolder, startAgentEngine, userTexts } from "./agent.ts";
+import { artifactColumn, engineChats, expect, openNewChat, promptBox, scriptFolder, startAgentEngine, userTexts } from "./agent.ts";
 import { test as base } from "./fixtures.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 
@@ -48,7 +48,7 @@ const editFrom = async (page: Page, index: number, choice: "Revert canvas change
 test("Edit from here rewinds the chat and puts the message back; only Revert canvas changes too takes the canvas back", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Intro" }]));
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await send(page, "retitle it red", 1);
   await send(page, "retitle it blue", 2);
   expect(await title(agent)).toBe("Intro (blue)");

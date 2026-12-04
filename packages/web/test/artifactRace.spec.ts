@@ -57,6 +57,7 @@ test("a scripted page_write during a pending burst drops the burst, shows the ag
   const countBefore = await htmlCount(agent);
 
   await pendingSize(page, "40");
+  await railOf(page).locator("header").getByRole("button", { name: "New chat" }).click();
   await say(railOf(page), "race the landing page");
 
   await expect.poll(() => htmlCount(agent), { timeout: 8000 }).toBe(countBefore + 1);

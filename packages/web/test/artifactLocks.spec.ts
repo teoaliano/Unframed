@@ -69,6 +69,7 @@ test("the agent's write that changes a locked element is refused and leaves the 
   await column(page, "parameters").getByRole("button", { name: "Locked Welcome" }).click();
   await expect.poll(async () => (await pageShape(agent))?.props?.lockedElements, { timeout: 8000 }).toEqual(["hf-aaaa"]);
 
+  await column(page, "rail").locator("header").getByRole("button", { name: "New chat" }).click();
   await say(column(page, "rail"), "locked: rewrite the heading");
   await expect.poll(async () => (await engineChats(agent)).length, { timeout: 15_000 }).toBeGreaterThan(0);
   await expect

@@ -635,7 +635,7 @@ test("a parked Screen's page stops drawing until it is picked again, and comes b
       { ...second, props: { ...first.props, route: "/busy?n=1" } },
     ]);
     await expect(page.locator("[data-testid=screen]")).toHaveCount(2);
-    await page.mouse.click(5, 300);
+    await page.mouse.click(60, 300);
     await page.keyboard.press("Shift+1");
     await page.waitForTimeout(800);
     const ticks = () => page.frames().find((frame) => frame.url().includes("/busy?n=0"))!.evaluate(() => Number(document.getElementById("tick")!.textContent));

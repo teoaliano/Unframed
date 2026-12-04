@@ -20,6 +20,8 @@ import { reportIpadAvailability } from "./settings/ipadAvailability.ts";
 import { SettingsHost } from "./settings/SettingsHost.tsx";
 import { setThemeChoice, THEME_KEY, themeChoiceOf } from "./theme/theme.ts";
 import { Toasts } from "./toasts.tsx";
+import { HomePage } from "./home/HomePage.tsx";
+import { useHomeOpen } from "./home/state.ts";
 
 /** Feeds the RPC socket's state to the connection monitor. */
 const useRpcHealth = (engine: EngineConnection) => {
@@ -44,6 +46,7 @@ const Frame = () => {
   const { active: project, loaded, order } = useTabState(activation);
   const onboarding = useOnboarding(useEngine());
   const onboardingOpen = onboarding !== undefined && !onboarding.done;
+  const home = useHomeOpen();
   // isolate: the canvas and its chrome stack below every kit popup, which portals to <body> at t3code's z-50 to 140.
   return (
     <main className="relative isolate h-full w-full overflow-hidden bg-(--app-surface) text-(--app-foreground)">
@@ -61,6 +64,7 @@ const Frame = () => {
           </div>
         </div>
       )}
+      {home && <HomePage />}
       <TopCorners />
       <OnboardingCard />
       <SettingsHost />

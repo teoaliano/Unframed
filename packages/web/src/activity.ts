@@ -41,7 +41,7 @@ export const recordActivity = (kind: string, fields: Record<string, unknown> = {
 };
 
 const ACTIONABLE = 'button, a[href], [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="option"], [role="switch"], [role="checkbox"]';
-const PRIVATE_TEXT = '[data-testid="chat-tabs"], [data-testid="agent-composer"], [data-testid="agent-tray"], [role="log"], .tl-shape';
+const PRIVATE_TEXT = '[data-testid="chat-list"], [data-testid="agent-composer"], [data-testid="agent-tray"], [role="log"], .tl-shape';
 const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
 const shortText = (text: string | null | undefined): string | undefined => {

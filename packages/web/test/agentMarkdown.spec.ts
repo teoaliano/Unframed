@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openCanvas } from "./canvas.ts";
 import { putRecords } from "./media.ts";
-import { artifactColumn, expect, FIXTURES, openRail, say, scriptFolder, startAgentEngine } from "./agent.ts";
+import { artifactColumn, expect, FIXTURES, openNewChat, say, scriptFolder, startAgentEngine } from "./agent.ts";
 import { test } from "./fixtures.ts";
 
 // Copy code and Copy as Markdown write the system clipboard: this runs in the clipboard project (playwright.config.ts).
@@ -14,7 +14,7 @@ test("a reply renders as markdown: headings, a table to copy, a task list, a cod
   try {
     await openCanvas(page, agent);
     await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Intro" }, { id: "shape:m2", kind: "motion", title: "Outro" }]));
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await say(panel, "show me the markdown formatting");
     const reply = panel.locator("[data-role='assistant'] .chat-markdown");
     await expect(reply.getByRole("heading", { level: 2 })).toHaveText("What I changed");
@@ -65,7 +65,7 @@ test("HTML in a reply shows as text and never runs; the person's own **text** st
   });
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await say(panel, "html **not bold** # nor a heading");
     await expect(panel.locator("[data-role='user'] [data-testid='message-text']")).toHaveText("html **not bold** # nor a heading");
     await expect(panel.locator("[data-role='user'] strong")).toHaveCount(0);

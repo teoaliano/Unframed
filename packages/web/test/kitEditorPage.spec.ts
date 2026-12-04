@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./agent.ts";
 import { roomRecords } from "./canvas.ts";
 import { editor, leaveEditor, onBoard, openEditor, parameters, preparedFile, selectByText } from "./editorHarness.ts";
+import { openKitDialog } from "./kitPanel.ts";
 import { libraryDialog, presetItem, writePresets } from "./library.ts";
 import { putRecords } from "./media.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
@@ -84,9 +85,9 @@ test("From library on the editor page offers kits only, and applying one gives t
   await noTldraw(page);
 });
 
-test("the canvas's own Kit button still opens the Kit dialog over the canvas, watermark and all", async ({ page, agent }) => {
+test("the canvas's Design system panel still opens the Kit dialog over the canvas, watermark and all", async ({ page, agent }) => {
   await onBoard(page, agent, PAGE);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   await expect(kitDialog(page)).toBeVisible();
   await expect(page.locator(".tl-container")).toHaveCount(1);
   await expect(page.locator(".tl-watermark_SEE-LICENSE")).toBeVisible();

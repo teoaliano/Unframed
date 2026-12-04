@@ -40,7 +40,7 @@ export const createChat = async (client: ChatClient, requested: NewChat, preview
     createdAt: now,
     updatedAt: now,
   });
-  client.setUi({ chosen: threadId, pinned: null });
+  client.setUi({ chosen: threadId });
   try {
     await client.dispatch({
       type: "thread.create",

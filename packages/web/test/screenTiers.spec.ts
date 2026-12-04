@@ -14,7 +14,7 @@ const putBusyScreens = async (page: Page, engine: Parameters<Parameters<typeof w
     { ...first, x: -2000, y: -2000 },
     ...ids.map((id, index) => ({ ...first, id, index: `a${index + 5}`, x: (index % 3) * 440, y: Math.floor(index / 3) * 340, props: { ...first.props, route: route(index), w: 390, h: 300 } })),
   ]);
-  await page.mouse.click(5, 300);
+  await page.mouse.click(60, 300);
   await page.keyboard.press("Shift+1");
   for (const id of ids) await expect(screenOf(page, id)).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 60_000 });
 };
@@ -631,7 +631,7 @@ test("a Screen's editor tab makes it live and holds it while open, and parked fr
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("artifact-editor")).toHaveCount(0);
     await expect(screenOf(page, c)).toHaveAttribute("data-painted", "true");
-    await page.mouse.click(5, 300);
+    await page.mouse.click(60, 300);
     await expect(screenOf(page, c)).toHaveAttribute("data-tier", "parked");
     expect([await marked(page, a), await marked(page, b), await marked(page, c)]).toEqual([a, b, c]);
     await clickShape(page, a);

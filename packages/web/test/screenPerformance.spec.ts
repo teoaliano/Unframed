@@ -88,7 +88,7 @@ test("a board of 200 Screens of a busy page pans, zooms and duplicates within th
     await page.keyboard.press("Shift+1");
     await page.waitForTimeout(500);
     const originals = await page.evaluate(() => [...document.querySelectorAll("[data-shape-id]")].map((element) => element.getAttribute("data-shape-id")));
-    await page.mouse.click(5, 300);
+    await page.mouse.click(60, 300);
     await page.keyboard.press("ControlOrMeta+a");
     const before = await gestureCount(page);
     const started = Date.now();

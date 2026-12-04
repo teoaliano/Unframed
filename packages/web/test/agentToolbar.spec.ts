@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { emptyCanvasPoint, openCanvas, shapeOnScreen } from "./canvas.ts";
 import { clickShape, composer, toolbar } from "./generation.ts";
 import { emptyMedia, putRecords } from "./media.ts";
-import { artifactColumn, createChat, engineChat, engineChats, expect, promptBox, rail, startDetectingEngine, test, userTexts } from "./agent.ts";
+import { artifactColumn, backToChats, chatTitle, createChat, engineChat, engineChats, expect, openedChat, promptBox, rail, startDetectingEngine, tabs, test, userTexts } from "./agent.ts";
 import { makeTempDir, type TestEngine } from "../../engine/test/engineProcess.ts";
 import { expectSlot, expectToken, inBothSchemes } from "./kit.ts";
 import { artifactShape } from "./artifacts.ts";
@@ -124,17 +124,17 @@ test("while the tray is open a clicked shape joins the context and stays selecte
   await expect(composer(page)).toHaveCount(0);
 });
 
-test("Send opens the rail on the chat it continues, then the message goes there; a new chat is tagged with the selected artifacts", async ({ page, agent }) => {
+test("Send opens the chat it continues, then the message goes there; a new chat is tagged with the selected artifacts", async ({ page, agent }) => {
   const { both } = await twoPages(page, agent);
   await clickShape(page, "shape:p1");
   await toolbar(page).getByRole("button", { name: "Agent" }).click();
   await promptBox(composer(page)).pressSequentially("what is on this page?");
   await promptBox(composer(page)).press("Enter");
   await expect(composer(page)).toHaveCount(0);
-  await expect(rail(page)).toBeVisible();
-  await expect(rail(page).getByRole("tab", { selected: true })).toContainText("About both");
-  await expect(rail(page).locator("[data-role='user']").last()).toContainText("what is on this page?");
-  await expect(rail(page).locator("[data-role='assistant']").last()).not.toBeEmpty();
+  await expect(openedChat(page)).toBeVisible();
+  await expect(chatTitle(openedChat(page))).toHaveText("About both");
+  await expect(openedChat(page).locator("[data-role='user']").last()).toContainText("what is on this page?");
+  await expect(openedChat(page).locator("[data-role='assistant']").last()).not.toBeEmpty();
   expect(await userTexts(agent, both)).toEqual(["what is on this page?"]);
 
   await expect(toolbar(page).getByRole("button", { name: "Agent" })).toBeVisible();
@@ -144,10 +144,11 @@ test("Send opens the rail on the chat it continues, then the message goes there;
   await switchTo(page, "New chat");
   await promptBox(composer(page)).pressSequentially("start over on beta");
   await promptBox(composer(page)).press("Enter");
-  await expect(rail(page).locator("[data-role='user']").last()).toContainText("start over on beta");
+  await expect(openedChat(page).locator("[data-role='user']").last()).toContainText("start over on beta");
   const fresh = (await engineChats(agent)).find((chat) => chat.preview.startsWith("start over on beta"))!;
   expect((await engineChat(agent, fresh.id)).tags).toEqual(["shape:p2"]);
-  await expect(rail(page).getByRole("tab", { selected: true })).toHaveAttribute("data-chat-id", fresh.id);
+  await backToChats(page);
+  await expect(tabs(page).and(page.locator("[aria-current='true']"))).toHaveAttribute("data-chat-id", fresh.id);
 });
 
 test("the toolbar's tray says what went wrong itself, since the rail is closed", async ({ page, agent }) => {

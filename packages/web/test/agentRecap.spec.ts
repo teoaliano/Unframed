@@ -1,6 +1,6 @@
 import { openCanvas, roomShapes, shapeOnScreen } from "./canvas.ts";
 import { putRecords } from "./media.ts";
-import { artifactColumn, expect, openRail, say, scriptFolder, startAgentEngine } from "./agent.ts";
+import { artifactColumn, expect, openNewChat, say, scriptFolder, startAgentEngine } from "./agent.ts";
 import { test as base } from "./fixtures.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { leaveEditor } from "./editorHarness.ts";
@@ -44,7 +44,7 @@ const titleOf = async (engine: TestEngine, id: string) => (await roomShapes(engi
 test("after a turn the recap card lists what it touched with Editor and Locate, folds with Hide and Show, and strikes a deleted shape through", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await twoMotions(agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await say(panel, "retitle both please");
   await expect(panel.locator("[data-role='assistant']").last()).toContainText("Retitled both.");
 
@@ -84,7 +84,7 @@ test("after a turn the recap card lists what it touched with Editor and Locate, 
 test("Revert this turn takes the turn's changes back and reads Reverted", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await twoMotions(agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await say(panel, "retitle both please");
   const card = panel.getByTestId("recap-card");
   await card.getByRole("button", { name: "Revert this turn" }).click();
@@ -98,7 +98,7 @@ test("Revert this turn takes the turn's changes back and reads Reverted", async 
 test("a revert names the shape it left alone because the person changed it since", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await twoMotions(agent);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await say(panel, "retitle both please");
   const card = panel.getByTestId("recap-card");
   await expect(card.getByRole("button", { name: "Revert this turn" })).toBeVisible();
@@ -116,7 +116,7 @@ test("a refused page write says what it tried by the page's title, opens to the 
   await openCanvas(page, agent);
   await putRecords(agent, artifactColumn([{ id: "shape:g1", title: "Landing" }]));
   await expect(shapeOnScreen(page, "shape:g1")).toBeVisible();
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await say(panel, "rewrite the landing page");
   await expect(panel.locator("[data-role='assistant']").last()).toContainText("The write was refused.");
 
@@ -132,7 +132,7 @@ test("a refused page edit says what it tried by the page's title, opens to the e
   await openCanvas(page, agent);
   await putRecords(agent, artifactColumn([{ id: "shape:g1", title: "Landing" }]));
   await expect(shapeOnScreen(page, "shape:g1")).toBeVisible();
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await say(panel, "change the landing headline");
   await expect(panel.locator("[data-role='assistant']").last()).toContainText("The edit was refused.");
 

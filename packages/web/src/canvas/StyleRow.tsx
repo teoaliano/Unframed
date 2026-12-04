@@ -16,7 +16,7 @@ import { ALIGN_OPTIONS, alignChange, alignOf, designValue, fillChange, fillOf, F
 
 const ALIGN_ICONS = { left: AlignLeft, center: AlignCenter, right: AlignRight } as const;
 
-interface ColourView {
+export interface ColourView {
   readonly value: string;
   readonly shown: string;
   readonly mixed: boolean;
@@ -31,7 +31,7 @@ const keepEscape = (editor: Editor) => (event: KeyboardEvent<HTMLElement>) => {
 
 const MixedMark = () => <span aria-hidden className="block h-0.5 w-2 rounded-full bg-(--style-row-mixed-mark)" />;
 
-const SwatchFace = ({ kind, view }: { readonly kind: "fill" | "stroke" | "text"; readonly view: ColourView }) => {
+export const SwatchFace = ({ kind, view }: { readonly kind: "fill" | "stroke" | "text"; readonly view: ColourView }) => {
   const colour = view.mixed || view.none || view.shown === "" ? undefined : view.shown;
   return (
     <span
@@ -81,6 +81,44 @@ const SwatchButton = ({ name, selected, onClick, children }: { readonly name: st
   </Tip>
 );
 
+export const ColourSwatches = ({
+  label,
+  view,
+  allowNone = false,
+  onPick,
+  close,
+}: {
+  readonly label: string;
+  readonly view: ColourView;
+  readonly allowNone?: boolean;
+  readonly onPick: (hex: string | null | "none", burst?: boolean) => void;
+  readonly close: () => void;
+}) => {
+  const current = view.mixed ? undefined : view.value;
+  return (
+    <>
+      <div className="grid grid-cols-[repeat(7,--spacing(6))] gap-1 pb-1.5" role="group" aria-label={`${label} swatches`}>
+        <SwatchButton name="Default" selected={!view.mixed && !view.none && current === ""} onClick={() => (onPick(null), close())}>
+          <span aria-hidden className="block size-full rounded-(--style-row-swatch-radius) border border-(--style-row-swatch-border) bg-[linear-gradient(135deg,var(--style-row-swatch-default-dark)_50%,var(--style-row-swatch-default-light)_50%)]" />
+        </SwatchButton>
+        {ANNOTATION_SWATCHES.map((swatch) => (
+          <SwatchButton key={swatch.hex} name={swatch.name} selected={current === swatch.hex} onClick={() => (onPick(swatch.hex), close())}>
+            <span aria-hidden className="block size-full rounded-(--style-row-swatch-radius)" style={{ background: swatch.hex }} />
+          </SwatchButton>
+        ))}
+        {allowNone && (
+          <SwatchButton name="None" selected={view.none === true} onClick={() => (onPick("none"), close())}>
+            <span aria-hidden className="relative block size-full rounded-(--style-row-swatch-radius) border border-(--style-row-swatch-border)">
+              <span className="absolute top-1/2 left-0.5 right-0.5 h-px -rotate-45 bg-(--style-row-swatch-none)" />
+            </span>
+          </SwatchButton>
+        )}
+      </div>
+      <DialColour label="Custom" value={(current || view.shown || "#000000").slice(0, 7)} onChange={(hex) => /^#[0-9a-f]{6}$/i.test(hex) && hex.toLowerCase() !== current && onPick(hex.toLowerCase(), true)} />
+    </>
+  );
+};
+
 const ColourButton = ({
   label,
   kind,
@@ -93,35 +131,11 @@ const ColourButton = ({
   readonly view: ColourView;
   readonly allowNone: boolean;
   readonly onPick: (hex: string | null | "none", burst?: boolean) => void;
-}) => {
-  const current = view.mixed ? undefined : view.value;
-  return (
+}) => (
     <StylePopover label={label} control={kind === "text" ? "textColor" : kind} trigger={<SwatchFace kind={kind} view={view} />}>
-      {(close) => (
-        <>
-          <div className="grid grid-cols-[repeat(7,--spacing(6))] gap-1 pb-1.5" role="group" aria-label={`${label} swatches`}>
-            <SwatchButton name="Default" selected={!view.mixed && !view.none && current === ""} onClick={() => (onPick(null), close())}>
-              <span aria-hidden className="block size-full rounded-(--style-row-swatch-radius) border border-(--style-row-swatch-border) bg-[linear-gradient(135deg,var(--style-row-swatch-default-dark)_50%,var(--style-row-swatch-default-light)_50%)]" />
-            </SwatchButton>
-            {ANNOTATION_SWATCHES.map((swatch) => (
-              <SwatchButton key={swatch.hex} name={swatch.name} selected={current === swatch.hex} onClick={() => (onPick(swatch.hex), close())}>
-                <span aria-hidden className="block size-full rounded-(--style-row-swatch-radius)" style={{ background: swatch.hex }} />
-              </SwatchButton>
-            ))}
-            {allowNone && (
-              <SwatchButton name="None" selected={view.none === true} onClick={() => (onPick("none"), close())}>
-                <span aria-hidden className="relative block size-full rounded-(--style-row-swatch-radius) border border-(--style-row-swatch-border)">
-                  <span className="absolute top-1/2 left-0.5 right-0.5 h-px -rotate-45 bg-(--style-row-swatch-none)" />
-                </span>
-              </SwatchButton>
-            )}
-          </div>
-          <DialColour label="Custom" value={(current || view.shown || "#000000").slice(0, 7)} onChange={(hex) => /^#[0-9a-f]{6}$/i.test(hex) && hex.toLowerCase() !== current && onPick(hex.toLowerCase(), true)} />
-        </>
-      )}
+      {(close) => <ColourSwatches label={label} view={view} allowNone={allowNone} onPick={onPick} close={close} />}
     </StylePopover>
-  );
-};
+);
 
 const StrokeLine = ({ width }: { readonly width: number }) => (
   <span aria-hidden className="flex h-4 w-4 items-center">
