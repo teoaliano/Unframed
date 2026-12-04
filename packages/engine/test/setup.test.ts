@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
-import { fixSetupWarningInstruction, SETUP_FIRST_MESSAGE, SETUP_SYSTEM_PROMPT, SETUP_WARNING_UNKNOWN, setupRejection } from "@unframed/domain";
+import { fixSetupWarningInstruction, SETUP_FIRST_MESSAGE, SETUP_RUN_KEPT, SETUP_SYSTEM_PROMPT, SETUP_WARNING_UNKNOWN, setupRejection } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
 import { McpClient } from "../src/agent/mcp.ts";
@@ -165,5 +166,91 @@ describe("Setup", () => {
     expect(fixed.title).toBe("Setup");
     expect(fixed.messages[0]).toMatchObject({ role: "user", text: fixSetupWarningInstruction(OAUTH) });
     expect((await agent.rpc.call("repositories.read", { project: agent.project })).repository?.setup?.dismissed).toBeUndefined();
+  });
+});
+
+const TWO_PORTS = "The engine runs on the port after the Vite port, so each Instance needs two free ports.";
+const NO_KEYS = "The Instance keeps its own engine data with no API keys, so generations stay off until a key is set.";
+const SAVED = { setupCommand: "npm install", runCommand: "npm run dev", packageManager: "npm", files: [], mocks: ["Demo project seeded", "No API keys"], notes: [], warnings: [TWO_PORTS, NO_KEYS] };
+const ASK = { questions: [{ id: "go", header: "Go", question: "Go on?", options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], multiSelect: false }] };
+
+const freePort = (): Promise<number> =>
+  new Promise((resolve) => {
+    const server = createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const port = (server.address() as AddressInfo).port;
+      server.close(() => resolve(port));
+    });
+  });
+
+describe("Setup fixing a warning", () => {
+  it("reads the saved setup and changes only what it names, so the commands, files and mocks stay, and a Repository nobody confirmed becomes ready", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {
+      setup: { when: SETUP_WHEN, turns: [{ text: "Saved, check it.", tools: [call("setup_save", SAVED)] }] },
+      fix: { when: "^Fix this warning from Setup", turns: [{ text: "Moved it to the notes.", tools: [call("setup_read"), call("setup_save", { notes: [TWO_PORTS], warnings: [NO_KEYS] })] }] },
+    });
+    await agent.settled(await setupChatOf(agent), 1, undefined, 60_000);
+    expect((await agent.rpc.call("repositories.read", { project: agent.project })).repository?.status).toBe("setting-up");
+
+    const { chatId } = await agent.rpc.call("repositories.setup", { project: agent.project, warning: TWO_PORTS });
+    if (chatId === null) throw new Error("Setup did not open for the warning");
+    const fixed = await agent.settled(chatId, 1, undefined, 60_000);
+    expect(toolResults(fixed, "setup_read")[0]).toMatchObject({ status: "completed", result: { setup: { runCommand: "npm run dev", mocks: SAVED.mocks, warnings: [TWO_PORTS, NO_KEYS] } } });
+    expect(toolResults(fixed, "setup_save")[0]).toMatchObject({ status: "completed", result: { saved: true } });
+    const { repository } = await agent.rpc.call("repositories.read", { project: agent.project });
+    expect(repository).toMatchObject({
+      status: "ready",
+      setupChat: chatId,
+      setup: { setupCommand: "npm install", runCommand: "npm run dev", packageManager: "npm", portMode: { mode: "free" }, files: [], mocks: SAVED.mocks, notes: [TWO_PORTS], warnings: [NO_KEYS] },
+    });
+  });
+
+  it("refuses a changed run command that does not listen on the port Unframed gives it, keeps the working setup, and saves one that does", { timeout: 120_000 }, async () => {
+    const elsewhere = await freePort();
+    const agent = await startRepositoryAgent({}, {
+      setup: { when: SETUP_WHEN, turns: [{ text: "Saved.", tools: [call("setup_save", SAVED)] }] },
+      fix: {
+        when: "^Fix this warning from Setup",
+        turns: [{ text: "Changed the run command.", tools: [call("setup_save", { runCommand: `FAKE_DEV_LISTEN_PORT=${elsewhere} npm run dev`, warnings: [NO_KEYS] }), call("setup_save", { runCommand: "node server.js", warnings: [NO_KEYS] })] }],
+      },
+    });
+    await agent.settled(await setupChatOf(agent), 1, undefined, 60_000);
+    const { chatId } = await agent.rpc.call("repositories.setup", { project: agent.project, warning: TWO_PORTS });
+    if (chatId === null) throw new Error("Setup did not open for the warning");
+    const fixed = await agent.settled(chatId, 1, undefined, 100_000);
+    const [moved, works] = toolResults(fixed, "setup_save");
+    expect(moved).toMatchObject({ status: "failed", result: { error: expect.stringContaining(`listened on port ${elsewhere} instead of`) } });
+    expect(moved!.result.error).toContain(SETUP_RUN_KEPT);
+    expect(works).toMatchObject({ status: "completed", result: { saved: true } });
+    const { repository } = await agent.rpc.call("repositories.read", { project: agent.project });
+    expect(repository?.setup).toMatchObject({ runCommand: "node server.js", mocks: SAVED.mocks, warnings: [NO_KEYS] });
+    const instance = await agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id });
+    expect(instance.state).toBe("live");
+  });
+
+  it("sends Fix requests into the Setup chat that is running instead of opening another, even when they arrive together", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {
+      setup: { when: SETUP_WHEN, turns: [{ text: "Saved.", tools: [call("setup_save", SAVED)] }] },
+      fix: { when: "^Fix this warning from Setup", turns: [{ question: ASK, text: "Looked at both." }] },
+    });
+    const first = await setupChatOf(agent);
+    await agent.settled(first, 1, undefined, 60_000);
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+
+    const [a, b] = await Promise.all([
+      agent.rpc.call("repositories.setup", { project: agent.project, warning: TWO_PORTS }),
+      agent.rpc.call("repositories.setup", { project: agent.project, warning: NO_KEYS }),
+    ]);
+    expect(b.chatId).toBe(a.chatId);
+    const watched = await agent.watch(a.chatId!);
+    const chat = await watched.until((current) => current.messages.filter((message) => message.role === "user").length === 2, "both Fix requests");
+    await watched.close();
+    expect(chat.messages.filter((message) => message.role === "user").map((message) => message.text)).toEqual([fixSetupWarningInstruction(TWO_PORTS), fixSetupWarningInstruction(NO_KEYS)]);
+    const { repository } = await agent.rpc.call("repositories.read", { project: agent.project });
+    expect(repository).toMatchObject({ status: "ready", setupChat: a.chatId });
+
+    const again = await agent.rpc.call("repositories.setup", { project: agent.project });
+    expect(again.chatId).toBe(a.chatId);
+    expect((await agent.rpc.call("repositories.read", { project: agent.project })).repository?.status).toBe("setting-up");
   });
 });

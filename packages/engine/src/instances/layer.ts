@@ -40,6 +40,7 @@ import {
   setupFileOutside,
   setupFilePath,
   setupFileTracked,
+  setupRunRefused,
   shapeRunCommand,
   singlePortMoved,
   stoppedForBudget,
@@ -138,6 +139,7 @@ interface Live {
   stopping: boolean;
   queue: Promise<unknown>;
   logTimer: NodeJS.Timeout | undefined;
+  running: RepositorySetup | undefined;
 }
 
 interface RepositoryContext {
@@ -234,6 +236,7 @@ export const instancesLayer = Layer.effect(
       stopping: false,
       queue: Promise.resolve(),
       logTimer: undefined,
+      running: undefined,
     });
 
     const repositoryOf = (project: string) =>
@@ -430,6 +433,7 @@ export const instancesLayer = Layer.effect(
             live.lastProxyPort = proxied.success.port;
             live.lastChangeAt = Date.now();
             live.watcher = watchWorktree(live);
+            live.running = setup;
             setState(live, "live", { upstreamPort: upstream });
             void tracked.exited.then(async (code) => {
               if (live.process !== tracked) return;
@@ -512,10 +516,8 @@ export const instancesLayer = Layer.effect(
       }
     };
 
-    const shareFiles = (project: string, from: string, asked: ReadonlyArray<string>) =>
+    const checkFiles = (live: Live, asked: ReadonlyArray<string>) =>
       Effect.gen(function* () {
-        const { context, live } = yield* find(project, from);
-        if (isRemoved(live)) return yield* unframedError("bad_request", INSTANCE_REMOVED);
         const files: string[] = [];
         for (const file of asked) {
           const path = setupFilePath(file);
@@ -524,6 +526,11 @@ export const instancesLayer = Layer.effect(
           if (!(yield* Effect.promise(() => fileExists(join(live.stored.worktree, path))))) return yield* unframedError("bad_request", setupFileMissing(path));
           if (!files.includes(path)) files.push(path);
         }
+        return files;
+      });
+
+    const copySetupFiles = (context: RepositoryContext, live: Live, files: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
         const folder = yield* projects.folder(context.slug);
         if (folder === undefined) return yield* unframedError("not_found", REPOSITORY_NOT_FOUND);
         const others = [...lives.values()].filter((other) => other.project === context.slug && other !== live && !isRemoved(other));
@@ -535,12 +542,44 @@ export const instancesLayer = Layer.effect(
           },
           catch: (error) => unframedError("internal", `Could not copy Setup's files: ${errorText(error)}`),
         });
-        return { context, files, copiedInto: others.map((other) => other.stored.id) };
+        return others.map((other) => other.stored.id);
+      });
+
+    const shareFiles = (project: string, from: string, asked: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const { context, live } = yield* find(project, from);
+        if (isRemoved(live)) return yield* unframedError("bad_request", INSTANCE_REMOVED);
+        const files = yield* checkFiles(live, asked);
+        const copiedInto = yield* copySetupFiles(context, live, files);
+        return { context, files, copiedInto };
+      });
+
+    const runsAs = (setup: RepositorySetup | null | undefined, candidate: RepositorySetup) =>
+      setup !== null && setup !== undefined && setup.runCommand === candidate.runCommand && JSON.stringify(setup.portMode) === JSON.stringify(candidate.portMode);
+
+    const prove = (context: RepositoryContext, live: Live, setup: RepositorySetup) =>
+      Effect.promise(async (): Promise<string | undefined> => {
+        if (runsAs(context.repository.setup, setup) || (live.state === "live" && runsAs(live.running, setup))) return undefined;
+        const wasLive = live.state === "live";
+        await stopNow(live);
+        const refused = await startInstance({ ...context, repository: { ...context.repository, setup } }, live);
+        if (live.state === "live") return undefined;
+        const reason = refused?.message ?? live.error ?? serverExited(null);
+        if (!isRemoved(live)) {
+          if (wasLive && context.repository.setup !== null) void startInstance(context, live);
+          else await stopNow(live);
+        }
+        return reason;
       });
 
     const saveSetup = (project: string, setup: RepositorySetup, from: string) =>
       Effect.gen(function* () {
-        const { context, files, copiedInto } = yield* shareFiles(project, from, setup.files);
+        const { context, live } = yield* find(project, from);
+        if (isRemoved(live)) return yield* unframedError("bad_request", INSTANCE_REMOVED);
+        const files = yield* checkFiles(live, setup.files);
+        const refused = yield* prove(context, live, { ...setup, files });
+        if (refused !== undefined) return yield* unframedError("bad_request", setupRunRefused(refused));
+        const copiedInto = yield* copySetupFiles(context, live, files);
         yield* writeDb(context.slug, (db) => writeRepository(db, { ...(readRepository(db) ?? context.repository), setup: { ...setup, files } }));
         return { copiedInto };
       });

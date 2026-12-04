@@ -158,3 +158,6 @@ export const setupFilePath = (file: string): string | undefined => {
 export const setupFileOutside = (file: string): string => `${file} is not a path inside the worktree.`;
 export const setupFileTracked = (file: string): string => `${file} is tracked by git. Setup adds new files only: explain to the person why it would need to change it instead.`;
 export const setupFileMissing = (file: string): string => `${file} is not in the worktree.`;
+export const SETUP_RUN_KEPT = "The saved setup is unchanged.";
+export const setupRunRefused = (reason: string): string => `The run command did not start as Unframed runs it: ${reason} ${SETUP_RUN_KEPT}`;
+export const SETUP_FIRST_SAVE_NEEDS = "The first setup_save names at least runCommand and packageManager.";
