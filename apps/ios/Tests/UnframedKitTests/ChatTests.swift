@@ -86,6 +86,24 @@ final class ChatTests: XCTestCase {
         _ = try await follow("chat-s") { !$0.running }
     }
 
+    func testNewChatsStartFromTheMacsSavedModelAndEffort() async throws {
+        let mac = engine.mac()
+        _ = try await mac.call("preferences.set", .object(["key": .string("agent.defaults"), "value": .object(["claude": .object(["model": .string("claude-sonnet"), "effort": .string("low")])])]))
+        await mac.close()
+        let defaults = try await client.agentDefaults()
+        XCTAssertEqual(defaults["claude"], AgentDefault(model: "claude-sonnet", effort: "low"))
+        let statuses = try JSONValue.object([
+            "claude": .object(["kind": .string("claude"), "name": .string("Claude"), "status": .string("ready"), "models": .array([
+                .object(["id": .string("claude-opus"), "name": .string("Opus"), "efforts": .array([.string("low"), .string("high")]), "legacy": .bool(false), "defaultEffort": .string("high")]),
+                .object(["id": .string("claude-sonnet"), "name": .string("Sonnet"), "efforts": .array([.string("low"), .string("high")]), "legacy": .bool(false)]),
+            ])]),
+            "codex": .object(["kind": .string("codex"), "name": .string("Codex"), "status": .string("signed_out")]),
+        ]).decoded(as: ProviderStatuses.self)
+        XCTAssertEqual(NewChatChoices(statuses: statuses, defaults: defaults).selection, ModelSelection(provider: "claude", model: "claude-sonnet", effort: "low"))
+        let gone = ["claude": AgentDefault(model: "removed-model", effort: "low")]
+        XCTAssertEqual(NewChatChoices(statuses: statuses, defaults: gone).selection, ModelSelection(provider: "claude", model: "claude-opus", effort: "low"))
+    }
+
     func testNewChatChoicesNeedASignedInProvider() throws {
         let statuses = try JSONValue.object([
             "claude": .object(["kind": .string("claude"), "name": .string("Claude"), "status": .string("ready"), "models": .array([

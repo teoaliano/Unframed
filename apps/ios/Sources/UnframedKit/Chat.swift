@@ -387,13 +387,25 @@ public struct ProviderStatuses: Codable, Equatable, Sendable {
 
 public let noProviderLine = "Sign in to Claude or Codex on your Mac"
 
+public struct AgentDefault: Codable, Equatable, Sendable {
+    public let model: String?
+    public let effort: String?
+
+    public init(model: String?, effort: String?) {
+        self.model = model
+        self.effort = effort
+    }
+}
+
+public let agentDefaultsKey = "agent.defaults"
+
 public struct NewChatChoices: Equatable, Sendable {
     public let providers: [ProviderStatus]
     public let selection: ModelSelection?
     public let runtimeMode: RuntimeMode
     public let interactionMode: InteractionMode
 
-    public init(statuses: ProviderStatuses) {
+    public init(statuses: ProviderStatuses, defaults: [String: AgentDefault] = [:]) {
         providers = statuses.ready
         runtimeMode = .fullAccess
         interactionMode = .build
@@ -402,8 +414,9 @@ public struct NewChatChoices: Equatable, Sendable {
             return
         }
         let models = provider.models ?? []
-        let model = models.first { !$0.legacy } ?? models.first
-        let effort = model.flatMap { row in [row.defaultEffort, "high"].compactMap { $0 }.first { row.efforts.contains($0) } ?? row.efforts.first }
+        let chosen = defaults[provider.kind]
+        let model = models.first { $0.id == chosen?.model } ?? models.first { !$0.legacy } ?? models.first
+        let effort = model.flatMap { row in [chosen?.effort, row.defaultEffort, "high"].compactMap { $0 }.first { row.efforts.contains($0) } ?? row.efforts.first }
         selection = ModelSelection(provider: provider.kind, model: model?.id ?? "", effort: effort)
     }
 

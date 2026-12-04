@@ -1,4 +1,5 @@
 import { NATIVE_APP_ORIGIN } from "@unframed/contracts";
+import { AGENT_DEFAULTS_KEY } from "../agent/agentDefaults.ts";
 import type { GuardDecision } from "../loopbackGuard.ts";
 
 export const nativeAddress = (machine: string, httpsPort = 443): string =>
@@ -61,7 +62,15 @@ const PAGE_REFUSED_METHODS: ReadonlySet<string> = new Set([
 
 const PAGE_REFUSED_SETTINGS: ReadonlyArray<string> = ["claudePath", "codexPath", "claudeConfigDir", "ipadAccess", "ipadPort", "nativeAccess"];
 
-export const allowedForNativeKey = (method: string): boolean => SUBSET.has(method);
+const NATIVE_PREFERENCES: ReadonlyArray<string> = [AGENT_DEFAULTS_KEY];
+
+const readsNativePreferences = (payload: unknown): boolean => {
+  const keys = (payload as { keys?: unknown } | null | undefined)?.keys;
+  return Array.isArray(keys) && keys.length > 0 && keys.every((key) => typeof key === "string" && NATIVE_PREFERENCES.includes(key));
+};
+
+export const allowedForNativeKey = (method: string, payload?: unknown): boolean =>
+  SUBSET.has(method) || (method === "preferences.get" && readsNativePreferences(payload));
 
 export const allowedForNativePage = (method: string, payload?: unknown): boolean => {
   if (PAGE_REFUSED_METHODS.has(method)) return false;

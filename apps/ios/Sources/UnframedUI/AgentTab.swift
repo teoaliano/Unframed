@@ -122,7 +122,7 @@ struct ConversationScreen: View {
         .navigationTitle(thread?.title.isEmpty == false ? thread!.title : "New chat")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: threadId) { await follow() }
-        .task { if let statuses = app.statuses { choices = NewChatChoices(statuses: statuses) } }
+        .task { if let statuses = app.statuses { choices = NewChatChoices(statuses: statuses, defaults: app.agentDefaults) } }
         .onChange(of: photos) { _, picked in Task { await attach(picked) } }
     }
 

@@ -54,6 +54,12 @@ public final class EngineClient: Sendable {
         try await rpc.call("providers.getStatuses", .object(["refresh": .bool(refresh)])).decoded(as: ProviderStatuses.self)
     }
 
+    public func agentDefaults() async throws -> [String: AgentDefault] {
+        let values = try await rpc.call("preferences.get", .object(["keys": .array([.string(agentDefaultsKey)])]))["values"]
+        guard case .object(let byProvider)? = values?[agentDefaultsKey] else { return [:] }
+        return byProvider.compactMapValues { try? $0.decoded(as: AgentDefault.self) }
+    }
+
     public func devices() async throws -> [NativeDevice] {
         try await rpc.call("native.devices")["devices"]?.decoded(as: [NativeDevice].self) ?? []
     }

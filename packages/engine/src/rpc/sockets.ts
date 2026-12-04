@@ -23,7 +23,7 @@ export const MAC_ONLY_MESSAGE = "This works only in Unframed on your Mac.";
 export const NOT_FOR_DEVICES_MESSAGE = "This works only in Unframed on the machine itself.";
 
 const allowedFor = (scope: DeviceScope, method: string, payload: unknown): boolean =>
-  scope === "native-key" ? allowedForNativeKey(method) : scope === "native-page" ? allowedForNativePage(method, payload) : allowedForDevice(method, payload);
+  scope === "native-key" ? allowedForNativeKey(method, payload) : scope === "native-page" ? allowedForNativePage(method, payload) : allowedForDevice(method, payload);
 
 /** The inbound frame limit. A larger frame closes that socket with 1009. */
 export const MAX_FRAME_BYTES = MAX_REQUEST_BYTES;

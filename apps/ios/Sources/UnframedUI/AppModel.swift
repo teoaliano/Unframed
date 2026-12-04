@@ -24,6 +24,7 @@ public final class AppModel {
     public private(set) var chats = ChatList()
     public private(set) var savedAt: Date?
     public private(set) var statuses: ProviderStatuses?
+    public private(set) var agentDefaults: [String: AgentDefault] = [:]
 
     private var itemsTask: Task<Void, Never>?
     private var shellTask: Task<Void, Never>?
@@ -81,6 +82,7 @@ public final class AppModel {
         }
         projects = (try? await client?.projects()) ?? projects
         statuses = try? await client?.providers()
+        agentDefaults = (try? await client?.agentDefaults()) ?? agentDefaults
         if project == nil || !projects.contains(project!) { project = projects.first }
         followProject()
     }

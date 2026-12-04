@@ -1,6 +1,7 @@
 import { NATIVE_APP_ORIGIN } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_DEFAULTS_KEY,
   allowedForNativeKey,
   allowedForNativePage,
   funnelExposes,
@@ -78,6 +79,14 @@ describe("what a native device may call", () => {
       "native.revoke",
     ]);
     expect(allowedForNativeKey("settings.get")).toBe(false);
+  });
+
+  it("lets a native key read the Mac's new-chat defaults and no other preference", () => {
+    expect(allowedForNativeKey("preferences.get", { keys: [AGENT_DEFAULTS_KEY] })).toBe(true);
+    expect(allowedForNativeKey("preferences.get", { keys: [AGENT_DEFAULTS_KEY, "project.tabs"] })).toBe(false);
+    expect(allowedForNativeKey("preferences.get", {})).toBe(false);
+    expect(allowedForNativeKey("preferences.get", { keys: [] })).toBe(false);
+    expect(allowedForNativeKey("preferences.set", { key: AGENT_DEFAULTS_KEY, value: {} })).toBe(false);
   });
 
   it("refuses the Mac-only actions to the iPad page", () => {
