@@ -28,7 +28,14 @@ export const nativeItemsOf = (records: ReadonlyArray<CanvasRecord>, sources: Ite
     const kind = kindOf(record);
     if (kind === undefined) continue;
     const props = obj(record.props);
-    const base = { id: record.id, kind, createdAt: sources.firstSeen.get(record.id) ?? null, chats: [...(sources.chatsByShape.get(record.id) ?? [])] };
+    const cost = obj(obj(obj(record.meta).unframed).result).cost;
+    const base = {
+      id: record.id,
+      kind,
+      createdAt: sources.firstSeen.get(record.id) ?? null,
+      cost: typeof cost === "number" && Number.isFinite(cost) ? cost : null,
+      chats: [...(sources.chatsByShape.get(record.id) ?? [])],
+    };
     if (kind === "image" || kind === "video") {
       const assetId = props.assetId;
       const media = mediaSource(typeof assetId === "string" ? byId.get(assetId) : undefined);

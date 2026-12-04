@@ -11,7 +11,7 @@ const PROJECT = "board";
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 
 const seed = async (engine: TestEngine, records: TLRecord[]) => {
-  await (await engine.rpc()).call("testCanvas.apply", { project: PROJECT, change: { put: records, remove: [] }, origin: { kind: "system", id: "test" } });
+  await (await engine.rpc()).call("testCanvas.apply", { project: PROJECT, change: { put: records, remove: [] }, origin: { kind: "server", id: "test" } });
 };
 
 const startBoard = async (env: Record<string, string> = {}) => {

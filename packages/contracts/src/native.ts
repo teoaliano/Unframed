@@ -73,6 +73,7 @@ export const NativeItem = Schema.Struct({
   url: Schema.NullOr(Schema.String),
   text: Schema.NullOr(Schema.String),
   dials: Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
+  cost: Schema.NullOr(Schema.Number),
   chats: Schema.Array(Schema.String),
 });
 export type NativeItem = typeof NativeItem.Type;
@@ -87,3 +88,7 @@ export const NativeSetDials = Schema.Struct({
   shapeId: Schema.String,
   values: Schema.Record(Schema.String, Schema.Unknown),
 });
+
+export const NativePreviewBaseRequest = Schema.Struct({ project: Schema.String });
+
+export const NativePreviewBaseAnswer = Schema.Struct({ base: Schema.NullOr(Schema.String) });

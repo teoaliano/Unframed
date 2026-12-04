@@ -1,0 +1,27 @@
+name: Unframed
+options:
+  bundleIdPrefix: design.unframed
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  UnframedKit:
+    path: .
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "6.0"
+targets:
+  Unframed:
+    type: application
+    platform: iOS
+    sources: [App]
+    info:
+      path: App/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: design.unframed.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - package: UnframedKit
+        product: UnframedUI

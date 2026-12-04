@@ -17,6 +17,7 @@ export interface NativePreviewOptions {
   readonly machine: () => string;
   readonly outputDir: () => Promise<string>;
   readonly verify: (prefix: string, token: string) => boolean;
+  readonly anyPort: boolean;
 }
 
 export interface NativePreviewListener {
@@ -33,7 +34,9 @@ export const startNativePreviewListener = async (
     const machine = options.machine();
     return {
       check: (req) => {
-        if (req.headers.host?.trim().toLowerCase() !== nativeHost(machine, NATIVE_PREVIEW_HTTPS_PORT).toLowerCase()) {
+        const host = req.headers.host?.trim().toLowerCase() ?? "";
+        const anyPortMatch = options.anyPort && host.startsWith(`${machine.toLowerCase()}:`) && /^\d+$/.test(host.slice(machine.length + 1));
+        if (host !== nativeHost(machine, NATIVE_PREVIEW_HTTPS_PORT).toLowerCase() && !anyPortMatch) {
           return { ok: false, status: 403, body: `Open previews at ${nativeAddress(machine, NATIVE_PREVIEW_HTTPS_PORT)}.` };
         }
         const path = (req.url ?? "").split(/[?#]/, 1)[0] ?? "";

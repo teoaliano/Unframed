@@ -129,6 +129,11 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
           project,
         );
       },
+      "native.previewBase": ({ project }, { headers }) =>
+        featureOn("native-app", () => {
+          const deviceId = headers[DEVICE_ID_HEADER];
+          return Effect.succeed({ base: deviceId === undefined ? null : nativeAccess.previewBase(deviceId, project) });
+        }),
       "native.setDials": ({ project, shapeId, values }) =>
         featureOn("native-app", () =>
           Effect.flatMap(rooms.read(project), (records) => {

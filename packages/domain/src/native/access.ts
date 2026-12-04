@@ -12,9 +12,12 @@ export const nativeGuard = (input: {
   readonly machine: string;
   readonly httpsPort?: number;
   readonly origins?: ReadonlyArray<string>;
+  readonly anyPort?: boolean;
 }): GuardDecision => {
-  const expected = nativeHost(input.machine, input.httpsPort);
-  if (input.host === undefined || input.host.trim().toLowerCase() !== expected.toLowerCase()) {
+  const expected = nativeHost(input.machine, input.httpsPort).toLowerCase();
+  const host = input.host?.trim().toLowerCase();
+  const matches = host !== undefined && (host === expected || (input.anyPort === true && new RegExp(`^${input.machine.toLowerCase().replace(/\./g, "\\.")}:\\d+$`).test(host)));
+  if (!matches) {
     return { allowed: false, status: 403, error: `Open Unframed at ${nativeAddress(input.machine, input.httpsPort)}.` };
   }
   const origins = input.origins ?? [NATIVE_APP_ORIGIN];

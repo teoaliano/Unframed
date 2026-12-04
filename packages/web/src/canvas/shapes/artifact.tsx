@@ -1,3 +1,4 @@
+import { useNativePreviews } from "../../native/previews.ts";
 import { artifactScaleProp, type ArtifactShapeProps } from "@unframed/contracts";
 import { artifactScale, artifactTitle, readRef, type ArtifactKind, type DialsAnnouncement } from "@unframed/domain";
 import { AppWindow, Clapperboard, Component } from "lucide-react";
@@ -13,7 +14,7 @@ import { artifactsOf, forgetEdit, forgetFrame, hearFrame, isInteractive, isLive,
 import { Tip } from "../../chrome/ui.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
 import { updateTagsOf } from "../../artifacts/updates.ts";
-import { useCanvasProject } from "../../context.ts";
+import { useCanvasProject, useEngine } from "../../context.ts";
 import { artifactCardClass } from "./looks.ts";
 import { nameOf, waitingLabel } from "./labels.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
@@ -156,7 +157,9 @@ const FilledArtifact = ({ shape, kind }: { readonly shape: ArtifactShape; readon
   const props = shape.props as ArtifactShapeProps;
   const live = useValue("artifact live", () => isLive(editor, shape.id), [editor, shape.id]);
   const interactive = useValue("artifact interactive", () => live && isInteractive(editor, shape.id), [editor, shape.id, live]);
-  const port = useValue("preview port", () => previewPort.get(), []);
+  const loopbackPort = useValue("preview port", () => previewPort.get(), []);
+  const nativeBase = useNativePreviews(useEngine(), project);
+  const port = loopbackPort ?? (nativeBase !== undefined ? 0 : undefined);
   const kit = useValue("project kit", () => kitOf(editor), [editor]);
   const title = artifactTitle(props);
   const name = nameOf(shape);

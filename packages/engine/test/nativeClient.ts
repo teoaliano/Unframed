@@ -2,7 +2,7 @@ import { chmod, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { makeTempDir, startEngine, type RawResponse, type TestEngine } from "./harness.ts";
+import { makeTempDir, startEngine, type RawResponse, type TestEngine } from "./engineProcess.ts";
 import { connectRpc, type TestRpcClient } from "./rpcClient.ts";
 
 export const MACHINE = "studio.tail1234.ts.net";

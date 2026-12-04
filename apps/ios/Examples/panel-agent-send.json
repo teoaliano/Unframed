@@ -1,0 +1,6 @@
+{
+  "type": "agent.send",
+  "shapeId": "shape:card",
+  "by": "add",
+  "text": "the title size"
+}

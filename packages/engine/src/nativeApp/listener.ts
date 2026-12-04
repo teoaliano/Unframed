@@ -28,6 +28,7 @@ export interface NativeListenerOptions {
   readonly routes: ReadonlyArray<Route>;
   readonly upgrades: ReadonlyArray<UpgradeRoute>;
   readonly hostPage: () => { readonly html: string; readonly csp: string };
+  readonly anyPort: boolean;
 }
 
 export interface NativeListener {
@@ -83,7 +84,7 @@ export const startNativeListener = async (
   options: NativeListenerOptions,
 ): Promise<{ readonly ok: true; readonly listener: NativeListener } | { readonly ok: false; readonly error: string }> => {
   const guard = (req: http.IncomingMessage) =>
-    nativeGuard({ host: req.headers.host, origin: req.headers.origin, machine: options.machine(), httpsPort: options.httpsPort });
+    nativeGuard({ host: req.headers.host, origin: req.headers.origin, machine: options.machine(), httpsPort: options.httpsPort, anyPort: options.anyPort });
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     const decision = guard(req);

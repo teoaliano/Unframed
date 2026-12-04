@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pageShape } from "./canvasRecords.ts";
-import { APP_ORIGIN, appPortOf, MACHINE, nativeRequest, nativeRpc, pairNative, startNativeEngine } from "./nativeClient.ts";
+import { APP_ORIGIN, appPortOf, MACHINE, nativeRequest, nativeRpc, pageSocket, pairNative, socketOutcome, startNativeEngine } from "./nativeClient.ts";
 
 const PROJECT = "board";
 
@@ -16,7 +16,7 @@ const startWithPage = async () => {
   await rpc.call("testCanvas.apply", {
     project: PROJECT,
     change: { put: [pageShape("card", "1", { file: "card.html", title: "Card" })], remove: [] },
-    origin: { kind: "system", id: "test" },
+    origin: { kind: "server", id: "test" },
   });
   const appPort = await appPortOf(engine);
   const device = await pairNative(engine, appPort);
@@ -72,5 +72,23 @@ describe("the iPhone host page", () => {
     expect(page.status).toBe(200);
     expect(page.text).toContain('<iframe id="preview"');
     expect(String(page.headers["content-security-policy"])).toContain(`frame-src https://${MACHINE}:8443;`);
+  });
+});
+
+describe("native.previewBase", () => {
+  it("hands the iPad page a signed preview base for a project, and the Mac none", async () => {
+    const { engine, previewPort } = await startWithPage();
+    const appPort = await appPortOf(engine);
+    const ipad = await pairNative(engine, appPort, "ipad");
+    const socket = pageSocket(appPort, ipad.key);
+    expect((await socketOutcome(socket)).opened).toBe(true);
+    const answer = new Promise<{ exit: { value: { base: string | null } } }>((resolve) => socket.on("message", (data) => resolve(JSON.parse(String(data)))));
+    socket.send(JSON.stringify({ _tag: "Request", id: "1", tag: "native.previewBase", payload: { project: PROJECT }, headers: [] }));
+    const { base } = (await answer).exit.value;
+    socket.close();
+    expect(base).toMatch(new RegExp(`^https://${MACHINE.replace(/\./g, "\\.")}:8443/t/[^/]+/p/board$`));
+    const page = await nativeRequest(previewPort, `${new URL(base!).pathname}/card.html`, { host: `${MACHINE}:8443` });
+    expect(page.status).toBe(200);
+    expect((await (await engine.rpc()).call("native.previewBase", { project: PROJECT })).base).toBeNull();
   });
 });

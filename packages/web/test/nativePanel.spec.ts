@@ -1,4 +1,7 @@
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { repoRoot } from "../../engine/test/engineProcess.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas, roomRecords, shapeOnScreen } from "./canvas.ts";
 import { expect, test } from "./agent.ts";
@@ -20,7 +23,7 @@ const sent = (page: Page): Promise<Sent[]> => page.evaluate(() => (window as unk
 
 const lastOf = async (page: Page, type: string): Promise<Sent | undefined> => (await sent(page)).filter((message) => message.type === type).at(-1);
 
-const receive = (page: Page, message: unknown) => page.evaluate((value) => window.unframedPanel?.receive(value), message);
+const receive = (page: Page, message: unknown) => page.evaluate((value) => (window as unknown as { unframedPanel?: { receive(value: unknown): boolean } }).unframedPanel?.receive(value), message);
 
 const parametersToggle = (page: Page) => page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" });
 const generateButton = (page: Page) => page.getByTestId("selection-toolbar").getByRole("button", { name: /^Generate/ });
@@ -47,7 +50,7 @@ test("with the marker, Parameters opens the native panel instead of the web one,
 
   expect(await receive(page, { type: "dials.set", shapeId: "shape:tuned", values: { size: 30 } })).toBe(true);
   await expect(insideFrame(page, "shape:tuned").locator("#values")).toHaveText('{"size":30}');
-  await expect.poll(async () => ((await roomRecords(agent)).find((record) => record.id === "shape:tuned") as { props: { dials?: unknown } }).props.dials).toEqual({ size: 30 });
+  await expect.poll(async () => ((await roomRecords(agent, "default")).find((record) => record.id === "shape:tuned") as { props: { dials?: unknown } }).props.dials).toEqual({ size: 30 });
   await expect.poll(async () => (await lastOf(page, "parameters"))?.changed).toBe(true);
 
   await receive(page, { type: "dials.reset", shapeId: "shape:tuned" });
@@ -116,4 +119,37 @@ test("opening Parameters closes the native Generate tray, and the other way roun
   await parametersToggle(page).click();
   await expect.poll(async () => (await sent(page)).at(-1)?.type).toBe("parameters");
   expect((await sent(page)).filter((message) => message.type === "close").at(-1)).toEqual({ type: "close", panel: "generate" });
+});
+
+test("the canvas accepts every panel message in the shared examples the Swift tests read", async ({ page, agent }) => {
+  await installNative(page);
+  await onBoard(page, agent);
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  await expect.poll(() => lastOf(page, "parameters")).toBeDefined();
+  const folder = join(repoRoot, "apps", "ios", "Examples");
+  for (const name of (await readdir(folder)).filter((each) => each.startsWith("panel-"))) {
+    const example = JSON.parse(await readFile(join(folder, name), "utf8"));
+    expect(await receive(page, example), name).toBe(true);
+  }
+  expect(await receive(page, { type: "dials.set", shapeId: 3 })).toBe(false);
+});
+
+test("injected with the machine's address and a device key, the page sends the key as a socket subprotocol", async ({ page, agent }) => {
+  const key = "a".repeat(64);
+  await page.addInitScript((value) => {
+    const opened: Array<{ url: string; protocols: unknown }> = [];
+    (window as unknown as { __opened: unknown }).__opened = opened;
+    const Real = window.WebSocket;
+    window.WebSocket = function (url: string | URL, protocols?: string | string[]) {
+      opened.push({ url: String(url), protocols });
+      return new Real(url, protocols);
+    } as unknown as typeof WebSocket;
+    Object.assign(window, { unframedEngineOrigin: "https://studio.tail1.ts.net", unframedDeviceKey: value });
+  }, key);
+  await page.goto(`http://localhost:${agent.port}/`);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __opened: Array<{ url: string; protocols: unknown }> }).__opened[0])).toEqual({
+    url: "wss://studio.tail1.ts.net/ws",
+    protocols: [`unframed-key.${key}`],
+  });
 });

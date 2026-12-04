@@ -5,7 +5,9 @@ import { connectEngine } from "./rpc/engine.ts";
 import { installLinkInbox } from "./project/designLinks.ts";
 import { followTheme } from "./theme/theme.ts";
 import "./theme/theme.css";
+import { installNativeSockets } from "./native/device.ts";
 
+installNativeSockets();
 followTheme();
 installLinkInbox();
 

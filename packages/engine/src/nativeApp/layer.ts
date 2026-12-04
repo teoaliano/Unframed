@@ -46,6 +46,7 @@ export class NativeAccess extends Context.Service<
     readonly revoke: (id: string) => Effect.Effect<void, UnframedError>;
     readonly signPath: (deviceId: string, path: string) => string | undefined;
     readonly previewUrl: (deviceId: string, project: string, file: string) => string | null;
+    readonly previewBase: (deviceId: string, project: string) => string | null;
     readonly stop: Effect.Effect<void>;
   }
 >()("unframed/engine/NativeAccess") {}
@@ -150,6 +151,7 @@ export const nativeLayer = Layer.effect(
         routes: installed.routes,
         upgrades: installed.upgrades,
         hostPage: () => nativeHostPage(nativeAddress(machine(), NATIVE_PREVIEW_HTTPS_PORT)),
+        anyPort: config.testNativeAnyPort,
       });
       if (!started.ok) {
         logInfo(`  iPhone and iPad app: the device listener could not start: ${started.error}`);
@@ -167,6 +169,7 @@ export const nativeLayer = Layer.effect(
         machine,
         outputDir: installed.outputDir,
         verify: (prefix, token) => store.verifyPath(prefix, token) !== undefined,
+        anyPort: config.testNativeAnyPort,
       });
       if (previewStarted.ok) {
         const previewServing = await tailscale.serve(NATIVE_PREVIEW_HTTPS_PORT, previewStarted.listener.port);
@@ -247,6 +250,11 @@ export const nativeLayer = Layer.effect(
             removed ? Effect.promise(() => presence.closeDevice(id, 1008)) : Effect.fail(unframedError("not_found", "That device is not paired any more.")),
         ),
       signPath: (deviceId, path) => store.signPath(deviceId, path, config.signedUrlTtlMs),
+      previewBase: (deviceId, project) => {
+        if (preview === undefined || reading.state !== "ready") return null;
+        const token = store.signPath(deviceId, previewPrefix(project), config.signedUrlTtlMs);
+        return token === undefined ? null : devicePreviewUrl(reading.name, token, project, "").replace(/\/$/, "");
+      },
       previewUrl: (deviceId, project, file) => {
         if (preview === undefined || reading.state !== "ready") return null;
         const token = store.signPath(deviceId, previewPrefix(project), config.signedUrlTtlMs);
