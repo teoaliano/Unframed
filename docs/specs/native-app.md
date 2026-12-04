@@ -172,9 +172,9 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
   - It serves read-only GET and HEAD for the same routes as the loopback preview port, and checks the device's signed URL token on every request.
   - Preview pages keep `connect-src 'none'`.
   - It runs only while device access runs and `native-app` is on.
-- **Allowed parents:** `frame-ancestors` and the bridges' parent check each grow by exactly one origin, worked out at run time and never a wildcard. That origin is the device app origin, or the `pnpm dev:share` address in dev. The open pull request "Serve artifact previews and dials over pnpm dev:share" is the first slice of this.
+- **Allowed parents:** each device preview port names its exact parents in `frame-ancestors` and the bridges' parent check, worked out at run time and never a wildcard. The device preview port allows the machine's address, which serves the iPhone host page, and the device app origin, which loads the iPad canvas. The `pnpm dev:share` address belongs to the open pull request "Serve artifact previews and dials over pnpm dev:share", which adds it to the loopback preview port.
 - **iPhone host page:** the device app listener serves a small host page that frames a preview full screen. It relays the existing `unframed:dials:hello` and `unframed:dials:set` messages to Swift through a web view message handler. The dial schema comes from the running page, and values are saved with `native.setDials`.
-- **Safari access:** with the flag on, the Safari Home Screen iPad access also gets live previews.
+- **Safari access:** with the flag on, the Safari Home Screen iPad access also gets live previews. Its listener opens a second HTTPS port on the same local name and certificate, serves previews there read-only behind signed links, and allows only the iPad canvas origin as a parent.
 
 ### iPad canvas and the native panel
 
