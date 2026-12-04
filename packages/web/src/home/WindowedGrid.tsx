@@ -51,7 +51,6 @@ export const WindowedGrid = ({
   const windowed = count > WINDOW_FROM;
   const shown = useRef(view);
   shown.current = view;
-  const skipped = useRef(0);
 
   const estimate = () => {
     let sum = 0;
@@ -126,12 +125,13 @@ export const WindowedGrid = ({
     while (anchor < rows - 1 && anchorTops[anchor + 1]! - gap <= top) anchor++;
     const wasAt = anchorTops[anchor]!;
     const cards = el.children;
+    const leading = current.pins.filter((pin) => pin.index < current.first * columns).length;
     let changed = false;
     for (let row = current.first; row < current.last; row++) {
       let tallest = 0;
       for (let column = 0; column < columns; column++) {
         if (row * columns + column >= latest.current.count) continue;
-        const card = cards[skipped.current + (row - current.first) * columns + column];
+        const card = cards[leading + (row - current.first) * columns + column];
         if (card !== undefined) tallest = Math.max(tallest, card.getBoundingClientRect().height);
       }
       if (tallest > 0 && Math.abs((heights.current.get(row) ?? 0) - tallest) > 0.01) {
@@ -181,7 +181,6 @@ export const WindowedGrid = ({
   const pin = (at: Pin) =>
     render(at.index, { position: "absolute", left: 0, right: 0, top: at.top, gridRow: "1 / span 1", gridColumn: `${(at.index % view.columns) + 1} / span 1` });
   for (const at of offWindow) if (at.index < from) items.push(pin(at));
-  skipped.current = items.length;
   for (let index = from; index < to; index++) items.push(render(index));
   for (const at of offWindow) if (at.index >= to) items.push(pin(at));
 
