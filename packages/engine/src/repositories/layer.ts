@@ -9,6 +9,7 @@ import {
   NOT_A_REPOSITORY,
   NOT_A_REPOSITORY_PROJECT,
   SETUP_WARNING_UNKNOWN,
+  freeProjectSlug,
   gitRoots,
   hasUncommittedChanges,
   projectSlug,
@@ -33,6 +34,8 @@ export interface AddedRepository {
   readonly repository: Repository;
   readonly uncommitted: boolean;
   readonly instance: Instance;
+  readonly existing: boolean;
+  readonly placed: boolean;
 }
 
 export class Repositories extends Context.Service<
@@ -91,14 +94,35 @@ export const repositoriesLayer = Layer.effect(
         return found;
       });
 
+    const holderOf = (root: string) =>
+      Effect.gen(function* () {
+        for (const project of yield* projects.list) {
+          const stored = yield* database.peek(project, readRepositoryProject);
+          if (stored?.root === root) return project;
+        }
+        return undefined;
+      });
+
+    const reopen = (project: string, uncommitted: boolean) =>
+      Effect.gen(function* () {
+        const repository = yield* read(project);
+        if (repository === undefined) return yield* unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
+        const current = (yield* instances.list(project)).filter((instance) => instance.state !== "removed");
+        const kept = current[0];
+        const instance = kept ?? (yield* instances.create(project, {}));
+        return { name: project, repository, uncommitted, instance, existing: true, placed: kept === undefined };
+      });
+
     const add = (path: string, name?: string) =>
       Effect.gen(function* () {
         const found = yield* repositoryAt(path);
         const branch = output(yield* git(found.root, ["symbolic-ref", "--quiet", "--short", "HEAD"]))?.trim();
         const baseBranch = branch || output(yield* git(found.root, ["rev-parse", "HEAD"]))?.trim() || "HEAD";
         const uncommitted = hasUncommittedChanges(output(yield* git(found.root, ["status", "--porcelain"])) ?? "");
-        const wanted = name === undefined || projectSlug(name) === "" ? repositoryProjectName(found.root) : name;
-        const slug = yield* projects.create(wanted);
+        const holder = yield* holderOf(found.root);
+        if (holder !== undefined) return yield* reopen(holder, uncommitted);
+        const given = name !== undefined && projectSlug(name) !== "";
+        const slug = yield* projects.create(given ? name : freeProjectSlug(repositoryProjectName(found.root), yield* projects.list));
         const stored: StoredRepository = {
           root: found.root,
           gitCommonDir: found.gitCommonDir,
@@ -114,7 +138,7 @@ export const repositoriesLayer = Layer.effect(
           catch: (error) => unframedError("internal", `Could not save the repository: ${errorText(error)}`),
         });
         const instance = yield* instances.create(slug, {});
-        return { name: slug, repository: asRepository(stored), uncommitted, instance };
+        return { name: slug, repository: asRepository(stored), uncommitted, instance, existing: false, placed: true };
       });
 
     const update = (project: string, change: (stored: StoredRepository) => StoredRepository) =>

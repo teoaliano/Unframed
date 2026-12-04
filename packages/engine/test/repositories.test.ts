@@ -41,6 +41,7 @@ describe("repositories.add", () => {
         setupChat: expect.any(String),
       },
       instance: expect.objectContaining({ repository: "my-app", baseRef: "trunk" }),
+      existing: false,
     });
     expect(await rpc.call("projects.list")).toEqual({ projects: ["my-app"], kinds: { "my-app": "repository" } });
     expect(await readdir(join(engine.dataDir, "output", "my-app"))).toContain("unframed.sqlite");
@@ -84,14 +85,35 @@ describe("repositories.add", () => {
     expect((await rpc.call("projects.list")).projects).toEqual([]);
   });
 
-  it("refuses a name that is taken, and takes a name the person gives", async () => {
-    const root = await makeRepo("site");
+  it("takes the next free name when a project already has the folder's name, and still refuses a taken name the person gives", async () => {
+    const root = await makeRepo("portfolio");
     const engine = await startEngine({ env: await repoEngineEnv() });
     const rpc = await engine.rpc();
-    await rpc.call("projects.create", { name: "site" });
-    await expect(rpc.call("repositories.add", { path: root })).rejects.toMatchObject({ code: "conflict", message: 'A project named "site" already exists.' });
-    expect(await rpc.call("projects.list")).toEqual({ projects: ["site"], kinds: { site: "whiteboard" } });
-    expect((await rpc.call("repositories.add", { path: root, name: "Site Redesign" })).name).toBe("site-redesign");
+    await rpc.call("projects.create", { name: "portfolio" });
+    await rpc.call("projects.create", { name: "portfolio-2" });
+    const added = await rpc.call("repositories.add", { path: root });
+    expect(added).toMatchObject({ name: "portfolio-3", existing: false, repository: { root }, instance: { repository: "portfolio-3" } });
+    expect(await rpc.call("projects.list")).toEqual({
+      projects: ["portfolio", "portfolio-2", "portfolio-3"],
+      kinds: { portfolio: "whiteboard", "portfolio-2": "whiteboard", "portfolio-3": "repository" },
+    });
+    const other = await makeRepo("site");
+    await expect(rpc.call("repositories.add", { path: other, name: "portfolio" })).rejects.toMatchObject({ code: "conflict", message: 'A project named "portfolio" already exists.' });
+    expect((await rpc.call("repositories.add", { path: other, name: "Site Redesign" })).name).toBe("site-redesign");
+  });
+
+  it("answers the project that already holds the folder's repository instead of adding it twice", async () => {
+    const root = await makeRepo("shop");
+    const engine = await startEngine({ env: await repoEngineEnv({ UNFRAMED_TEST_CANVAS: "1" }) });
+    const rpc = await engine.rpc();
+    const screens = async () => ((await rpc.call("testCanvas.read", { project: "shop" })).records as Array<{ typeName: string; type?: string }>).filter((record) => record.typeName === "shape" && record.type === "screen");
+    const first = await rpc.call("repositories.add", { path: root });
+    expect(await screens()).toHaveLength(1);
+    const again = await rpc.call("repositories.add", { path: join(root, "src") });
+    expect(again).toMatchObject({ name: "shop", existing: true, repository: { root }, instance: { id: first.instance.id } });
+    expect(await rpc.call("projects.list")).toEqual({ projects: ["shop"], kinds: { shop: "repository" } });
+    expect((await rpc.call("instances.list", { project: "shop" })).instances.map((instance) => instance.id)).toEqual([first.instance.id]);
+    expect(await screens()).toHaveLength(1);
   });
 });
 
