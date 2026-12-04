@@ -16,7 +16,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
   - **Agent** lists the project's conversations and runs them as the Mac does.
 - **iPad**: the full canvas, which is the web app's touch mode in a web view, loaded live from the machine. A native panel shows Parameters or Generate.
 - **Linux**: the person installs the engine with one script, and it runs as an always-on service.
-- **Flag**: all engine and web changes sit behind the `nativeApp` feature flag.
+- **Flag**: all engine and web changes sit behind the `native-app` feature flag.
 
 ## User Stories
 
@@ -111,7 +111,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
 69. As a person, I want the engine to refuse to serve these ports if Tailscale Funnel exposes them to the internet.
 70. As a person, I want native devices refused the Mac-only actions (Reveal, folder picker, OpenRouter sign-in, agent tool paths), so that a device can't change my machine's setup.
 71. As an internal tester, I want new builds through TestFlight, so that I can install them without Xcode.
-72. As a person not using the app, I want nothing to change while `nativeApp` is off.
+72. As a person not using the app, I want nothing to change while `native-app` is off.
 
 ## Implementation Decisions
 
@@ -121,7 +121,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
   - The app lives in `apps/ios`: a SwiftUI app target over a Swift package.
   - The package holds the working parts: engine connection, pairing and Keychain, items, chat, dials, the offline store, and the native half of the iPad panel messages. SwiftUI views and the web view sit on top.
 - **Where things live:** signing and distribution live in the private shell repo.
-- **The flag:** everything on the engine and web side sits behind `nativeApp`. Off means:
+- **The flag:** everything on the engine and web side sits behind `native-app`. Off means:
   - the Settings section is hidden;
   - the native and device-preview ports refuse every connection;
   - the Linux service and the canvas's native panel path stay inert;
@@ -171,7 +171,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
 - **The device preview listener:** it runs on the same hostname as the device app listener, on its own port, so its origin stays separate.
   - It serves read-only GET and HEAD for the same routes as the loopback preview port, and checks the device's signed URL token on every request.
   - Preview pages keep `connect-src 'none'`.
-  - It runs only while device access runs and `nativeApp` is on.
+  - It runs only while device access runs and `native-app` is on.
 - **Allowed parents:** `frame-ancestors` and the bridges' parent check each grow by exactly one origin, worked out at run time and never a wildcard. That origin is the device app origin, or the `pnpm dev:share` address in dev. The open pull request "Serve artifact previews and dials over pnpm dev:share" is the first slice of this.
 - **iPhone host page:** the device app listener serves a small host page that frames a preview full screen. It relays the existing `unframed:dials:hello` and `unframed:dials:set` messages to Swift through a web view message handler. The dial schema comes from the running page, and values are saved with `native.setDials`.
 - **Safari access:** with the flag on, the Safari Home Screen iPad access also gets live previews.
@@ -188,7 +188,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
   - Messages stay on the iPad: a message handler one way, injected calls the other. The engine isn't involved.
 - **The bridge contract:**
   - Before load, the native app injects a marker: native app, plus a bridge version number of its own, separate from the API level.
-  - The canvas hides its web Parameters panel and Generate tray only when the marker is present, it knows that version, and `nativeApp` is on. Otherwise the web panels show.
+  - The canvas hides its web Parameters panel and Generate tray only when the marker is present, it knows that version, and `native-app` is on. Otherwise the web panels show.
   - One message set covers dials, the agent box and Generate. It is a public interface.
 - **Opening rules:**
   - Only the web toolbar's Parameters toggle and Generate open the panel.
@@ -232,7 +232,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
   - `unframed update` updates by hand.
 - **Logs** go to the system journal.
 - **No desktop:** the engine reports that it has no desktop, and the web app hides Reveal, the folder picker and "Sign in with OpenRouter" (paste the key instead).
-- **The flag:** the service turns `nativeApp` on while the flag exists.
+- **The flag:** the service turns `native-app` on while the flag exists.
 
 ### Release
 
@@ -259,7 +259,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
   - the device preview listener (read-only, token checked);
   - Funnel refusal;
   - Mac-only refusals for native devices;
-  - everything off with `nativeApp` off, next to the existing cases in the feature flag tests.
+  - everything off with `native-app` off, next to the existing cases in the feature flag tests.
   - It already runs on Linux in CI, which covers the Linux engine. Prior art: the existing iPad access engine tests and the feature flag tests.
 - **Browser seam:**
   - the panel message set and its bridge version;
@@ -275,7 +275,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
 
 ## Tasks
 
-1. Add the `nativeApp` flag with its refusal line, and an off state where the device ports refuse everything. Seam: engine.
+1. Add the `native-app` flag with its refusal line, and an off state where the device ports refuse everything. Seam: engine.
 2. Add the native API level, machine name and kind to `server.health`, and pin it. Seam: engine.
 3. Read the machine's Tailscale name and status, and report "Tailscale missing or signed out". Seam: engine (with a fake `tailscale` command).
 4. Start the device app listener behind `tailscale serve`, and refuse when Funnel exposes it. Seam: engine.
