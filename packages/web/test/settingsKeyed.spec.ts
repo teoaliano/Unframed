@@ -306,7 +306,7 @@ test("the settings dialog is the kit's dialog at 760 px with a sidebar of sectio
     await expectSlot(dialog, "dialog-popup");
     // The layout width: the box scales while the dialog animates in.
     expect(await dialog.evaluate((element) => (element as HTMLElement).offsetWidth)).toBe(760);
-    await expect(dialog.getByRole("tablist", { name: "Settings sections" }).getByRole("tab")).toHaveText(["General", "Generation", "Agents", "Connections"]);
+    await expect(dialog.getByRole("tablist", { name: "Settings sections" }).getByRole("tab")).toHaveText(["General", "Generation", "Agents", "Connections", "iPhone and iPad app"]);
     for (const tab of await dialog.getByRole("tab").all()) await expectSlot(tab, "tabs-tab");
     const title = dialog.locator("[data-slot='dialog-title']");
     await expect(title).toHaveText("Settings");
