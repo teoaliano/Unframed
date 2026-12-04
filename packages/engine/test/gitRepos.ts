@@ -34,6 +34,18 @@ if (process.env.FAKE_DEV_LINGER_MS && !process.env.FAKE_DEV_DETACHED) {
 const flag = args.indexOf("--port");
 const port = Number(process.env.FAKE_DEV_LISTEN_PORT || (flag >= 0 ? args[flag + 1] : process.env.PORT) || 3000);
 const host = process.env.FAKE_DEV_HOST || "127.0.0.1";
+if (process.env.FAKE_DEV_TAKEN_TIMES) {
+  const fs = require("node:fs");
+  const count = Number(fs.existsSync(".fake-taken") ? fs.readFileSync(".fake-taken", "utf8") : "0");
+  if (count < Number(process.env.FAKE_DEV_TAKEN_TIMES)) {
+    fs.writeFileSync(".fake-taken", String(count + 1));
+    console.error("Error: listen EADDRINUSE: address already in use 127.0.0.1:" + (port + 1));
+    process.exit(1);
+  }
+}
+if (process.env.FAKE_DEV_COMPANION) {
+  http.createServer((req, res) => res.end("companion")).listen(port + 1, "127.0.0.1", () => console.log("  Companion server  →  http://localhost:" + (port + 1)));
+}
 const APP_PAGE = [
   "<!doctype html><html><head><title>Fake app</title></head><body>",
   "<h1>Fake app</h1>",

@@ -26,12 +26,14 @@ import {
   exitedBeforeListening,
   inferredSetup,
   listenedPorts,
+  mentionsTakenPort,
   movedPort,
   neverListened,
   proxyFailed,
   packageScripts,
   parseProcessTable,
   portInUse,
+  portTakenRetry,
   processTreeRss,
   projectSlug,
   serverExited,
@@ -75,6 +77,8 @@ const TOUCH_DEBOUNCE_MS = 300;
 const START_TIMEOUT_MS = 120_000;
 const PROBE_EVERY_MS = 150;
 const PORT_RELEASE_MS = 3_000;
+const MOVED_SETTLE_MS = 15_000;
+const PORT_RETRIES = 1;
 const STOP_GRACE_MS = 3_000;
 const SHUTDOWN_GRACE_MS = 1_500;
 const SETUP_FILES_FOLDER = "setup-files";
@@ -315,18 +319,29 @@ export const instancesLayer = Layer.effect(
 
     type Verdict =
       | { readonly kind: "live"; readonly port: number }
-      | { readonly kind: "failed"; readonly error: string }
+      | { readonly kind: "failed"; readonly error: string; readonly portTaken: boolean }
       | { readonly kind: "stopped" };
+
+    const movedSettleMs = config.testInstanceMovedSettleMs ?? MOVED_SETTLE_MS;
+
+    const answeringElsewhere = async (port: number, output: string): Promise<number | undefined> => {
+      for (const candidate of listenedPorts(output)) if (candidate !== port && (await answers(candidate))) return candidate;
+      return undefined;
+    };
 
     const awaitListening = async (live: Live, tracked: Tracked, port: number, output: () => string, keepMoved: boolean): Promise<Verdict> => {
       const deadline = Date.now() + START_TIMEOUT_MS;
+      let elsewhereSince: number | undefined;
       for (;;) {
         if (live.stopping || live.state === "removed") return { kind: "stopped" };
-        if (tracked.hasExited()) return { kind: "failed", error: exitedBeforeListening(await tracked.exited, port) };
+        if (tracked.hasExited()) return { kind: "failed", error: exitedBeforeListening(await tracked.exited, port), portTaken: mentionsTakenPort(output()) };
         if (await answers(port)) return { kind: "live", port };
-        const other = listenedPorts(output()).find((candidate) => candidate !== port);
-        if (other !== undefined && (await answers(other))) return keepMoved ? { kind: "live", port: other } : { kind: "failed", error: movedPort(port, other) };
-        if (Date.now() > deadline) return { kind: "failed", error: neverListened(port, START_TIMEOUT_MS / 1000) };
+        const other = await answeringElsewhere(port, output());
+        if (other === undefined) elsewhereSince = undefined;
+        else if (Date.now() - (elsewhereSince ??= Date.now()) >= movedSettleMs) {
+          return keepMoved ? { kind: "live", port: other } : { kind: "failed", error: movedPort(port, other), portTaken: false };
+        }
+        if (Date.now() > deadline) return { kind: "failed", error: neverListened(port, START_TIMEOUT_MS / 1000), portTaken: false };
         await new Promise((resolve) => setTimeout(resolve, PROBE_EVERY_MS));
       }
     };
@@ -392,67 +407,75 @@ export const instancesLayer = Layer.effect(
           if (!(yield* runSetup(live, setup.setupCommand))) return undefined;
         }
         const single = setup.portMode.mode === "single";
-        const port = setup.portMode.mode === "single" ? setup.portMode.port : yield* Effect.promise(() => freePort(reservedPorts()));
+        let port = setup.portMode.mode === "single" ? setup.portMode.port : yield* Effect.promise(() => freePort(reservedPorts()));
         if (single && (yield* Effect.promise(() => heldAfterRelease(port)))) {
           setState(live, "failed", { upstreamPort: null, error: portInUse(port) });
           return undefined;
         }
         const packageJson = yield* Effect.promise(() => readFile(join(live.stored.worktree, "package.json"), "utf8").catch(() => undefined));
-        const shaped = shapeRunCommand({ command: setup.runCommand, port, scripts: packageScripts(packageJson) });
-        live.reservedPort = port;
-        setState(live, "starting", { upstreamPort: null, error: null });
-        appendLog(live, `$ ${shaped.command}\n`);
-        let output = "";
-        const tracked = yield* spawnFor(live, shaped.command, shaped.env, (chunk) => (output = appendLogTail(output, chunk, LOG_TAIL_CHARS)));
-        const verdict = yield* Effect.promise(() => awaitListening(live, tracked, port, () => output, single));
-        if (verdict.kind === "live") {
-          const upstream = verdict.port;
-          if (upstream !== port) {
-            appendLog(live, `${singlePortMoved(port, upstream)}\n`);
-            live.reservedPort = upstream;
-            yield* recordSinglePort(context.slug, upstream);
-          }
-          const proxied = yield* Effect.result(
-            Effect.tryPromise({
-              try: async () =>
-                startInstanceProxy({
-                  upstreamPort: upstream,
-                  preferredPort: live.lastProxyPort,
-                  states: live.tokens,
-                  mocks: live.mocks,
-                  frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
-                }),
-              catch: (error) => proxyFailed(errorText(error)),
-            }),
-          );
-          if (proxied._tag === "Success") {
-            live.proxy = proxied.success;
-            live.lastProxyPort = proxied.success.port;
-            live.lastChangeAt = Date.now();
-            live.watcher = watchWorktree(live);
-            setState(live, "live", { upstreamPort: upstream });
-            void tracked.exited.then(async (code) => {
-              if (live.process !== tracked) return;
-              live.process = undefined;
-              live.reservedPort = null;
-              const expected = live.stopping || live.state === "removed";
-              await closeProxy(live);
-              if (expected) return;
-              setState(live, "failed", { upstreamPort: null, error: serverExited(code) });
-            });
+        for (let attempt = 0; ; attempt++) {
+          const shaped = shapeRunCommand({ command: setup.runCommand, port, scripts: packageScripts(packageJson) });
+          live.reservedPort = port;
+          setState(live, "starting", { upstreamPort: null, error: null });
+          appendLog(live, `$ ${shaped.command}\n`);
+          let output = "";
+          const tracked = yield* spawnFor(live, shaped.command, shaped.env, (chunk) => (output = appendLogTail(output, chunk, LOG_TAIL_CHARS)));
+          const verdict = yield* Effect.promise(() => awaitListening(live, tracked, port, () => output, single));
+          if (verdict.kind === "live") {
+            const upstream = verdict.port;
+            if (upstream !== port) {
+              appendLog(live, `${singlePortMoved(port, upstream)}\n`);
+              live.reservedPort = upstream;
+              yield* recordSinglePort(context.slug, upstream);
+            }
+            const proxied = yield* Effect.result(
+              Effect.tryPromise({
+                try: async () =>
+                  startInstanceProxy({
+                    upstreamPort: upstream,
+                    preferredPort: live.lastProxyPort,
+                    states: live.tokens,
+                    mocks: live.mocks,
+                    frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
+                  }),
+                catch: (error) => proxyFailed(errorText(error)),
+              }),
+            );
+            if (proxied._tag === "Success") {
+              live.proxy = proxied.success;
+              live.lastProxyPort = proxied.success.port;
+              live.lastChangeAt = Date.now();
+              live.watcher = watchWorktree(live);
+              setState(live, "live", { upstreamPort: upstream });
+              void tracked.exited.then(async (code) => {
+                if (live.process !== tracked) return;
+                live.process = undefined;
+                live.reservedPort = null;
+                const expected = live.stopping || live.state === "removed";
+                await closeProxy(live);
+                if (expected) return;
+                setState(live, "failed", { upstreamPort: null, error: serverExited(code) });
+              });
+              return undefined;
+            }
+            yield* Effect.promise(() => stopTracked(tracked, STOP_GRACE_MS));
+            if (live.process === tracked) live.process = undefined;
+            live.reservedPort = null;
+            if (!isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: proxied.failure });
             return undefined;
           }
           yield* Effect.promise(() => stopTracked(tracked, STOP_GRACE_MS));
           if (live.process === tracked) live.process = undefined;
           live.reservedPort = null;
-          if (!isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: proxied.failure });
+          if (verdict.kind === "failed" && verdict.portTaken && !single && attempt < PORT_RETRIES && !live.stopping && !isRemoved(live)) {
+            const tried = port;
+            port = yield* Effect.promise(() => freePort(new Set([...reservedPorts(), tried])));
+            appendLog(live, `${portTakenRetry(port)}\n`);
+            continue;
+          }
+          if (verdict.kind === "failed" && !isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: verdict.error });
           return undefined;
         }
-        yield* Effect.promise(() => stopTracked(tracked, STOP_GRACE_MS));
-        if (live.process === tracked) live.process = undefined;
-        live.reservedPort = null;
-        if (verdict.kind === "failed" && !isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: verdict.error });
-        return undefined;
       });
 
     const closeProxy = async (live: Live) => {
