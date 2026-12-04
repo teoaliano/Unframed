@@ -65,6 +65,17 @@ describe("an Instance's diff", () => {
     expect(git(instance.worktree, "status", "--porcelain")).toContain("?? src/pages/pricing.html");
   });
 
+  it("names a binary file as binary, without its bytes", { timeout: 60_000 }, async () => {
+    const { rpc, project, instance } = await addRepository();
+    await writeFile(join(instance.worktree, "logo.bin"), Buffer.from([0, 1, 2, 3, 255, 0, 7]));
+
+    const diff = await rpc.call("instances.diff", { project, id: instance.id });
+
+    expect(diff.files).toEqual([{ path: "logo.bin", additions: 0, deletions: 0, binary: true }]);
+    expect(diff.patch).toContain("Binary files /dev/null and b/logo.bin differ");
+    expect(diff.patch).not.toContain("GIT binary patch");
+  });
+
   it("answers an empty diff for an Instance with no changes, and refuses a removed Instance", { timeout: 60_000 }, async () => {
     const { rpc, project, instance } = await addRepository();
     const diff = await rpc.call("instances.diff", { project, id: instance.id });

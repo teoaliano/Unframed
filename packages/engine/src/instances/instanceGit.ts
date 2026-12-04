@@ -16,7 +16,6 @@ import {
   githubRepository,
   limitPatch,
   notGithub,
-  parseNumstat,
   projectSlug,
   pullRequestOf,
   pullRequestPrompt,
@@ -34,7 +33,7 @@ import { ProjectDatabase } from "../projectDatabase.ts";
 import { gitFailure, gitOutput, gitStdout, makeGit } from "../repositories/git.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { Instances } from "./layer.ts";
-import { instancePatch, mergeBaseOf, withTemporaryIndex, type InstancePatch } from "./instancePatch.ts";
+import { instancePatch, mergeBaseOf, stagedDiff, type InstancePatch } from "./instancePatch.ts";
 import { readInstances } from "./tables.ts";
 
 export class InstanceGit extends Context.Service<
@@ -90,19 +89,8 @@ export const instanceGitLayer = Layer.effect(
       Effect.gen(function* () {
         const at = yield* target(project, id);
         const base = yield* mergeBaseOf(git, at);
-        return yield* withTemporaryIndex(git, at.worktree, (env) =>
-          Effect.gen(function* () {
-            const added = yield* git(at.worktree, ["add", "-A", ...at.pathspec], env);
-            if (gitOutput(added) === undefined) return yield* gitFailure("Could not read the Instance's changes", added);
-            const numstat = yield* git(at.worktree, ["diff", "--cached", "--no-renames", "--numstat", "-z", base, ...at.pathspec], env);
-            const patch = yield* git(at.worktree, ["diff", "--cached", "--no-renames", "--no-color", "--no-ext-diff", base, ...at.pathspec], env);
-            const numstatText = gitStdout(numstat);
-            const patchText = gitStdout(patch);
-            if (numstatText === undefined) return yield* gitFailure("Could not diff the Instance", numstat);
-            if (patchText === undefined) return yield* gitFailure("Could not diff the Instance", patch);
-            return { base, baseRef: at.baseRef, files: parseNumstat(numstatText), ...limitPatch(patchText) } satisfies InstanceDiff;
-          }),
-        );
+        const staged = yield* stagedDiff(git, { worktree: at.worktree, base, pathspec: at.pathspec, binary: false, failure: "Could not diff the Instance" });
+        return { base, baseRef: at.baseRef, files: staged.files, ...limitPatch(staged.patch) } satisfies InstanceDiff;
       });
 
     const patch = (project: string, id: string) =>
