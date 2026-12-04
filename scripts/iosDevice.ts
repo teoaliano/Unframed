@@ -38,7 +38,7 @@ const devices = (): Device[] => {
   }>;
   rmSync(out, { force: true });
   return listed
-    .filter((d) => d.hardwareProperties.platform === "iOS" && d.hardwareProperties.reality === "physical" && d.hardwareProperties.udid)
+    .filter((d) => d.hardwareProperties.platform === "iOS" && d.hardwareProperties.reality !== "virtual" && d.hardwareProperties.udid)
     .map((d) => ({ udid: d.hardwareProperties.udid!, name: d.deviceProperties.name ?? "device", state: d.connectionProperties.tunnelState ?? "unknown" }));
 };
 
