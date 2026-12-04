@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { chromeCandidates } from "@unframed/domain";
 import type { TestRenderer } from "../config.ts";
+import { makeChromeProfile } from "./chromeProfiles.ts";
 
 const versionsIn = (dir: string): string[] => {
   try {
@@ -27,4 +29,25 @@ export const findChrome = async (options: { readonly chromePath: string | undefi
     if (await isFile(candidate)) return candidate;
   }
   return undefined;
+};
+
+/**
+ * What Chrome prints (stdout and stderr) when it starts headless, with its sandbox, on a
+ * blank page. Puppeteer drops that output when a launch fails, and it is the only place
+ * Chrome says why.
+ */
+export const probeChrome = async (executablePath: string): Promise<string> => {
+  const profile = await makeChromeProfile();
+  try {
+    return await new Promise<string>((resolve) => {
+      execFile(
+        executablePath,
+        ["--headless", `--user-data-dir=${profile}`, "--no-first-run", "--dump-dom", "about:blank"],
+        { timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 },
+        (_error, stdout, stderr) => resolve(`${stdout}\n${stderr}`),
+      );
+    });
+  } finally {
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => undefined);
+  }
 };
