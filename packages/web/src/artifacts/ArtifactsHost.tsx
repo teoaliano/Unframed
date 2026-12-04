@@ -14,6 +14,9 @@ import { installImageDrop } from "./imageDrop.tsx";
 import { aboutShape, openArtifactTab } from "./editorTabs.ts";
 import { ScaleMenu } from "./ScaleMenu.tsx";
 import { useFeature } from "../features.ts";
+import { nativeMarkerKnown, useNativePanel } from "../native/panelBridge.ts";
+import { NativePanelRules } from "../native/NativePanelRules.tsx";
+import { featureOn } from "../features.ts";
 
 const ParametersPanel = lazy(() => import("./ParametersPanel.tsx").then((module) => ({ default: module.ParametersPanel })));
 
@@ -25,6 +28,7 @@ export const ArtifactsHost = () => {
   const activation = useActivation();
   const device = useIsDevice();
   const elementEditing = useFeature("element-editing");
+  const nativePanel = useNativePanel();
 
   useEffect(() => {
     const open = (from: Editor, shapeId: TLShapeId) => {
@@ -39,22 +43,26 @@ export const ArtifactsHost = () => {
       ...(elementEditing ? [installImageDrop(editor, engine, project)] : []),
       registerSlot("openArtifact", open),
       registerSlot("renderButton", RenderButton),
-      ...(device ? [] : [registerSlot("parametersButton", ParametersButton), registerSlot("reloadButton", ReloadButton)]),
+      ...(device && !nativePanel ? [] : [registerSlot("parametersButton", ParametersButton)]),
+      ...(device ? [] : [registerSlot("reloadButton", ReloadButton)]),
       registerSlot("scaleButton", ScaleMenu),
       registerSlot("kitModeButton", ({ shapeId }: { readonly shapeId: TLShapeId }) => <KitModePicker shapeId={shapeId} variant="toolbar" />),
-      installTuningWatch(editor),
+      installTuningWatch(editor, () => featureOn("native-app") && nativeMarkerKnown()),
     ];
     return () => {
       for (const stop of stops) stop();
     };
-  }, [editor, doc, engine, project, activation, device, elementEditing]);
+  }, [editor, doc, engine, project, activation, device, elementEditing, nativePanel]);
 
   const tuning = useValue("tuning artifact", () => artifactsOf(editor).tuning.get(), [editor]);
   return (
-    tuning !== undefined && (
-      <Suspense fallback={null}>
-        <ParametersPanel key={tuning} shapeId={tuning} />
-      </Suspense>
-    )
+    <>
+      {nativePanel && <NativePanelRules />}
+      {tuning !== undefined && (
+        <Suspense fallback={null}>
+          <ParametersPanel key={tuning} shapeId={tuning} />
+        </Suspense>
+      )}
+    </>
   );
 };

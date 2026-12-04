@@ -16,6 +16,7 @@ import { showError, showErrorAction } from "../toasts.tsx";
 import { openSettings } from "../settings/settingsEvents.ts";
 import { useKnownCatalogue, usePricing } from "./catalogue.ts";
 import { Composer } from "./composer/Composer.tsx";
+import { useNativePanel } from "../native/panelBridge.ts";
 import { assetOf, canvasShapes, resultShapes, toolbarShape } from "./facts.ts";
 import { canvasRoom, placeFloating, type ScreenBox } from "./floating.ts";
 import { mediumDefinition, type RunSource } from "./mediumRegistry.ts";
@@ -194,7 +195,7 @@ const AgentButton = ({ onOpen }: { onOpen: () => void }) => {
   );
 };
 
-const ResultBar = ({ state, onGenerate, agent, style }: { state: Extract<ToolbarState, { kind: "result" }>; onGenerate: () => void; agent: ReactNode; style: ReactNode }) => {
+const ResultBar = ({ state, onGenerate, agent, style, pressed }: { state: Extract<ToolbarState, { kind: "result" }>; onGenerate: () => void; agent: ReactNode; style: ReactNode; pressed: boolean }) => {
   const editor = useEditor();
   const engine = useEngine();
   const project = useCanvasProject();
@@ -233,7 +234,7 @@ const ResultBar = ({ state, onGenerate, agent, style }: { state: Extract<Toolbar
         </Button>
         {agent}
         {state.generate && (
-          <Button size="sm" onClick={onGenerate}>
+          <Button size="sm" onClick={onGenerate} aria-pressed={pressed || undefined} data-pressed={pressed ? "" : undefined}>
             Generate
           </Button>
         )}
@@ -307,14 +308,14 @@ const RecipeBar = ({ state, agent, style }: { state: Extract<ToolbarState, { kin
   );
 };
 
-const Bar = ({ state, onGenerate, agent, nodes, style }: { state: Exclude<ToolbarState, { kind: "none" }>; onGenerate: () => void; agent: ReactNode; nodes: number; style: ReactNode }) => {
+const Bar = ({ state, onGenerate, agent, nodes, style, pressed = false }: { state: Exclude<ToolbarState, { kind: "none" }>; onGenerate: () => void; agent: ReactNode; nodes: number; style: ReactNode; pressed?: boolean }) => {
   const editor = useEditor();
   const { openArtifact, renderButton: Render, parametersButton: ParametersToggle, kitModeButton: KitModeToggle, scaleButton: Scale, reloadButton: Reload } = useSlots();
   switch (state.kind) {
     case "recipe":
       return <RecipeBar state={state} agent={agent} style={style} />;
     case "result":
-      return <ResultBar state={state} onGenerate={onGenerate} agent={agent} style={style} />;
+      return <ResultBar state={state} onGenerate={onGenerate} agent={agent} style={style} pressed={pressed} />;
     case "generating":
       return (
         <div className={barClass}>
@@ -347,7 +348,7 @@ const Bar = ({ state, onGenerate, agent, nodes, style }: { state: Exclude<Toolba
           </span>
           {agent}
           <NodeRunButtons primary={false} />
-          <Button size="sm" onClick={onGenerate}>
+          <Button size="sm" onClick={onGenerate} aria-pressed={pressed || undefined} data-pressed={pressed ? "" : undefined}>
             Generate
           </Button>
         </div>
@@ -376,7 +377,9 @@ export const SelectionToolbar = () => {
   const composer = useValue("composer", () => composerState(editor).get(), [editor]);
   const hidden = useValue("toolbar hidden", () => hiddenByGesture(editor) || renamingShape(editor).get() !== undefined, [editor]);
   const selectionKey = useValue("selection", () => editor.getSelectedShapeIds().join(" "), [editor]);
-  const expanded = composer.mode !== "bar";
+  const native = useNativePanel();
+  const nativeGenerate = native && composer.mode === "generate";
+  const expanded = composer.mode !== "bar" && !nativeGenerate;
 
   const state = useValue(
     "toolbar state",
@@ -418,8 +421,13 @@ export const SelectionToolbar = () => {
       {expanded ? (
         <Composer mode={composer.mode === "agent" ? "agent" : "generate"} project={project} recipe={composer.recipe} onCollapse={collapse} />
       ) : state && state.kind !== "none" ? (
-        <Bar state={state} onGenerate={() => openComposer(editor, "generate")} agent={agent} nodes={nodes} style={style} />
+        <Bar state={state} onGenerate={() => (nativeGenerate ? closeComposer(editor) : openComposer(editor, "generate"))} agent={agent} nodes={nodes} style={style} pressed={nativeGenerate} />
       ) : null}
+      {nativeGenerate && (
+        <div hidden data-testid="native-generate-host">
+          <Composer mode="generate" project={project} recipe={composer.recipe} onCollapse={collapse} />
+        </div>
+      )}
     </Floating>
   );
 };

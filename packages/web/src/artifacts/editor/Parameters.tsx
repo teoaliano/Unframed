@@ -19,7 +19,7 @@ export const ColumnHeader = ({ children, className }: { readonly children: React
   <header className={cn("flex h-12 min-w-0 flex-none items-center gap-2 border-b px-2.5", className)}>{children}</header>
 );
 
-type Place = "canvas" | "editor";
+type Place = "canvas" | "editor" | "native";
 
 interface ParametersProps {
   readonly shapeId: string;
@@ -35,11 +35,11 @@ interface ParametersProps {
 
 const NO_PROVIDER = "Connect Claude or Codex first.";
 
-type Sent = { readonly sent: boolean; readonly openedRail: boolean };
+type Sent = { readonly sent: boolean; readonly openedRail: boolean; readonly chatId?: string };
 
 const NOT_SENT: Sent = { sent: false, openedRail: false };
 
-const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) => {
+export const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) => {
   const client = useChatClient(useEngine(), useCanvasProject());
   const { statuses } = useProviders(client);
   const inFlight = useRef(false);
@@ -73,7 +73,7 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
         const running = thread?.latestTurn?.state === "running" || client.chats().find((chat) => chat.id === shown)?.status === "running";
         if (running) client.enqueue(shown, outgoing, latestCompletedTool(thread));
         else await sendMessage(client, shown, outgoing);
-        return { sent: true, openedRail: false };
+        return { sent: true, openedRail: false, chatId: shown };
       }
       const target =
         continuableChat(client.chats(), [shapeId])?.id ??
@@ -83,9 +83,9 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
           instruction,
         ));
       const opens = place === "canvas";
-      client.setUi({ open: true, chosen: target, collapsed: false });
+      if (place !== "native") client.setUi({ open: true, chosen: target, collapsed: false });
       await sendMessage(client, target, outgoing);
-      return { sent: true, openedRail: opens };
+      return { sent: true, openedRail: opens, chatId: target };
     } catch (failure) {
       setError({ by, text: messageOf(failure) });
       return NOT_SENT;
@@ -95,7 +95,7 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
     }
   };
 
-  return { send, sending, error, clearError: () => setError(undefined) };
+  return { send, sending, error, clearError: () => setError(undefined), openChat: (chatId: string) => client.setUi({ open: true, chosen: chatId, collapsed: false }) };
 };
 
 const Failure = ({ error }: { readonly error: string | undefined }) =>

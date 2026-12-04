@@ -37,6 +37,8 @@ import { InstructionEditor } from "./InstructionEditor.tsx";
 import { ModelDialog } from "./ModelDialog.tsx";
 import { PropTray } from "./PropTray.tsx";
 import { NoKeyLine, StatusBand, StatusLine } from "./StatusLine.tsx";
+import { sendToPanel, usePanelMessages, useNativePanel } from "../../native/panelBridge.ts";
+import type { PanelTray } from "@unframed/contracts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
 
@@ -356,8 +358,52 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
   };
   useImperativeHandle(handle, () => ({ send: () => void send() }));
 
+  const native = useNativePanel();
   const media = registeredMedia();
-  const sources = recipe ? `recipe · ${counted(live ? live.selected.length : recipeSources(recipe), "source")}` : hint;
+  const sourcesLine = recipe ? `recipe · ${counted(live ? live.selected.length : recipeSources(recipe), "source")}` : hint;
+  const panelTray: PanelTray = {
+    medium,
+    media: media.map((each) => ({ id: each.medium, label: each.label })),
+    sources: sourcesLine,
+    instruction,
+    placeholder: INSTRUCTION_PLACEHOLDER,
+    model: values?.model === undefined ? null : { id: values.model, label: entry?.name ?? values.model },
+    models: (catalogue?.models ?? []).map((each) => ({ id: each.id, label: each.name })),
+    props: params.props.map((spec) => ({ key: spec.key, label: spec.label, value: String(values?.props[spec.key] ?? ""), values: [...spec.values] })),
+    finalPrompt: source.kind === "selection" ? source.composition.prompt : source.instruction,
+    cost: estimate ?? null,
+    warnings: [...status.warnings],
+    blockers: [...status.blockers, ...(status.keyMessage === undefined ? [] : [status.keyMessage])],
+    failure: failure ?? null,
+    sendLabel: definition.sendLabel(values ?? { model: undefined, picked: false, props: {} }),
+    sending,
+    canGenerate: !blocked && !sending,
+  };
+  const panelState = JSON.stringify(panelTray);
+  useEffect(() => {
+    if (native) sendToPanel({ type: "generate", tray: JSON.parse(panelState) as PanelTray });
+  }, [native, panelState]);
+  useEffect(() => (native ? () => sendToPanel({ type: "close", panel: "generate" }) : undefined), [native]);
+  usePanelMessages(native, (message) => {
+    if (message.type === "generate.medium") {
+      const picked = media.find((each) => each.medium === message.medium);
+      if (picked) setMedium(editor, picked.medium);
+    } else if (message.type === "generate.instruction") setInstruction(message.text);
+    else if (message.type === "generate.model") {
+      if (!values || !catalogue?.models.some((each) => each.id === message.id)) return;
+      setValues({ ...values, model: message.id, picked: true, props: definition.reset(values.props, definition.params(entryOf(message.id))) });
+    } else if (message.type === "generate.prop") {
+      if (!values) return;
+      const spec = params.props.find((each) => each.key === message.key);
+      if (spec === undefined || !spec.values.includes(message.value)) return;
+      const before = values.props[message.key];
+      const value: PropValue = typeof before === "number" ? Number(message.value) : typeof before === "boolean" ? message.value === "true" : message.value;
+      setValues({ ...values, props: { ...values.props, [message.key]: value } });
+    } else if (message.type === "generate.press") void send();
+    else if (message.type === "closed" && message.panel === "generate") onSent();
+  });
+
+  const sources = sourcesLine;
   const recordedPrompt = recipe && !live ? recipe.recipe.selectionPrompt.trim() : "";
   const references = recipe && !live ? recordedReferences(recipe) : undefined;
   return (

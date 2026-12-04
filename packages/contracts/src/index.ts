@@ -21,3 +21,4 @@ export * from "./nodes.ts";
 export * from "./vercel.ts";
 export * from "./ipad.ts";
 export * from "./native.ts";
+export * from "./nativePanel.ts";

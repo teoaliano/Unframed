@@ -189,13 +189,16 @@ export const toggleTuning = (editor: Editor, id: TLShapeId): void => {
   tuning.set(tuning.get() === id ? undefined : id);
 };
 
-export const installTuningWatch = (editor: Editor): (() => void) => {
+export const installTuningWatch = (editor: Editor, follows: () => boolean = () => false): (() => void) => {
   const { tuning } = artifactsOf(editor);
   const stop = react("tuning follows the selection", () => {
     const id = tuning.get();
     if (id === undefined) return;
     const selected = editor.getSelectedShapeIds();
-    if (selected.length !== 1 || selected[0] !== id || !hasFile(editor, id)) tuning.set(undefined);
+    if (selected.length === 1 && selected[0] === id && hasFile(editor, id)) return;
+    const next = selected.length === 1 ? selected[0]! : undefined;
+    const kind = next === undefined ? undefined : editor.getShape(next)?.type;
+    tuning.set(follows() && next !== undefined && (kind === "page" || kind === "motion") && hasFile(editor, next) ? next : undefined);
   });
   return () => {
     stop();

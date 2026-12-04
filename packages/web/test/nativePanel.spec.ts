@@ -1,0 +1,119 @@
+import type { Page } from "@playwright/test";
+import type { TestEngine } from "../../engine/test/engineProcess.ts";
+import { openCanvas, roomRecords, shapeOnScreen } from "./canvas.ts";
+import { expect, test } from "./agent.ts";
+import { dialsPage, filledArtifact, insideFrame, writeBridge } from "./artifacts.ts";
+import { clickShape } from "./generation.ts";
+
+const installNative = async (page: Page, bridge: number | undefined = 1) => {
+  await page.addInitScript((version) => {
+    const sent: unknown[] = [];
+    (window as unknown as { __panelSent: unknown[] }).__panelSent = sent;
+    if (version !== null) (window as unknown as { unframedNative: unknown }).unframedNative = { app: "unframed-native", bridge: version };
+    (window as unknown as { webkit: unknown }).webkit = { messageHandlers: { unframedPanel: { postMessage: (message: unknown) => sent.push(JSON.parse(JSON.stringify(message))) } } };
+  }, bridge ?? null);
+};
+
+type Sent = { type: string; [key: string]: unknown };
+
+const sent = (page: Page): Promise<Sent[]> => page.evaluate(() => (window as unknown as { __panelSent: Sent[] }).__panelSent);
+
+const lastOf = async (page: Page, type: string): Promise<Sent | undefined> => (await sent(page)).filter((message) => message.type === type).at(-1);
+
+const receive = (page: Page, message: unknown) => page.evaluate((value) => window.unframedPanel?.receive(value), message);
+
+const parametersToggle = (page: Page) => page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" });
+const generateButton = (page: Page) => page.getByTestId("selection-toolbar").getByRole("button", { name: /^Generate/ });
+const webPanel = (page: Page) => page.getByTestId("artifact-parameters-panel");
+
+const onBoard = async (page: Page, engine: TestEngine) => {
+  await openCanvas(page, engine);
+  await writeBridge(engine);
+  await filledArtifact(engine, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: dialsPage({ size: [12, 8, 40] }) });
+  await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
+};
+
+test("with the marker, Parameters opens the native panel instead of the web one, and its dials save live", async ({ page, agent }) => {
+  await installNative(page);
+  await onBoard(page, agent);
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  await expect.poll(async () => (await lastOf(page, "parameters"))?.values).toEqual({ size: 12 });
+  await expect(webPanel(page)).toHaveCount(0);
+  await expect(parametersToggle(page)).toHaveAttribute("aria-pressed", "true");
+  const shown = (await lastOf(page, "parameters"))!;
+  expect(shown).toMatchObject({ shapeId: "shape:tuned", title: "Tuned", name: "Look", changed: false, canApply: true, agent: { state: "idle" } });
+  expect(shown.schema).toMatchObject({ size: { kind: "range", min: 8, max: 40 } });
+
+  expect(await receive(page, { type: "dials.set", shapeId: "shape:tuned", values: { size: 30 } })).toBe(true);
+  await expect(insideFrame(page, "shape:tuned").locator("#values")).toHaveText('{"size":30}');
+  await expect.poll(async () => ((await roomRecords(agent)).find((record) => record.id === "shape:tuned") as { props: { dials?: unknown } }).props.dials).toEqual({ size: 30 });
+  await expect.poll(async () => (await lastOf(page, "parameters"))?.changed).toBe(true);
+
+  await receive(page, { type: "dials.reset", shapeId: "shape:tuned" });
+  await expect(insideFrame(page, "shape:tuned").locator("#values")).toHaveText('{"size":12}');
+});
+
+test("the native panel closes with its toolbar button, with ✕ in the panel, and on a tap on empty canvas", async ({ page, agent }) => {
+  await installNative(page);
+  await onBoard(page, agent);
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  await expect.poll(() => lastOf(page, "parameters")).toBeDefined();
+  await parametersToggle(page).click();
+  await expect.poll(async () => (await sent(page)).at(-1)).toEqual({ type: "close", panel: "parameters" });
+  await expect(parametersToggle(page)).toHaveAttribute("aria-pressed", "false");
+
+  await parametersToggle(page).click();
+  await expect.poll(async () => (await sent(page)).at(-1)?.type).toBe("parameters");
+  await receive(page, { type: "closed", panel: "parameters" });
+  await expect(parametersToggle(page)).toHaveAttribute("aria-pressed", "false");
+
+  await parametersToggle(page).click();
+  await expect.poll(async () => (await sent(page)).at(-1)?.type).toBe("parameters");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(40, 400);
+  await expect.poll(async () => (await sent(page)).at(-1)).toEqual({ type: "close", panel: "parameters" });
+});
+
+test("without the marker, or with a bridge version the canvas does not know, the web Parameters panel shows", async ({ page, agent }) => {
+  await installNative(page, 99);
+  await onBoard(page, agent);
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  await expect(webPanel(page)).toBeVisible();
+  expect(await lastOf(page, "parameters")).toBeUndefined();
+});
+
+test("with the marker, Generate opens the native tray, takes edits from it and closes from it", async ({ page, agent }) => {
+  await installNative(page);
+  await onBoard(page, agent);
+  await clickShape(page, "shape:tuned");
+  await generateButton(page).click();
+  await expect.poll(async () => (await lastOf(page, "generate")) !== undefined).toBe(true);
+  await expect(page.getByTestId("composer")).toBeHidden();
+  await expect(generateButton(page)).toHaveAttribute("aria-pressed", "true");
+  const tray = (await lastOf(page, "generate"))!.tray as { medium: string; media: Array<{ id: string }>; placeholder: string };
+  expect(tray.media.map((each) => each.id)).toContain("image");
+  expect(tray.placeholder).toBe("What should this make?");
+
+  await receive(page, { type: "generate.instruction", text: "make it blue" });
+  await expect.poll(async () => ((await lastOf(page, "generate"))!.tray as { instruction: string }).instruction).toBe("make it blue");
+  await receive(page, { type: "generate.medium", medium: "video" });
+  await expect.poll(async () => ((await lastOf(page, "generate"))!.tray as { medium: string }).medium).toBe("video");
+
+  await receive(page, { type: "closed", panel: "generate" });
+  await expect(generateButton(page)).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(async () => (await sent(page)).at(-1)).toEqual({ type: "close", panel: "generate" });
+});
+
+test("opening Parameters closes the native Generate tray, and the other way round", async ({ page, agent }) => {
+  await installNative(page);
+  await onBoard(page, agent);
+  await clickShape(page, "shape:tuned");
+  await generateButton(page).click();
+  await expect.poll(async () => (await lastOf(page, "generate")) !== undefined).toBe(true);
+  await parametersToggle(page).click();
+  await expect.poll(async () => (await sent(page)).at(-1)?.type).toBe("parameters");
+  expect((await sent(page)).filter((message) => message.type === "close").at(-1)).toEqual({ type: "close", panel: "generate" });
+});
