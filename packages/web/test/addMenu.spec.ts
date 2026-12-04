@@ -28,14 +28,15 @@ test("the add button opens Inputs and Artifacts, 152 px wide, above the bottom b
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(buttonBox.y);
 });
 
-test("one bottom bar holds tldraw's quick actions and tools, then Library and Add, with no dividers; the add menu is the kit menu", async ({ page, engine }) => {
+test("one bottom bar holds tldraw's quick actions and tools, then Add, with no dividers; the add menu is the kit menu", async ({ page, engine }) => {
   await openCanvas(page, engine);
   const bar = page.getByTestId("bottom-toolbar");
   await expect(page.locator(".tlui-main-toolbar__extras")).toHaveCount(0);
   // tldraw's labels carry their shortcut ("Undo — ⌘ Z"): the name before it.
   const buttons = await bar.getByRole("button").evaluateAll((all) => all.map((button) => (button.getAttribute("aria-label") ?? "").split(" — ")[0]!));
   expect(buttons.slice(0, 2)).toEqual(["Undo", "Redo"]);
-  expect(buttons.slice(-2)).toEqual(["Library", "Add"]);
+  expect(buttons.at(-1)).toBe("Add");
+  for (const moved of ["Agent", "Kit", "Library"]) expect(buttons).not.toContain(moved);
   expect(buttons.indexOf("Select")).toBeGreaterThan(buttons.indexOf("Redo"));
   // No Media tool: the tools end at Note; the arrow, the rectangle and the other shapes open from the chevron.
   expect(buttons).not.toContain("Media");

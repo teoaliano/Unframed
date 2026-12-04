@@ -20,7 +20,7 @@ export const SCREEN_GAP = 80;
 
 export const NO_BRIDGE = "Parameters need Unframed's script in the page, and this page did not load it (a strict CSP, or a response that is not HTML).";
 
-export const NO_STATE_BRIDGE = "This page did not load Unframed's script, so it cannot show its state or follow navigation.";
+export const NO_STATE_BRIDGE = "This page did not load Unframed's script, so it cannot show its state or keep the page it navigates to.";
 
 export const screenUrl = (proxyPort: number, route: string, host = "127.0.0.1"): string => `http://${host}:${proxyPort}${route}`;
 
@@ -84,6 +84,16 @@ export const screenOverlay = (input: {
   if (instance.state === "failed") return { kind: "failed", message: instance.error ?? "The dev server failed.", log: logTail(instance.log, 8) };
   return { kind: "none" };
 };
+
+export const SCREEN_LOADING_PAGE = "Loading the page…";
+export const SCREEN_REACHING_STATE = "Reaching the saved state…";
+
+export const frameProgress = (status: { readonly live: boolean; readonly painted: boolean; readonly settled: boolean; readonly failed: boolean }): string | undefined => {
+  if (!status.live || status.failed || status.settled) return undefined;
+  return status.painted ? SCREEN_REACHING_STATE : SCREEN_LOADING_PAGE;
+};
+
+export const PROGRESS_SHOW_AFTER_MS = 200;
 
 export const STARTUP_GRACE_MS = 3000;
 

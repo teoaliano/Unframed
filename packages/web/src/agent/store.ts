@@ -20,9 +20,11 @@ interface ThreadEntry {
 }
 
 export interface RailUi {
+  /** A chat shows: over the list in the sidebar or the editor, or floating on the canvas. */
   readonly open: boolean;
   readonly chosen: string | null;
-  readonly pinned: string | null;
+  /** The floating composer's conversation is folded away, leaving the composer. */
+  readonly collapsed: boolean;
   readonly searchOpen: boolean;
   readonly diff: { readonly threadId: string; readonly turnCount: number | "all"; readonly shapeId?: string } | undefined;
   readonly error: string | undefined;
@@ -30,7 +32,7 @@ export interface RailUi {
 
 export const NEW_CHAT = "new-chat";
 
-const INITIAL_UI: RailUi = { open: false, chosen: null, pinned: null, searchOpen: false, diff: undefined, error: undefined };
+const INITIAL_UI: RailUi = { open: false, chosen: null, collapsed: false, searchOpen: false, diff: undefined, error: undefined };
 
 type Key = "shell" | "providers" | "ui" | "queues" | "handoff" | `thread:${string}` | `queue:${string}` | `draft:${string}`;
 

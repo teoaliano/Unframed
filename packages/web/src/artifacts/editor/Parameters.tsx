@@ -1,5 +1,5 @@
-import { addParameterInstruction, applyParametersInstruction, continuableChat, DEFAULT_RUNTIME_MODE, railShown, type ArtifactKind, type DialsAnnouncement } from "@unframed/domain";
-import { Check, Sparkles, WandSparkles } from "lucide-react";
+import { addParameterInstruction, applyParametersInstruction, continuableChat, DEFAULT_RUNTIME_MODE, type ArtifactKind, type DialsAnnouncement } from "@unframed/domain";
+import { Check, RotateCcw, Sparkles, WandSparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { repositoryState } from "../../repositories/store.ts";
@@ -61,8 +61,8 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
 
   const shownChat = (): string | null => {
     const ui = client.ui;
-    if (!(place === "canvas" ? ui.open : visible.current)) return null;
-    return railShown({ chats: client.chats(), selected: [shapeId], chosen: ui.chosen, pinned: ui.pinned, drafting: ui.chosen === NEW_CHAT }).active;
+    if (!ui.open || (place !== "canvas" && !visible.current) || ui.chosen === null || ui.chosen === NEW_CHAT) return null;
+    return client.chats().some((chat) => chat.id === ui.chosen) ? ui.chosen : null;
   };
 
   const send = async (by: Asking, instruction: string, toShown: boolean): Promise<Sent> => {
@@ -97,7 +97,7 @@ const useArtifactChat = (shapeId: string, place: Place, railVisible: boolean) =>
           instruction,
         ));
       const opens = place === "canvas";
-      client.setUi(opens ? { open: true, chosen: target, pinned: null } : { chosen: target, pinned: null });
+      client.setUi({ open: true, chosen: target, collapsed: false });
       await sendMessage(client, target, outgoing);
       return { sent: true, openedRail: opens };
     } catch (failure) {
@@ -237,6 +237,18 @@ const AddParameterComposer = ({
   );
 };
 
+const ResetButton = ({ onReset, disabled }: { readonly onReset: () => void; readonly disabled: boolean }) => {
+  const button = useRef<HTMLButtonElement>(null);
+  useNativeClick(button, onReset);
+  return (
+    <Tip label="Reset to the applied values">
+      <Button ref={button} variant="outline" size="icon-sm" className="size-8 sm:size-8" aria-label="Reset parameters" disabled={disabled}>
+        <RotateCcw aria-hidden />
+      </Button>
+    </Tip>
+  );
+};
+
 const ApplyButton = ({ onApply, sending, busy }: { readonly onApply: () => Promise<boolean>; readonly sending: boolean; readonly busy: boolean }) => {
   const button = useRef<HTMLButtonElement>(null);
   const [sent, setSent] = useState(false);
@@ -265,6 +277,7 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
   const [chrome, setChrome] = useState<DialChrome>();
+  const [changed, setChanged] = useState(false);
   const composerId = useId();
   const toggleButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -347,11 +360,12 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
 
   return (
     <>
-      <DialControls shapeId={shapeId} announcement={announcement} saved={saved} post={post} onChrome={setChrome} {...(onWrite ? { onWrite } : {})} />
+      <DialControls shapeId={shapeId} announcement={announcement} saved={saved} post={post} onChrome={setChrome} onChanged={setChanged} {...(onWrite ? { onWrite } : {})} />
       {chrome &&
         createPortal(
           <>
             {toggler}
+            <ResetButton onReset={chrome.reset} disabled={!changed} />
             {kind !== "component" && <ApplyButton onApply={apply} sending={chat.sending === "apply"} busy={busy} />}
           </>,
           chrome.toolbar,

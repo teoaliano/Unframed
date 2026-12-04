@@ -78,23 +78,37 @@ const selectScreen = async (page: Page, shapeId: string) => {
 
 const blurFrame = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-test("a live Screen follows the person's navigation inside it, back included, and undo brings it back", async ({ page }) => {
+const savedProps = async (engine: Parameters<Parameters<typeof withRepository>[2]>[0], project: string, id: string) => (await screenShapes(engine, project)).find((shape) => shape.id === id).props;
+
+test("navigating inside a live Screen leaves its saved route alone; Keep this page saves the page it is on as one undoable step, offered only once the page has navigated", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app" } }]);
     const screen = page.locator("[data-testid=screen]");
+    const keep = page.getByTestId("selection-toolbar").getByRole("button", { name: "Keep this page", exact: true });
     await selectScreen(page, first.id);
     await expect(screen).toHaveAttribute("data-painted", "true");
+    await expect(keep).toBeDisabled();
+
     await frameOf(page).getByRole("link", { name: "About" }).dispatchEvent("click");
-    await expect(screen).toHaveAttribute("data-route", "/app/about");
-    await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${first.props.title} · /app/about`);
-    await expect.poll(async () => (await screenShapes(engine, project))[0].props.route).toBe("/app/about");
     await expect(frameOf(page).locator("#where")).toHaveText("/app/about");
+    await expect(keep).toBeEnabled();
+    await page.waitForTimeout(500);
+    await expect(screen).toHaveAttribute("data-route", "/app");
+    await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${first.props.title} · /app`);
+    expect((await savedProps(engine, project, first.id)).route).toBe("/app");
 
     await frameOf(page).locator("body").evaluate(() => history.back());
-    await expect(screen).toHaveAttribute("data-route", "/app");
+    await expect.poll(() => frameOf(page).locator("body").evaluate(() => location.pathname)).toBe("/app");
+    await expect(keep).toBeDisabled();
     await frameOf(page).getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(keep).toBeEnabled();
+    await keep.click();
     await expect(screen).toHaveAttribute("data-route", "/app/about");
+    await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${first.props.title} · /app/about`);
+    await expect.poll(async () => (await savedProps(engine, project, first.id)).route).toBe("/app/about");
+    await expect(frameOf(page).locator("#where")).toHaveText("/app/about");
+    await expect(keep).toBeDisabled();
 
     await blurFrame(page);
     await page.keyboard.press("Control+z");
@@ -103,9 +117,29 @@ test("a live Screen follows the person's navigation inside it, back included, an
   });
 });
 
+test("a Screen moving between server-rendered pages offers Keep this page only while its frame shows a page other than its saved route", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/mpa" } }]);
+    const keep = page.getByTestId("selection-toolbar").getByRole("button", { name: "Keep this page", exact: true });
+    await selectScreen(page, first.id);
+    await expect(frameOf(page).locator("#where")).toHaveText("/mpa");
+    await expect(keep).toBeDisabled();
+
+    await frameOf(page).getByRole("link", { name: "Other" }).dispatchEvent("click");
+    await expect(frameOf(page).locator("#where")).toHaveText("/mpa/other");
+    await expect(keep).toBeEnabled();
+
+    await frameOf(page).getByRole("link", { name: "Home" }).dispatchEvent("click");
+    await expect(frameOf(page).locator("#where")).toHaveText("/mpa");
+    await expect(keep).toBeDisabled();
+    expect((await savedProps(engine, project, first.id)).route).toBe("/mpa");
+  });
+});
+
 const MENU_EMPTY = { state: "the menu open with no items", steps: [{ action: "click", target: { role: "button", name: "Menu" } }], mocks: [{ url: "/api/items", status: 200, headers: { "content-type": "application/json" }, body: "[]", delay: 0 }] };
 
-test("a Screen holding a state replays its steps with its own mocks on every load, and navigating moves it to a plain page, undoably", async ({ page }) => {
+test("a Screen holding a state replays its steps with its own mocks on every load; navigating keeps the state until Keep this page moves it to a plain page, undoably", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
     await putShapes(engine, project, [
@@ -130,6 +164,12 @@ test("a Screen holding a state replays its steps with its own mocks on every loa
 
     await selectScreen(page, first.id);
     await frameOf(page, first.id).getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(frameOf(page, first.id).locator("#where")).toHaveText("/app/about");
+    await page.waitForTimeout(500);
+    expect(await savedProps(engine, project, first.id)).toMatchObject({ route: "/app", ...MENU_EMPTY });
+    await blurFrame(page);
+    await page.locator(`[data-shape-id="${first.id}"] [data-shape-label]`).click({ button: "right" });
+    await page.getByTestId("context-menu").getByRole("menuitem", { name: "Keep this page" }).click();
     await expect.poll(async () => (await screenShapes(engine, project)).find((shape) => shape.id === first.id).props).toMatchObject({ route: "/app/about" });
     const moved = (await screenShapes(engine, project)).find((shape) => shape.id === first.id);
     expect(moved.props.steps).toBeUndefined();
@@ -253,5 +293,190 @@ test("Map a Flow on a selected Screen asks for the flow to map: a described flow
     await expect(flow).toHaveValue("");
     await panel.getByRole("button", { name: "Map the app" }).click();
     await expect.poll(async () => (await asked()).sort()).toEqual([mapFlowInstruction(input), mapFlowInstruction({ ...input, flow: "opening the menu and picking Settings" })].sort());
+  });
+});
+
+test("a live Screen's page gets the Screen's own viewport, the size its state was proved and pictured at, inside the card's border", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [
+      { ...first, props: { ...first.props, route: "/app", w: 1280, h: 800 } },
+      { ...first, id: "shape:phone", y: first.y + 1000, props: { ...first.props, route: "/app", w: 390, h: 844 } },
+    ]);
+    await expect(page.locator("[data-testid=screen]")).toHaveCount(2);
+    await page.keyboard.press("Shift+1");
+    for (const [id, size] of [[first.id, [1280, 800]], ["shape:phone", [390, 844]]] as const) {
+      await selectScreen(page, id);
+      await expect.poll(() => frameOf(page, id).locator("body").evaluate(() => [window.innerWidth, window.innerHeight])).toEqual(size);
+    }
+  });
+});
+
+test("Reset throws away what the person did inside a live Screen, a page they navigated to included, and brings back its saved state", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, ...MENU_EMPTY } }]);
+    const screen = page.locator("[data-testid=screen]");
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await frame.locator("#search-box").fill("typed by hand");
+    await expect(frame.locator("#echo")).toHaveText("typed by hand");
+
+    await toolbar.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(frame.locator("#echo")).toHaveText("");
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(frame.locator("#list-state")).toHaveText("No items yet");
+
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    await frame.getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(frame.locator("#where")).toHaveText("/app/about");
+    await page.waitForTimeout(500);
+    await expect(screen).toHaveAttribute("data-route", "/app");
+    expect((await screenShapes(engine, project))[0].props).toMatchObject({ route: "/app", ...MENU_EMPTY });
+
+    await blurFrame(page);
+    await screen.locator("[data-shape-label]").click({ button: "right" });
+    await page.getByTestId("context-menu").getByRole("menuitem", { name: "Reset" }).click();
+    await expect(screen).toHaveAttribute("data-route", "/app");
+    await expect.poll(async () => (await screenShapes(engine, project))[0].props).toMatchObject({ route: "/app", ...MENU_EMPTY });
+    await expect(frame.locator("#where")).toHaveText("/app");
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(frame.locator("#list-state")).toHaveText("No items yet");
+  });
+});
+
+test("deselecting a Screen the person navigated or typed in shows its saved state when it is picked again, and its picture stays the saved state's", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, ...MENU_EMPTY } }]);
+    const screen = page.locator("[data-testid=screen]");
+    const frame = frameOf(page, first.id);
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    let picture: string | undefined;
+    await expect
+      .poll(async () => {
+        const now = (await savedProps(engine, project, first.id)).picture as string | undefined;
+        const stable = now !== undefined && now === picture;
+        picture = now;
+        return stable;
+      }, { timeout: 30_000, intervals: [1500] })
+      .toBe(true);
+
+    await frame.locator("#search-box").fill("typed by hand");
+    await expect(frame.locator("#echo")).toHaveText("typed by hand");
+    await page.waitForTimeout(2000);
+    await page.mouse.click(60, 300);
+    await expect(screen).toHaveAttribute("data-tier", /^(picture|snapshot)$/);
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCount(0);
+    expect((await savedProps(engine, project, first.id)).picture).toBe(picture);
+    expect(await page.evaluate((key) => fetch(`/api/pictures/my-app/${key}.html`).then((response) => response.text()), picture)).not.toContain("typed by hand");
+    await expect(screen).toHaveAttribute("data-picture", picture!);
+
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(frame.locator("#echo")).toHaveText("");
+    await expect(frame.locator("#list-state")).toHaveText("No items yet");
+
+    await frame.getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(frame.locator("#where")).toHaveText("/app/about");
+    await page.waitForTimeout(2000);
+    await page.mouse.click(60, 300);
+    await expect(screen).toHaveAttribute("data-tier", /^(picture|snapshot)$/);
+    expect(await savedProps(engine, project, first.id)).toMatchObject({ route: "/app", picture, ...MENU_EMPTY });
+
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(frame.locator("#where")).toHaveText("/app");
+
+    await page.mouse.click(60, 300);
+    await expect(screen).toHaveAttribute("data-tier", "parked");
+  });
+});
+
+test("Reset returns to the Screen's saved state after the app reloads, and after a redo brings back a kept page", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, ...MENU_EMPTY } }]);
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await frame.getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(frame.locator("#where")).toHaveText("/app/about");
+    await page.waitForTimeout(500);
+
+    await page.reload();
+    await expect(page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`)).toBeVisible({ timeout: 30_000 });
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(frame.locator("#where")).toHaveText("/app");
+    await frame.getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(frame.locator("#where")).toHaveText("/app/about");
+    await toolbar.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(frame.locator("#where")).toHaveText("/app");
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    expect(await savedProps(engine, project, first.id)).toMatchObject({ route: "/app", ...MENU_EMPTY });
+
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    await frame.getByRole("link", { name: "About" }).dispatchEvent("click");
+    await toolbar.getByRole("button", { name: "Keep this page", exact: true }).click();
+    await expect.poll(async () => (await savedProps(engine, project, first.id)).route).toBe("/app/about");
+    await blurFrame(page);
+    await page.keyboard.press("Control+z");
+    await expect.poll(async () => savedProps(engine, project, first.id)).toMatchObject({ route: "/app", ...MENU_EMPTY });
+    await page.keyboard.press("Control+Shift+z");
+    await expect.poll(async () => (await savedProps(engine, project, first.id)).route).toBe("/app/about");
+    await expect(frame.locator("#where")).toHaveText("/app/about");
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    await frame.locator("#search-box").fill("typed by hand");
+    await toolbar.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(frame.locator("#echo")).toHaveText("");
+    await expect(frame.locator("#where")).toHaveText("/app/about");
+    expect((await savedProps(engine, project, first.id)).steps).toBeUndefined();
+  });
+});
+
+test("Reset keeps a state label changed while the Screen was live, and is not offered on a Screen with no page open right-clicked inside a selection of several", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const second = { ...first, id: "shape:reset-second", index: "a2V", x: first.x + 800, props: { ...first.props, route: "/app", w: 640, h: 480 } };
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, ...MENU_EMPTY } }, second]);
+    const screen = page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`);
+    const frame = frameOf(page, first.id);
+    await selectScreen(page, first.id);
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+
+    const [live] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...live, props: { ...live.props, state: "the menu open, renamed" } }]);
+    await expect(screen).toHaveAttribute("data-state", "the menu open, renamed");
+    await page.getByTestId("selection-toolbar").getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+    await expect(screen).toHaveAttribute("data-state", "the menu open, renamed");
+    expect((await screenShapes(engine, project)).find((shape) => shape.id === first.id)!.props.state).toBe("the menu open, renamed");
+
+    await blurFrame(page);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await clickShape(page, first.id);
+    await clickShape(page, second.id, ["Shift"]);
+    await page.locator(`[data-shape-id="${second.id}"] [data-shape-label]`).click({ button: "right" });
+    await expect(page.getByTestId("context-menu")).toBeVisible();
+    await expect(page.getByTestId("context-menu").getByRole("menuitem", { name: "Reset" })).toHaveCount(0);
+  });
+});
+
+test("a live Screen loads lazy images near its viewport as the page on its own would, so steps waiting on one reach the state", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const lazy = { state: "the sheet open", steps: [{ action: "click", target: { role: "button", name: "Open sheet" } }, { action: "wait", target: { selector: "#sheet.on" } }] };
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/lazy-sheet", w: 640, h: 480, ...lazy } }]);
+    await clickShape(page, first.id);
+    await expect(frameOf(page, first.id).locator("#sheet.on")).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    await expect(page.locator(`[data-screen-of="${first.id}"] [data-testid=screen-state-failed]`)).toHaveCount(0);
   });
 });

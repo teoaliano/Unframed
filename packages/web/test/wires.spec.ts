@@ -6,8 +6,8 @@ test("a wire drawn from a shape's handle onto a node is made with its first role
   const { engine } = generation;
   await openCanvas(page, engine);
   await seedBoard(engine, [
-    promptShape("fox", "201", "a lone red fox", { x: -440, y: 0 }),
-    promptShape("other", "203", "elsewhere", { x: -440, y: 260 }),
+    promptShape("fox", "201", "a lone red fox", { x: -340, y: 0 }),
+    promptShape("other", "203", "elsewhere", { x: -340, y: 260 }),
     nodeShape("n", "202", { medium: "image" }, { x: 120, y: -60 }),
   ]);
   await drawWire(page, "shape:fox", await centreOf(nodeCard(page, "n")));
@@ -26,7 +26,7 @@ test("a wire drawn from a shape's handle onto a node is made with its first role
 test("the wire handle shows on the selected shape only; hovering a shape shows none", async ({ page, generation }) => {
   const { engine } = generation;
   await openCanvas(page, engine);
-  await seedBoard(engine, [promptShape("fox", "201", "a lone red fox", { x: -440, y: 0 }), promptShape("pic", "203", "a wide field", { x: -440, y: 260 })]);
+  await seedBoard(engine, [promptShape("fox", "201", "a lone red fox", { x: -340, y: 0 }), promptShape("pic", "203", "a wide field", { x: -340, y: 260 })]);
   const handle = page.getByTestId("wire-handle");
   const fox = await centreOf(shapeOnScreen(page, "shape:fox"));
   await page.mouse.move(fox.x, fox.y);
@@ -60,8 +60,8 @@ test("deleting a source deletes its wires in the same undo step, and Delete remo
   const { engine } = generation;
   await openCanvas(page, engine);
   await seedBoard(engine, [
-    promptShape("fox", "201", "a fox", { x: -440, y: 0 }),
-    promptShape("night", "203", "at night", { x: -440, y: 260 }),
+    promptShape("fox", "201", "a fox", { x: -340, y: 0 }),
+    promptShape("night", "203", "at night", { x: -340, y: 260 }),
     nodeShape("n", "202", { medium: "image" }, { x: 120, y: -60 }),
     wireShape("w1", "fox", "n", "prompt"),
     wireShape("w2", "night", "n", "prompt"),

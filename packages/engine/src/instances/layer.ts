@@ -9,8 +9,10 @@ import { UnframedError, unframedError, type Instance, type InstanceState, type R
 import type { MockLogEntry } from "@unframed/domain";
 import {
   INSTANCE_IDLE_MS,
+  lastLines,
   INSTANCE_NOT_FOUND,
   INSTANCE_REMOVED,
+  NO_PRESTART,
   NO_RUN_COMMAND,
   NOT_A_REPOSITORY_PROJECT,
   REPOSITORY_NOT_FOUND,
@@ -23,23 +25,30 @@ import {
   evictionsOverBudget,
   idleToStop,
   instanceMemoryBudget,
+  mayPrestart,
   exitedBeforeListening,
   inferredSetup,
   listenedPorts,
+  mentionsTakenPort,
   movedPort,
   neverListened,
   proxyFailed,
   packageScripts,
   parseProcessTable,
+  prestartFinished,
+  prestartWanted,
   portInUse,
+  portTakenRetry,
   processTreeRss,
   projectSlug,
   serverExited,
   setupFailed,
+  changedFields,
   setupFileMissing,
   setupFileOutside,
   setupFilePath,
   setupFileTracked,
+  setupRunRefused,
   shapeRunCommand,
   singlePortMoved,
   stoppedForBudget,
@@ -48,6 +57,7 @@ import {
   unknownBase,
   unsavedWork,
   worktreePath,
+  type PrestartQueue,
 } from "@unframed/domain";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -55,6 +65,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import { errorText } from "../log.ts";
+import { activity } from "../activity.ts";
 import { LoginShell } from "../loginShell.ts";
 import { ProjectDatabase } from "../projectDatabase.ts";
 import { Projects } from "../projects.ts";
@@ -67,7 +78,7 @@ import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { mockFilesOf, type MockFiles } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
 import { startInstanceProxy, type InstanceProxy } from "./proxy.ts";
-import { insertInstance, markInstalled, markRemoved, readInstances, type StoredInstance } from "./tables.ts";
+import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readInstances, type StoredInstance } from "./tables.ts";
 
 const LOG_TAIL_CHARS = 16_000;
 const LOG_PUBLISH_MS = 500;
@@ -75,6 +86,8 @@ const TOUCH_DEBOUNCE_MS = 300;
 const START_TIMEOUT_MS = 120_000;
 const PROBE_EVERY_MS = 150;
 const PORT_RELEASE_MS = 3_000;
+const MOVED_SETTLE_MS = 15_000;
+const PORT_RETRIES = 1;
 const STOP_GRACE_MS = 3_000;
 const SHUTDOWN_GRACE_MS = 1_500;
 const SETUP_FILES_FOLDER = "setup-files";
@@ -101,6 +114,7 @@ export class Instances extends Context.Service<
     readonly stop: (project: string, id: string) => Effect.Effect<Instance, UnframedError>;
     readonly demand: (project: string, client: string, ids: ReadonlyArray<string>, connection?: string) => Effect.Effect<ReadonlyArray<Instance>, UnframedError>;
     readonly release: (connection: string) => Effect.Effect<void>;
+    readonly prestart: (project: string, id?: string) => Effect.Effect<{ readonly instance: string | null }, UnframedError>;
     readonly branches: (project: string) => Effect.Effect<{ readonly branches: ReadonlyArray<string>; readonly current: string }, UnframedError>;
     readonly saveSetup: (project: string, setup: RepositorySetup, from: string) => Effect.Effect<{ readonly copiedInto: ReadonlyArray<string> }, UnframedError>;
     readonly everyChange: Stream.Stream<Instance>;
@@ -138,6 +152,7 @@ interface Live {
   stopping: boolean;
   queue: Promise<unknown>;
   logTimer: NodeJS.Timeout | undefined;
+  running: RepositorySetup | undefined;
 }
 
 interface RepositoryContext {
@@ -187,6 +202,18 @@ export const instancesLayer = Layer.effect(
     };
 
     const setState = (live: Live, state: InstanceState, patch: Partial<Pick<Live, "upstreamPort" | "error">> = {}) => {
+      const from = live.state;
+      const failedAgain = state === "failed" && patch.error !== undefined && patch.error !== live.error;
+      if (from !== state || failedAgain) {
+        activity("instance.state", {
+          project: live.project,
+          instance: live.stored.id,
+          from,
+          to: state,
+          ...(patch.upstreamPort === undefined || patch.upstreamPort === null ? {} : { port: patch.upstreamPort }),
+          ...(state === "failed" ? { error: patch.error ?? live.error, lastLines: lastLines(live.log, 12) } : {}),
+        });
+      }
       live.state = state;
       if (patch.upstreamPort !== undefined) live.upstreamPort = patch.upstreamPort;
       if (patch.error !== undefined) live.error = patch.error;
@@ -234,6 +261,7 @@ export const instancesLayer = Layer.effect(
       stopping: false,
       queue: Promise.resolve(),
       logTimer: undefined,
+      running: undefined,
     });
 
     const repositoryOf = (project: string) =>
@@ -273,7 +301,7 @@ export const instancesLayer = Layer.effect(
         return inferredSetup({ packageJson, files });
       });
 
-    const spawnFor = (live: Live, command: string, extraEnv: Record<string, string>, onOutput?: (chunk: string) => void) =>
+    const spawnFor = (live: Live, role: "setup" | "run", command: string, extraEnv: Record<string, string>, onOutput?: (chunk: string) => void) =>
       Effect.map(loginShell.setup, ({ env }) => {
         const tracked = spawnTracked({
           command,
@@ -286,6 +314,18 @@ export const instancesLayer = Layer.effect(
           },
         });
         live.process = tracked;
+        const startedAt = Date.now();
+        void tracked.exited.then((code) =>
+          activity("instance.exit", {
+            project: live.project,
+            instance: live.stored.id,
+            role,
+            code,
+            ms: Date.now() - startedAt,
+            expected: live.stopping || live.state === "removed",
+            lastLines: lastLines(live.log, 12),
+          }),
+        );
         return tracked;
       });
 
@@ -293,7 +333,8 @@ export const instancesLayer = Layer.effect(
       Effect.gen(function* () {
         setState(live, "installing", { error: null });
         appendLog(live, `$ ${command}\n`);
-        const tracked = yield* spawnFor(live, command, {});
+        activity("instance.setup", { project: live.project, instance: live.stored.id, command });
+        const tracked = yield* spawnFor(live, "setup", command, {});
         const code = yield* Effect.promise(() => tracked.exited);
         if (live.process === tracked) live.process = undefined;
         if (live.state === "removed") return false;
@@ -315,18 +356,29 @@ export const instancesLayer = Layer.effect(
 
     type Verdict =
       | { readonly kind: "live"; readonly port: number }
-      | { readonly kind: "failed"; readonly error: string }
+      | { readonly kind: "failed"; readonly error: string; readonly portTaken: boolean }
       | { readonly kind: "stopped" };
+
+    const movedSettleMs = config.testInstanceMovedSettleMs ?? MOVED_SETTLE_MS;
+
+    const answeringElsewhere = async (port: number, output: string): Promise<number | undefined> => {
+      for (const candidate of listenedPorts(output)) if (candidate !== port && (await answers(candidate))) return candidate;
+      return undefined;
+    };
 
     const awaitListening = async (live: Live, tracked: Tracked, port: number, output: () => string, keepMoved: boolean): Promise<Verdict> => {
       const deadline = Date.now() + START_TIMEOUT_MS;
+      let elsewhereSince: number | undefined;
       for (;;) {
         if (live.stopping || live.state === "removed") return { kind: "stopped" };
-        if (tracked.hasExited()) return { kind: "failed", error: exitedBeforeListening(await tracked.exited, port) };
+        if (tracked.hasExited()) return { kind: "failed", error: exitedBeforeListening(await tracked.exited, port), portTaken: mentionsTakenPort(output()) };
         if (await answers(port)) return { kind: "live", port };
-        const other = listenedPorts(output()).find((candidate) => candidate !== port);
-        if (other !== undefined && (await answers(other))) return keepMoved ? { kind: "live", port: other } : { kind: "failed", error: movedPort(port, other) };
-        if (Date.now() > deadline) return { kind: "failed", error: neverListened(port, START_TIMEOUT_MS / 1000) };
+        const other = await answeringElsewhere(port, output());
+        if (other === undefined) elsewhereSince = undefined;
+        else if (Date.now() - (elsewhereSince ??= Date.now()) >= movedSettleMs) {
+          return keepMoved ? { kind: "live", port: other } : { kind: "failed", error: movedPort(port, other), portTaken: false };
+        }
+        if (Date.now() > deadline) return { kind: "failed", error: neverListened(port, START_TIMEOUT_MS / 1000), portTaken: false };
         await new Promise((resolve) => setTimeout(resolve, PROBE_EVERY_MS));
       }
     };
@@ -392,67 +444,79 @@ export const instancesLayer = Layer.effect(
           if (!(yield* runSetup(live, setup.setupCommand))) return undefined;
         }
         const single = setup.portMode.mode === "single";
-        const port = setup.portMode.mode === "single" ? setup.portMode.port : yield* Effect.promise(() => freePort(reservedPorts()));
+        let port = setup.portMode.mode === "single" ? setup.portMode.port : yield* Effect.promise(() => freePort(reservedPorts()));
         if (single && (yield* Effect.promise(() => heldAfterRelease(port)))) {
           setState(live, "failed", { upstreamPort: null, error: portInUse(port) });
           return undefined;
         }
         const packageJson = yield* Effect.promise(() => readFile(join(live.stored.worktree, "package.json"), "utf8").catch(() => undefined));
-        const shaped = shapeRunCommand({ command: setup.runCommand, port, scripts: packageScripts(packageJson) });
-        live.reservedPort = port;
-        setState(live, "starting", { upstreamPort: null, error: null });
-        appendLog(live, `$ ${shaped.command}\n`);
-        let output = "";
-        const tracked = yield* spawnFor(live, shaped.command, shaped.env, (chunk) => (output = appendLogTail(output, chunk, LOG_TAIL_CHARS)));
-        const verdict = yield* Effect.promise(() => awaitListening(live, tracked, port, () => output, single));
-        if (verdict.kind === "live") {
-          const upstream = verdict.port;
-          if (upstream !== port) {
-            appendLog(live, `${singlePortMoved(port, upstream)}\n`);
-            live.reservedPort = upstream;
-            yield* recordSinglePort(context.slug, upstream);
-          }
-          const proxied = yield* Effect.result(
-            Effect.tryPromise({
-              try: async () =>
-                startInstanceProxy({
-                  upstreamPort: upstream,
-                  preferredPort: live.lastProxyPort,
-                  states: live.tokens,
-                  mocks: live.mocks,
-                  frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
-                }),
-              catch: (error) => proxyFailed(errorText(error)),
-            }),
-          );
-          if (proxied._tag === "Success") {
-            live.proxy = proxied.success;
-            live.lastProxyPort = proxied.success.port;
-            live.lastChangeAt = Date.now();
-            live.watcher = watchWorktree(live);
-            setState(live, "live", { upstreamPort: upstream });
-            void tracked.exited.then(async (code) => {
-              if (live.process !== tracked) return;
-              live.process = undefined;
-              live.reservedPort = null;
-              const expected = live.stopping || live.state === "removed";
-              await closeProxy(live);
-              if (expected) return;
-              setState(live, "failed", { upstreamPort: null, error: serverExited(code) });
-            });
+        for (let attempt = 0; ; attempt++) {
+          const shaped = shapeRunCommand({ command: setup.runCommand, port, scripts: packageScripts(packageJson) });
+          live.reservedPort = port;
+          setState(live, "starting", { upstreamPort: null, error: null });
+          appendLog(live, `$ ${shaped.command}\n`);
+          activity("instance.start", { project: live.project, instance: live.stored.id, command: shaped.command, port, portMode: setup.portMode.mode, env: shaped.env });
+          let output = "";
+          const tracked = yield* spawnFor(live, "run", shaped.command, shaped.env, (chunk) => (output = appendLogTail(output, chunk, LOG_TAIL_CHARS)));
+          const verdict = yield* Effect.promise(() => awaitListening(live, tracked, port, () => output, single));
+          if (verdict.kind === "live") {
+            const upstream = verdict.port;
+            if (upstream !== port) {
+              activity("instance.movedPort", { project: live.project, instance: live.stored.id, from: port, to: upstream });
+              appendLog(live, `${singlePortMoved(port, upstream)}\n`);
+              live.reservedPort = upstream;
+              yield* recordSinglePort(context.slug, upstream);
+            }
+            const proxied = yield* Effect.result(
+              Effect.tryPromise({
+                try: async () =>
+                  startInstanceProxy({
+                    upstreamPort: upstream,
+                    preferredPort: live.lastProxyPort,
+                    states: live.tokens,
+                    mocks: live.mocks,
+                    frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
+                  }),
+                catch: (error) => proxyFailed(errorText(error)),
+              }),
+            );
+            if (proxied._tag === "Success") {
+              live.proxy = proxied.success;
+              live.lastProxyPort = proxied.success.port;
+              live.lastChangeAt = Date.now();
+              live.watcher = watchWorktree(live);
+              live.running = setup;
+              activity("instance.listening", { project: live.project, instance: live.stored.id, port: upstream, proxyPort: proxied.success.port });
+              setState(live, "live", { upstreamPort: upstream });
+              void tracked.exited.then(async (code) => {
+                if (live.process !== tracked) return;
+                live.process = undefined;
+                live.reservedPort = null;
+                const expected = live.stopping || live.state === "removed";
+                await closeProxy(live);
+                if (expected) return;
+                setState(live, "failed", { upstreamPort: null, error: serverExited(code) });
+              });
+              return undefined;
+            }
+            yield* Effect.promise(() => stopTracked(tracked, STOP_GRACE_MS));
+            if (live.process === tracked) live.process = undefined;
+            live.reservedPort = null;
+            if (!isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: proxied.failure });
             return undefined;
           }
           yield* Effect.promise(() => stopTracked(tracked, STOP_GRACE_MS));
           if (live.process === tracked) live.process = undefined;
           live.reservedPort = null;
-          if (!isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: proxied.failure });
+          if (verdict.kind === "failed" && verdict.portTaken && !single && attempt < PORT_RETRIES && !live.stopping && !isRemoved(live)) {
+            const tried = port;
+            port = yield* Effect.promise(() => freePort(new Set([...reservedPorts(), tried])));
+            appendLog(live, `${portTakenRetry(port)}\n`);
+            continue;
+          }
+          if (verdict.kind === "failed" && !isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: verdict.error });
           return undefined;
         }
-        yield* Effect.promise(() => stopTracked(tracked, STOP_GRACE_MS));
-        if (live.process === tracked) live.process = undefined;
-        live.reservedPort = null;
-        if (verdict.kind === "failed" && !isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: verdict.error });
-        return undefined;
       });
 
     const closeProxy = async (live: Live) => {
@@ -512,10 +576,8 @@ export const instancesLayer = Layer.effect(
       }
     };
 
-    const shareFiles = (project: string, from: string, asked: ReadonlyArray<string>) =>
+    const checkFiles = (live: Live, asked: ReadonlyArray<string>) =>
       Effect.gen(function* () {
-        const { context, live } = yield* find(project, from);
-        if (isRemoved(live)) return yield* unframedError("bad_request", INSTANCE_REMOVED);
         const files: string[] = [];
         for (const file of asked) {
           const path = setupFilePath(file);
@@ -524,6 +586,11 @@ export const instancesLayer = Layer.effect(
           if (!(yield* Effect.promise(() => fileExists(join(live.stored.worktree, path))))) return yield* unframedError("bad_request", setupFileMissing(path));
           if (!files.includes(path)) files.push(path);
         }
+        return files;
+      });
+
+    const copySetupFiles = (context: RepositoryContext, live: Live, files: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
         const folder = yield* projects.folder(context.slug);
         if (folder === undefined) return yield* unframedError("not_found", REPOSITORY_NOT_FOUND);
         const others = [...lives.values()].filter((other) => other.project === context.slug && other !== live && !isRemoved(other));
@@ -535,13 +602,53 @@ export const instancesLayer = Layer.effect(
           },
           catch: (error) => unframedError("internal", `Could not copy Setup's files: ${errorText(error)}`),
         });
-        return { context, files, copiedInto: others.map((other) => other.stored.id) };
+        return others.map((other) => other.stored.id);
+      });
+
+    const shareFiles = (project: string, from: string, asked: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const { context, live } = yield* find(project, from);
+        if (isRemoved(live)) return yield* unframedError("bad_request", INSTANCE_REMOVED);
+        const files = yield* checkFiles(live, asked);
+        const copiedInto = yield* copySetupFiles(context, live, files);
+        return { context, files, copiedInto };
+      });
+
+    const runsAs = (setup: RepositorySetup | null | undefined, candidate: RepositorySetup) =>
+      setup !== null && setup !== undefined && setup.runCommand === candidate.runCommand && JSON.stringify(setup.portMode) === JSON.stringify(candidate.portMode);
+
+    const prove = (context: RepositoryContext, live: Live, setup: RepositorySetup) =>
+      Effect.promise(async (): Promise<string | undefined> => {
+        if (runsAs(context.repository.setup, setup) || (live.state === "live" && runsAs(live.running, setup))) return undefined;
+        const wasLive = live.state === "live";
+        const othersRunning = [...lives.values()].filter((other) => other !== live && other.project === context.slug && (other.state === "live" || other.state === "starting"));
+        await stopNow(live, "setup check");
+        const refused = await startInstance({ ...context, repository: { ...context.repository, setup } }, live);
+        if (live.state === "live") return undefined;
+        const reason = refused?.message ?? live.error ?? serverExited(null);
+        if (!isRemoved(live)) {
+          if (wasLive && context.repository.setup !== null) void startInstance(context, live);
+          else await stopNow(live, "setup check");
+        }
+        for (const other of othersRunning) if (other.state === "stopped") void startInstance(context, other);
+        return reason;
       });
 
     const saveSetup = (project: string, setup: RepositorySetup, from: string) =>
       Effect.gen(function* () {
-        const { context, files, copiedInto } = yield* shareFiles(project, from, setup.files);
-        yield* writeDb(context.slug, (db) => writeRepository(db, { ...(readRepository(db) ?? context.repository), setup: { ...setup, files } }));
+        const { context, live } = yield* find(project, from);
+        if (isRemoved(live)) return yield* unframedError("bad_request", INSTANCE_REMOVED);
+        const files = yield* checkFiles(live, setup.files);
+        const refused = yield* prove(context, live, { ...setup, files });
+        if (refused !== undefined) return yield* unframedError("bad_request", setupRunRefused(refused));
+        const copiedInto = yield* copySetupFiles(context, live, files);
+        let previous: RepositorySetup | null = null;
+        yield* writeDb(context.slug, (db) => {
+          const current = readRepository(db) ?? context.repository;
+          previous = current.setup;
+          writeRepository(db, { ...current, setup: { ...setup, files } });
+        });
+        activity("setup.save", { project: context.slug, instance: from, changed: changedFields(previous, { ...setup, files }), copiedInto, runCommand: setup.runCommand, portMode: setup.portMode, warnings: setup.warnings.length, mocks: setup.mocks.length, files });
         return { copiedInto };
       });
 
@@ -579,6 +686,7 @@ export const instancesLayer = Layer.effect(
           return yield* unframedError("internal", `Could not create the worktree: ${added.kind === "exited" ? added.output.trim() : added.kind}`);
         }
         const stored: StoredInstance = { id, branch, baseRef, baseCommit, worktree, installed: false, createdAt: new Date().toISOString(), removedAt: null };
+        activity("instance.create", { project: context.slug, instance: id, branch, base: baseRef });
         yield* writeDb(context.slug, (db) => insertInstance(db, stored));
         const live = fresh(context.slug, stored, "creating");
         lives.set(keyOf(context.slug, id), live);
@@ -620,6 +728,7 @@ export const instancesLayer = Layer.effect(
             if (ahead !== "0") return yield* unframedError("conflict", unsavedWork(branch));
           }
         }
+        activity("instance.stop", { project: context.slug, instance: id, reason: "removed", from: live.state });
         yield* halt(live);
         yield* git(root, ["worktree", "remove", "--force", "--force", worktree]);
         yield* Effect.promise(() => rm(worktree, { recursive: true, force: true }));
@@ -637,8 +746,9 @@ export const instancesLayer = Layer.effect(
 
     const status = (project: string, id: string) => Effect.map(find(project, id), ({ live }) => view(live));
 
-    const stopNow = async (live: Live, note?: string) => {
+    const stopNow = async (live: Live, reason: "requested" | "single port" | "budget" | "idle" | "setup check", note?: string) => {
       if (live.state === "removed") return;
+      activity("instance.stop", { project: live.project, instance: live.stored.id, reason, from: live.state, ...(reason === "budget" ? { rssBytes: live.rss, budgetBytes: budget } : {}) });
       await Effect.runPromise(halt(live));
       if (note !== undefined) appendLog(live, `${note}\n`);
       if (!isRemoved(live)) setState(live, "stopped", { upstreamPort: null });
@@ -648,19 +758,24 @@ export const instancesLayer = Layer.effect(
 
     const singlePort = (context: RepositoryContext) => context.repository.setup?.portMode.mode === "single";
 
-    const startInstance = (context: RepositoryContext, live: Live): Promise<UnframedError | undefined> => {
-      if (!singlePort(context)) return enqueue(live, startNow(context, live));
-      const run = (repositoryLocks.get(context.slug) ?? Promise.resolve()).then(async () => {
-        for (const other of lives.values()) {
-          if (other !== live && other.project === context.slug && (other.state === "live" || other.state === "starting")) await stopNow(other);
-        }
-        return enqueue(live, startNow(context, live));
-      });
+    const holdingRepository = <A>(slug: string, work: () => Promise<A>): Promise<A> => {
+      const run = (repositoryLocks.get(slug) ?? Promise.resolve()).then(work);
       repositoryLocks.set(
-        context.slug,
+        slug,
         run.catch(() => undefined),
       );
       return run;
+    };
+
+    const startInstance = (context: RepositoryContext, live: Live): Promise<UnframedError | undefined> => {
+      if (!singlePort(context)) return enqueue(live, startNow(context, live));
+      yieldPrestart(context.slug, live);
+      return holdingRepository(context.slug, async () => {
+        for (const other of lives.values()) {
+          if (other !== live && other.project === context.slug && (other.state === "live" || other.state === "starting")) await stopNow(other, "single port");
+        }
+        return enqueue(live, startNow(context, live));
+      });
     };
 
     const start = (project: string, id: string) =>
@@ -675,7 +790,7 @@ export const instancesLayer = Layer.effect(
     const stop = (project: string, id: string) =>
       Effect.gen(function* () {
         const { live } = yield* find(project, id);
-        yield* Effect.promise(() => stopNow(live));
+        yield* Effect.promise(() => stopNow(live, "requested"));
         return view(live);
       });
 
@@ -721,7 +836,7 @@ export const instancesLayer = Layer.effect(
       for (const key of evicted) {
         const instance = byKey.get(key)!;
         if (isDemanded(instance)) instance.suppressed = true;
-        await stopNow(instance, stoppedForBudget);
+        await stopNow(instance, "budget", stoppedForBudget);
       }
     };
 
@@ -729,7 +844,7 @@ export const instancesLayer = Layer.effect(
       const now = Date.now();
       for (const instance of running()) {
         if (idleToStop({ demanded: isDemanded(instance), lastDemandedAt: instance.lastDemandedAt, lastChangeAt: instance.lastChangeAt, now, idleMs })) {
-          await stopNow(instance, stoppedWhenIdle);
+          await stopNow(instance, "idle", stoppedWhenIdle);
         }
       }
     };
@@ -780,6 +895,7 @@ export const instancesLayer = Layer.effect(
     const settleDemand = (slug: string, before: ReadonlySet<string>, wanted: ReadonlyArray<string>) => {
       const after = demandedIn(slug);
       const now = Date.now();
+      recordUse(slug, [...new Set([...before, ...after])].filter((id) => before.has(id) !== after.has(id)), now);
       for (const id of before) {
         if (after.has(id)) continue;
         const live = lives.get(keyOf(slug, id))!;
@@ -794,6 +910,9 @@ export const instancesLayer = Layer.effect(
         live.retry = true;
       }
       for (const id of after) lives.get(keyOf(slug, id))!.lastDemandedAt = now;
+      const added = [...after].filter((id) => !before.has(id));
+      const removed = [...before].filter((id) => !after.has(id));
+      if (added.length > 0 || removed.length > 0) activity("instance.demand", { project: slug, added, removed, demanded: [...after] });
       kick();
       return after;
     };
@@ -816,6 +935,73 @@ export const instancesLayer = Layer.effect(
           if (clients.size === 0) demands.delete(slug);
           settleDemand(slug, before, []);
         }
+      });
+
+    const recordUse = (slug: string, ids: ReadonlyArray<string>, at: number) => {
+      if (ids.length === 0) return;
+      const stamp = new Date(at).toISOString();
+      void Effect.runPromise(Effect.ignore(writeDb(slug, (db) => ids.forEach((id) => markUsed(db, id, stamp)))));
+    };
+
+    let prestarts: PrestartQueue = NO_PRESTART;
+
+    const prestartContext = async (live: Live): Promise<RepositoryContext | undefined> => {
+      const found = await Effect.runPromise(Effect.result(repositoryOf(live.project)));
+      if (found._tag === "Failure" || !existsSync(found.success.repository.root)) return undefined;
+      const setup = found.success.repository.setup;
+      const others = [...lives.values()].filter((other) => other !== live && other.project === live.project);
+      const allowed = mayPrestart({
+        state: live.state,
+        demanded: isDemanded(live),
+        suppressed: live.suppressed,
+        installed: live.stored.installed,
+        setup: setup === null ? null : { runCommand: setup.runCommand, setupCommand: setup.setupCommand, single: setup.portMode.mode === "single" },
+        othersBusy: others.some((other) => other.state === "live" || other.state === "starting" || isDemanded(other)),
+        runningRss: running().map((instance) => instance.rss),
+        budget,
+      });
+      return allowed ? found.success : undefined;
+    };
+
+    const startPrestart = async (live: Live): Promise<void> => {
+      const found = await prestartContext(live);
+      if (found === undefined) return;
+      const begin = async () => {
+        const context = await prestartContext(live);
+        if (context === undefined) return;
+        live.demandOrder = 0;
+        await enqueue(live, startNow(context, live));
+      };
+      return singlePort(found) ? holdingRepository(found.slug, begin) : begin();
+    };
+
+    const runPrestarts = (key: string | undefined): void => {
+      if (key === undefined) return;
+      const live = lives.get(key);
+      void (live === undefined ? Promise.resolve() : startPrestart(live).catch(() => undefined)).then(() => {
+        const next = prestartFinished(prestarts);
+        prestarts = next.queue;
+        runPrestarts(next.start);
+      });
+    };
+
+    const yieldPrestart = (slug: string, live: Live) => {
+      const key = prestarts.running;
+      const current = key === undefined ? undefined : lives.get(key);
+      if (current === undefined || current === live || current.project !== slug || isDemanded(current)) return;
+      void stopNow(current, "single port");
+    };
+
+    const prestart = (project: string, id?: string) =>
+      Effect.gen(function* () {
+        const context = yield* repositoryOf(project);
+        const target = id ?? lastUsedInstance(context.db);
+        const live = target === undefined ? undefined : lives.get(keyOf(context.slug, target));
+        if (live === undefined || (yield* Effect.promise(() => prestartContext(live))) === undefined) return { instance: null };
+        const wanted = prestartWanted(prestarts, keyOf(context.slug, live.stored.id));
+        prestarts = wanted.queue;
+        runPrestarts(wanted.start);
+        return { instance: live.stored.id };
       });
 
     const ticker = setInterval(() => {
@@ -868,6 +1054,6 @@ export const instancesLayer = Layer.effect(
 
     const stateToken = (project: string, id: string, payload: ScreenStatePayload) => Effect.map(find(project, id), ({ live }) => live.tokens.issue(payload));
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, mockLog, shareSetupFiles });
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, mockLog, shareSetupFiles });
   }),
 );

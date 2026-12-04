@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { centre, openCanvas, roomRecords, shapeOnScreen } from "./canvas.ts";
-import { createChat, expect, openRail, test } from "./agent.ts";
+import { agentChromeButton, createChat, expect, openRail, sidebarPanel, test } from "./agent.ts";
 import { putRecords } from "./media.ts";
 import { artifactShape, filledArtifact } from "./artifacts.ts";
 import { connectTab } from "../../engine/test/syncClient.ts";
@@ -56,7 +56,7 @@ test("double-click opens the editor: rail, live frame and parameters, with Back 
 
   await page.mouse.click(640, 560);
   await page.mouse.move(640, 360);
-  await page.mouse.wheel(120, 60);
+  await page.mouse.wheel(-120, 60);
   await page.waitForTimeout(300);
   const moved = await shapeOnScreen(page, "shape:landing").boundingBox();
   const again = await centre(shapeOnScreen(page, "shape:landing"));
@@ -197,6 +197,7 @@ test("the agent column's composer runs square to the column's edges, under one d
   const at = await centre(shapeOnScreen(page, "shape:landing"));
   await page.mouse.dblclick(at.x, at.y);
   await expect(page.getByRole("region", { name: "Editing Landing" })).toBeVisible();
+  await column(page, "rail").locator("header").getByRole("button", { name: "New chat" }).click();
   const shell = column(page, "rail").getByTestId("agent-composer");
   const [rail, box] = [(await column(page, "rail").boundingBox())!, (await shell.boundingBox())!];
   expect(box.x).toBeCloseTo(rail.x, 0);
@@ -212,22 +213,28 @@ test("the agent column's composer runs square to the column's edges, under one d
   });
 });
 
-test("Escape closes the editor from a button in its chat column, though not from the composer", async ({ page, agent }) => {
+test("Escape closes the editor from a button in its chat list once the button's tooltip is gone, though from the composer it only goes back to the list", async ({ page, agent }) => {
   await onBoard(page, agent);
   await createChat(agent, { title: "Brief", tags: ["shape:landing"] });
   await createChat(agent, { title: "Other", tags: ["shape:landing"] });
   const at = await centre(shapeOnScreen(page, "shape:landing"));
   await page.mouse.dblclick(at.x, at.y);
   await expect(editor(page)).toBeVisible();
+  await column(page, "rail").locator("[data-chat-id]").filter({ hasText: "Brief" }).click();
   await column(page, "rail").getByRole("textbox", { name: "Message the agent" }).click();
   await page.keyboard.press("Escape");
   await expect(editor(page)).toBeVisible();
-  await column(page, "rail").getByRole("tab", { selected: false }).click();
+  await expect(column(page, "rail").getByTestId("chat-list")).toBeVisible();
+  await column(page, "rail").locator("[data-chat-id]").filter({ hasText: "Other" }).focus();
+  await expect(page.locator("[data-slot='tooltip-popup']")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-slot='tooltip-popup']")).toHaveCount(0);
+  await expect(editor(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(editor(page)).toHaveCount(0);
 });
 
-test("nothing covers the editor's chat header, with the canvas rail docked or closed", async ({ page, agent }) => {
+test("nothing covers the editor's chat header, with the sidebar's Agent panel open or closed", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await filledArtifact(agent, { id: "shape:landing", kind: "page", ref: "150", at: { x: 600, y: 60 }, size: { w: 300, h: 200 }, title: "Landing", html: "<h1>Welcome</h1>" });
   await expect(shapeOnScreen(page, "shape:landing")).toBeVisible();
@@ -256,13 +263,13 @@ test("nothing covers the editor's chat header, with the canvas rail docked or cl
     await page.mouse.dblclick(at.x, at.y);
     await expect(railHeader).toBeVisible();
     await page.waitForTimeout(100);
-    expect(await headerUncovered(), `rail docked ${docked}`).toBe(true);
+    expect(await headerUncovered(), `Agent panel open ${docked}`).toBe(true);
     expect(Math.abs((await middle(railHeader)) - (await middle(column(page, "centre").getByRole("button", { name: "Open in a new tab" }))))).toBeLessThanOrEqual(1);
     await page.keyboard.press("Escape");
     await expect(editor(page)).toHaveCount(0);
     if (panel) {
-      await panel.getByRole("button", { name: "Close" }).click();
-      await expect(panel).toHaveCount(0);
+      await agentChromeButton(page).click();
+      await expect(sidebarPanel(page)).toHaveAttribute("data-state", "closed");
     }
   }
 });
@@ -274,6 +281,7 @@ test("Escape typed in the composer or the parameter box stays in the editor, and
   const region = page.getByRole("region", { name: "Editing Landing" });
   await expect(region).toBeVisible();
 
+  await column(page, "rail").locator("header").getByRole("button", { name: "New chat" }).click();
   await editor(page).getByRole("textbox", { name: "Message the agent" }).click();
   await page.keyboard.press("Escape");
   await expect(region).toBeVisible();

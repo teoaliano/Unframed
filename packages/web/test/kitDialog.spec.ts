@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { openKitDialog } from "./kitPanel.ts";
 import { centre, openCanvas, roomRecords, toast } from "./canvas.ts";
 import { dropFiles, putRecords } from "./media.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
@@ -13,9 +14,9 @@ const kitOf = async (engine: TestEngine, project: string) => {
   return document?.meta?.unframed?.kit as { name: string; modes: string[]; tokens: unknown[] } | undefined;
 };
 
-test("the Kit button in the bottom bar opens the dialog's empty state", async ({ page, engine }) => {
+test("the Design system panel's Edit kit opens the dialog's empty state", async ({ page, engine }) => {
   await openCanvas(page, engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
 
   const dialog = kitDialog(page);
   await expect(dialog).toBeVisible();
@@ -28,7 +29,7 @@ test("the Kit button in the bottom bar opens the dialog's empty state", async ({
 
 test("New kit creates a kit named Kit with one mode, default, and shows it", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
   await dialog.getByRole("button", { name: "New kit" }).click();
 
@@ -57,7 +58,7 @@ const row = (dialog: Locator, path: string): Locator => dialog.locator(`[data-to
 test("the table lists the kit's tokens by group, with modes as columns and the CSS name under each token", async ({ page, engine }) => {
   await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await expect(dialog.getByRole("textbox", { name: "Kit name" })).toHaveValue("Brand");
@@ -85,7 +86,7 @@ test("the table lists the kit's tokens by group, with modes as columns and the C
 test("a cell edits its mode's value; a refusal shows under the cell and writes nothing", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   const dark = row(dialog, "color/brand/primary").locator("[data-mode='dark'] input");
@@ -105,7 +106,7 @@ test("a cell edits its mode's value; a refusal shows under the cell and writes n
 test("one value for all modes, an easing from the catalogue, and Add token", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await row(dialog, "color/brand/primary").getByRole("button", { name: "Token options color/brand/primary" }).click();
@@ -131,7 +132,7 @@ test("one value for all modes, an easing from the catalogue, and Add token", asy
 
 test("each kit commit is one undo step on the canvas, and redo brings it back", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
   await dialog.getByRole("button", { name: "New kit" }).click();
   const name = dialog.getByRole("textbox", { name: "Kit name" });
@@ -151,12 +152,12 @@ test("each kit commit is one undo step on the canvas, and redo brings it back", 
 
 test("a kit commit reaches another tab of the same project", async ({ page, context, engine }) => {
   const project = await openCanvas(page, engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   await kitDialog(page).getByRole("button", { name: "New kit" }).click();
 
   const other = await context.newPage();
   await openCanvas(other, engine, project);
-  await other.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(other);
   await expect(kitDialog(other).getByRole("textbox", { name: "Kit name" })).toHaveValue("Kit");
 
   const name = kitDialog(page).getByRole("textbox", { name: "Kit name" });
@@ -171,7 +172,7 @@ const tokenOf = async (engine: TestEngine, project: string, path: string) =>
 test("a token renames in place, its old name keeps answering until it is forgotten", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await row(dialog, "color/brand/primary").getByRole("button", { name: "Token options color/brand/primary" }).click();
@@ -190,7 +191,7 @@ test("a token renames in place, its old name keeps answering until it is forgott
 test("deleting a token asks with its count, and deleting removes the row", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await row(dialog, "dimension/space/md").getByRole("button", { name: "Token options dimension/space/md" }).click();
@@ -207,7 +208,7 @@ test("deleting a token asks with its count, and deleting removes the row", async
 test("modes: add, make default, rename, duplicate and delete, the last one kept", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await dialog.getByRole("button", { name: "Add mode" }).click();
@@ -244,7 +245,7 @@ test("modes: add, make default, rename, duplicate and delete, the last one kept"
 test("Delete kit asks, and the project is left with no kit", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await dialog.getByRole("button", { name: "More" }).click();
@@ -266,7 +267,7 @@ const libraryKits = async (engine: TestEngine): Promise<Array<Record<string, any
 test("Save to library names the kit's size, saves it and links the project to it", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await dialog.getByRole("button", { name: "More" }).click();
@@ -285,7 +286,7 @@ test("Save to library names the kit's size, saves it and links the project to it
 test("Update in library replaces the library kit, adds to its revision, and keeps the link", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
   await dialog.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Save to library" }).click();
@@ -312,7 +313,7 @@ const outputFolder = (engine: TestEngine, project: string) => join(engine.dataDi
 
 test("import pasted CSS: the summary, then Import creates the kit as one undo step", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
   await dialog.getByRole("button", { name: "Import" }).click();
   const importing = page.getByRole("dialog", { name: "Import" });
@@ -329,7 +330,7 @@ test("import pasted CSS: the summary, then Import creates the kit as one undo st
 test("import a DTCG file as a mode: the file name gives the mode, and its tokens change", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
   await dialog.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Import…" }).click();
@@ -347,7 +348,7 @@ test("import a DTCG file as a mode: the file name gives the mode, and its tokens
 test("export writes the kit to the project folder and says so with a Reveal action", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
   await dialog.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Export" }).click();
@@ -378,7 +379,7 @@ const editorKit = {
 const openEditorKit = async (page: Page, engine: TestEngine, kit: unknown = editorKit) => {
   const project = await openCanvas(page, engine);
   await putRecords(engine, [{ id: "document:document", typeName: "document", gridSize: 10, name: "", meta: { unframed: { kit } } }]);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   return { project, dialog: kitDialog(page) };
 };
 
@@ -489,7 +490,7 @@ const addToken = async (page: Page, dialog: Locator, path: string, type: string)
 test("Add token with a path a token already has is refused in the same words as a rename, and the token keeps its value", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await addToken(page, dialog, "dimension/space/md", "color");
@@ -500,7 +501,7 @@ test("Add token with a path a token already has is refused in the same words as 
 test("Add token takes a text style, which starts with a valid line height", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await addToken(page, dialog, "text/lead", "textStyle");
@@ -512,7 +513,7 @@ test("Add token takes a text style, which starts with a valid line height", asyn
 test("a font family that would write CSS is refused under its cell, and the token keeps its value", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await addToken(page, dialog, "font/body", "fontFamily");
@@ -526,7 +527,7 @@ test("a font family that would write CSS is refused under its cell, and the toke
 test("a refusal goes when Escape closes the Add token row, and does not follow to the next edit", async ({ page, engine }) => {
   await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await dialog.getByRole("button", { name: "Add token" }).click();
@@ -540,7 +541,7 @@ test("a refusal goes when Escape closes the Add token row, and does not follow t
 
 test("a kit with one mode offers no Delete mode", async ({ page, engine }) => {
   await openCanvas(page, engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
   await dialog.getByRole("button", { name: "New kit" }).click();
 
@@ -553,7 +554,7 @@ test("a kit with one mode offers no Delete mode", async ({ page, engine }) => {
 test("the table's header row stays on screen while the rows scroll", async ({ page, engine }) => {
   await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await expect(dialog.locator("thead")).toHaveCSS("position", "sticky");
@@ -562,7 +563,7 @@ test("the table's header row stays on screen while the rows scroll", async ({ pa
 test("after Delete token, focus goes to the table's search field inside the dialog", async ({ page, engine }) => {
   await openCanvas(page, engine);
   await seedKit(engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = kitDialog(page);
 
   await row(dialog, "dimension/space/md").getByRole("button", { name: "Token options dimension/space/md" }).click();

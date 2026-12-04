@@ -52,3 +52,40 @@ test("on a 300-shape board, dragging one image renders only it and keeps frames;
   const resize = await lastGesture(page, before);
   expect(Object.keys(resize.renders)).toEqual([dragged]);
 });
+
+test("no style rule puts a :has() before a universal descendant inside one :is() or :where(), the shape that restyles the whole page on any DOM change", async ({ page, engine }) => {
+  await openCanvas(page, engine);
+  const costly = await page.evaluate(() => {
+    const balanced = (text: string, open: number): number => {
+      let depth = 0;
+      for (let index = open; index < text.length; index++) {
+        const char = text[index];
+        if (char === "\\") index++;
+        else if (char === "(") depth++;
+        else if (char === ")" && --depth === 0) return index;
+      }
+      return text.length;
+    };
+    const wraps = (selector: string): boolean => {
+      for (const match of selector.matchAll(/:(?:is|where)\(/g)) {
+        const open = match.index + match[0].length - 1;
+        const argument = selector.slice(open + 1, balanced(selector, open));
+        const has = argument.indexOf(":has(");
+        if (has === -1) continue;
+        const after = argument.slice(balanced(argument, has + 4) + 1);
+        if (/^\)*\s*[>~+]?\s*\*$/.test(after.trim())) return true;
+      }
+      return false;
+    };
+    const found: string[] = [];
+    const walk = (list: CSSRuleList) => {
+      for (const rule of Array.from(list)) {
+        if (rule instanceof CSSStyleRule && wraps(rule.selectorText)) found.push(rule.selectorText);
+        if ("cssRules" in rule) walk((rule as CSSGroupingRule).cssRules);
+      }
+    };
+    for (const sheet of [...Array.from(document.styleSheets), ...document.adoptedStyleSheets]) walk(sheet.cssRules);
+    return found;
+  });
+  expect(costly).toEqual([]);
+});

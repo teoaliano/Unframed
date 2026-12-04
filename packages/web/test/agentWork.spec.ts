@@ -1,6 +1,6 @@
 import { openCanvas } from "./canvas.ts";
 import { putRecords } from "./media.ts";
-import { answerApproval, artifactColumn, createChat, expect, FIXTURES, openRail, say, scriptFolder, sendThrough, startAgentEngine } from "./agent.ts";
+import { answerApproval, artifactColumn, backToChats, chatRow, createChat, expect, FIXTURES, openChat, openNewChat, say, scriptFolder, sendThrough, startAgentEngine } from "./agent.ts";
 import { test } from "./fixtures.ts";
 import { expectSlot, expectToken, inBothSchemes, resolvedColor, styleOf } from "./kit.ts";
 
@@ -27,7 +27,7 @@ test("a turn's tool calls fold into a group with the counted summary, rows carry
   try {
     await openCanvas(page, agent);
     await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Intro" }]));
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await say(panel, "do the work please");
     await expect(panel.locator("[data-role='assistant']")).toContainText("All done.");
 
@@ -56,7 +56,7 @@ test("a running call reads Running, a declined one Declined, and a stopped turn 
     await openCanvas(page, agent);
     const chatId = await createChat(agent, { runtimeMode: "approval-required", title: "Cleanup" });
     await sendThrough(agent, chatId, "clean the build please");
-    const panel = await openRail(page);
+    const panel = await openChat(page, "Cleanup");
     const row = panel.getByTestId("work-row");
     await expect(row.getByTestId("work-row-label")).toHaveText("Running rm");
     await expect(row).toHaveAttribute("data-state", "inProgress");
@@ -81,7 +81,7 @@ test("sub-agents fold into one row per spawn that opens to each one's state and 
   const agent = await startAgentEngine({ script: FIXTURES });
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await say(panel, "research these in parallel");
     await expect(panel.locator("[data-role='assistant']")).toContainText("Two of the three helpers finished.");
     await panel.getByTestId("worked-for").getByRole("button").first().click();
@@ -106,13 +106,14 @@ test("the activity line says what the agent is doing, Thinking… before any too
     await openCanvas(page, agent);
     const asking = await createChat(agent, { title: "Asking", createdAt: "2026-09-01T10:00:00.000Z" });
     await sendThrough(agent, asking, "ask me first about the page");
-    const panel = await openRail(page);
+    const panel = await openChat(page, "Asking");
     const line = panel.getByTestId("activity-line");
     await expect(line).toHaveText("Thinking…");
 
     const cleaning = await createChat(agent, { title: "Cleaning", runtimeMode: "approval-required", createdAt: "2026-09-02T10:00:00.000Z" });
     await sendThrough(agent, cleaning, "clean the build please");
-    await panel.getByRole("tab", { name: "Cleaning" }).click();
+    await backToChats(page);
+    await chatRow(page, "Cleaning").click();
     await expect(line).toHaveText("Running a command…");
     await page.clock.fastForward(11_000);
     await expect(line).toHaveText(/^Running a command… 0:1\d$/);
@@ -126,7 +127,7 @@ test("the transcript is t3code's timeline: the person's bubble, the reply in cha
   try {
     await openCanvas(page, agent);
     await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Intro" }]));
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await say(panel, "do the work please");
     await expect(panel.locator("[data-role='assistant']")).toContainText("All done.");
     await panel.getByTestId("worked-for").getByRole("button").click();

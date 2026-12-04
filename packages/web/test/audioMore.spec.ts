@@ -110,7 +110,7 @@ test("Regenerate's second take lands beside the result; Remove on a result keeps
   const second = (await audioShapes(engine)).find((shape) => shape.id !== first!.id)!;
   expect(second.x! >= first!.x! + first!.props.w || second.y! >= first!.y! + first!.props.h).toBe(true);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.mouse.click(title.x + title.width - 4, title.y + 4);
   await shapeOnScreen(page, first!.id).getByRole("button", { name: /^Remove / }).click();
   await expect(shapeOnScreen(page, first!.id).getByTestId("audio-empty")).toBeVisible();
@@ -144,7 +144,7 @@ test("an audio shape is named by double-clicking its label or by canvas_write's 
   await putRecords(engine, [promptRecord("shape:script", "301", "Read @voiceover aloud", { x: -260, y: 60 })]);
   await expect(shapeOnScreen(page, "shape:script")).toBeVisible();
   for (const medium of ["image", "text", "audio"] as const) {
-    await page.mouse.click(10, 400);
+    await page.mouse.click(60, 400);
     await clickShape(page, "shape:script");
     await openComposer(page);
     await composer(page).getByRole("radiogroup", { name: "Medium" }).getByRole("radio", { name: medium }).click();

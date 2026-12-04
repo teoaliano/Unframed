@@ -27,7 +27,24 @@ export const LOGIN_SHELL_ARGS: ReadonlyArray<string> = ["-ilc", 'echo "$PATH"'];
 
 const ENGINE_ONLY_VARIABLES: ReadonlySet<string> = new Set(["ESBUILD_BINARY_PATH", "ELECTRON_RUN_AS_NODE", "OUTPUT_DIR", "PORT"]);
 
-export const isEngineOnlyVariable = (name: string): boolean => ENGINE_ONLY_VARIABLES.has(name) || name.startsWith("UNFRAMED_");
+const AGENT_SESSION_VARIABLES: ReadonlySet<string> = new Set([
+  "AI_AGENT",
+  "CLAUDECODE",
+  "CLAUDE_AGENT_SDK_VERSION",
+  "CLAUDE_CODE_CHILD_NOTES_DIR",
+  "CLAUDE_CODE_CHILD_SESSION",
+  "CLAUDE_CODE_ENTRYPOINT",
+  "CLAUDE_CODE_EXECPATH",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
+  "CLAUDE_CODE_SESSION_ATTENDED",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_SSE_PORT",
+  "CLAUDE_PID",
+  "MCP_CONNECTION_NONBLOCKING",
+]);
+
+export const isEngineOnlyVariable = (name: string): boolean => ENGINE_ONLY_VARIABLES.has(name) || AGENT_SESSION_VARIABLES.has(name) || name.startsWith("UNFRAMED_");
 
 export const spawnEnvironment = (env: Readonly<Record<string, string | undefined>>): Record<string, string> => {
   const spawned: Record<string, string> = {};

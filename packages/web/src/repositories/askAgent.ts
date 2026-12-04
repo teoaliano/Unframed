@@ -14,7 +14,7 @@ export const useAskAgent = () => {
     const ready = readyProviders(client.providers);
     if (ready.length === 0) throw new Error(NO_PROVIDER);
     const chatId = await createChat(client, { modelSelection: { provider: ready[0]!, model: "", traits: {} }, runtimeMode: DEFAULT_RUNTIME_MODE, interactionMode: "default", tags: [shapeId] }, instruction);
-    client.setUi({ open: true, chosen: chatId, pinned: null });
+    client.setUi({ open: true, chosen: chatId, collapsed: false });
     await sendMessage(client, chatId, { text: instruction, selection: [shapeId], attachments: [] });
   };
 };

@@ -41,8 +41,8 @@ function AutocompleteInput({
           startAddon &&
             "data-[size=sm]:*:data-[slot=autocomplete-input]:ps-7.5 *:data-[slot=autocomplete-input]:ps-8.5 sm:data-[size=sm]:*:data-[slot=autocomplete-input]:ps-7 sm:*:data-[slot=autocomplete-input]:ps-8",
           sizeValue === "sm"
-            ? "has-[+[data-slot=autocomplete-trigger],+[data-slot=autocomplete-clear]]:*:data-[slot=autocomplete-input]:pe-6.5"
-            : "has-[+[data-slot=autocomplete-trigger],+[data-slot=autocomplete-clear]]:*:data-[slot=autocomplete-input]:pe-7",
+            ? "[&:has(+[data-slot=autocomplete-trigger],+[data-slot=autocomplete-clear])>[data-slot=autocomplete-input]]:pe-6.5"
+            : "[&:has(+[data-slot=autocomplete-trigger],+[data-slot=autocomplete-clear])>[data-slot=autocomplete-input]]:pe-7",
           className,
         )}
         data-slot="autocomplete-input"

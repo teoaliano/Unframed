@@ -5,6 +5,7 @@ import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, Dia
 import { Input } from "~/components/ui/input";
 import { useEngine } from "../context.ts";
 import { showNotice } from "../toasts.tsx";
+import { libraryChanged } from "./entries.ts";
 import type { Captured } from "./state.ts";
 
 export const SAVE_FAILED_MESSAGE = "Could not save. Is the local server running?";
@@ -44,11 +45,13 @@ export const AddToLibraryDialog = ({ captured, onClose }: { readonly captured: C
         const note = droppedWiresNote(saved.droppedWires);
         if (note !== undefined) showNotice(note, "info");
         else showNotice(`Saved “${trimmed}” to your library.`, "info");
+        libraryChanged();
         onClose();
         return;
       }
       await engine.call("library.save", { name: trimmed, summary: summary.trim(), content: made.content });
       showNotice(`Saved “${trimmed}” to your library.`, "info");
+      libraryChanged();
       onClose();
     } catch {
       setProblem(SAVE_FAILED_MESSAGE);

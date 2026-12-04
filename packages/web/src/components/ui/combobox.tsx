@@ -62,8 +62,8 @@ function ComboboxInput({
           startAddon &&
             "data-[size=sm]:*:data-[slot=combobox-input]:ps-7.5 *:data-[slot=combobox-input]:ps-8.5 sm:data-[size=sm]:*:data-[slot=combobox-input]:ps-7 sm:*:data-[slot=combobox-input]:ps-8",
           sizeValue === "sm"
-            ? "has-[+[data-slot=combobox-trigger],+[data-slot=combobox-clear]]:*:data-[slot=combobox-input]:pe-6.5"
-            : "has-[+[data-slot=combobox-trigger],+[data-slot=combobox-clear]]:*:data-[slot=combobox-input]:pe-7",
+            ? "[&:has(+[data-slot=combobox-trigger],+[data-slot=combobox-clear])>[data-slot=combobox-input]]:pe-6.5"
+            : "[&:has(+[data-slot=combobox-trigger],+[data-slot=combobox-clear])>[data-slot=combobox-input]]:pe-7",
           className,
         )}
         data-slot="combobox-input"

@@ -19,6 +19,8 @@ export interface MenuShape {
   readonly recipe?: boolean;
   /** A page or motion that has a file (spec 09). Its `file` is that file. */
   readonly filledArtifact?: boolean;
+  readonly live?: boolean;
+  readonly navigated?: boolean;
 }
 
 export type MenuTarget = { readonly kind: "canvas" } | { readonly kind: "shape"; readonly shape: MenuShape };
@@ -59,7 +61,11 @@ export type MenuItem =
   | { readonly action: "keep-playing"; readonly label: string; readonly checked: boolean; readonly disabled?: boolean; readonly tooltip?: string }
   /** Spec 06: shown for any selection, disabled when it cannot become one group. */
   | { readonly action: "add-to-library"; readonly label: string; readonly disabled?: boolean; readonly tooltip?: string }
+  | { readonly action: "reset-screen"; readonly label: string }
+  | { readonly action: "keep-screen-page"; readonly label: string }
   | { readonly action: AddAction; readonly label: string };
+
+export const KEEP_SCREEN_PAGE = "Keep this page";
 
 export type ShapeLinkTarget = { readonly kind: "page"; readonly shape: string } | { readonly kind: "shapes"; readonly shapes: ReadonlyArray<string> };
 
@@ -68,7 +74,7 @@ export const shapeLinkTarget = (clicked: MenuShape, selection: ReadonlyArray<Men
   return clicked.type === "page" ? { kind: "page", shape: clicked.id } : { kind: "shapes", shapes: [clicked.id] };
 };
 
-export type MenuSectionId = "image" | "reference" | "artifact" | "edit" | "library" | "inputs" | "artifacts";
+export type MenuSectionId = "screen" | "image" | "reference" | "artifact" | "edit" | "library" | "inputs" | "artifacts";
 
 export interface MenuSection {
   readonly section: MenuSectionId;
@@ -147,6 +153,9 @@ export const contextMenu = (input: MenuInput): MenuSection[] => {
 
   const files = (shape: MenuShape, sameKind: (other: MenuShape) => boolean): MenuItem[] =>
     input.device === true ? [] : fileItems(shape, selection, sameKind, platform);
+
+  if (clicked?.type === "screen" && clicked.live === true && input.features.has("repositories"))
+    add("screen", "Screen", [{ action: "reset-screen", label: "Reset" }, ...(clicked.navigated === true ? [{ action: "keep-screen-page" as const, label: KEEP_SCREEN_PAGE }] : [])]);
 
   const imageItems: MenuItem[] = [];
   if (clicked && isFilledMedia(clicked)) imageItems.push(...files(clicked, isFilledMedia));

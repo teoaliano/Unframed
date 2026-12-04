@@ -1,4 +1,6 @@
 import { TooltipProvider } from "~/components/ui/tooltip";
+import { InlineButton } from "~/components/ui/button";
+import { toggleHome, useHomeOpen } from "../home/state.ts";
 import logoUrl from "../../../../assets/brand/logo.svg?url";
 import { useEffect, useRef, useState } from "react";
 import { platform } from "../canvas/platform.ts";
@@ -20,6 +22,15 @@ const LogoMark = () => (
   />
 );
 
+const LogoButton = () => {
+  const open = useHomeOpen();
+  return (
+    <InlineButton aria-label="Projects" aria-pressed={open} data-testid="home-logo" className="[-webkit-app-region:no-drag]" onClick={toggleHome}>
+      <LogoMark />
+    </InlineButton>
+  );
+};
+
 /**
  * The top bar (spec 17): one full-width bar, drawn by `components/ui/top-bar`. Its three regions keep
  * the DOM hooks of spec 01 (`.unframed-chrome-left`, `.unframed-tabs`, `.unframed-chrome-right`), so the
@@ -27,7 +38,7 @@ const LogoMark = () => (
  * macOS, the start region on Windows, right after the logo.
  */
 export const TopCorners = () => {
-  const { settingsButton: SettingsButton, leftCardDocked, artifactEditorOpen } = useSlots();
+  const { settingsButton: SettingsButton } = useSlots();
   const activation = useActivation();
   const { active } = useTabState(activation);
   useTabShortcuts(activation);
@@ -36,7 +47,6 @@ export const TopCorners = () => {
   const [edges, setEdges] = useState({ left: 0, right: 0 });
   const os = platform();
   const settingsOnLeft = os === "win32";
-  const docked = leftCardDocked && !artifactEditorOpen;
 
   useEffect(() => {
     const measure = () => {
@@ -58,17 +68,13 @@ export const TopCorners = () => {
       <TabStrip
         platform={settingsOnLeft ? "windows" : "macos"}
         controls="space"
-        logo={<LogoMark />}
+        logo={<LogoButton />}
         settings={SettingsButton && <SettingsButton />}
         regions={{
-          // The bar's fill and outline sit with the strip above the docked rail (600). Under it, the rail hid the bar's left
-          // flare and bottom border, and the rail's right border showed through the bar.
+          // The bar's fill and outline sit with the strip above the sidebar (600). Under it, the sidebar hid the bar's left
+          // flare and bottom border, and the sidebar's right border showed through the bar.
           frame: { className: "absolute inset-x-0 top-0 *:data-[slot=top-bar-body]:z-[650]" },
-          start: {
-            ref: left,
-            className: "unframed-chrome-left data-docked:z-[700] data-docked:border-transparent data-docked:bg-transparent",
-            "data-docked": docked ? "" : undefined,
-          },
+          start: { ref: left, className: "unframed-chrome-left" },
           tabs: { className: "unframed-tabs", style: { left: edges.left, right: edges.right }, "data-testid": "tab-strip" },
           end: { ref: right, className: "unframed-chrome-right" },
         }}

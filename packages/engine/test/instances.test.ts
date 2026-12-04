@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
+import { getPriority } from "node:os";
 import { join, relative } from "node:path";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
@@ -261,11 +262,40 @@ describe("running an Instance", () => {
 
   it("reports a server that listens on another port than the one it was given", async () => {
     const pinned = await freePort();
-    const { rpc, project, first } = await addRepository({ FAKE_DEV_LISTEN_PORT: String(pinned) });
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_LISTEN_PORT: String(pinned), UNFRAMED_TEST_INSTANCE_MOVED_SETTLE_MS: "500" });
     const failed = await rpc.call("instances.start", { project, id: first.id });
     expect(failed.state).toBe("failed");
-    expect(failed.error).toMatch(new RegExp(`^The dev server listened on port ${pinned} instead of \\d+, so its port cannot be chosen\\.$`));
+    expect(failed.error).toMatch(
+      new RegExp(`^The dev server listened on port ${pinned}, never on port \\d+, the port Unframed gave it\\. Make its run command listen on \\$PORT or the --port flag\\.$`),
+    );
     expect(await answers(pinned)).toBe(false);
+  });
+
+  it("waits for its own port when the dev command prints and opens another server first, as an app with its backend on the next port does", async () => {
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_COMPANION: "1", FAKE_DEV_LISTEN_DELAY_MS: "2000" });
+    const live = await rpc.call("instances.start", { project, id: first.id });
+    expect(live).toMatchObject({ state: "live", error: null });
+    const port = live.upstreamPort!;
+    expect(live.log).toContain(`http://localhost:${port + 1}`);
+    expect((await info(port)).argv).toEqual(["--port", String(port)]);
+  });
+
+  it("starts again on a new port when the dev server stops because a port it needs is taken, once", async () => {
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_TAKEN_TIMES: "1" });
+    const live = await rpc.call("instances.start", { project, id: first.id });
+    expect(live).toMatchObject({ state: "live", error: null });
+    const tried = [...live.log.matchAll(/^\$ .*--port (\d+)$/gm)].map((match) => Number(match[1]));
+    expect(tried).toHaveLength(2);
+    expect(tried[1]).toBe(live.upstreamPort);
+    expect(tried[0]).not.toBe(tried[1]);
+    expect(live.log).toContain(`A port the dev server needs was taken, so Unframed starts it again on port ${tried[1]}.`);
+
+    const second = await settled(rpc, project, (await rpc.call("instances.create", { project })).id);
+    await writeFile(join(second.worktree, ".fake-taken"), "-5");
+    const failed = await rpc.call("instances.start", { project, id: second.id });
+    expect(failed.state).toBe("failed");
+    expect(failed.error).toMatch(/^The dev server exited with code 1 before it listened on port \d+\.$/);
+    expect([...failed.log.matchAll(/starts it again/g)]).toHaveLength(1);
   });
 
   it("kills every dev server when the engine quits", async () => {
@@ -273,6 +303,27 @@ describe("running an Instance", () => {
     const port = (await rpc.call("instances.start", { project, id: first.id })).upstreamPort!;
     expect((await engine.stop()).code).toBe(0);
     expect(await answers(port)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("runs the setup command and the dev server, with everything they start, at low priority and leaves the engine at its own", async () => {
+    const root = await makeRepo("Niced", { "install.js": 'require("node:fs").writeFileSync("installed.txt", String(require("node:os").getPriority()));\n' });
+    const engine = await startEngine({ env: await repoEngineEnv() });
+    const rpc = await engine.rpc();
+    const added = await rpc.call("repositories.add", { path: root });
+    const first = await settled(rpc, added.name, added.instance.id);
+    const normal = getPriority();
+    const low = Math.min(19, normal + 10);
+    expect(await readFile(join(first.worktree, "installed.txt"), "utf8")).toBe(String(low));
+
+    const live = await rpc.call("instances.start", { project: added.name, id: first.id });
+    expect(live.log).toContain("$ npm run dev -- --port");
+    const { pid } = await info(live.upstreamPort!);
+    const [ppid, pgid] = execFileSync("ps", ["-o", "ppid=,pgid=", "-p", String(pid)], { encoding: "utf8" }).trim().split(/\s+/).map(Number);
+    expect(pid).not.toBe(pgid);
+    expect(ppid).not.toBe(engine.pid);
+    expect(getPriority(pid)).toBe(low);
+    expect(getPriority(pgid!)).toBe(low);
+    expect(getPriority(engine.pid)).toBe(normal);
   });
 
   it.skipIf(process.platform === "win32")("sweeps a dev server a dead engine left behind on the next start", async () => {

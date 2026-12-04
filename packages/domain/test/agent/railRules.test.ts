@@ -1,35 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearAllChats, clearedNotice, continuableChat, inlineTabs, linkedArtifacts, nextActive, railShown, recapRows, revertSkipLine, tabLabel, tabTooltip, visibleChats, type ChatActivity, type RailChat } from "../../src/index.ts";
-
-describe("inline tabs", () => {
-  const widths = [100, 80, 60, 120];
-  const inline = (fields: { active?: number; room: number; moreWidth?: number; gap?: number }) =>
-    inlineTabs({ widths, active: fields.active ?? -1, room: fields.room, moreWidth: fields.moreWidth ?? 50, gap: fields.gap ?? 4 });
-
-  it("shows every chat when they all fit, with no More", () => {
-    expect(inline({ room: 100 + 80 + 60 + 120 + 3 * 4 })).toEqual([0, 1, 2, 3]);
-  });
-
-  it("shows the newest that fit beside More, and the rest wait under it", () => {
-    expect(inline({ room: 238 })).toEqual([0, 1]);
-    expect(inline({ room: 237 })).toEqual([0]);
-  });
-
-  it("keeps the active chat inline, in its place, when it is not among the newest that fit", () => {
-    expect(inline({ active: 3, room: 278 })).toEqual([0, 3]);
-    expect(inline({ active: 3, room: 277 })).toEqual([3]);
-    expect(inline({ active: 2, room: 238 })).toEqual([0, 2]);
-  });
-
-  it("always shows at least one tab, the active one when there is one, even when nothing fits", () => {
-    expect(inline({ room: 0 })).toEqual([0]);
-    expect(inline({ active: 2, room: 0 })).toEqual([2]);
-  });
-
-  it("shows nothing for no chats", () => {
-    expect(inlineTabs({ widths: [], active: -1, room: 500, moreWidth: 50, gap: 4 })).toEqual([]);
-  });
-});
+import { clearAllChats, clearedNotice, continuableChat, linkedArtifacts, recapRows, revertSkipLine, tabLabel, tabTooltip, visibleChats, type ChatActivity, type RailChat } from "../../src/index.ts";
 
 const chat = (id: string, createdAt: string, fields: Partial<RailChat> = {}): RailChat => ({
   id,
@@ -58,20 +28,6 @@ describe("visible chats", () => {
     expect(visibleChats(chats, ["shape:a"]).map((each) => each.id)).toEqual(["both", "old"]);
     expect(visibleChats(chats, ["shape:a", "shape:b"]).map((each) => each.id)).toEqual(["both", "b", "old"]);
     expect(visibleChats(chats, ["shape:nothing"])).toEqual([]);
-  });
-});
-
-describe("the active tab", () => {
-  const visible = [{ id: "new" }, { id: "older" }];
-
-  it("keeps the one last chosen while it is visible", () => {
-    expect(nextActive("older", visible)).toBe("older");
-  });
-
-  it("falls back to the newest visible one, else none", () => {
-    expect(nextActive("hidden", visible)).toBe("new");
-    expect(nextActive(null, visible)).toBe("new");
-    expect(nextActive("older", [])).toBeNull();
   });
 });
 
@@ -329,27 +285,5 @@ describe("linked artifacts", () => {
     expect(visibleChats(before, ["shape:p1"]).map((each) => each.id)).toEqual(["a"]);
     expect(visibleChats(after, ["shape:p1"])).toEqual([]);
     expect(continuableChat(after, ["shape:p1"])).toBeUndefined();
-  });
-});
-
-describe("the chat the rail shows", () => {
-  const chat = (id: string, tags: string[], createdAt: string): RailChat => ({ id, title: id, preview: "", tags, status: "idle", createdAt });
-  const chats = [chat("a", ["shape:one"], "2026-01-01"), chat("b", ["shape:two"], "2026-01-02"), chat("c", ["shape:one"], "2026-01-03")];
-  const shown = (fields: { selected?: string[]; chosen?: string | null; pinned?: string | null; drafting?: boolean }) =>
-    railShown({ chats, selected: fields.selected ?? [], chosen: fields.chosen ?? null, pinned: fields.pinned ?? null, drafting: fields.drafting ?? false });
-
-  it("shows the chosen chat when the selection's chats hold it, else the newest of them", () => {
-    expect(shown({ selected: ["shape:one"], chosen: "a" })).toEqual({ visible: [chats[2], chats[0]], active: "a" });
-    expect(shown({ selected: ["shape:one"], chosen: "b" }).active).toBe("c");
-    expect(shown({ chosen: "b" }).active).toBe("b");
-  });
-
-  it("shows a pinned chat even outside the selection's chats", () => {
-    expect(shown({ selected: ["shape:one"], pinned: "b" })).toEqual({ visible: [chats[1], chats[2], chats[0]], active: "b" });
-  });
-
-  it("shows no chat while a new one is being drafted, or when the selection has none", () => {
-    expect(shown({ selected: ["shape:one"], chosen: "a", drafting: true }).active).toBeNull();
-    expect(shown({ selected: ["shape:three"] }).active).toBeNull();
   });
 });

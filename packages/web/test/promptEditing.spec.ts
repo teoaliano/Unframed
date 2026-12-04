@@ -21,7 +21,7 @@ test.describe("editing a prompt", () => {
     await page.waitForTimeout(300);
     expect(await editing(page)).toBe(false);
 
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
     await text.dblclick();
     await editorFocused(page);
     await expect.poll(() => selectedText(page)).toBe("lone red fox");
@@ -43,7 +43,7 @@ test.describe("editing a prompt", () => {
     await page.mouse.dblclick(point.x, point.y);
     await editorFocused(page);
     await page.keyboard.press("Escape");
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
 
     const empty = await waitForRoom(engine, "default", (records) =>
       records.find((record) => record.type === "text" && !record.id.startsWith("shape:sample")),

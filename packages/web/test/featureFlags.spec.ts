@@ -1,4 +1,6 @@
-import { centre, emptyCanvasPoint, openCanvas, roomRecords, shapeOnScreen, waitForRoom } from "./canvas.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { centre, emptyCanvasPoint, openCanvas, roomRecords, shapeOnScreen, toast, waitForRoom } from "./canvas.ts";
 import { expect, startAgentEngine, test as base } from "./agent.ts";
 import { makeTempDir, type TestEngine } from "../../engine/test/engineProcess.ts";
 import { filledArtifact } from "./artifacts.ts";
@@ -50,6 +52,61 @@ test("with nodes off, Node is in neither add menu, and an existing node and wire
   await page.keyboard.press("Delete");
   await waitForRoom(plain, "default", (records) => (records.some((record) => record.id === "shape:n") ? undefined : true));
   expect((await roomRecords(plain, "default")).filter((record) => record.type === "wire")).toHaveLength(0);
+});
+
+test("with the activity log off, clicks, selections, toasts and errors leave no activity file", async ({ page, plain }) => {
+  await openCanvas(page, plain);
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.keyboard.press("Escape");
+  await seedBoard(plain, [promptShape("fox", "201", "a lone red fox", { x: -440, y: 0 })]);
+  await clickShape(page, "shape:fox");
+  await expect(toolbar(page)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("unframed:open-link", { detail: "unframed://project/Not A Slug" })));
+  await expect(toast(page, "That link is not an Unframed link.")).toBeVisible();
+  await page.evaluate(() => void Promise.reject(new Error("nobody caught this")));
+  await page.waitForTimeout(1500);
+  expect(existsSync(join(plain.dataDir, "logs", "activity.jsonl"))).toBe(false);
+});
+
+test("with repositories off, the canvas's zoom variable follows the zoom while the camera moves", async ({ page, plain }) => {
+  await openCanvas(page, plain);
+  await seedBoard(plain, [promptShape("fox", "201", "a lone red fox", { x: -440, y: 0 })]);
+  await expect(shapeOnScreen(page, "shape:fox")).toBeVisible();
+  const empty = await emptyCanvasPoint(page);
+  await page.mouse.move(empty.x, empty.y);
+  const seen = page.evaluate(
+    () =>
+      new Promise<{ scales: number; variables: number }>((resolve) => {
+        const layer = document.querySelector(".tl-html-layer") as HTMLElement;
+        const container = document.querySelector(".tl-container")!;
+        const scale = () => /scale\(([\d.]+)\)/.exec(layer.style.transform)?.[1];
+        const start = scale();
+        const scales = new Set<string>();
+        const variables = new Set<string>();
+        const look = () => {
+          const now = scale();
+          if (now !== start && now !== undefined) {
+            scales.add(now);
+            variables.add(getComputedStyle(container).getPropertyValue("--tl-zoom"));
+            if (scales.size >= 4) {
+              resolve({ scales: scales.size, variables: variables.size });
+              return;
+            }
+          }
+          requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+  await page.keyboard.down("Control");
+  for (let step = 0; step < 10; step++) {
+    await page.mouse.wheel(0, -2);
+    await page.waitForTimeout(16);
+  }
+  await page.keyboard.up("Control");
+  const { scales, variables } = await seen;
+  expect(scales).toBe(4);
+  expect(variables).toBeGreaterThan(1);
 });
 
 const PAGE = `<!doctype html><html><body><main><h1>Welcome</h1></main></body></html>`;
@@ -137,8 +194,15 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
     await expect(page.getByTestId("screens-starting")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Map a Flow" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Show states" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reset", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Keep this page", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Parameters" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Editor", exact: true })).toHaveCount(0);
+    await screen.locator("[data-shape-label]").click({ button: "right" });
+    await expect(page.getByTestId("context-menu")).toBeVisible();
+    await expect(page.getByTestId("context-menu").getByRole("menuitem", { name: "Reset" })).toHaveCount(0);
+    await expect(page.getByTestId("context-menu").getByRole("menuitem", { name: "Keep this page" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     const at = await centre(screen);
     await page.mouse.dblclick(at.x, at.y);
