@@ -6,11 +6,23 @@ APP="$HOME/.local/share/unframed-app"
 DATA="$HOME/.local/share/unframed"
 BIN="$HOME/.local/bin"
 UNIT_DIR="$HOME/.config/systemd/user"
-UPDATE=0
-[ "${1:-}" = "--update" ] && UPDATE=1
-
 say() { printf '%s\n' "$*"; }
 fail() { say "$*" >&2; exit 1; }
+
+UPDATE=0
+REF=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --update) UPDATE=1 ;;
+    --ref)
+      shift
+      REF="${1:-}"
+      [ -n "$REF" ] || fail "--ref needs a branch, tag or commit."
+      ;;
+    *) fail "Unknown option: $1" ;;
+  esac
+  shift
+done
 
 case "$(uname -s)" in
   Linux) ;;
@@ -34,22 +46,48 @@ NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 NPM="$(command -v npm || true)"
 [ -n "$NPM" ] || fail "Install npm, which comes with Node."
 
-TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/tags?per_page=100" | grep -o '"name": *"engine-v[0-9]*\.[0-9]*\.[0-9]*-dist"' | sed 's/.*"\(engine-v[^"]*\)"/\1/' | sort -t. -k1,1V -k2,2n -k3,3n | tail -n 1)"
-[ -n "$TAG" ] || fail "Could not find an Unframed engine build to download. Try again later."
-VERSION="$(printf '%s' "$TAG" | sed 's/^engine-v//; s/-dist$//')"
-
-if [ -L "$APP/current" ] && [ "$(basename "$(readlink "$APP/current")")" = "$VERSION" ]; then
-  say "Unframed $VERSION is already installed."
-else
-  say "Downloading Unframed $VERSION…"
-  TARGET="$APP/versions/$VERSION"
-  rm -rf "$TARGET.partial"
-  mkdir -p "$TARGET.partial"
-  curl -fsSL "https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz" | tar -xz -C "$TARGET.partial" --strip-components=1
-  (cd "$TARGET.partial" && "$NPM" install --omit=dev --no-audit --no-fund --loglevel=error)
+install_bundle() {
+  (cd "$1" && "$NPM" install --omit=dev --no-audit --no-fund --loglevel=error)
   rm -rf "$TARGET"
-  mv "$TARGET.partial" "$TARGET"
+  mv "$1" "$TARGET"
   ln -sfn "versions/$VERSION" "$APP/current"
+}
+
+if [ -n "$REF" ]; then
+  command -v git >/dev/null 2>&1 || fail "Install git first to build from a branch."
+  SOURCE="$APP/source"
+  if [ ! -d "$SOURCE/.git" ]; then
+    rm -rf "$SOURCE"
+    git clone --quiet --filter=blob:none --no-checkout "https://github.com/$REPO.git" "$SOURCE"
+  fi
+  git -C "$SOURCE" fetch --quiet --depth 1 origin "$REF" || fail "Could not find $REF in $REPO."
+  git -C "$SOURCE" checkout --quiet --force --detach FETCH_HEAD
+  VERSION="$(printf '%s' "$REF" | tr -c 'A-Za-z0-9._\n-' '-')-$(git -C "$SOURCE" rev-parse --short HEAD)"
+  TARGET="$APP/versions/$VERSION"
+  if [ -L "$APP/current" ] && [ "$(basename "$(readlink "$APP/current")")" = "$VERSION" ]; then
+    say "Unframed $VERSION is already installed."
+  else
+    say "Building Unframed from $REF ($VERSION)…"
+    [ -n "${TLDRAW_LICENSE_KEY:-}" ] || say "TLDRAW_LICENSE_KEY is not set, so the iPad canvas shows tldraw's license notice."
+    rm -rf "$TARGET.partial"
+    (cd "$SOURCE" && "$NODE" "$(dirname "$NPM")/npx" --yes pnpm@9.15.4 install --frozen-lockfile --silent) || fail "Could not install the build tools for $REF."
+    (cd "$SOURCE" && "$NODE" scripts/build.ts --out "$TARGET.partial") || fail "Could not build $REF."
+    install_bundle "$TARGET.partial"
+  fi
+else
+  TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/tags?per_page=100" | grep -o '"name": *"engine-v[0-9]*\.[0-9]*\.[0-9]*-dist"' | sed 's/.*"\(engine-v[^"]*\)"/\1/' | sort -t. -k1,1V -k2,2n -k3,3n | tail -n 1)"
+  [ -n "$TAG" ] || fail "Could not find an Unframed engine build to download. Try again later, or build from a branch with --ref <branch>."
+  VERSION="$(printf '%s' "$TAG" | sed 's/^engine-v//; s/-dist$//')"
+  TARGET="$APP/versions/$VERSION"
+  if [ -L "$APP/current" ] && [ "$(basename "$(readlink "$APP/current")")" = "$VERSION" ]; then
+    say "Unframed $VERSION is already installed."
+  else
+    say "Downloading Unframed $VERSION…"
+    rm -rf "$TARGET.partial"
+    mkdir -p "$TARGET.partial"
+    curl -fsSL "https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz" | tar -xz -C "$TARGET.partial" --strip-components=1
+    install_bundle "$TARGET.partial"
+  fi
 fi
 
 mkdir -p "$BIN"
