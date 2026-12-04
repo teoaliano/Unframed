@@ -1,0 +1,115 @@
+#!/bin/sh
+set -eu
+
+REPO="teoaliano/Unframed"
+APP="$HOME/.local/share/unframed-app"
+DATA="$HOME/.local/share/unframed"
+BIN="$HOME/.local/bin"
+UNIT_DIR="$HOME/.config/systemd/user"
+UPDATE=0
+[ "${1:-}" = "--update" ] && UPDATE=1
+
+say() { printf '%s\n' "$*"; }
+fail() { say "$*" >&2; exit 1; }
+
+case "$(uname -s)" in
+  Linux) ;;
+  *) fail "This installer is for Linux. On a Mac, use the Unframed app." ;;
+esac
+
+case "$(uname -m)" in
+  x86_64|amd64) ARCH=x64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  *) fail "Unframed runs on x64 and arm64 Linux, not $(uname -m)." ;;
+esac
+
+command -v systemctl >/dev/null 2>&1 || fail "Unframed needs systemd to run as a service."
+command -v curl >/dev/null 2>&1 || fail "Install curl first."
+command -v tar >/dev/null 2>&1 || fail "Install tar first."
+
+NODE="$(command -v node || true)"
+[ -n "$NODE" ] || fail "Install Node 24 first: https://nodejs.org/en/download"
+NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
+[ "$NODE_MAJOR" -ge 24 ] || fail "Unframed needs Node 24 or newer, and this machine has Node $("$NODE" -v). Update Node: https://nodejs.org/en/download"
+NPM="$(command -v npm || true)"
+[ -n "$NPM" ] || fail "Install npm, which comes with Node."
+
+TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/tags?per_page=100" | grep -o '"name": *"engine-v[0-9]*\.[0-9]*\.[0-9]*-dist"' | sed 's/.*"\(engine-v[^"]*\)"/\1/' | sort -t. -k1,1V -k2,2n -k3,3n | tail -n 1)"
+[ -n "$TAG" ] || fail "Could not find an Unframed engine build to download. Try again later."
+VERSION="$(printf '%s' "$TAG" | sed 's/^engine-v//; s/-dist$//')"
+
+if [ -L "$APP/current" ] && [ "$(basename "$(readlink "$APP/current")")" = "$VERSION" ]; then
+  say "Unframed $VERSION is already installed."
+else
+  say "Downloading Unframed $VERSION…"
+  TARGET="$APP/versions/$VERSION"
+  rm -rf "$TARGET.partial"
+  mkdir -p "$TARGET.partial"
+  curl -fsSL "https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz" | tar -xz -C "$TARGET.partial" --strip-components=1
+  (cd "$TARGET.partial" && "$NPM" install --omit=dev --no-audit --no-fund --loglevel=error)
+  rm -rf "$TARGET"
+  mv "$TARGET.partial" "$TARGET"
+  ln -sfn "versions/$VERSION" "$APP/current"
+fi
+
+mkdir -p "$BIN"
+cat > "$BIN/unframed" <<SCRIPT
+#!/bin/sh
+UNFRAMED_DATA_DIR="$DATA" exec "$NODE" "$APP/current/server/cli.js" "\$@"
+SCRIPT
+chmod +x "$BIN/unframed"
+
+if [ "$UPDATE" -eq 0 ]; then
+  mkdir -p "$DATA" "$HOME/Pictures/Unframed"
+  if [ ! -f "$DATA/.env" ]; then
+    printf 'OUTPUT_DIR=%s\nNATIVE_ACCESS=on\n' "$HOME/Pictures/Unframed" > "$DATA/.env"
+    chmod 600 "$DATA/.env"
+  fi
+fi
+
+CHROME=""
+for name in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge brave-browser; do
+  if command -v "$name" >/dev/null 2>&1; then CHROME="$(command -v "$name")"; break; fi
+done
+if [ -z "$CHROME" ] && [ ! -d "$HOME/.cache/puppeteer/chrome-headless-shell" ]; then
+  if [ "$ARCH" = x64 ]; then
+    say "No Chrome found. Downloading Chrome's headless build for previews and renders…"
+    "$NODE" "$(dirname "$NPM")/npx" --yes @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/.cache/puppeteer" >/dev/null || say "Could not download Chrome. Install Chromium for previews and renders."
+  else
+    say "No Chrome found. Install Chromium (for example: sudo apt install chromium) for previews and renders."
+  fi
+fi
+
+mkdir -p "$UNIT_DIR"
+cat > "$UNIT_DIR/unframed.service" <<UNIT
+[Unit]
+Description=Unframed engine
+After=network-online.target
+
+[Service]
+Environment=UNFRAMED_DATA_DIR=$DATA
+Environment=UNFRAMED_CLIENT_DIST=$APP/current/client/dist
+Environment=UNFRAMED_FEATURES=native-app
+Environment=UNFRAMED_NO_DESKTOP=1
+ExecStart=$NODE $APP/current/server/index.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+UNIT
+
+systemctl --user daemon-reload
+systemctl --user enable unframed.service >/dev/null
+systemctl --user restart unframed.service
+loginctl enable-linger "$USER" 2>/dev/null || say "To keep Unframed running after you log out, run: sudo loginctl enable-linger $USER"
+
+say ""
+say "Unframed $VERSION is installed and running."
+case ":$PATH:" in
+  *":$BIN:"*) ;;
+  *) say "Add $BIN to your PATH to use the unframed command." ;;
+esac
+if [ "$UPDATE" -eq 0 ]; then
+  say "Next: run 'unframed setup', then 'unframed pair' to pair your iPhone or iPad."
+fi

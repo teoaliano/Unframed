@@ -28,11 +28,13 @@
     "gsap": "3.15.0",
     "localtunnel": "2.0.2",
     "puppeteer-core": "25.12.0",
+    "qrcode": "1.5.4",
     "ws": "8.22.0"
   },
   "devDependencies": {
     "@tldraw/state": "5.4.2",
     "@types/localtunnel": "2.0.4",
+    "@types/qrcode": "1.5.5",
     "@types/ws": "8.18.1"
   }
 }
