@@ -130,6 +130,15 @@ export function screenBridge(
     };
     const headersOf = (mock: any): Record<string, string> => mock.headers || {};
     const bodyOf = (mock: any): string => (typeof mock.body === "string" ? mock.body : "");
+    const logged = (method: string, url: string, mock: any) => {
+      const runtime = win.__unframedMockFiles;
+      if (!runtime || typeof runtime.note !== "function") return;
+      try {
+        runtime.note(method || "GET", url, mock.fail ? null : mock.status || 200, `Screen state: ${mock.method || "ANY"} ${mock.url}`);
+      } catch {
+        return;
+      }
+    };
     const realFetch = win.fetch;
     if (typeof realFetch === "function") {
       win.fetch = function (input: any, init?: any) {
@@ -138,6 +147,7 @@ export function screenBridge(
         const method = (init && init.method) || (request && request.method) || "GET";
         const mock = find(method, url);
         if (!mock) return realFetch.apply(this, arguments as any);
+        logged(method, url, mock);
         return sleep(mock.delay || 0).then(() => {
           if (mock.fail) throw new TypeError("Failed to fetch");
           const status = mock.status || 200;
@@ -158,6 +168,7 @@ export function screenBridge(
         const request = this.__unframedRequest;
         const mock = request ? find(request.method, request.url) : undefined;
         if (!mock) return send.apply(this, arguments as any);
+        logged(request.method, request.url, mock);
         const xhr = this;
         const define = (name: string, value: unknown) => Object.defineProperty(xhr, name, { configurable: true, get: () => value });
         const fire = (type: string) => xhr.dispatchEvent(new win.ProgressEvent(type));
