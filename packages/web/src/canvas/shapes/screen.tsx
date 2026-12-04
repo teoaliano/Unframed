@@ -16,6 +16,7 @@ import { ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.ts
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
+import { zoomingOf } from "../zooming.ts";
 
 type ScreenShape = TLShape<"screen">;
 
@@ -45,12 +46,13 @@ const PageCopy = ({ editor, project, shapeId, pictureKey, w, h }: { readonly edi
     let unmount: (() => void) | undefined;
     let cancelBuild: (() => void) | undefined;
     setBuilt(false);
-    preparePageCopy(pictureUrl(project, pictureKey, "html"), picturePartsUrl(project)).then(
+    const rank = () => tierEntry(project, shapeId)?.distance ?? Number.POSITIVE_INFINITY;
+    preparePageCopy(pictureUrl(project, pictureKey, "html"), picturePartsUrl(project), (run) => void schedulePageBuild(editor, rank, run)).then(
       (copy) => {
         if (cancelled) return;
         cancelBuild = schedulePageBuild(
           editor,
-          () => tierEntry(project, shapeId)?.distance ?? Number.POSITIVE_INFINITY,
+          rank,
           () => {
             if (cancelled) return;
             unmount = mountPageCopy(element, copy, { w, h });
@@ -69,7 +71,17 @@ const PageCopy = ({ editor, project, shapeId, pictureKey, w, h }: { readonly edi
       unmount?.();
     };
   }, [editor, project, shapeId, pictureKey, w, h]);
-  return <div ref={host} className={`pointer-events-none absolute inset-0 overflow-hidden ${built ? "bg-(--canvas-artifact-page)" : ""}`} data-testid="screen-page-copy" data-built={built ? "true" : undefined} />;
+  const zooming = useValue("page copy zooming", () => zoomingOf(editor).get(), [editor]);
+  return (
+    <div
+      ref={host}
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${built && !zooming ? "bg-(--canvas-artifact-page)" : ""}`}
+      style={{ contentVisibility: zooming ? "hidden" : "visible" }}
+      data-testid="screen-page-copy"
+      data-built={built ? "true" : undefined}
+      data-zooming={zooming ? "true" : undefined}
+    />
+  );
 };
 
 const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {

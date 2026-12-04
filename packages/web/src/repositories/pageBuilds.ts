@@ -23,8 +23,12 @@ const queueOf = (editor: Editor): Queue => {
   return found;
 };
 
-const drain = (queue: Queue) => {
+const drain = (editor: Editor, queue: Queue) => {
   queue.frame = undefined;
+  if (editor.getCameraState() === "moving") {
+    queue.frame = requestAnimationFrame(() => drain(editor, queue));
+    return;
+  }
   const started = performance.now();
   while (queue.waiting.size > 0) {
     let best: Build | undefined;
@@ -40,14 +44,14 @@ const drain = (queue: Queue) => {
     best!.run();
     if (performance.now() - started >= BUILD_BUDGET_MS) break;
   }
-  if (queue.waiting.size > 0) queue.frame = requestAnimationFrame(() => drain(queue));
+  if (queue.waiting.size > 0) queue.frame = requestAnimationFrame(() => drain(editor, queue));
 };
 
 export const schedulePageBuild = (editor: Editor, rank: () => number, run: () => void): (() => void) => {
   const queue = queueOf(editor);
   const build: Build = { rank, run };
   queue.waiting.add(build);
-  queue.frame ??= requestAnimationFrame(() => drain(queue));
+  queue.frame ??= requestAnimationFrame(() => drain(editor, queue));
   return () => {
     queue.waiting.delete(build);
   };

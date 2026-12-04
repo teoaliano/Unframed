@@ -279,6 +279,47 @@ test("a Screen large on screen shows a static copy of its page in a closed shado
   });
 });
 
+test("while the canvas zooms, a page copy skips its rendering and its picture shows; when the zoom stops the same copy is back, not rebuilt", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    await putBusyScreens(page, engine, project);
+    const [a] = IDS as [string];
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
+    await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    await copy.evaluate((element) => ((element as HTMLElement & { __same?: boolean }).__same = true));
+    const box = (await screenOf(page, a).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const seen = page.evaluate(
+      (id) =>
+        new Promise<{ hidden: boolean; picture: boolean }>((resolve) => {
+          const host = () => document.querySelector(`[data-shape-id="${id}"] [data-testid=screen-page-copy]`) as HTMLElement | null;
+          const look = () => {
+            const element = host();
+            if (element?.getAttribute("data-zooming") === "true") {
+              const picture = document.querySelector(`[data-shape-id="${id}"] img[data-testid=screen-snapshot]`);
+              resolve({ hidden: getComputedStyle(element).contentVisibility === "hidden" && getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)", picture: picture !== null && picture.getBoundingClientRect().width > 0 });
+              return;
+            }
+            requestAnimationFrame(look);
+          };
+          look();
+        }),
+      a,
+    );
+    await page.keyboard.down("Control");
+    for (let step = 0; step < 6; step++) {
+      await page.mouse.wheel(0, -2);
+      await page.waitForTimeout(16);
+    }
+    await page.keyboard.up("Control");
+    expect(await seen).toEqual({ hidden: true, picture: true });
+    await expect(copy).not.toHaveAttribute("data-zooming", "true");
+    expect(await copy.evaluate((element) => getComputedStyle(element).contentVisibility)).toBe("visible");
+    expect(await copy.evaluate((element) => (element as HTMLElement & { __same?: boolean }).__same)).toBe(true);
+    await expect(copy).toHaveAttribute("data-built", "true");
+  });
+});
+
 test("a page copy that declares a font the canvas uses leaves the canvas's fonts alone and draws with its own", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
