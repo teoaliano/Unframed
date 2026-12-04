@@ -205,15 +205,13 @@ struct DialsSheet: View {
                 DialControls(entries: session.entries, values: session.values) { key, value in
                     save(session.set(key, value))
                 }
-                Section {
-                    Button(applying ? "Applying…" : "Apply") { Task { await applyToAgent() } }
-                        .disabled(applying || !app.online || !app.policy.canSend)
-                    if let sentTo {
-                        NavigationLink("Sent to the agent. Open chat") { ConversationScreen(threadId: sentTo, item: nil) }
+                if sentTo != nil || error != nil {
+                    Section {
+                        if let sentTo {
+                            NavigationLink("Sent to the agent. Open chat") { ConversationScreen(threadId: sentTo, item: nil) }
+                        }
+                        if let error { Text(error).foregroundStyle(.red) }
                     }
-                    if let error { Text(error).foregroundStyle(.red) }
-                } footer: {
-                    Text("Asks the agent to make these values the page's new defaults.")
                 }
             }
             .navigationTitle(session.name)
@@ -221,6 +219,15 @@ struct DialsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Reset") { save(session.reset()) }.disabled(!session.changed)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if applying {
+                        ProgressView()
+                    } else {
+                        Button("Apply") { Task { await applyToAgent() } }
+                            .fontWeight(.semibold)
+                            .disabled(!app.online || !app.policy.canSend)
+                    }
                 }
             }
         }
