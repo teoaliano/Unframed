@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { NativeDevice, NativeDeviceKind } from "@unframed/contracts";
 import { NATIVE_KEY_PATTERN, nativeDeviceName, nativePairingMessage, pairingAttempt, startPairingCode, type PendingCode } from "@unframed/domain";
@@ -91,6 +91,26 @@ export class NativeDeviceStore {
     return undefined;
   }
 
+  signPath(deviceId: string, path: string, ttlMs: number, now: number = Date.now()): string | undefined {
+    const device = this.devices.find((candidate) => candidate.id === deviceId);
+    if (device === undefined) return undefined;
+    const expires = now + ttlMs;
+    return `${device.id}.${expires}.${signature(device.keySha256, path, expires)}`;
+  }
+
+  verifyPath(path: string, token: string, now: number = Date.now()): { id: string } | undefined {
+    if (this.refusing) return undefined;
+    const [id, expiresText, given] = token.split(".");
+    if (id === undefined || expiresText === undefined || given === undefined || !/^\d+$/.test(expiresText)) return undefined;
+    const expires = Number(expiresText);
+    if (expires <= now) return undefined;
+    const device = this.devices.find((candidate) => candidate.id === id);
+    if (device === undefined) return undefined;
+    const expected = Buffer.from(signature(device.keySha256, path, expires));
+    const actual = Buffer.from(given);
+    return expected.length === actual.length && timingSafeEqual(expected, actual) ? { id } : undefined;
+  }
+
   list(): NativeDevice[] {
     return [...this.devices].sort((a, b) => (a.pairedAt < b.pairedAt ? 1 : a.pairedAt > b.pairedAt ? -1 : 0)).map(view);
   }
@@ -124,6 +144,9 @@ export class NativeDeviceStore {
     return next;
   }
 }
+
+const signature = (secret: string, path: string, expires: number): string =>
+  createHmac("sha256", secret).update(`${path}\n${expires}`).digest("base64url");
 
 const view = (device: StoredDevice): NativeDevice => ({
   id: device.id,

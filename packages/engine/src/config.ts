@@ -76,6 +76,7 @@ export interface EngineConfig {
   readonly tailscalePath: string | undefined;
   readonly testNativeCheckMs: number | undefined;
   readonly noDesktop: boolean;
+  readonly signedUrlTtlMs: number;
   readonly features: Features;
   readonly platform: NodeJS.Platform;
 }
@@ -146,6 +147,7 @@ export const loadConfig = (
       tailscalePath: nonEmpty(env.UNFRAMED_TAILSCALE),
       testNativeCheckMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_NATIVE_CHECK_MS)),
       noDesktop: nonEmpty(env.UNFRAMED_NO_DESKTOP) === "1",
+      signedUrlTtlMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_SIGNED_URL_TTL_MS)) ?? 60 * 60 * 1000,
       features: readFeatures(env.UNFRAMED_FEATURES),
       platform,
     },

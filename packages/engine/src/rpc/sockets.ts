@@ -15,7 +15,7 @@ import type { FromClientEncoded, FromServerEncoded } from "effect/unstable/rpc/R
 import * as RpcServer from "effect/unstable/rpc/RpcServer";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import type { UpgradeRoute } from "../http/api.ts";
-import { CLIENT_HEADER, deviceOfRequest, scopeOfRequest, type DeviceScope } from "../ipad/deviceSockets.ts";
+import { CLIENT_HEADER, DEVICE_ID_HEADER, deviceOfRequest, scopeOfRequest, type DeviceScope } from "../ipad/deviceSockets.ts";
 import { Presence } from "../ipad/presence.ts";
 import { logInfo } from "../log.ts";
 
@@ -155,8 +155,10 @@ export const rpcSocketsLayer = Layer.effectContext(
 
     const stampClient = (clientId: number, message: FromClientEncoded): FromClientEncoded => {
       if (message._tag !== "Request") return message;
-      const kind = devices.has(clientId) ? "device" : "mac";
-      return { ...message, headers: [...message.headers.filter(([name]) => name !== CLIENT_HEADER), [CLIENT_HEADER, kind]] };
+      const deviceId = devices.get(clientId);
+      const kind = deviceId !== undefined ? "device" : "mac";
+      const kept = message.headers.filter(([name]) => name !== CLIENT_HEADER && name !== DEVICE_ID_HEADER);
+      return { ...message, headers: [...kept, [CLIENT_HEADER, kind], ...(deviceId === undefined ? [] : [[DEVICE_ID_HEADER, deviceId] as [string, string]])] };
     };
 
     const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false });

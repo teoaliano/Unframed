@@ -61,3 +61,29 @@ export const NativeHello = Schema.Struct({
   kind: Schema.Literals(["mac", "linux"]),
 });
 export type NativeHello = typeof NativeHello.Type;
+
+export const NativeItemKind = Schema.Literals(["image", "video", "text", "page", "motion"]);
+export type NativeItemKind = typeof NativeItemKind.Type;
+
+export const NativeItem = Schema.Struct({
+  id: Schema.String,
+  kind: NativeItemKind,
+  title: Schema.String,
+  createdAt: Schema.NullOr(Schema.String),
+  url: Schema.NullOr(Schema.String),
+  text: Schema.NullOr(Schema.String),
+  dials: Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
+  chats: Schema.Array(Schema.String),
+});
+export type NativeItem = typeof NativeItem.Type;
+
+export const NativeItemsRequest = Schema.Struct({ project: Schema.String });
+
+export const NativeItemsAnswer = Schema.Struct({ project: Schema.String, items: Schema.Array(NativeItem) });
+export type NativeItemsAnswer = typeof NativeItemsAnswer.Type;
+
+export const NativeSetDials = Schema.Struct({
+  project: Schema.String,
+  shapeId: Schema.String,
+  values: Schema.Record(Schema.String, Schema.Unknown),
+});

@@ -16,6 +16,7 @@ export const PAIR_PATH = "/api/native/pair";
 export interface NativeAuth {
   readonly resolve: (key: string) => { readonly id: string } | undefined;
   readonly touch: (id: string) => void;
+  readonly verifyPath: (path: string, token: string) => { readonly id: string } | undefined;
   readonly pair: (body: unknown) => Promise<{ readonly status: number; readonly body: unknown }>;
   readonly hello: () => NativeHello;
 }
@@ -104,7 +105,13 @@ export const startNativeListener = async (
       if (await route(req, res, url)) return;
     }
     const key = headerKey(req);
-    const device = key === undefined ? undefined : options.auth.resolve(key);
+    const token = url.searchParams.get("t");
+    const device =
+      key !== undefined
+        ? options.auth.resolve(key)
+        : token !== null && (req.method === "GET" || req.method === "HEAD")
+          ? options.auth.verifyPath(url.pathname, token)
+          : undefined;
     if (device === undefined) {
       sendError(res, 401, NATIVE_PAIR_FIRST);
       return;

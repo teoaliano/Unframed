@@ -42,7 +42,8 @@ import { ProjectDatabase } from "../projectDatabase.ts";
 import { projectActivityStream } from "../projectActivity.ts";
 import { IpadAccess } from "../ipad/layer.ts";
 import { NativeAccess } from "../nativeApp/layer.ts";
-import { CLIENT_HEADER } from "../ipad/deviceSockets.ts";
+import { commitListeners, nativeItemsStream } from "../nativeApp/items.ts";
+import { CLIENT_HEADER, DEVICE_ID_HEADER } from "../ipad/deviceSockets.ts";
 
 const clientOf = (headers: Readonly<Record<string, string>>): "mac" | "device" => (headers[CLIENT_HEADER] === "device" ? "device" : "mac");
 import { NodeRuns } from "../nodes/nodeRuns.ts";
@@ -77,6 +78,13 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
     const selectionHub = yield* SelectionHub;
     const ipad = yield* IpadAccess;
     const nativeAccess = yield* NativeAccess;
+    const commits = commitListeners();
+    yield* rooms.afterCommit((project) => commits.emit(project));
+    const signedFor = (deviceId: string | undefined) => (path: string) => {
+      if (deviceId === undefined) return path;
+      const token = nativeAccess.signPath(deviceId, path);
+      return token === undefined ? path : `${path}?t=${encodeURIComponent(token)}`;
+    };
     const nodeRuns = yield* NodeRuns;
     const legacy = legacyImportMethods(yield* ProjectDatabase, projects);
     const context = yield* Effect.context<SettingsStore | Projects | Native>();
@@ -105,6 +113,32 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "native.pairStart": () => featureOn("native-app", () => nativeAccess.pairStart),
       "native.devices": () => featureOn("native-app", () => Effect.map(nativeAccess.devices, (devices) => ({ devices }))),
       "native.revoke": ({ id }) => featureOn("native-app", () => Effect.as(nativeAccess.revoke(id), {})),
+      "native.items": ({ project }, { headers }) => {
+        if (!config.features.has("native-app")) return Stream.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES["native-app"]));
+        const sign = signedFor(headers[DEVICE_ID_HEADER]);
+        return nativeItemsStream(
+          {
+            read: (name) => rooms.read(name) as Effect.Effect<ReadonlyArray<never>, UnframedError>,
+            changeLog: (name, clock) => rooms.changeLog(name, clock),
+            shell: (name) => agents.subscribeShell(name, undefined),
+            onCommit: commits.add,
+            fileUrl: (name, file) => sign(`/api/file/${encodeURIComponent(name)}/${encodeURIComponent(file)}`),
+            previewUrl: () => null,
+          },
+          project,
+        );
+      },
+      "native.setDials": ({ project, shapeId, values }) =>
+        featureOn("native-app", () =>
+          Effect.flatMap(rooms.read(project), (records) => {
+            const record = records.find((candidate) => candidate.id === shapeId);
+            if (record === undefined || record.typeName !== "shape" || (record.type !== "page" && record.type !== "motion")) {
+              return Effect.fail(unframedError("not_found", "That page or motion is not on the board any more."));
+            }
+            const next = { ...record, props: { ...(record.props as unknown as Record<string, unknown>), dials: values } } as unknown as TLRecord;
+            return Effect.as(rooms.apply(project, { put: [next], remove: [] }, { kind: "server", id: "native-dials" }), {});
+          }),
+        ),
       "ipad.status": () => ipad.status,
       "ipad.setAvailability": ({ available }) => Effect.as(ipad.setAvailability(available), {}),
       "ipad.pairStart": () => ipad.pairStart,

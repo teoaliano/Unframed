@@ -42,6 +42,7 @@ export class NativeAccess extends Context.Service<
     readonly pairStart: Effect.Effect<{ code: string; machine: string; expiresAt: string }, UnframedError>;
     readonly devices: Effect.Effect<ReadonlyArray<NativeDevice>>;
     readonly revoke: (id: string) => Effect.Effect<void, UnframedError>;
+    readonly signPath: (deviceId: string, path: string) => string | undefined;
     readonly stop: Effect.Effect<void>;
   }
 >()("unframed/engine/NativeAccess") {}
@@ -131,6 +132,7 @@ export const nativeLayer = Layer.effect(
         auth: {
           resolve: (key) => store.resolve(key),
           touch: (id) => store.touch(id),
+          verifyPath: (path, token) => store.verifyPath(path, token),
           pair,
           hello,
         },
@@ -217,6 +219,7 @@ export const nativeLayer = Layer.effect(
           (removed) =>
             removed ? Effect.promise(() => presence.closeDevice(id, 1008)) : Effect.fail(unframedError("not_found", "That device is not paired any more.")),
         ),
+      signPath: (deviceId, path) => store.signPath(deviceId, path, config.signedUrlTtlMs),
       stop: Effect.promise(stopAll),
     });
   }),
