@@ -1,6 +1,7 @@
 import type { ScreenCapturePart, ScreenShapeProps } from "@unframed/contracts";
-import { describeStep, fixStateInstruction, followNavigation, NO_STATE_BRIDGE, pictureKeyOf, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { describeStep, fixStateInstruction, followNavigation, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { pictureKeyOf } from "@unframed/domain";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
