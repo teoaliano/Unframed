@@ -2,6 +2,7 @@ import type { ScreenShapeProps } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, useValue, type Atom } from "tldraw";
+import { captureFits } from "@unframed/domain";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
@@ -113,6 +114,10 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     }
     if (!final && snapshot.html === sent.current) return;
     sent.current = snapshot.html;
+    if (!captureFits(snapshot.html, snapshot.parts)) {
+      if (final) dispatchTier(project, { type: "captureFailed", id: shapeId });
+      return;
+    }
     const stored = engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts] });
     if (!final) {
       stored.catch(() => undefined);

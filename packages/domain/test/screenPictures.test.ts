@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PICTURE_KEY, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, screenSignature } from "../src/index.ts";
+import { CAPTURE_MAX_BYTES, captureFits, MAX_REQUEST_BYTES, PICTURE_KEY, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
@@ -72,5 +72,32 @@ describe("resolvePictureParts", () => {
   it("points numbered parts at the stored parts and empties the ones that were not stored", () => {
     const html = '<img src="uf-part:0"><style>a { background: url(uf-part:1) } b { background: url("uf-part:12") }</style>';
     expect(resolvePictureParts(html, [`${KEY}.png`, undefined])).toBe(`<img src="parts/${KEY}.png"><style>a { background: url(data:,) } b { background: url("data:,") }</style>`);
+  });
+});
+
+describe("the size of a live capture", () => {
+  const sentBytes = (html: string, parts: ReadonlyArray<{ url: string; type: string; data: string | null }>) => new TextEncoder().encode(JSON.stringify({ html, parts })).length;
+
+  it("keeps the budget well under the engine's frame limit, with room for the most parts a page sends", () => {
+    expect(CAPTURE_MAX_BYTES).toBeLessThanOrEqual(MAX_REQUEST_BYTES * 0.8);
+    const most = [{ url: "http://127.0.0.1/hero.png", type: "image/png", data: "A".repeat(Math.ceil(SNAPSHOT_TOTAL_MAX_BYTES / 3) * 4) }];
+    expect(captureFits("<p>page</p>".repeat(100_000), most)).toBe(true);
+  });
+
+  it("counts the bytes the capture takes on the wire, escapes and multi-byte text included", () => {
+    const html = 'quote " slash \\ newline \n tab \t bell \u0007 é 漢 😀 lone \ud800 end';
+    const parts = [{ url: "http://127.0.0.1/ä.png", type: "image/png", data: "QUJD" }, { url: "http://127.0.0.1/gone.png", type: "image/png", data: null }];
+    let budget = 0;
+    while (!captureFits(html, parts, budget)) budget += 1;
+    expect(captureFits(html, parts, budget - 1)).toBe(false);
+    expect(budget).toBeGreaterThanOrEqual(sentBytes(html, parts));
+    expect(budget - sentBytes(html, parts)).toBeLessThan(2048);
+  });
+
+  it("refuses a capture over the budget, from its HTML or from its parts", () => {
+    expect(captureFits("x".repeat(CAPTURE_MAX_BYTES), [])).toBe(false);
+    expect(captureFits("\u0001".repeat(CAPTURE_MAX_BYTES / 5), [])).toBe(false);
+    expect(captureFits("<p>small</p>", [{ url: "http://127.0.0.1/a.png", type: "image/png", data: "A".repeat(CAPTURE_MAX_BYTES) }])).toBe(false);
+    expect(captureFits("<p>small</p>", [])).toBe(true);
   });
 });
