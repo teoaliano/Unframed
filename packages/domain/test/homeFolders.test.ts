@@ -10,6 +10,7 @@ import {
   readHomeFolders,
   renameMember,
   updateFolder,
+  updatedLabel,
 } from "../src/index.ts";
 
 const saved = {
@@ -82,5 +83,15 @@ describe("folder changes", () => {
   it("counts in words", () => {
     expect(countLabel(1, "project", "projects")).toBe("1 project");
     expect(countLabel(0, "project", "projects")).toBe("0 projects");
+    expect(countLabel(1284, "image", "images")).toBe("1,284 images");
+  });
+
+  it("says how long ago a project was updated, never in the future", () => {
+    const now = Date.UTC(2026, 11, 4, 12);
+    expect(updatedLabel(undefined, now)).toBeUndefined();
+    expect(updatedLabel(now - 30_000, now)).toBe("Just now");
+    expect(updatedLabel(now - 5 * 60_000, now)).toBe("5 minutes ago");
+    expect(updatedLabel(now - 86_400_000, now)).toBe("yesterday");
+    expect(updatedLabel(now + 3 * 86_400_000, now)).toBe("Just now");
   });
 });

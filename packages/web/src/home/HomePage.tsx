@@ -12,6 +12,7 @@ import {
   readHomeFolders,
   UNTITLED_FOLDER,
   updateFolder,
+  updatedLabel,
   type HomeFolders,
   type KitPreset,
 } from "@unframed/domain";
@@ -31,23 +32,6 @@ const PREVIEW = 512;
 const UNTITLED_PROJECT = "Untitled project";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
-
-const SINCE: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
-  ["year", 31_536_000],
-  ["month", 2_592_000],
-  ["week", 604_800],
-  ["day", 86_400],
-  ["hour", 3_600],
-  ["minute", 60],
-];
-
-const updatedLabel = (at: number | undefined): string | undefined => {
-  if (at === undefined || at <= 0) return undefined;
-  const seconds = (at - Date.now()) / 1000;
-  const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-  for (const [unit, size] of SINCE) if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
-  return "Just now";
-};
 
 type Editing = { readonly kind: "project"; readonly id: string } | { readonly kind: "folder"; readonly id: string; readonly colour: string | undefined };
 
@@ -259,7 +243,7 @@ export const HomePage = () => {
         name={project}
         title={project}
         chip={countLabel(pictures, "image", "images")}
-        sub={updatedLabel(images.get(project)?.[0]?.at)}
+        sub={updatedLabel(images.get(project)?.[0]?.at, Date.now())}
         editing={isEditing}
         visual={(hover) => <PolaroidVisual images={thumbs(project, 3)} seed={project} hover={hover} />}
         onOpen={() => openProject(project)}
@@ -310,7 +294,9 @@ export const HomePage = () => {
         )}
         <h1 className="m-0 flex min-w-0 items-center gap-3 text-3xl leading-none font-semibold tracking-tight text-(--home-title)">
           {folder !== undefined && <FolderDot color={folder.color} className="size-3.5 border-3" />}
-          <span className="truncate">{folder?.name ?? "Projects"}</span>
+          <span title={folder?.name} className="-my-1 truncate py-1">
+            {folder?.name ?? "Projects"}
+          </span>
         </h1>
         <span data-testid="home-count" className="shrink-0 pb-0.5 text-sm text-(--home-count)">
           {projects === undefined ? "" : count}

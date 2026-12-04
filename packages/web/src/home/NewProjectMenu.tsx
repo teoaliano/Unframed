@@ -14,7 +14,9 @@ const KitRow = ({ value, label }: { readonly value: string; readonly label: stri
           <Check aria-hidden />
         </MenuRadioItemIndicator>
       </span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span title={label} className="min-w-0 flex-1 truncate">
+        {label}
+      </span>
     </span>
   </MenuRadioItem>
 );
@@ -38,7 +40,7 @@ export const NewProjectMenu = ({ onCreate }: { readonly onCreate: (kit: KitPrese
   return (
     <Menu onOpenChange={(open) => open && void load()}>
       <MenuTrigger render={<Button size="sm" />}>New project</MenuTrigger>
-      <MenuPopup align="end" sideOffset={6} className="min-w-64" aria-label="New project">
+      <MenuPopup align="end" sideOffset={6} className="max-w-80 min-w-64" aria-label="New project">
         <MenuGroup>
           <MenuGroupLabel>Kit</MenuGroupLabel>
           <MenuRadioGroup value={chosen} onValueChange={(value) => setChosen(String(value))}>
