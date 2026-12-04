@@ -621,6 +621,7 @@ export const instancesLayer = Layer.effect(
       Effect.promise(async (): Promise<string | undefined> => {
         if (runsAs(context.repository.setup, setup) || (live.state === "live" && runsAs(live.running, setup))) return undefined;
         const wasLive = live.state === "live";
+        const othersRunning = [...lives.values()].filter((other) => other !== live && other.project === context.slug && (other.state === "live" || other.state === "starting"));
         await stopNow(live, "setup check");
         const refused = await startInstance({ ...context, repository: { ...context.repository, setup } }, live);
         if (live.state === "live") return undefined;
@@ -629,6 +630,7 @@ export const instancesLayer = Layer.effect(
           if (wasLive && context.repository.setup !== null) void startInstance(context, live);
           else await stopNow(live, "setup check");
         }
+        for (const other of othersRunning) if (other.state === "stopped") void startInstance(context, other);
         return reason;
       });
 

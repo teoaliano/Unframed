@@ -228,7 +228,28 @@ describe("Setup fixing a warning", () => {
     expect(instance.state).toBe("live");
   });
 
-  it("sends Fix requests into the Setup chat that is running instead of opening another, even when they arrive together", { timeout: 90_000 }, async () => {
+  it("restarts the other Instances a refused single-port run command stopped, so the Screens showing them come back", { timeout: 120_000 }, async () => {
+    const port = await freePort();
+    const agent = await startRepositoryAgent({}, {
+      setup: { when: SETUP_WHEN, turns: [{ text: "Saved.", tools: [call("setup_save", SAVED)] }] },
+      fix: { when: "^Fix this warning from Setup", turns: [{ text: "Tried one port.", tools: [call("setup_save", { runCommand: "FAKE_DEV_EXIT_CODE=3 npm run dev", port })] }] },
+    });
+    await agent.settled(await setupChatOf(agent), 1, undefined, 60_000);
+    const other = await agent.rpc.call("instances.create", { project: agent.project, branch: "try/other" });
+    await agent.rpc.call("instances.start", { project: agent.project, id: other.id });
+    await agent.rpc.call("instances.demand", { project: agent.project, client: "screens", ids: [agent.instance.id, other.id] });
+    expect((await agent.rpc.call("instances.status", { project: agent.project, id: other.id })).state).toBe("live");
+
+    const { chatId } = await agent.rpc.call("repositories.setup", { project: agent.project, warning: TWO_PORTS });
+    if (chatId === null) throw new Error("Setup did not open for the warning");
+    const fixed = await agent.settled(chatId, 1, undefined, 100_000);
+    expect(toolResults(fixed, "setup_save")[0]).toMatchObject({ status: "failed", result: { error: expect.stringContaining(SETUP_RUN_KEPT) } });
+    expect((await agent.rpc.call("repositories.read", { project: agent.project })).repository?.setup?.portMode).toEqual({ mode: "free" });
+    await expect.poll(async () => (await agent.rpc.call("instances.status", { project: agent.project, id: other.id })).state, { timeout: 30_000 }).toBe("live");
+    await expect.poll(async () => (await agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id })).state, { timeout: 30_000 }).toBe("live");
+  });
+
+  it("sends Fix requests into the Setup chat that is running instead of opening another, even when they arrive together",{ timeout: 90_000 }, async () => {
     const agent = await startRepositoryAgent({}, {
       setup: { when: SETUP_WHEN, turns: [{ text: "Saved.", tools: [call("setup_save", SAVED)] }] },
       fix: { when: "^Fix this warning from Setup", turns: [{ question: ASK, text: "Looked at both." }] },
