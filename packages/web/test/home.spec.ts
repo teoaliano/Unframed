@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
@@ -194,4 +194,35 @@ test("New project starts a blank project, or one with a kit, and opens its renam
   await toolbar(page).getByRole("textbox", { name: "Name" }).press("Enter");
   await expect(card(page, "launch")).toBeVisible();
   await expect.poll(async () => (await kitOf(engine, "launch"))?.name).toBe("Apple");
+});
+
+test("a folder of hundreds of projects keeps only the cards near the view in the page, and scrolling reaches the last", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  const names = Array.from({ length: 300 }, (_, index) => `p${String(index).padStart(3, "0")}`);
+  await Promise.all(names.map((name) => mkdir(join(engine.dataDir, "output", name))));
+  await (await engine.rpc()).call("preferences.set", {
+    key: "home.folders",
+    value: { folders: [{ id: "f1", name: "Archive" }], members: Object.fromEntries(names.map((name) => [name, "f1"])) },
+  });
+  await openHome(page);
+  await card(page, "f1").getByRole("button", { name: "Open Archive" }).click();
+  await expect(page.getByTestId("home-count")).toHaveText("300 projects");
+  await expect(card(page, "p000")).toBeInViewport();
+  expect(await home(page).locator("[data-home-card]").count()).toBeLessThan(60);
+  const height = await home(page).evaluate((element) => element.scrollHeight);
+
+  await card(page, "p000").hover();
+  await card(page, "p000").getByRole("button", { name: "Rename p000" }).click();
+  await expect(toolbar(page)).toBeVisible();
+
+  await home(page).evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+  await expect(card(page, "p299")).toBeInViewport();
+  await expect(toolbar(page)).toBeAttached();
+  expect(Math.abs((await home(page).evaluate((element) => element.scrollHeight)) - height)).toBeLessThan(2);
+
+  await toolbar(page).getByRole("textbox", { name: "Name" }).press("Escape");
+  await expect(toolbar(page)).toBeHidden();
+  await expect.poll(() => home(page).locator("[data-home-card]").count()).toBeLessThan(60);
+  await home(page).evaluate((element) => element.scrollTo({ top: 0 }));
+  await expect(card(page, "p000")).toBeInViewport();
 });

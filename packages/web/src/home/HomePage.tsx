@@ -27,6 +27,7 @@ import { FolderDot, FolderVisual, HomeCard, PolaroidVisual, type CardDrop, type 
 import { NewProjectMenu } from "./NewProjectMenu.tsx";
 import { RenameToolbar } from "./RenameToolbar.tsx";
 import { closeHome } from "./state.ts";
+import { WindowedGrid } from "./WindowedGrid.tsx";
 
 const PREVIEW = 512;
 const UNTITLED_PROJECT = "Untitled project";
@@ -191,52 +192,51 @@ export const HomePage = () => {
       ? `${countLabel(folders.folders.length, "folder", "folders")} · ${countLabel(shown.length, "project", "projects")}`
       : countLabel(shown.length, "project", "projects");
 
-  const folderCards =
-    folder === undefined
-      ? folders.folders.map((each) => {
-          const members = projectsIn(folders, each.id, all).length;
-          const isEditing = editing?.kind === "folder" && editing.id === each.id;
-          const original = editing?.kind === "folder" ? editing.colour : undefined;
-          return (
-            <HomeCard
-              key={each.id}
-              kind="folder"
-              name={each.id}
-              title={each.name}
-              dot={<FolderDot color={each.color} />}
-              chip={countLabel(members, "project", "projects")}
-              editing={isEditing}
-              dropping={dropOn === each.id}
-              visual={(hover) => <FolderVisual papers={papersOf(each.id)} seed={each.id} hover={hover} />}
-              onOpen={() => enterFolder(each.id)}
-              onEdit={() => setEditing(isEditing ? undefined : { kind: "folder", id: each.id, colour: each.color })}
-              drop={dropInto(each.id, each.id)}
-              toolbar={
-                isEditing ? (
-                  <RenameToolbar
-                    key={each.id}
-                    label="Folder"
-                    initial={each.name}
-                    hint={countLabel(members, "project", "projects")}
-                    colour={{ value: each.color }}
-                    onColour={(next) => save(updateFolder(latestFolders.current, each.id, { color: next }))}
-                    onCommit={(name) => {
-                      setEditing(undefined);
-                      save(updateFolder(latestFolders.current, each.id, { name }));
-                    }}
-                    onCancel={() => {
-                      setEditing(undefined);
-                      if (each.color !== original) save(updateFolder(latestFolders.current, each.id, { color: original ?? null }));
-                    }}
-                  />
-                ) : undefined
-              }
-            />
-          );
-        })
-      : [];
+  const folderList = folder === undefined ? folders.folders : [];
 
-  const projectCards = shown.map((project) => {
+  const folderCard = (each: (typeof folderList)[number]) => {
+    const members = projectsIn(folders, each.id, all).length;
+    const isEditing = editing?.kind === "folder" && editing.id === each.id;
+    const original = editing?.kind === "folder" ? editing.colour : undefined;
+    return (
+      <HomeCard
+        key={each.id}
+        kind="folder"
+        name={each.id}
+        title={each.name}
+        dot={<FolderDot color={each.color} />}
+        chip={countLabel(members, "project", "projects")}
+        editing={isEditing}
+        dropping={dropOn === each.id}
+        visual={(hover) => <FolderVisual papers={papersOf(each.id)} seed={each.id} hover={hover} />}
+        onOpen={() => enterFolder(each.id)}
+        onEdit={() => setEditing(isEditing ? undefined : { kind: "folder", id: each.id, colour: each.color })}
+        drop={dropInto(each.id, each.id)}
+        toolbar={
+          isEditing ? (
+            <RenameToolbar
+              key={each.id}
+              label="Folder"
+              initial={each.name}
+              hint={countLabel(members, "project", "projects")}
+              colour={{ value: each.color }}
+              onColour={(next) => save(updateFolder(latestFolders.current, each.id, { color: next }))}
+              onCommit={(name) => {
+                setEditing(undefined);
+                save(updateFolder(latestFolders.current, each.id, { name }));
+              }}
+              onCancel={() => {
+                setEditing(undefined);
+                if (each.color !== original) save(updateFolder(latestFolders.current, each.id, { color: original ?? null }));
+              }}
+            />
+          ) : undefined
+        }
+      />
+    );
+  };
+
+  const projectCard = (project: string) => {
     const isEditing = editing?.kind === "project" && editing.id === project;
     const pictures = images.get(project)?.length ?? 0;
     return (
@@ -275,7 +275,18 @@ export const HomePage = () => {
         }
       />
     );
-  });
+  };
+
+  const cardAt = (index: number) => (index < folderList.length ? folderCard(folderList[index]!) : projectCard(shown[index - folderList.length]!));
+  const total = folderList.length + shown.length;
+  const projectIndex = (project: string) => {
+    const at = shown.indexOf(project);
+    return at < 0 ? -1 : folderList.length + at;
+  };
+  const held = [
+    editing === undefined ? -1 : editing.kind === "folder" ? folderList.findIndex((each) => each.id === editing.id) : projectIndex(editing.id),
+    dragged === undefined ? -1 : projectIndex(dragged),
+  ].filter((index) => index >= 0);
 
   const back = dropInto(undefined, "back");
 
@@ -284,7 +295,7 @@ export const HomePage = () => {
       ref={root}
       tabIndex={-1}
       data-testid="home"
-      className="absolute inset-x-0 top-(--top-bar-height) bottom-0 z-[640] overflow-auto bg-(--home-surface) px-14 pt-10 pb-20 outline-none"
+      className="absolute inset-x-0 top-(--top-bar-height) bottom-0 z-[640] overflow-auto bg-(--home-surface) [overflow-anchor:none] px-14 pt-10 pb-20 outline-none"
       onKeyDown={onKeyDown}
     >
       <div className="mx-auto mb-9 flex max-w-(--home-max-width) items-end gap-3">
@@ -312,15 +323,20 @@ export const HomePage = () => {
         )}
         <NewProjectMenu onCreate={(kit) => void createProject(kit)} />
       </div>
-      <div className="mx-auto grid max-w-(--home-max-width) grid-cols-2 gap-x-10 gap-y-12 md:grid-cols-3 lg:grid-cols-4">
-        {folderCards}
-        {projectCards}
-        {projects !== undefined && folderCards.length + projectCards.length === 0 && (
+      <WindowedGrid
+        key={openFolder ?? ""}
+        count={total}
+        render={cardAt}
+        pinned={held}
+        scroller={root}
+        className="mx-auto grid max-w-(--home-max-width) grid-cols-2 gap-x-10 gap-y-12 md:grid-cols-3 lg:grid-cols-4"
+      >
+        {projects !== undefined && total === 0 && (
           <p className="col-span-full m-0 py-20 text-center text-sm text-(--home-empty)">
             {folder === undefined ? "No projects yet. Press New project to start one." : "This folder is empty. Drag a project onto it from Projects, or press New project."}
           </p>
         )}
-      </div>
+      </WindowedGrid>
     </div>
   );
 };
