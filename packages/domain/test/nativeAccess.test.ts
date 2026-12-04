@@ -74,6 +74,7 @@ describe("what a native device may call", () => {
       "attachments.createUploadUrl",
       "native.items",
       "native.setDials",
+      "native.applyDialsText",
       "native.pairStart",
       "native.devices",
       "native.revoke",

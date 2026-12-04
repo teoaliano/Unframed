@@ -39,6 +39,7 @@ export const NATIVE_SUBSET: ReadonlyArray<string> = [
   "attachments.createUploadUrl",
   "native.items",
   "native.setDials",
+  "native.applyDialsText",
   "native.pairStart",
   "native.devices",
   "native.revoke",

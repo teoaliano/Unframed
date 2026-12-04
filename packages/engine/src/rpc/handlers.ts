@@ -2,7 +2,7 @@ import { UnframedError, UnframedRpcs, unframedError, type ResultRecipe } from "@
 import { connectionSetup } from "@unframed/domain";
 import { AgentConnections } from "../agentConnections/layer.ts";
 import { SelectionHub } from "../selection/liveSelection.ts";
-import { projectSlug } from "@unframed/domain";
+import { applyParametersInstruction, artifactTitle, projectSlug } from "@unframed/domain";
 import type { SelectionApply } from "@unframed/contracts";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -147,6 +147,18 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
             }
             const next = { ...record, props: { ...(record.props as unknown as Record<string, unknown>), dials: values } } as unknown as TLRecord;
             return Effect.as(rooms.apply(project, { put: [next], remove: [] }, { kind: "server", id: "native-dials" }), {});
+          }),
+        ),
+      "native.applyDialsText": ({ project, shapeId, name }) =>
+        featureOn("native-app", () =>
+          Effect.flatMap(rooms.read(project), (records) => {
+            const record = records.find((candidate) => candidate.id === shapeId);
+            if (record === undefined || record.typeName !== "shape" || (record.type !== "page" && record.type !== "motion")) {
+              return Effect.fail(unframedError("not_found", "That page or motion is not on the board any more."));
+            }
+            const props = record.props as unknown as Record<string, unknown>;
+            const dials = typeof props.dials === "object" && props.dials !== null ? (props.dials as Record<string, unknown>) : {};
+            return Effect.succeed({ text: applyParametersInstruction({ name: name || "Parameters", kind: record.type, title: artifactTitle(props), values: dials }) });
           }),
         ),
       "ipad.status": () => ipad.status,

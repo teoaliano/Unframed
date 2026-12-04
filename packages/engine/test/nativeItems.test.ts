@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
+import { applyParametersInstruction } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { imageAsset, imageShape, pageShape, promptShape } from "./canvasRecords.ts";
 import type { TestEngine } from "./harness.ts";
@@ -163,6 +164,16 @@ describe("native.setDials", () => {
     const card = read.records.find((record) => (record as { id: string }).id === "shape:card") as { props: { dials: unknown } };
     expect(card.props.dials).toEqual({ hue: 40, label: "Hi" });
     await stream.close();
+  });
+
+  it("hands the phone the desktop's Apply instruction for a page's saved dials", async () => {
+    const { engine, port, device } = await startBoard();
+    await seed(engine, [pageShape("card", "4", { file: "card.html", title: "Card", dials: { hue: 200, layout: { dense: true } } })]);
+    const rpc = await nativeRpc(port, device.key);
+    const { text } = await rpc.call("native.applyDialsText", { project: PROJECT, shapeId: "shape:card", name: "Look" });
+    expect(text).toBe(applyParametersInstruction({ name: "Look", kind: "page", title: "Card", values: { hue: 200, layout: { dense: true } } }));
+    await seed(engine, [imageAsset("fox", "project-file:fox.png"), imageShape("fox", "1", "asset:fox")]);
+    await expect(rpc.call("native.applyDialsText", { project: PROJECT, shapeId: "shape:fox", name: "Look" })).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("refuses a shape that is not a page or motion", async () => {

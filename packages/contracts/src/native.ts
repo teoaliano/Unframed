@@ -91,6 +91,10 @@ export const NativeSetDials = Schema.Struct({
   values: Schema.Record(Schema.String, Schema.Unknown),
 });
 
+export const NativeApplyDialsTextRequest = Schema.Struct({ project: Schema.String, shapeId: Schema.String, name: Schema.String });
+
+export const NativeApplyDialsTextAnswer = Schema.Struct({ text: Schema.String });
+
 export const NativePreviewBaseRequest = Schema.Struct({ project: Schema.String });
 
 export const NativePreviewBaseAnswer = Schema.Struct({ base: Schema.NullOr(Schema.String) });

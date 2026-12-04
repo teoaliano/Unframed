@@ -195,31 +195,65 @@ struct DialsSheet: View {
     @State var session: DialsSession
     let preview: PreviewController
     let changed: (DialsSession) -> Void
+    @State private var applying = false
+    @State private var sentTo: String?
+    @State private var error: String?
 
     var body: some View {
         NavigationStack {
             Form {
                 DialControls(entries: session.entries, values: session.values) { key, value in
-                    apply(session.set(key, value))
+                    save(session.set(key, value))
+                }
+                Section {
+                    Button(applying ? "Applying…" : "Apply") { Task { await applyToAgent() } }
+                        .disabled(applying || !app.online || !app.policy.canSend)
+                    if let sentTo {
+                        NavigationLink("Sent to the agent. Open chat") { ConversationScreen(threadId: sentTo, item: nil) }
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
+                } footer: {
+                    Text("Asks the agent to make these values the page's new defaults.")
                 }
             }
             .navigationTitle(session.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Reset") { apply(session.reset()) }.disabled(!session.changed)
+                    Button("Reset") { save(session.reset()) }.disabled(!session.changed)
                 }
             }
         }
     }
 
-    private func apply(_ values: [String: JSONValue]) {
+    private func save(_ values: [String: JSONValue]) {
         changed(session)
+        sentTo = nil
         preview.run(DialsSession.hostScript(values))
         guard let client = app.client else { return }
         let project = session.project
         let shapeId = session.shapeId
         Task { try? await client.setDials(project: project, shapeId: shapeId, values: values) }
+    }
+
+    private func applyToAgent() async {
+        guard let client = app.client else { return }
+        guard let statuses = app.statuses, let model = NewChatChoices(statuses: statuses, defaults: app.agentDefaults).selection else {
+            error = noProviderLine
+            return
+        }
+        applying = true
+        error = nil
+        defer { applying = false }
+        do {
+            try await client.setDials(project: session.project, shapeId: session.shapeId, values: session.values)
+            let text = try await client.applyDialsText(project: session.project, shapeId: session.shapeId, name: session.name)
+            let plan = DialsApply.commands(chats: app.chats.chats, shapeId: session.shapeId, text: text, model: model, runtimeMode: .fullAccess, newThreadId: "chat-\(UUID().uuidString.prefix(8).lowercased())")
+            for command in plan.commands { try await client.dispatch(command, project: session.project) }
+            sentTo = plan.threadId
+        } catch {
+            self.error = "Could not send: \(error.localizedDescription)"
+        }
     }
 }
 

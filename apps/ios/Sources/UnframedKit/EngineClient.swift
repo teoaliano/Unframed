@@ -46,6 +46,12 @@ public final class EngineClient: Sendable {
         _ = try await rpc.call("native.setDials", .object(["project": .string(project), "shapeId": .string(shapeId), "values": .object(values)]))
     }
 
+    public func applyDialsText(project: String, shapeId: String, name: String) async throws -> String {
+        let answer = try await rpc.call("native.applyDialsText", .object(["project": .string(project), "shapeId": .string(shapeId), "name": .string(name)]))
+        guard let text = answer["text"]?.string else { throw EngineError.badAnswer("no text") }
+        return text
+    }
+
     public func recipe(project: String, shapeId: String) async throws -> Recipe {
         try await rpc.call("recipe.read", .object(["project": .string(project), "shapeId": .string(shapeId)])).decoded(as: Recipe.self)
     }

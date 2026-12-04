@@ -98,3 +98,20 @@ public struct DialsSession: Sendable {
         return "window.unframedHost.open(\(String(decoding: data, as: UTF8.self)))"
     }
 }
+
+public enum DialsApply {
+    public static func commands(
+        chats: [ChatSummary],
+        shapeId: String,
+        text: String,
+        model: ModelSelection,
+        runtimeMode: RuntimeMode,
+        newThreadId: String,
+        messageId: String = "msg-\(UUID().uuidString)"
+    ) -> (threadId: String, commands: [ChatCommand]) {
+        let send: (String) -> ChatCommand = { .send(threadId: $0, messageId: messageId, text: text, attachments: [], selection: [shapeId], steer: false, fromPlan: nil) }
+        let idle = chats.sorted { $0.updatedAt > $1.updatedAt }.first { $0.status != "running" && $0.tags.contains(shapeId) }
+        if let idle { return (idle.id, [send(idle.id)]) }
+        return (newThreadId, [.create(threadId: newThreadId, model: model, runtimeMode: runtimeMode, interactionMode: .build, tags: [shapeId]), send(newThreadId)])
+    }
+}

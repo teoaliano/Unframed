@@ -163,6 +163,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
 - **New calls:**
   - **`native.items`** is a stream. It sends a project's full item list and sends it again whenever the project changes. Each item has an id, kind (image, video, text, page, motion), title, creation time, a file or preview URL, a link to the latest still the engine rendered for a page or motion (shown as its thumbnail), saved dial values for pages and motions, and the conversations linked to it. A new still sends the list again. The engine serves it from the canvas rooms, so the iPhone never joins canvas sync and never sees shapes.
   - **`native.setDials`** saves dial values on a page or motion, so an open canvas updates live.
+  - **`native.applyDialsText`** returns the desktop's Apply instruction for a page or motion's saved dials. The iPhone's Apply sends it to the item's idle chat, or to a new chat tagged with the item, so the agent makes those values the new defaults.
   - **`native.pairStart`, `native.devices` and `native.revoke`** pair, list and remove devices. They are callable from the Mac web app, the iPad canvas, the CLI and the iPhone.
 - **Existing calls in the subset:** `server.health`, `projects.list`, `recipe.read` (Made with), `providers.getStatuses`, `orchestration.dispatchCommand`, `orchestration.subscribeShell`, `orchestration.subscribeThread`, and `attachments.createUploadUrl`. No new calls for chat.
 
@@ -173,7 +174,7 @@ A native app for iPhone and iPad, built in SwiftUI. It connects to the person's 
   - Preview pages keep `connect-src 'none'`.
   - It runs only while device access runs and `native-app` is on.
 - **Allowed parents:** each device preview port names its exact parents in `frame-ancestors` and the bridges' parent check, worked out at run time and never a wildcard. The device preview port allows the machine's address, which serves the iPhone host page, and the device app origin, which loads the iPad canvas. A phone reaches live previews through the native app, so `pnpm dev:share` does not serve them.
-- **iPhone host page:** the device app listener serves a small host page that frames a preview full screen. It relays the existing `unframed:dials:hello` and `unframed:dials:set` messages to Swift through a web view message handler. The dial schema comes from the running page, and values are saved with `native.setDials`.
+- **iPhone host page:** the device app listener serves a small host page that frames a preview full screen. It relays the existing `unframed:dials:hello` and `unframed:dials:set` messages to Swift through a web view message handler. The dial schema comes from the running page. When the page opens, its saved values replace the ones it announces, and every change is saved with `native.setDials`.
 - **Safari access:** with the flag on, the Safari Home Screen iPad access also gets live previews. Its listener opens a second HTTPS port on the same local name and certificate, serves previews there read-only behind signed links, and allows only the iPad canvas origin as a parent.
 
 ### iPad canvas and the native panel

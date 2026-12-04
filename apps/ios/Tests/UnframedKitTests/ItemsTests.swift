@@ -63,6 +63,42 @@ final class ItemsTests: XCTestCase {
         await client.close()
     }
 
+    func testAppliesSavedDialsWithTheDesktopInstruction() async throws {
+        let (client, _, _) = try await engine.pairedClient()
+        try await engine.createProject("board")
+        try await engine.seed("board", [Records.page("card", file: "card.html", title: "Card")])
+        try await client.setDials(project: "board", shapeId: "shape:card", values: ["hue": .number(200)])
+        let text = try await client.applyDialsText(project: "board", shapeId: "shape:card", name: "Look")
+        XCTAssertTrue(text.hasPrefix("Update the unframed.dials configuration for \"Look\" on the page \"Card\""))
+        XCTAssertTrue(text.contains("\"hue\": 200"))
+        await client.close()
+    }
+
+    func testApplyContinuesTheItemsIdleChatOrStartsOneTaggedWithIt() throws {
+        let chat: (String, String, [String], String) -> ChatSummary = { id, status, tags, updated in
+            try! JSONValue.object([
+                "id": .string(id), "title": .string(id), "preview": .string(""), "tags": .array(tags.map(JSONValue.string)), "provider": .string("claude"), "model": .string(""),
+                "status": .string(status), "hasPendingApproval": .bool(false), "hasPendingUserInput": .bool(false), "hasActionableProposedPlan": .bool(false),
+                "createdAt": .string(updated), "updatedAt": .string(updated),
+            ]).decoded(as: ChatSummary.self)
+        }
+        let model = ModelSelection(provider: "claude", model: "opus", effort: nil)
+        let chats = [
+            chat("old", "idle", ["shape:card"], "2026-12-01T00:00:00.000Z"),
+            chat("new", "idle", ["shape:card"], "2026-12-03T00:00:00.000Z"),
+            chat("busy", "running", ["shape:card"], "2026-12-04T00:00:00.000Z"),
+            chat("other", "idle", ["shape:fox"], "2026-12-05T00:00:00.000Z"),
+        ]
+        let here = DialsApply.commands(chats: chats, shapeId: "shape:card", text: "Apply", model: model, runtimeMode: .fullAccess, newThreadId: "chat-x", messageId: "m")
+        XCTAssertEqual(here.threadId, "new")
+        XCTAssertEqual(here.commands.map { $0.json(projectId: "board")["type"] }, [.string("thread.turn.start")])
+        let fresh = DialsApply.commands(chats: [chats[2], chats[3]], shapeId: "shape:card", text: "Apply", model: model, runtimeMode: .fullAccess, newThreadId: "chat-x", messageId: "m")
+        XCTAssertEqual(fresh.threadId, "chat-x")
+        let json = fresh.commands.map { $0.json(projectId: "board") }
+        XCTAssertEqual(json.map { $0["type"] }, [.string("thread.create"), .string("thread.turn.start")])
+        XCTAssertEqual(json[0]["tags"], .array([.string("shape:card")]))
+    }
+
     func testMadeWithIsRefusedForAShapeWithNoRecipe() async throws {
         let (client, _, _) = try await engine.pairedClient()
         try await engine.createProject("board")

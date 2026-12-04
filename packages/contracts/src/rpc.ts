@@ -31,7 +31,7 @@ import { LegacyImportMarkSeen, LegacyImportReport, LegacyImportRetry, LegacyImpo
 import { AgentConnectionsCreate, AgentConnectionsCreateAnswer, AgentConnectionsListAnswer, AgentConnectionsRevoke, AgentConnectionsSetSpendLimit } from "./agentConnections.ts";
 import { SelectionApply, SelectionReport, SelectionSnapshotResult, SelectionSubscribe } from "./selection.ts";
 import { IpadDevicesAnswer, IpadExportProfileAnswer, IpadPairStartAnswer, IpadRevoke, IpadSetAvailability, IpadStatus } from "./ipad.ts";
-import { NativeDevicesAnswer, NativeItemsAnswer, NativeItemsRequest, NativePairStartAnswer, NativePreviewBaseAnswer, NativePreviewBaseRequest, NativeRevoke, NativeSetDials, NativeStatus } from "./native.ts";
+import { NativeDevicesAnswer, NativeItemsAnswer, NativeItemsRequest, NativePairStartAnswer, NativeApplyDialsTextAnswer, NativeApplyDialsTextRequest, NativePreviewBaseAnswer, NativePreviewBaseRequest, NativeRevoke, NativeSetDials, NativeStatus } from "./native.ts";
 import { ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
 
 const Empty = Schema.Struct({});
@@ -146,6 +146,12 @@ export const NativeItemsRpc = Rpc.make("native.items", {
 export const NativeSetDialsRpc = Rpc.make("native.setDials", {
   payload: NativeSetDials,
   success: Empty,
+  error: UnframedError,
+});
+
+export const NativeApplyDialsTextRpc = Rpc.make("native.applyDialsText", {
+  payload: NativeApplyDialsTextRequest,
+  success: NativeApplyDialsTextAnswer,
   error: UnframedError,
 });
 
@@ -378,6 +384,7 @@ export const UnframedRpcs = RpcGroup.make(
   NativeRevokeRpc,
   NativeItemsRpc,
   NativeSetDialsRpc,
+  NativeApplyDialsTextRpc,
   NativePreviewBaseRpc,
   SettingsGet,
   SettingsUpdate,
