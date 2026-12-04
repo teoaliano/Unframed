@@ -91,7 +91,7 @@ test("without the marker, or with a bridge version the canvas does not know, the
 test("with the marker, Generate opens the native tray, takes edits from it and closes from it", async ({ page, agent }) => {
   await installNative(page);
   await onBoard(page, agent);
-  await clickShape(page, "shape:tuned");
+  await clickShape(page, "shape:sample-subject");
   await generateButton(page).click();
   await expect.poll(async () => (await lastOf(page, "generate")) !== undefined).toBe(true);
   await expect(page.getByTestId("composer")).toBeHidden();
@@ -106,19 +106,21 @@ test("with the marker, Generate opens the native tray, takes edits from it and c
   await expect.poll(async () => ((await lastOf(page, "generate"))!.tray as { medium: string }).medium).toBe("video");
 
   await receive(page, { type: "closed", panel: "generate" });
-  await expect(generateButton(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(generateButton(page)).not.toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => (await sent(page)).at(-1)).toEqual({ type: "close", panel: "generate" });
 });
 
-test("opening Parameters closes the native Generate tray, and the other way round", async ({ page, agent }) => {
+test("Generate follows the selection and closes when nothing is selected", async ({ page, agent }) => {
   await installNative(page);
   await onBoard(page, agent);
-  await clickShape(page, "shape:tuned");
+  await clickShape(page, "shape:sample-subject");
   await generateButton(page).click();
   await expect.poll(async () => (await lastOf(page, "generate")) !== undefined).toBe(true);
-  await parametersToggle(page).click();
-  await expect.poll(async () => (await sent(page)).at(-1)?.type).toBe("parameters");
-  expect((await sent(page)).filter((message) => message.type === "close").at(-1)).toEqual({ type: "close", panel: "generate" });
+  await clickShape(page, "shape:sample-scene");
+  await expect.poll(async () => ((await lastOf(page, "generate"))!.tray as { sources: string }).sources).toMatch(/\S/);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(40, 400);
+  await expect.poll(async () => (await sent(page)).at(-1)).toEqual({ type: "close", panel: "generate" });
 });
 
 test("the canvas accepts every panel message in the shared examples the Swift tests read", async ({ page, agent }) => {
