@@ -156,9 +156,10 @@ describe.skipIf(chrome === undefined)("states of a route", () => {
 });
 
 describe("the take-home patch", () => {
-  it("holds committed, staged, unstaged and new files against the base, leaves Unframed's and ignored files out, and applies on the base", { timeout: 90_000 }, async () => {
+  it("holds committed, staged, unstaged and new files against the base, leaves Unframed's and ignored files out, and applies on the base whatever the person's diff prefix settings", { timeout: 90_000 }, async () => {
     const agent = await startRepositoryAgent();
     const worktree = agent.instance.worktree;
+    git(worktree, "config", "diff.noprefix", "true");
     await writeFile(join(worktree, "committed.txt"), "committed\n");
     git(worktree, "add", "committed.txt");
     git(worktree, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "work");

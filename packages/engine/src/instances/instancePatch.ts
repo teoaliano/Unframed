@@ -44,7 +44,7 @@ export const stagedDiff = (git: Git, at: { readonly worktree: string; readonly b
       const added = yield* git(at.worktree, ["add", "-A", ...at.pathspec], env);
       if (gitOutput(added) === undefined) return yield* gitFailure("Could not read the Instance's changes", added);
       const numstat = yield* git(at.worktree, ["diff", "--cached", "--no-renames", "--numstat", "-z", at.base, ...at.pathspec], env);
-      const patch = yield* git(at.worktree, ["diff", "--cached", "--no-renames", ...(at.binary ? ["--binary"] : []), "--no-color", "--no-ext-diff", at.base, ...at.pathspec], env);
+      const patch = yield* git(at.worktree, ["diff", "--cached", "--no-renames", ...(at.binary ? ["--binary"] : []), "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", at.base, ...at.pathspec], env);
       const numstatText = gitStdout(numstat);
       const patchText = gitStdout(patch);
       if (numstatText === undefined) return yield* gitFailure(at.failure, numstat);
