@@ -1,9 +1,14 @@
-import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 
 export const WINDOW_FROM = 200;
 
 const OVERSCAN_ROWS = 2;
 const FIRST_ROWS = 3;
+
+interface Pin {
+  readonly index: number;
+  readonly top: number;
+}
 
 interface View {
   readonly columns: number;
@@ -11,9 +16,12 @@ interface View {
   readonly last: number;
   readonly before: number;
   readonly after: number;
+  readonly pins: ReadonlyArray<Pin>;
 }
 
-const firstView = (columns: number): View => ({ columns, first: 0, last: FIRST_ROWS, before: 0, after: 0 });
+const firstView = (columns: number): View => ({ columns, first: 0, last: FIRST_ROWS, before: 0, after: 0, pins: [] });
+
+const samePins = (a: ReadonlyArray<Pin>, b: ReadonlyArray<Pin>) => a.length === b.length && a.every((pin, at) => pin.index === b[at]!.index && pin.top === b[at]!.top);
 
 export const WindowedGrid = ({
   count,
@@ -24,7 +32,7 @@ export const WindowedGrid = ({
   children,
 }: {
   readonly count: number;
-  readonly render: (index: number) => ReactElement;
+  readonly render: (index: number, style?: CSSProperties) => ReactElement;
   readonly pinned: ReadonlyArray<number>;
   readonly scroller: RefObject<HTMLElement | null>;
   readonly className: string;
@@ -38,6 +46,7 @@ export const WindowedGrid = ({
   const windowed = count > WINDOW_FROM;
   const shown = useRef(view);
   shown.current = view;
+  const skipped = useRef(0);
 
   const estimate = () => {
     let sum = 0;
@@ -75,15 +84,23 @@ export const WindowedGrid = ({
     while (last < rows && offsets[last]! < bottom) last++;
     first = Math.max(0, first - OVERSCAN_ROWS);
     last = Math.min(rows, last + OVERSCAN_ROWS);
-    for (const index of held) {
+    const pins: Pin[] = [];
+    for (const index of [...held].sort((a, b) => a - b)) {
       const row = Math.floor(index / columns);
-      if (row >= rows) continue;
-      first = Math.min(first, row);
-      last = Math.max(last, row + 1);
+      if (row >= rows || (row >= first && row < last)) continue;
+      pins.push({ index, top: offsets[row]! - offsets[first]! });
     }
-    const next: View = { columns, first, last, before: offsets[first]!, after: offsets[rows]! - offsets[last]! };
+    const next: View = { columns, first, last, before: offsets[first]!, after: offsets[rows]! - offsets[last]!, pins };
     const current = shown.current;
-    if (current.columns === next.columns && current.first === next.first && current.last === next.last && current.before === next.before && current.after === next.after) return;
+    if (
+      current.columns === next.columns &&
+      current.first === next.first &&
+      current.last === next.last &&
+      current.before === next.before &&
+      current.after === next.after &&
+      samePins(current.pins, next.pins)
+    )
+      return;
     setView(next);
   };
 
@@ -112,7 +129,8 @@ export const WindowedGrid = ({
     for (let row = current.first; row < current.last; row++) {
       let tallest = 0;
       for (let column = 0; column < columns; column++) {
-        const card = cards[(row - current.first) * columns + column];
+        if (row * columns + column >= latest.current.count) continue;
+        const card = cards[skipped.current + (row - current.first) * columns + column];
         if (card !== undefined) tallest = Math.max(tallest, card.getBoundingClientRect().height);
       }
       if (tallest > 0 && Math.abs((heights.current.get(row) ?? 0) - tallest) > 0.01) {
@@ -158,10 +176,16 @@ export const WindowedGrid = ({
   const from = windowed ? view.first * view.columns : 0;
   const to = windowed ? Math.min(count, view.last * view.columns) : count;
   const items: ReactElement[] = [];
+  const offWindow = windowed ? view.pins : [];
+  const pin = (at: Pin) =>
+    render(at.index, { position: "absolute", left: 0, right: 0, top: at.top, gridRow: 1, gridColumn: (at.index % view.columns) + 1 });
+  for (const at of offWindow) if (at.index < from) items.push(pin(at));
+  skipped.current = items.length;
   for (let index = from; index < to; index++) items.push(render(index));
+  for (const at of offWindow) if (at.index >= to) items.push(pin(at));
 
   return (
-    <div ref={grid} className={className} style={windowed ? { paddingTop: view.before, paddingBottom: view.after } : undefined}>
+    <div ref={grid} className={className} style={windowed ? { position: "relative", paddingTop: view.before, paddingBottom: view.after } : undefined}>
       {items}
       {children}
     </div>

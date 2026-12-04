@@ -1,5 +1,5 @@
 import { Ellipsis } from "lucide-react";
-import { useState, type DragEvent, type ReactNode } from "react";
+import { useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { Button, InlineButton } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
@@ -115,6 +115,7 @@ export const HomeCard = ({
   onDragStart,
   onDragEnd,
   drop,
+  style,
 }: {
   readonly kind: "folder" | "project";
   readonly name: string;
@@ -131,6 +132,7 @@ export const HomeCard = ({
   readonly onDragStart?: (event: DragEvent<HTMLDivElement>) => void;
   readonly onDragEnd?: () => void;
   readonly drop?: CardDrop;
+  readonly style?: CSSProperties | undefined;
 }) => {
   const [hover, setHover] = useState(false);
   return (
@@ -139,6 +141,7 @@ export const HomeCard = ({
       data-name={name}
       data-editing={editing ? "true" : undefined}
       className="group relative select-none"
+      style={style}
       draggable={onDragStart !== undefined && !editing}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}

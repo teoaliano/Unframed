@@ -17,7 +17,7 @@ import {
   type KitPreset,
 } from "@unframed/domain";
 import { ChevronLeft } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from "react";
 import { Button } from "~/components/ui/button";
 import { fileUrl, previewUrl } from "../canvas/assetStore.ts";
 import { useActivation, useEngine } from "../context.ts";
@@ -194,7 +194,7 @@ export const HomePage = () => {
 
   const folderList = folder === undefined ? folders.folders : [];
 
-  const folderCard = (each: (typeof folderList)[number]) => {
+  const folderCard = (each: (typeof folderList)[number], style?: CSSProperties) => {
     const members = projectsIn(folders, each.id, all).length;
     const isEditing = editing?.kind === "folder" && editing.id === each.id;
     const original = editing?.kind === "folder" ? editing.colour : undefined;
@@ -202,6 +202,7 @@ export const HomePage = () => {
       <HomeCard
         key={each.id}
         kind="folder"
+        style={style}
         name={each.id}
         title={each.name}
         dot={<FolderDot color={each.color} />}
@@ -236,13 +237,14 @@ export const HomePage = () => {
     );
   };
 
-  const projectCard = (project: string) => {
+  const projectCard = (project: string, style?: CSSProperties) => {
     const isEditing = editing?.kind === "project" && editing.id === project;
     const pictures = images.get(project)?.length ?? 0;
     return (
       <HomeCard
         key={project}
         kind="project"
+        style={style}
         name={project}
         title={project}
         chip={countLabel(pictures, "image", "images")}
@@ -277,7 +279,8 @@ export const HomePage = () => {
     );
   };
 
-  const cardAt = (index: number) => (index < folderList.length ? folderCard(folderList[index]!) : projectCard(shown[index - folderList.length]!));
+  const cardAt = (index: number, style?: CSSProperties) =>
+    index < folderList.length ? folderCard(folderList[index]!, style) : projectCard(shown[index - folderList.length]!, style);
   const total = folderList.length + shown.length;
   const projectIndex = (project: string) => {
     const at = shown.indexOf(project);
