@@ -31,6 +31,7 @@ import { LegacyImportMarkSeen, LegacyImportReport, LegacyImportRetry, LegacyImpo
 import { AgentConnectionsCreate, AgentConnectionsCreateAnswer, AgentConnectionsListAnswer, AgentConnectionsRevoke, AgentConnectionsSetSpendLimit } from "./agentConnections.ts";
 import { SelectionApply, SelectionReport, SelectionSnapshotResult, SelectionSubscribe } from "./selection.ts";
 import { IpadDevicesAnswer, IpadExportProfileAnswer, IpadPairStartAnswer, IpadRevoke, IpadSetAvailability, IpadStatus } from "./ipad.ts";
+import { NativeDevicesAnswer, NativePairStartAnswer, NativeRevoke, NativeStatus } from "./native.ts";
 import { ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
 
 const Empty = Schema.Struct({});
@@ -111,6 +112,27 @@ export const IpadRevokeRpc = Rpc.make("ipad.revoke", {
 
 export const IpadExportProfileRpc = Rpc.make("ipad.exportProfile", {
   success: IpadExportProfileAnswer,
+  error: UnframedError,
+});
+
+export const NativeStatusRpc = Rpc.make("native.status", {
+  success: NativeStatus,
+  error: UnframedError,
+});
+
+export const NativePairStartRpc = Rpc.make("native.pairStart", {
+  success: NativePairStartAnswer,
+  error: UnframedError,
+});
+
+export const NativeDevicesRpc = Rpc.make("native.devices", {
+  success: NativeDevicesAnswer,
+  error: UnframedError,
+});
+
+export const NativeRevokeRpc = Rpc.make("native.revoke", {
+  payload: NativeRevoke,
+  success: Empty,
   error: UnframedError,
 });
 
@@ -328,6 +350,10 @@ export const OrchestrationGetFullThreadDiff = Rpc.make("orchestration.getFullThr
 
 export const UnframedRpcs = RpcGroup.make(
   ServerHealth,
+  NativeStatusRpc,
+  NativePairStartRpc,
+  NativeDevicesRpc,
+  NativeRevokeRpc,
   SettingsGet,
   SettingsUpdate,
   SettingsSubscribe,

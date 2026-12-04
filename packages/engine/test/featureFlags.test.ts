@@ -27,7 +27,7 @@ describe("UNFRAMED_FEATURES", () => {
   it.each([
     [undefined, []],
     ["element-editing,teleport", ["element-editing"]],
-    ["all", ["nodes", "element-editing"]],
+    ["all", ["nodes", "element-editing", "native-app"]],
   ])("with UNFRAMED_FEATURES=%j, server.health reports %j", async (value, features) => {
     const engine = await startEngine({ env: { UNFRAMED_FEATURES: value } });
     expect((await (await engine.rpc()).call("server.health")).features).toEqual(features);
@@ -56,5 +56,14 @@ describe("UNFRAMED_FEATURES", () => {
     expect(await rpc.call("node.renders", { project, files: [] })).toEqual({ renders: {} });
     await expect(rpc.call("artifact.prepareEdit", { project, shapeId: "shape:p" })).rejects.toMatchObject(EDITING_OFF);
     await expect(rpc.call("artifact.edit", { project, shapeId: "shape:p", baseFile: "1-page.html", edits: [] })).rejects.toMatchObject(EDITING_OFF);
+  });
+
+  it("with native-app off, refuses the native calls and keeps the device listener closed", async () => {
+    const engine = await startEngine({ dotenv: "NATIVE_ACCESS=on\n", env: { UNFRAMED_FEATURES: "nodes" } });
+    const rpc = await engine.rpc();
+    const off = { code: "unavailable", message: "The iPhone and iPad app is not available in this build." };
+    await expect(rpc.call("native.status")).rejects.toMatchObject(off);
+    await expect(rpc.call("native.pairStart")).rejects.toMatchObject(off);
+    expect((await rpc.call("server.health")).features).not.toContain("native-app");
   });
 });

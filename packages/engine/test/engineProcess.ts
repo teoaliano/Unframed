@@ -267,6 +267,7 @@ export const startEngine = async (options: EngineOptions = {}): Promise<TestEngi
     UNFRAMED_DATA_DIR: dataDir,
     UNFRAMED_TEST_NATIVE_LOG: nativeLogPath,
     UNFRAMED_FEATURES: "all",
+    UNFRAMED_TAILSCALE: join(dataDir, ".no-tailscale"),
   });
   if (stub) env.UNFRAMED_TEST_OPENROUTER_ORIGIN = stub.origin;
   if (elevenLabs) env.UNFRAMED_TEST_ELEVENLABS_ORIGIN = elevenLabs.origin;

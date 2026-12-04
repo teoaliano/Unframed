@@ -19,6 +19,7 @@ export interface SettingsPatchInput {
   readonly claudeConfigDir?: string;
   readonly ipadAccess?: string;
   readonly ipadPort?: string;
+  readonly nativeAccess?: string;
 }
 
 type Field = keyof SettingsPatchInput;
@@ -67,6 +68,7 @@ const FIELDS: ReadonlyArray<{
     message: "The config folder has to be an absolute path.",
     clearable: true,
   },
+  { field: "nativeAccess", variable: "NATIVE_ACCESS", pattern: /^on$/, message: "The iPhone and iPad app is either on or off.", clearable: true },
   { field: "ipadAccess", variable: "IPAD_ACCESS", pattern: /^on$/, message: "iPad access is either on or off.", clearable: true },
   {
     field: "ipadPort",

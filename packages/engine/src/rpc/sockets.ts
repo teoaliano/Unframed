@@ -1,7 +1,7 @@
 import type http from "node:http";
 import type { Duplex } from "node:stream";
 import { UnframedRpcs, unframedError } from "@unframed/contracts";
-import { allowedForDevice, MAX_REQUEST_BYTES } from "@unframed/domain";
+import { allowedForDevice, allowedForNativeKey, allowedForNativePage, MAX_REQUEST_BYTES } from "@unframed/domain";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,11 +15,15 @@ import type { FromClientEncoded, FromServerEncoded } from "effect/unstable/rpc/R
 import * as RpcServer from "effect/unstable/rpc/RpcServer";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import type { UpgradeRoute } from "../http/api.ts";
-import { CLIENT_HEADER, deviceOfRequest } from "../ipad/deviceSockets.ts";
+import { CLIENT_HEADER, deviceOfRequest, scopeOfRequest, type DeviceScope } from "../ipad/deviceSockets.ts";
 import { Presence } from "../ipad/presence.ts";
 import { logInfo } from "../log.ts";
 
 export const MAC_ONLY_MESSAGE = "This works only in Unframed on your Mac.";
+export const NOT_FOR_DEVICES_MESSAGE = "This works only in Unframed on the machine itself.";
+
+const allowedFor = (scope: DeviceScope, method: string, payload: unknown): boolean =>
+  scope === "native-key" ? allowedForNativeKey(method) : scope === "native-page" ? allowedForNativePage(method, payload) : allowedForDevice(method, payload);
 
 /** The inbound frame limit. A larger frame closes that socket with 1009. */
 export const MAX_FRAME_BYTES = MAX_REQUEST_BYTES;
@@ -77,6 +81,7 @@ export const rpcSocketsLayer = Layer.effectContext(
     const disconnects = yield* Queue.unbounded<number>();
     const clients = new Map<number, WebSocket>();
     const devices = new Map<number, string>();
+    const scopes = new Map<number, DeviceScope>();
     let nextClientId = 0;
 
     const codecs = new Map<string, RpcCodecs>();
@@ -139,10 +144,11 @@ export const rpcSocketsLayer = Layer.effectContext(
 
     const refuseMacOnly = (clientId: number, message: FromClientEncoded): boolean => {
       if (message._tag !== "Request" || !devices.has(clientId)) return false;
-      if (allowedForDevice(message.tag, message.payload)) return false;
+      const scope = scopes.get(clientId) ?? "ipad";
+      if (allowedFor(scope, message.tag, message.payload)) return false;
       const rpcCodecs = codecsFor(message.tag);
       if (!rpcCodecs) return false;
-      const error = unframedError("mac_only", MAC_ONLY_MESSAGE);
+      const error = unframedError("mac_only", scope === "ipad" ? MAC_ONLY_MESSAGE : NOT_FOR_DEVICES_MESSAGE);
       void runPromise(send(clientId, { _tag: "Exit", requestId: message.id, exit: rpcCodecs.encodeExit(Exit.fail(error)) } as FromServerEncoded));
       return true;
     };
@@ -161,6 +167,7 @@ export const rpcSocketsLayer = Layer.effectContext(
       const deviceId = deviceOfRequest(request);
       if (deviceId !== undefined) {
         devices.set(clientId, deviceId);
+        scopes.set(clientId, scopeOfRequest(request) ?? "ipad");
         presence.track(deviceId, socket);
       }
       let queue: Promise<void> = Promise.resolve();
@@ -190,6 +197,7 @@ export const rpcSocketsLayer = Layer.effectContext(
       socket.on("close", () => {
         clients.delete(clientId);
         devices.delete(clientId);
+        scopes.delete(clientId);
         Queue.offerUnsafe(disconnects, clientId);
       });
     };

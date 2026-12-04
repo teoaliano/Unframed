@@ -66,6 +66,7 @@ export const toView = (settings: EffectiveSettings, dataDir: string, previewPort
   claudeConfigDir: settings.claudeConfigDir,
   previewPort,
   ipadAccess: settings.ipadAccess === "on",
+  nativeAccess: settings.nativeAccess === "on",
   ipadPort: readIpadPort(settings.ipadPort, { allowZero: options.allowZeroIpadPort === true }),
 });
 

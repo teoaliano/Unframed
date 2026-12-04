@@ -1,7 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acceptTestOrigin, OUTSIDE_TURN_IDLE_MS, PROVIDER_KEYS, readFeatures, type Features, type ProviderId } from "@unframed/domain";
-import { agentConnectionsFilePath, discoveryFilePath, envFilePath, ipadDevicesFilePath, ipadDirPath, preferencesFilePath, resolveDataDir } from "./paths.ts";
+import { agentConnectionsFilePath, discoveryFilePath, envFilePath, ipadDevicesFilePath, ipadDirPath, nativeDevicesFilePath, preferencesFilePath, resolveDataDir } from "./paths.ts";
 
 const positiveInt = (value: string | undefined): number | undefined => {
   if (value === undefined || value.trim() === "") return undefined;
@@ -72,6 +72,10 @@ export interface EngineConfig {
   /** `UNFRAMED_TEST_RENDERER`: `ok`, `fail` or `no-chrome` stand in for the motion renderer and the Chrome search. */
   readonly testRenderer: TestRenderer | undefined;
   readonly testIpadName: string | undefined;
+  readonly nativeDevicesPath: string;
+  readonly tailscalePath: string | undefined;
+  readonly testNativeCheckMs: number | undefined;
+  readonly noDesktop: boolean;
   readonly features: Features;
   readonly platform: NodeJS.Platform;
 }
@@ -138,6 +142,10 @@ export const loadConfig = (
       testUploadUrlTtlMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_UPLOAD_URL_TTL_MS)),
       testRenderer: renderer === "ok" || renderer === "fail" || renderer === "no-chrome" ? renderer : undefined,
       testIpadName: nonEmpty(env.UNFRAMED_TEST_IPAD)?.toLowerCase(),
+      nativeDevicesPath: nativeDevicesFilePath(dataDir),
+      tailscalePath: nonEmpty(env.UNFRAMED_TAILSCALE),
+      testNativeCheckMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_NATIVE_CHECK_MS)),
+      noDesktop: nonEmpty(env.UNFRAMED_NO_DESKTOP) === "1",
       features: readFeatures(env.UNFRAMED_FEATURES),
       platform,
     },

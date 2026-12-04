@@ -1,0 +1,223 @@
+import { hostname } from "node:os";
+import {
+  NATIVE_API_LEVEL,
+  NATIVE_APP_HTTPS_PORT,
+  NATIVE_PREVIEW_HTTPS_PORT,
+  NativePairRequest,
+  unframedError,
+  type NativeDevice,
+  type NativeHello,
+  type NativeStatus,
+  type UnframedError,
+} from "@unframed/contracts";
+import { nativeAddress, type TailscaleReading } from "@unframed/domain";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import type { Route, UpgradeRoute } from "../http/api.ts";
+import { Presence } from "../ipad/presence.ts";
+import { errorText, logError, logInfo } from "../log.ts";
+import { Config } from "../services.ts";
+import { SettingsStore } from "../settingsStore.ts";
+import { NativeDeviceStore } from "./deviceStore.ts";
+import { startNativeListener, type NativeListener } from "./listener.ts";
+import { makeTailscale, tailscaleCommand } from "./tailscale.ts";
+
+const CHECK_MS = 60_000;
+
+export interface NativeRoutes {
+  readonly routes: ReadonlyArray<Route>;
+  readonly upgrades: ReadonlyArray<UpgradeRoute>;
+}
+
+export class NativeAccess extends Context.Service<
+  NativeAccess,
+  {
+    readonly status: Effect.Effect<NativeStatus>;
+    readonly hello: Effect.Effect<NativeHello>;
+    readonly install: (routes: NativeRoutes) => Effect.Effect<void>;
+    readonly apply: Effect.Effect<void>;
+    readonly pairStart: Effect.Effect<{ code: string; machine: string; expiresAt: string }, UnframedError>;
+    readonly devices: Effect.Effect<ReadonlyArray<NativeDevice>>;
+    readonly revoke: (id: string) => Effect.Effect<void, UnframedError>;
+    readonly stop: Effect.Effect<void>;
+  }
+>()("unframed/engine/NativeAccess") {}
+
+const decodePair = Schema.decodeUnknownExit(NativePairRequest);
+
+const shortHostname = (): string => hostname().replace(/\.local$/i, "").toLowerCase();
+
+export const nativeLayer = Layer.effect(
+  NativeAccess,
+  Effect.gen(function* () {
+    const config = yield* Config;
+    const settings = yield* SettingsStore;
+    const presence = yield* Presence;
+    const tailscale = makeTailscale(tailscaleCommand(config.tailscalePath, config.platform));
+    const store = new NativeDeviceStore(config.nativeDevicesPath);
+    const flagOn = config.features.has("native-app");
+    const kind = config.platform === "darwin" ? "mac" : "linux";
+
+    let reading: TailscaleReading = { state: "missing" };
+    let read = false;
+    let funnel = false;
+    let installed: NativeRoutes | undefined;
+    let listener: NativeListener | undefined;
+    let served = false;
+    let checkTimer: NodeJS.Timeout | undefined;
+    let applying: Promise<void> = Promise.resolve();
+
+    const machine = (): string => (reading.state === "ready" ? reading.name : shortHostname());
+
+    const hello = (): NativeHello => ({ apiLevel: NATIVE_API_LEVEL, machine: machine(), kind });
+
+    const closeDeviceSockets = async () => {
+      await Promise.all(store.list().map((device) => presence.closeDevice(device.id, 1001)));
+    };
+
+    const stopAll = async () => {
+      if (checkTimer !== undefined) {
+        clearInterval(checkTimer);
+        checkTimer = undefined;
+      }
+      const running = listener;
+      listener = undefined;
+      if (served) {
+        served = false;
+        await tailscale.unserve(NATIVE_APP_HTTPS_PORT);
+      }
+      if (running === undefined) return;
+      running.stop();
+      await closeDeviceSockets();
+    };
+
+    const pair = async (body: unknown): Promise<{ status: number; body: unknown }> => {
+      const decoded = decodePair(body);
+      if (Exit.isFailure(decoded)) return { status: 400, body: { error: "Send the code, a name and the device kind." } };
+      const outcome = await store.pair(decoded.value, machine());
+      return outcome.ok ? { status: 200, body: { deviceId: outcome.device.id, key: outcome.key } } : { status: 400, body: { error: outcome.message } };
+    };
+
+    const exposedByFunnel = (name: string) => tailscale.funnelOn(name, [NATIVE_APP_HTTPS_PORT, NATIVE_PREVIEW_HTTPS_PORT]);
+
+    const check = async () => {
+      const before = machine();
+      reading = await tailscale.status();
+      if (reading.state !== "ready") {
+        logInfo("  iPhone and iPad app: Tailscale is off or signed out, so the device ports stay closed.");
+        await stopAll();
+        return;
+      }
+      if (await exposedByFunnel(reading.name)) {
+        funnel = true;
+        logInfo("  iPhone and iPad app: Tailscale Funnel exposes the device ports to the internet, so they stay closed.");
+        await stopAll();
+        return;
+      }
+      if (reading.name !== before) {
+        await stopAll();
+        await apply();
+      }
+    };
+
+    const startListener = async (name: string) => {
+      if (installed === undefined) return;
+      const started = await startNativeListener({
+        machine,
+        httpsPort: NATIVE_APP_HTTPS_PORT,
+        auth: {
+          resolve: (key) => store.resolve(key),
+          touch: (id) => store.touch(id),
+          pair,
+          hello,
+        },
+        routes: installed.routes,
+        upgrades: installed.upgrades,
+      });
+      if (!started.ok) {
+        logInfo(`  iPhone and iPad app: the device listener could not start: ${started.error}`);
+        return;
+      }
+      const servedNow = await tailscale.serve(NATIVE_APP_HTTPS_PORT, started.listener.port);
+      if (!servedNow.ok) {
+        started.listener.stop();
+        logInfo(`  iPhone and iPad app: tailscale serve refused: ${servedNow.error}`);
+        return;
+      }
+      served = true;
+      listener = started.listener;
+      checkTimer = setInterval(() => void check().catch((error: unknown) => logError(`native: check failed: ${errorText(error)}`)), config.testNativeCheckMs ?? CHECK_MS);
+      checkTimer.unref();
+      logInfo(`  devices:  ${nativeAddress(name)}`);
+    };
+
+    const applyNow = async (): Promise<void> => {
+      const view = await Effect.runPromise(settings.view);
+      if (!flagOn || !view.nativeAccess) {
+        await stopAll();
+        return;
+      }
+      reading = await tailscale.status();
+      read = true;
+      if (reading.state !== "ready") {
+        await stopAll();
+        return;
+      }
+      funnel = await exposedByFunnel(reading.name);
+      if (funnel) {
+        logInfo("  iPhone and iPad app: Tailscale Funnel exposes the device ports to the internet, so they stay closed.");
+        await stopAll();
+        return;
+      }
+      if (listener !== undefined) return;
+      await startListener(reading.name);
+    };
+
+    const apply = (): Promise<void> => {
+      applying = applying.then(applyNow, applyNow);
+      return applying;
+    };
+
+    const status = Effect.promise(async (): Promise<NativeStatus> => {
+      if (flagOn && !read) {
+        reading = await tailscale.status();
+        read = true;
+      }
+      return {
+        tailscale: reading.state,
+        machine: reading.state === "ready" ? reading.name : null,
+        listening: listener !== undefined,
+        funnel,
+        appPort: listener?.port ?? null,
+        previewPort: null,
+      };
+    });
+
+    return NativeAccess.of({
+      status,
+      hello: Effect.sync(hello),
+      install: (routes) =>
+        Effect.promise(() => {
+          installed = routes;
+          return apply();
+        }),
+      apply: Effect.promise(apply),
+      pairStart: Effect.flatMap(status, (view) =>
+        !view.listening || view.machine === null
+          ? Effect.fail(unframedError("unavailable", "Turn on the iPhone and iPad app, with Tailscale signed in, before pairing a device."))
+          : Effect.sync(() => ({ ...store.startPairing(), machine: view.machine! })),
+      ),
+      devices: Effect.sync(() => store.list()),
+      revoke: (id) =>
+        Effect.flatMap(
+          Effect.tryPromise({ try: () => store.revoke(id), catch: (error) => unframedError("internal", errorText(error)) }),
+          (removed) =>
+            removed ? Effect.promise(() => presence.closeDevice(id, 1008)) : Effect.fail(unframedError("not_found", "That device is not paired any more.")),
+        ),
+      stop: Effect.promise(stopAll),
+    });
+  }),
+);

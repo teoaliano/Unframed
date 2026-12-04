@@ -95,6 +95,7 @@ const SECTION_OF_FIELD: Record<keyof SettingsPatch, SettingsSection> = {
   claudeConfigDir: "agents",
   ipadAccess: "ipad",
   ipadPort: "ipad",
+  nativeAccess: "native",
 };
 
 const sectionsWithChanges = (patch: SettingsPatch): ReadonlySet<SettingsSection> =>
