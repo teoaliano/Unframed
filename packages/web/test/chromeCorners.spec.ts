@@ -11,9 +11,7 @@ test("the top-left card holds the logo; Settings sits at the end opposite the wi
   await expect(left.getByRole("img", { name: "Unframed" })).toBeVisible();
   const settings = page.getByRole("button", { name: "Settings", exact: true });
   await expect(settings).toHaveCount(1);
-  // Spec 17: macOS and Linux keep Settings at the far right, Windows on the left, after the logo.
   expect(await page.locator(os.name === "win32" ? ".unframed-chrome-left" : ".unframed-chrome-right").getByRole("button", { name: "Settings", exact: true }).count()).toBe(1);
-  // Spec 01: the shell's CSS expects exactly one right card.
   await expect(page.locator(".unframed-chrome-right")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Help" })).toHaveCount(0);
 });
@@ -22,7 +20,6 @@ test("the bar runs the window's full width, 36 tall; the logo sits 22 px after t
   await openCanvas(page, engine);
   const card = page.locator(".unframed-chrome-left");
   const box = (await card.boundingBox())!;
-  // The bar is 36 px tall and its start region pads the logo 94 px in, past the lights.
   expect([box.x, box.y, box.height]).toEqual([0, 0, 36]);
   const body = (await page.locator("[data-slot='top-bar-body']").boundingBox())!;
   expect([body.x, body.y, body.width, body.height]).toEqual([0, 0, page.viewportSize()!.width, 36]);
@@ -41,7 +38,6 @@ test("the bar runs the window's full width, 36 tall; the logo sits 22 px after t
   expect(strip.height).toBe(36);
   expect(strip.y + strip.height / 2).toBe(18);
   const settings = (await page.getByRole("button", { name: "Settings", exact: true }).boundingBox())!;
-  // Settings is a 24 px circle, 12 px from the window edge.
   expect([settings.width, settings.height]).toEqual([24, 24]);
   expect(settings.y + settings.height / 2).toBe(18);
   expect(page.viewportSize()!.width - (settings.x + settings.width)).toBe(12);
@@ -69,7 +65,6 @@ test("on Windows the logo leads, then Settings, and the tabs stop clear of the c
   expect(settings.x).toBe(logo.x + logo.width + 12);
   expect((await page.locator("[data-slot=project-tabs-list]").boundingBox())!.x).toBe(settings.x + settings.width + 12);
   const strip = (await page.getByTestId("tab-strip").boundingBox())!;
-  // Windows draws three 46 px caption buttons in the top-right corner.
   expect(width - (strip.x + strip.width)).toBeGreaterThanOrEqual(3 * 46 + 16);
   await page.addStyleTag({ content: ".unframed-chrome-right { top: 44px !important; }" });
   for (const point of [{ x: width - 69, y: 18 }, { x: width - 69, y: 62 }]) {
@@ -88,7 +83,6 @@ test("the bar is one solid background with a bottom border; Settings is a circle
     expect(await styleOf(bar, "background-color")).toBe(await resolvedColor(page, "var(--top-bar-surface)"));
     expect(await styleOf(bar, "border-bottom-width")).toBe("1px");
     expect(await styleOf(bar, "border-top-width")).toBe("0px");
-    // A circle: the radius reaches half the 32 px diameter (the browser reports a fully rounded corner as a huge value).
     expect(parseFloat(await styleOf(cell, "border-top-left-radius"))).toBeGreaterThanOrEqual(16);
   });
 });
