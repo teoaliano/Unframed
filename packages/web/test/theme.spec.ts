@@ -88,3 +88,10 @@ test("the General settings' Theme choice overrides the OS until set back to Syst
   await expect.poll(async () => (await shown(page)).tldraw).toBe("dark");
   expect((await shown(page)).theme).toBe("dark");
 });
+
+test("text renders with greyscale antialiasing, as the design does, on the body and the chrome inside it", async ({ page, engine }) => {
+  await openCanvas(page, engine);
+  const smoothing = (selector: string) => page.evaluate((at) => getComputedStyle(document.querySelector(at)!).getPropertyValue("-webkit-font-smoothing"), selector);
+  expect(await smoothing("body")).toBe("antialiased");
+  expect(await smoothing("[data-slot='top-bar-body']")).toBe("antialiased");
+});
