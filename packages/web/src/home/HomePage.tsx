@@ -55,7 +55,7 @@ export const HomePage = () => {
     const { projects: listed } = await engine.call("projects.list");
     const answers = await Promise.all(
       listed.map((project) =>
-        engine.call("artifact.images", { project }).then(
+        engine.call("artifact.images", { project, originalNames: false }).then(
           (answer) => [project, answer.images] as const,
           () => [project, []] as const,
         ),
