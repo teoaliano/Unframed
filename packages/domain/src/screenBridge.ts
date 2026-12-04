@@ -15,6 +15,7 @@ export const SNAPSHOT_PART_MAX_BYTES = 8 * 1024 * 1024;
 export const SNAPSHOT_TOTAL_MAX_BYTES = 24 * 1024 * 1024;
 export const CANVAS_RETRY_MS = 1000;
 export const CANVAS_RETRY_FRAMES = 60;
+export const LAZY_LOAD_MARGIN_PX = 1250;
 
 export interface SnapshotConfig {
   readonly settle: number;
@@ -653,6 +654,33 @@ export function readableCanvases(win: any): void {
   }
 }
 
+export function nearLazyLoads(win: any, margin: number): void {
+  if (win.parent === win || typeof win.IntersectionObserver !== "function" || typeof win.MutationObserver !== "function") return;
+  const LAZY = "img[loading=lazy],iframe[loading=lazy]";
+  const near = new win.IntersectionObserver(
+    (entries: any[]) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        near.unobserve(entry.target);
+        entry.target.loading = "eager";
+      }
+    },
+    { root: win.document, rootMargin: `${margin}px`, scrollMargin: `${margin}px` },
+  );
+  const watch = (node: any) => {
+    if (node.nodeType !== 1) return;
+    if (node.matches(LAZY)) near.observe(node);
+    for (const each of Array.from(node.querySelectorAll(LAZY) as ArrayLike<any>)) near.observe(each);
+  };
+  new win.MutationObserver((records: any[]) => {
+    for (const record of records) {
+      if (record.type === "attributes") watch(record.target);
+      else for (const node of Array.from(record.addedNodes as ArrayLike<any>)) watch(node);
+    }
+  }).observe(win.document, { subtree: true, childList: true, attributes: true, attributeFilter: ["loading"] });
+  if (win.document.documentElement) watch(win.document.documentElement);
+}
+
 const patchDocumentCookie = (win: any, rewrite: (cookie: string) => string): void => {
   const proto = win.Document?.prototype;
   const native = proto === undefined ? undefined : Object.getOwnPropertyDescriptor(proto, "cookie");
@@ -669,6 +697,7 @@ const patchDocumentCookie = (win: any, rewrite: (cookie: string) => string): voi
 export const screenBridgeSource = (): string =>
   [
     `(${readableCanvases.toString()})(window);`,
+    `(${nearLazyLoads.toString()})(window, ${LAZY_LOAD_MARGIN_PX});`,
     `(${patchDocumentCookie.toString()})(window, ${crossSiteCookie.toString()});`,
     ...dialsBridgeSource().split("\n").slice(1, -1),
     `(${snapshotBridge.toString()})(window, ${JSON.stringify({ settle: SNAPSHOT_SETTLE_MS, gap: SNAPSHOT_GAP_MS, partMax: SNAPSHOT_PART_MAX_BYTES, totalMax: SNAPSHOT_TOTAL_MAX_BYTES, canvasMs: CANVAS_RETRY_MS, canvasFrames: CANVAS_RETRY_FRAMES } satisfies SnapshotConfig)}, ${snapshotPage.toString()}, { units: ${inlineViewportUnits.toString()}, urls: ${rewriteCssUrls.toString()}, selectors: ${renameSelectors.toString()}, standIns: ${JSON.stringify(STAND_INS)}, blank: ${blankPixels.toString()}, canvas: ${readCanvas.toString()} });`,
