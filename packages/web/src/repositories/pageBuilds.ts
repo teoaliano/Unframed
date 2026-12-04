@@ -1,6 +1,6 @@
-import type { Editor } from "tldraw";
+import { react, type Editor } from "tldraw";
 
-export const BUILD_BUDGET_MS = 6;
+export const STILL_MS = 250;
 
 interface Build {
   readonly rank: () => number;
@@ -10,6 +10,7 @@ interface Build {
 interface Queue {
   readonly waiting: Set<Build>;
   frame: number | undefined;
+  cameraChanged: number;
 }
 
 const queues = new WeakMap<Editor, Queue>();
@@ -17,7 +18,14 @@ const queues = new WeakMap<Editor, Queue>();
 const queueOf = (editor: Editor): Queue => {
   let found = queues.get(editor);
   if (found === undefined) {
-    found = { waiting: new Set(), frame: undefined };
+    const queue: Queue = { waiting: new Set(), frame: undefined, cameraChanged: 0 };
+    editor.disposables.add(
+      react("page builds camera", () => {
+        editor.getCameraState();
+        queue.cameraChanged = performance.now();
+      }),
+    );
+    found = queue;
     queues.set(editor, found);
   }
   return found;
@@ -25,24 +33,22 @@ const queueOf = (editor: Editor): Queue => {
 
 const drain = (editor: Editor, queue: Queue) => {
   queue.frame = undefined;
-  if (editor.getCameraState() === "moving") {
+  if (editor.getCameraState() === "moving" || performance.now() - queue.cameraChanged < STILL_MS) {
     queue.frame = requestAnimationFrame(() => drain(editor, queue));
     return;
   }
-  const started = performance.now();
-  while (queue.waiting.size > 0) {
-    let best: Build | undefined;
-    let bestRank = Number.POSITIVE_INFINITY;
-    for (const build of queue.waiting) {
-      const rank = build.rank();
-      if (best === undefined || rank < bestRank) {
-        best = build;
-        bestRank = rank;
-      }
+  let best: Build | undefined;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (const build of queue.waiting) {
+    const rank = build.rank();
+    if (best === undefined || rank < bestRank) {
+      best = build;
+      bestRank = rank;
     }
-    queue.waiting.delete(best!);
-    best!.run();
-    if (performance.now() - started >= BUILD_BUDGET_MS) break;
+  }
+  if (best !== undefined) {
+    queue.waiting.delete(best);
+    best.run();
   }
   if (queue.waiting.size > 0) queue.frame = requestAnimationFrame(() => drain(editor, queue));
 };
