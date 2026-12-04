@@ -20,6 +20,7 @@ import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from "react";
 import { Button } from "~/components/ui/button";
 import { fileUrl, previewUrl } from "../canvas/assetStore.ts";
+import { PROJECTS_CHANGED } from "../chrome/tabEvents.ts";
 import { useActivation, useEngine } from "../context.ts";
 import { useTabState } from "../project/activation.ts";
 import { showError } from "../toasts.tsx";
@@ -69,6 +70,13 @@ export const HomePage = () => {
   useEffect(() => {
     root.current?.focus();
     refresh().catch((error: unknown) => showError(`Could not list your projects: ${messageOf(error)}`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const changed = () => void refresh().catch((error: unknown) => showError(`Could not list your projects: ${messageOf(error)}`));
+    window.addEventListener(PROJECTS_CHANGED, changed);
+    return () => window.removeEventListener(PROJECTS_CHANGED, changed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

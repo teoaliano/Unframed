@@ -230,3 +230,44 @@ test("a folder of hundreds of projects keeps only the cards near the view in the
   await home(page).evaluate((element) => element.scrollTo({ top: 0 }));
   await expect(card(page, "p000")).toBeInViewport();
 });
+
+test("home follows a project renamed or deleted from its tab while it is open", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  const rpc = await engine.rpc();
+  await rpc.call("projects.create", { name: "board" });
+  await rpc.call("projects.create", { name: "spare" });
+  await rpc.call("preferences.set", { key: "home.folders", value: { folders: [{ id: "f", name: "Brand" }], members: { board: "f" } } });
+  for (const project of ["board", "spare", "default"]) {
+    await page.getByRole("button", { name: "All projects" }).click();
+    await page.getByRole("menuitemradio", { name: project }).click();
+    await expect(page.locator("[role=tab][data-active='true']")).toHaveText(project);
+  }
+  await openHome(page);
+  const folder = home(page).locator("[data-home-card=folder]");
+  await expect(home(page).locator("[data-home-card]")).toHaveCount(3);
+
+  await page.locator("[role=tab][data-project='board']").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename project" }).click();
+  const field = page.getByRole("dialog", { name: "Rename project" }).getByLabel("Project name");
+  await field.fill("final board");
+  await field.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Rename project" })).toHaveCount(0);
+  await expect.poll(async () => (await savedFolders(engine))?.members).toEqual({ "final-board": "f" });
+  await expect(home(page)).toBeVisible();
+  await expect(card(page, "board")).toHaveCount(0);
+  await expect(folder.locator("[data-slot=home-card-chip]")).toHaveText("1 project");
+  await folder.getByRole("button", { name: "Open Brand" }).click();
+  await card(page, "final-board").getByRole("button", { name: "Open final-board" }).click();
+  await expect(home(page)).toBeHidden();
+  await expect(page.locator("[role=tab][data-active='true']")).toHaveText("final-board");
+
+  await openHome(page);
+  await expect(card(page, "spare")).toBeVisible();
+  await page.locator("[role=tab][data-project='spare']").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete project" }).click();
+  await page.getByRole("alertdialog", { name: "Delete project?" }).getByRole("button", { name: "Delete project" }).click();
+  await expect.poll(() => projects(engine)).toEqual(["default", "final-board"]);
+  await expect(home(page)).toBeVisible();
+  await expect(card(page, "spare")).toHaveCount(0);
+  await expect(home(page).locator("[data-home-card]")).toHaveCount(2);
+});
