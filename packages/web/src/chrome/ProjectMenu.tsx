@@ -17,7 +17,7 @@ import { Input } from "~/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "~/components/ui/menu";
 import { useActivation, useEngine } from "../context.ts";
 import { reportState, useReportState } from "../legacy/reportState.ts";
-import { OPEN_PROJECT_LIST, PROJECT_ACTION, type ProjectActionDetail } from "./tabEvents.ts";
+import { announceProjectsChanged, OPEN_PROJECT_LIST, PROJECT_ACTION, type ProjectActionDetail } from "./tabEvents.ts";
 import { useActiveProject } from "../project/activation.ts";
 import { showError } from "../toasts.tsx";
 import { copyLink } from "./copyLink.ts";
@@ -225,7 +225,8 @@ export const ProjectMenu = () => {
       close();
       setProjects((current) => [...current.map((project) => (project === from ? renamed.name : project))].sort());
       activation.renameTab(from, renamed.name);
-      if (from === active) await activation.activate(renamed.name);
+      announceProjectsChanged();
+      if (from === active) await activation.activate(renamed.name, { reveal: false });
     } catch (error) {
       return messageOf(error);
     }
@@ -239,6 +240,7 @@ export const ProjectMenu = () => {
   const deleted = async (project: string) => {
     setDeleting(undefined);
     setProjects((current) => current.filter((each) => each !== project));
+    announceProjectsChanged();
     // The deleted project's tab leaves the strip; an active one gives way to its neighbour (spec 17).
     if (project === active) await activation.closeTab(project);
     else activation.forgetTab(project);
@@ -246,7 +248,10 @@ export const ProjectMenu = () => {
     // The last project in the folder is gone: a new default replaces it, as spec 10 says.
     if (left !== undefined && left.length === 0 && activation.tabState().order.length === 0) {
       const created = await engine.call("projects.create", { name: "default" }).catch(() => undefined);
-      if (created !== undefined) await activation.activate(created.name);
+      if (created !== undefined) {
+        announceProjectsChanged();
+        await activation.activate(created.name, { reveal: false });
+      }
     }
   };
 

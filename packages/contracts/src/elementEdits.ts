@@ -99,7 +99,7 @@ export const ArtifactEdit = Rpc.make("artifact.edit", {
 });
 
 export const ArtifactImages = Rpc.make("artifact.images", {
-  payload: Schema.Struct({ project: Schema.String }),
+  payload: Schema.Struct({ project: Schema.String, originalNames: Schema.optionalKey(Schema.Boolean) }),
   success: Schema.Struct({ images: Schema.Array(ArtifactImage) }),
   error: UnframedError,
 });
