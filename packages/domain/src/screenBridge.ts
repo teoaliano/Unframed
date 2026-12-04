@@ -669,10 +669,21 @@ const patchDocumentCookie = (win: any, rewrite: (cookie: string) => string): voi
   });
 };
 
+const patchCookieStore = (win: any): void => {
+  const proto = win.CookieStore?.prototype;
+  const native = proto?.set;
+  if (typeof native !== "function") return;
+  proto.set = function (this: unknown, name: unknown, value?: unknown) {
+    const options = name !== null && typeof name === "object" ? { ...name } : { name: String(name), value: String(value) };
+    return native.call(this, { ...options, sameSite: "none" });
+  };
+};
+
 export const screenBridgeSource = (): string =>
   [
     `(${readableCanvases.toString()})(window);`,
     `(${patchDocumentCookie.toString()})(window, ${crossSiteCookie.toString()});`,
+    `(${patchCookieStore.toString()})(window);`,
     ...dialsBridgeSource().split("\n").slice(1, -1),
     `(${snapshotBridge.toString()})(window, ${JSON.stringify({ settle: SNAPSHOT_SETTLE_MS, gap: SNAPSHOT_GAP_MS, partMax: SNAPSHOT_PART_MAX_BYTES, totalMax: SNAPSHOT_TOTAL_MAX_BYTES, canvasMs: CANVAS_RETRY_MS, canvasFrames: CANVAS_RETRY_FRAMES } satisfies SnapshotConfig)}, ${snapshotPage.toString()}, { units: ${inlineViewportUnits.toString()}, urls: ${rewriteCssUrls.toString()}, selectors: ${renameSelectors.toString()}, standIns: ${JSON.stringify(STAND_INS)}, blank: ${blankPixels.toString()}, canvas: ${readCanvas.toString()} });`,
     `(${screenBridge.toString()})(window, ${JSON.stringify({ param: STATE_PARAM, stepTimeout: STEP_TIMEOUT_MS, quietIdle: QUIET_IDLE_MS, quietCap: QUIET_CAP_MS } satisfies BridgeConfig)}, ${matchMock.toString()}, ${cutParam.toString()}, ${quietWatch.toString()}, ${stepExpired.toString()});`,

@@ -212,6 +212,20 @@ describe("the Screen bridge", () => {
     expect(doc.cookie).toBe("theme=dark; Path=/; SameSite=None; Secure");
   });
 
+  it("marks a cookie the page's script sets through the Cookie Store API SameSite=None, whatever it asked for", async () => {
+    const set: unknown[] = [];
+    class FakeCookieStore {
+      async set(...args: unknown[]) {
+        set.push(args);
+      }
+    }
+    const { win } = load("http://127.0.0.1:8787", { CookieStore: FakeCookieStore });
+    const store = new win.CookieStore();
+    await store.set("theme", "dark");
+    await store.set({ name: "sid", value: "1", path: "/", sameSite: "lax", expires: 1 });
+    expect(set).toEqual([[{ name: "theme", value: "dark", sameSite: "none" }], [{ name: "sid", value: "1", path: "/", sameSite: "none", expires: 1 }]]);
+  });
+
   it("tells nothing to a parent that is not on this machine", () => {
     const { posted, listeners, frames } = load("https://evil.example");
     for (const listener of listeners.DOMContentLoaded ?? []) listener({});
