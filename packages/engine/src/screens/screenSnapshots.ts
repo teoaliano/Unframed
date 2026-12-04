@@ -95,6 +95,8 @@ const rastersOf = async (page: Page): Promise<PictureRasters> => {
   return { png, w384: w384!, w128: w128! };
 };
 
+const fitSize = (sent: number, own: number): number => (sent > 0 && sent < own ? sent : own);
+
 const viewportOf = (w: number, h: number) => ({ width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)), deviceScaleFactor: 2 });
 
 const isPageCopy = (value: unknown): value is PageCopy => {
@@ -269,9 +271,10 @@ export class ScreenSnapshots {
     this.reconsider(project, id);
   }
 
-  async capture(project: string, shapeId: string, copy: PageCopy): Promise<string | null> {
+  async capture(project: string, shapeId: string, sent: PageCopy): Promise<string | null> {
     const shape = (await this.deps.read(project)).find((record) => record.id === shapeId);
     if (!isScreenShape(shape)) throw new ScreenCaptureRefused(`There is no Screen ${shapeId} on this canvas.`);
+    const copy = { ...sent, w: fitSize(sent.w, shape.props.w), h: fitSize(sent.h, shape.props.h) };
     const of = `${project}/${shapeId}`;
     const ticket = ++this.captureCount;
     this.latestCaptures.set(of, ticket);
