@@ -293,19 +293,26 @@ test("while the canvas zooms, a page copy stays on screen and the canvas's zoom 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const seen = page.evaluate(
       (id) =>
-        new Promise<{ variable: number; shown: boolean }>((resolve) => {
+        new Promise<{ scales: number; variables: number; shown: boolean }>((resolve) => {
           const layer = document.querySelector(".tl-html-layer") as HTMLElement;
+          const container = document.querySelector(".tl-container")!;
           const scale = () => /scale\(([\d.]+)\)/.exec(layer.style.transform)?.[1];
           const start = scale();
+          const scales = new Set<string>();
+          const variables = new Set<string>();
+          let shown = true;
           const look = () => {
-            if (scale() !== start) {
+            const now = scale();
+            if (now !== start && now !== undefined) {
+              scales.add(now);
+              variables.add(getComputedStyle(container).getPropertyValue("--tl-zoom"));
               const element = document.querySelector(`[data-shape-id="${id}"] [data-testid=screen-page-copy]`) as (HTMLElement & { __same?: boolean }) | null;
               const style = element === null ? undefined : getComputedStyle(element);
-              resolve({
-                variable: Number(getComputedStyle(document.querySelector(".tl-container")!).getPropertyValue("--tl-zoom")),
-                shown: element?.__same === true && style?.contentVisibility === "visible" && style.visibility === "visible" && style.backgroundColor !== "rgba(0, 0, 0, 0)",
-              });
-              return;
+              shown &&= element?.__same === true && style?.contentVisibility === "visible" && style.visibility === "visible" && style.backgroundColor !== "rgba(0, 0, 0, 0)";
+              if (scales.size >= 4) {
+                resolve({ scales: scales.size, variables: variables.size, shown });
+                return;
+              }
             }
             requestAnimationFrame(look);
           };
@@ -314,13 +321,15 @@ test("while the canvas zooms, a page copy stays on screen and the canvas's zoom 
       a,
     );
     await page.keyboard.down("Control");
-    for (let step = 0; step < 6; step++) {
+    for (let step = 0; step < 10; step++) {
       await page.mouse.wheel(0, -2);
       await page.waitForTimeout(16);
     }
     await page.keyboard.up("Control");
-    expect(await seen).toEqual({ variable: before, shown: true });
-    await expect.poll(variable).not.toBe(before);
+    expect(await seen).toEqual({ scales: 4, variables: 1, shown: true });
+    const settled = await page.evaluate(() => Number(/scale\(([\d.]+)\)/.exec((document.querySelector(".tl-html-layer") as HTMLElement).style.transform)?.[1]));
+    await expect.poll(variable).toBeCloseTo(settled, 3);
+    expect(settled).not.toBeCloseTo(before, 3);
     expect(await copy.evaluate((element) => (element as HTMLElement & { __same?: boolean }).__same)).toBe(true);
     await expect(copy).toHaveAttribute("data-built", "true");
   });
