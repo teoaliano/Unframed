@@ -63,6 +63,25 @@ test("home lists every project with its images", async ({ page, engine }) => {
   await expect.poll(() => prints.first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(64);
 });
 
+test("home paints its cards once, most recent first, without reordering as images arrive", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await (await engine.rpc()).call("projects.create", { name: "alpha" });
+  await (await engine.rpc()).call("projects.create", { name: "beta" });
+  await writeFile(join(engine.dataDir, "output", "beta", "one.png"), pngBytes(64, 48, 1));
+  await page.evaluate(() => {
+    const orders: string[] = [];
+    (window as unknown as { homeOrders: string[] }).homeOrders = orders;
+    new MutationObserver(() => {
+      const order = [...document.querySelectorAll<HTMLElement>("[data-home-card]")].map((each) => each.dataset.name).join(",");
+      if (order !== "" && orders.at(-1) !== order) orders.push(order);
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  await openHome(page);
+
+  await expect(card(page, "beta").locator("[data-slot=home-card-chip]")).toHaveText("1 image");
+  expect(await page.evaluate(() => (window as unknown as { homeOrders: string[] }).homeOrders)).toEqual(["beta,alpha,default"]);
+});
+
 test("opening a project from home shows its canvas in a tab", async ({ page, engine }) => {
   await openCanvas(page, engine, "default");
   await (await engine.rpc()).call("projects.create", { name: "beta" });

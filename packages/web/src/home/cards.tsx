@@ -164,6 +164,7 @@ export const HomeCard = ({
         )}
       >
         <Button variant="outline" size="icon-xs" aria-label={`Rename ${title}`} data-home-edit={name} onClick={onEdit}>
+          <span aria-hidden className="absolute -inset-2" />
           <Ellipsis aria-hidden />
         </Button>
       </span>

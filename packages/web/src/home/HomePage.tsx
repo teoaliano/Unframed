@@ -52,13 +52,16 @@ export const HomePage = () => {
 
   const refresh = async (): Promise<ReadonlyArray<string>> => {
     const { projects: listed } = await engine.call("projects.list");
+    const answers = await Promise.all(
+      listed.map((project) =>
+        engine.call("artifact.images", { project }).then(
+          (answer) => [project, answer.images] as const,
+          () => [project, []] as const,
+        ),
+      ),
+    );
+    setImages(new Map(answers));
     setProjects(listed);
-    for (const project of listed) {
-      engine.call("artifact.images", { project }).then(
-        (answer) => setImages((current) => new Map(current).set(project, answer.images)),
-        () => undefined,
-      );
-    }
     return listed;
   };
 
