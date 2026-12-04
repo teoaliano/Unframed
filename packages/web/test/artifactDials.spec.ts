@@ -510,7 +510,7 @@ test("a parameter's description shows in a kit tooltip beside the panel, on the 
 test("long panel, section and slider names stay on one line, end in an ellipsis clear of the value, and show in full in the tooltip", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await writeBridge(agent);
-  const section = "Checkout summary card, enterprise tier (Northwind Industries Holdings)";
+  const section = "Checkout summary card for the enterprise tier of the northwind industries holdings account";
   const slider = "cardPaddingBlockWhenTheDisclaimerIsVisible";
   const config = { [section]: { [slider]: [1284, 0, 2000], tint: "#a78bfa" }, size: [12, 8, 40] };
   const descriptions = { [`${section}.${slider}`]: "Space above and below the card" };
