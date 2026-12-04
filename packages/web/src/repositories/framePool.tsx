@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, frameProgress, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, useValue, type Atom } from "tldraw";
 import type { StoreOwner } from "../canvas/doc.ts";
@@ -7,7 +7,7 @@ import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
 import { installFramesDemand } from "./demand.ts";
-import { ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
+import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, tiersOf, watchTierVisibility } from "./tiers.ts";
 
@@ -33,7 +33,7 @@ interface PoolEntry {
   readonly last: { current: ScreenSlot };
 }
 
-const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false };
+const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false, failed: false };
 
 const pools = new Map<string, Atom<ReadonlyMap<string, PoolEntry>>>();
 
@@ -161,6 +161,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     },
   });
   const interactive = wanted && frame.status.settled;
+  const progress = parked || demoting ? undefined : frameProgress(frame.status);
   useEffect(() => {
     if (interactive) return;
     const inside = () => {
@@ -210,7 +211,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   }, [demoting, project, shapeId]);
   useLayoutEffect(() => {
     const current = entry.status.get();
-    if (current.live !== frame.status.live || current.painted !== frame.status.painted || current.settled !== frame.status.settled) entry.status.set(frame.status);
+    if (current.live !== frame.status.live || current.painted !== frame.status.painted || current.settled !== frame.status.settled || current.failed !== frame.status.failed) entry.status.set(frame.status);
   });
   useEffect(
     () => () => {
@@ -230,10 +231,11 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       data-painted={frame.status.painted ? "true" : undefined}
       style={{ visibility: "hidden", contentVisibility: parked ? "hidden" : "visible", transformOrigin: "0 0", pointerEvents: wanted ? "auto" : "none" }}
     >
-      <div className="absolute inset-0" inert={!interactive} style={{ opacity: frame.status.painted ? 1 : 0 }}>
+      <div className="absolute inset-0" inert={!interactive} style={{ opacity: frame.status.settled ? 1 : 0 }}>
         {frame.content}
       </div>
       {frame.failure}
+      {progress !== undefined && <ScreenProgressBadge label={progress} testId="screen-loading" />}
       <ScreenStateNote project={project} shapeId={shapeId} live={frame.status.live} />
       {slot?.overlay}
       {slot?.selected === true && <div className="pointer-events-none absolute inset-0 border-(length:--screen-ring) border-(--selection-stroke)" data-screen-ring="" />}

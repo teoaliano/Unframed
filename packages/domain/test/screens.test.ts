@@ -1,6 +1,6 @@
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
-import { NO_RUN_COMMAND, openSetupWarnings, setupNotes, addScreenParameterInstruction, suggestScreenParametersInstruction, applyScreenParametersInstruction, forkBranchName, logTail, normaliseRoute, screenOverlay, screenSnapshotName, screenUrl, SCREEN_VIEWPORTS, setupTag, startupCover } from "../src/index.ts";
+import { NO_RUN_COMMAND, openSetupWarnings, setupNotes, addScreenParameterInstruction, suggestScreenParametersInstruction, applyScreenParametersInstruction, forkBranchName, frameProgress, logTail, normaliseRoute, screenOverlay, screenSnapshotName, screenUrl, SCREEN_VIEWPORTS, setupTag, startupCover } from "../src/index.ts";
 
 const instance = (state: Instance["state"], extra: Partial<Instance> = {}): Instance => ({
   id: "abc123",
@@ -123,6 +123,24 @@ describe("Screens", () => {
   it("name a Screen's snapshot after its shape, and nothing else", () => {
     expect(screenSnapshotName("shape:abc_D-1")).toBe("abc_D-1.png");
     expect(screenSnapshotName("shape:../x")).toBeUndefined();
+  });
+});
+
+describe("A Screen's page while it loads", () => {
+  const status = { live: true, painted: false, settled: false, failed: false };
+
+  it("says Loading the page… from the dev server answering until the page paints", () => {
+    expect(frameProgress(status)).toBe("Loading the page…");
+  });
+
+  it("says Reaching the saved state… once the page has painted and its steps are still replaying", () => {
+    expect(frameProgress({ ...status, painted: true })).toBe("Reaching the saved state…");
+  });
+
+  it("says nothing before the dev server answers, once the Screen is usable, or when its state failed", () => {
+    expect(frameProgress({ ...status, live: false })).toBeUndefined();
+    expect(frameProgress({ ...status, painted: true, settled: true })).toBeUndefined();
+    expect(frameProgress({ ...status, failed: true })).toBeUndefined();
   });
 });
 
