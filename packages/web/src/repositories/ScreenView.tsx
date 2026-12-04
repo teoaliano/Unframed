@@ -1,5 +1,5 @@
 import type { ScreenCapturePart, ScreenShapeProps } from "@unframed/contracts";
-import { describeStep, fixStateInstruction, followNavigation, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { describeStep, fixStateInstruction, followNavigation, NO_STATE_BRIDGE, pictureKeyOf, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -405,7 +405,7 @@ export const ScreenPlaceholder = ({ project, shapeId, props, painted }: { readon
   return (
     <>
       {!painted && <ScreenPicture project={project} shapeId={shapeId} props={props} branch={branch} size="full" />}
-      <ScreenOverlay project={project} instance={props.instance} />
+      <ScreenOverlay project={project} instance={props.instance} pictured={pictureKeyOf(props) !== undefined} />
     </>
   );
 };
