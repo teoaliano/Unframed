@@ -52,7 +52,7 @@ export const HomePage = () => {
   latestFolders.current = folders;
   const root = useRef<HTMLDivElement>(null);
 
-  const refresh = async (): Promise<ReadonlyArray<string>> => {
+  const refresh = async (): Promise<void> => {
     const { projects: listed } = await engine.call("projects.list");
     const answers = await Promise.all(
       listed.map((project) =>
@@ -64,19 +64,14 @@ export const HomePage = () => {
     );
     setImages(new Map(answers));
     setProjects(listed);
-    return listed;
   };
 
   useEffect(() => {
     root.current?.focus();
-    refresh().catch((error: unknown) => showError(`Could not list your projects: ${messageOf(error)}`));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const changed = () => void refresh().catch((error: unknown) => showError(`Could not list your projects: ${messageOf(error)}`));
-    window.addEventListener(PROJECTS_CHANGED, changed);
-    return () => window.removeEventListener(PROJECTS_CHANGED, changed);
+    const list = () => void refresh().catch((error: unknown) => showError(`Could not list your projects: ${messageOf(error)}`));
+    list();
+    window.addEventListener(PROJECTS_CHANGED, list);
+    return () => window.removeEventListener(PROJECTS_CHANGED, list);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
