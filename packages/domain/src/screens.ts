@@ -20,7 +20,7 @@ export const SCREEN_GAP = 80;
 
 export const NO_BRIDGE = "Parameters need Unframed's script in the page, and this page did not load it (a strict CSP, or a response that is not HTML).";
 
-export const NO_STATE_BRIDGE = "This page did not load Unframed's script, so it cannot show its state or follow navigation.";
+export const NO_STATE_BRIDGE = "This page did not load Unframed's script, so it cannot show its state or keep the page it navigates to.";
 
 export const screenUrl = (proxyPort: number, route: string, host = "127.0.0.1"): string => `http://${host}:${proxyPort}${route}`;
 

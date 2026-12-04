@@ -20,6 +20,7 @@ export interface MenuShape {
   /** A page or motion that has a file (spec 09). Its `file` is that file. */
   readonly filledArtifact?: boolean;
   readonly live?: boolean;
+  readonly navigated?: boolean;
 }
 
 export type MenuTarget = { readonly kind: "canvas" } | { readonly kind: "shape"; readonly shape: MenuShape };
@@ -61,7 +62,10 @@ export type MenuItem =
   /** Spec 06: shown for any selection, disabled when it cannot become one group. */
   | { readonly action: "add-to-library"; readonly label: string; readonly disabled?: boolean; readonly tooltip?: string }
   | { readonly action: "reset-screen"; readonly label: string }
+  | { readonly action: "keep-screen-page"; readonly label: string }
   | { readonly action: AddAction; readonly label: string };
+
+export const KEEP_SCREEN_PAGE = "Keep this page";
 
 export type ShapeLinkTarget = { readonly kind: "page"; readonly shape: string } | { readonly kind: "shapes"; readonly shapes: ReadonlyArray<string> };
 
@@ -150,7 +154,8 @@ export const contextMenu = (input: MenuInput): MenuSection[] => {
   const files = (shape: MenuShape, sameKind: (other: MenuShape) => boolean): MenuItem[] =>
     input.device === true ? [] : fileItems(shape, selection, sameKind, platform);
 
-  add("screen", "Screen", clicked?.type === "screen" && clicked.live === true && input.features.has("repositories") ? [{ action: "reset-screen", label: "Reset" }] : []);
+  if (clicked?.type === "screen" && clicked.live === true && input.features.has("repositories"))
+    add("screen", "Screen", [{ action: "reset-screen", label: "Reset" }, ...(clicked.navigated === true ? [{ action: "keep-screen-page" as const, label: KEEP_SCREEN_PAGE }] : [])]);
 
   const imageItems: MenuItem[] = [];
   if (clicked && isFilledMedia(clicked)) imageItems.push(...files(clicked, isFilledMedia));

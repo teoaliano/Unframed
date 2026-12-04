@@ -1,15 +1,16 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, followNavigation, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, useValue, type Atom } from "tldraw";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
+import { screenPropsOf } from "./BranchChip.tsx";
 import { installFramesDemand } from "./demand.ts";
 import { ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
-import { dispatchTier, forgetTiers, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
@@ -20,8 +21,7 @@ interface ScreenSlot {
   readonly interactive: boolean;
   readonly selected: boolean;
   readonly editor: boolean;
-  readonly write: (next: ScreenShapeProps) => boolean;
-  readonly restore: (next: ScreenShapeProps) => void;
+  readonly write: (next: ScreenShapeProps) => void;
   readonly edit?: ScreenEditHooks | undefined;
   readonly overlay?: ReactNode;
 }
@@ -30,6 +30,7 @@ interface PoolEntry {
   readonly slots: Atom<ReadonlyArray<{ readonly token: object; readonly slot: ScreenSlot }>>;
   readonly status: Atom<FrameStatus>;
   readonly resets: Atom<number>;
+  readonly page: Atom<string | undefined>;
   readonly last: { current: ScreenSlot };
 }
 
@@ -47,7 +48,7 @@ const poolOf = (project: string): Atom<ReadonlyMap<string, PoolEntry>> => {
 };
 
 const entryOf = (project: string, shapeId: string, slot: ScreenSlot): PoolEntry =>
-  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), resets: atom(`screen resets ${shapeId}`, 0), last: { current: slot } };
+  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), resets: atom(`screen resets ${shapeId}`, 0), page: atom(`screen page ${shapeId}`, undefined), last: { current: slot } };
 
 const register = (project: string, shapeId: string, entry: PoolEntry): void => {
   const pool = poolOf(project);
@@ -66,6 +67,21 @@ export const forgetScreenFrame = (project: string, shapeId: string): void => {
 
 export const resetScreen = (project: string, shapeId: string): void => {
   pools.get(project)?.get().get(shapeId)?.resets.update((count) => count + 1);
+};
+
+export const keepablePage = (project: string, shapeId: string, props: ScreenShapeProps | undefined): string | undefined => {
+  const page = poolOf(project).get().get(shapeId)?.page.get();
+  return props === undefined || page === undefined ? undefined : followNavigation(props, page)?.route;
+};
+
+export const keepScreenPage = (project: string, shapeId: string): void => {
+  const entry = pools.get(project)?.get().get(shapeId);
+  const page = entry?.page.get();
+  if (entry === undefined || page === undefined) return;
+  const slot = activeSlot(entry.slots.get()) ?? entry.last.current;
+  const props = screenPropsOf(slot.owner, shapeId);
+  const next = props === undefined ? undefined : followNavigation(props, page);
+  if (next !== undefined) slot.write(next);
 };
 
 export const pruneScreenFrames = (project: string, shapeIds: ReadonlySet<string>): void => {
@@ -114,6 +130,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const finals = useRef(0);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const capture = (snapshot: PageSnapshotMessage | null, final: boolean) => {
+    if (tierEntry(project, shapeId)?.used === true) return;
     if (snapshot === null) {
       dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
@@ -149,8 +166,6 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     shapeId,
     props: shown.props,
     interactive: wanted,
-    write: slot?.write ?? (() => false),
-    restore: shown.restore,
     resets,
     edit: slot?.edit,
     parked,
@@ -159,6 +174,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     onPost: (next) => {
       post.current = next;
     },
+    onPage: (route) => entry.page.set(route),
+    onUsed: (used) => dispatchTier(project, { type: "used", id: shapeId, used }),
   });
   const interactive = wanted && frame.status.settled;
   useEffect(() => {
@@ -189,7 +206,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       document.removeEventListener("focusout", onFocusOut, true);
     };
   }, [interactive]);
-  const watching = tier?.frame === "live" && frame.status.painted;
+  const watching = tier?.frame === "live" && tier.used !== true && frame.status.painted;
   useEffect(() => {
     if (frame.status.painted) post.current?.({ type: "unframed:snapshot:watch", on: watching });
   }, [watching, frame.status.painted]);

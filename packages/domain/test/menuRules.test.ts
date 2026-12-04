@@ -246,6 +246,14 @@ describe("contextMenu", () => {
     expect(shape(image, [image, live]).map((section) => section.section)).not.toContain("screen");
   });
 
+  it("offers Keep this page after Reset on a live Screen whose page the person navigated away from its saved route", () => {
+    const live: MenuShape = { id: "s", type: "screen", ref: "107", live: true };
+    expect(shape({ ...live, navigated: true })[0]).toEqual({ section: "screen", heading: "Screen", items: [{ action: "reset-screen", label: "Reset" }, { action: "keep-screen-page", label: "Keep this page" }] });
+    expect(shape(live)[0]!.items).toEqual([{ action: "reset-screen", label: "Reset" }]);
+    expect(shape({ ...live, live: false, navigated: true }).map((section) => section.section)).not.toContain("screen");
+    expect(shape({ ...live, navigated: true }, [live], { features: NO_FEATURES }).map((section) => section.section)).not.toContain("screen");
+  });
+
   it("uses Ctrl hints and the platform's reveal label off macOS", () => {
     expect(outline(shape(image, [image], { platform: "win32" }))).toEqual([
       ["image", ["Show in Explorer", "Copy path", "Copy as image"]],

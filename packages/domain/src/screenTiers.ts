@@ -18,6 +18,7 @@ export interface TierEntry {
   readonly pictured: boolean;
   readonly page: PageCopyState;
   readonly capture: boolean;
+  readonly used: boolean;
 }
 
 export interface ViewScreen {
@@ -37,6 +38,7 @@ export type TierEvent =
   | { readonly type: "deactivate" }
   | { readonly type: "hold"; readonly id: string | undefined }
   | { readonly type: "ready"; readonly id: string }
+  | { readonly type: "used"; readonly id: string; readonly used: boolean }
   | { readonly type: "loadFailed"; readonly id: string }
   | { readonly type: "pageBuilt"; readonly id: string }
   | { readonly type: "pageMissing"; readonly id: string }
@@ -61,10 +63,10 @@ export const tierOf = (entry: TierEntry): ScreenTier =>
 
 export const emptyTiers = (): TierState => ({ entries: new Map(), active: undefined, held: undefined, parked: [], moving: false, pending: undefined });
 
-const FRESH: TierEntry = { frame: "none", level: "small", near: true, distance: 0, pictured: false, page: "none", capture: false };
+const FRESH: TierEntry = { frame: "none", level: "small", near: true, distance: 0, pictured: false, page: "none", capture: false, used: false };
 
 const same = (a: TierEntry, b: TierEntry): boolean =>
-  a.frame === b.frame && a.level === b.level && a.near === b.near && a.distance === b.distance && a.pictured === b.pictured && a.page === b.page && a.capture === b.capture;
+  a.frame === b.frame && a.level === b.level && a.near === b.near && a.distance === b.distance && a.pictured === b.pictured && a.page === b.page && a.capture === b.capture && a.used === b.used;
 
 class Draft {
   readonly entries: Map<string, TierEntry>;
@@ -113,7 +115,7 @@ class Draft {
 
 const dropFrame = (draft: Draft, id: string) => {
   draft.parked = draft.parked.filter((parked) => parked !== id);
-  if (draft.entries.has(id)) draft.set(id, { frame: "none", capture: false });
+  if (draft.entries.has(id)) draft.set(id, { frame: "none", capture: false, used: false });
 };
 
 const wantsPage = (entry: TierEntry): boolean => entry.pictured && entry.near && entry.level === "page";
@@ -123,7 +125,7 @@ const demote = (draft: Draft, id: string) => {
   draft.parked = [id, ...draft.parked.filter((parked) => parked !== id)];
   while (draft.parked.length > TIER_BUDGETS.parked) {
     const oldest = draft.parked.pop()!;
-    draft.set(oldest, { frame: "none", capture: false });
+    draft.set(oldest, { frame: "none", capture: false, used: false });
   }
 };
 
@@ -135,9 +137,9 @@ const deactivate = (draft: Draft) => {
   const id = draft.active;
   if (id === undefined) return;
   draft.active = undefined;
-  const frame = draft.get(id).frame;
-  if (frame === "live") demote(draft, id);
-  else if (frame === "warming") dropFrame(draft, id);
+  const entry = draft.get(id);
+  if (entry.frame === "live" && !entry.used) demote(draft, id);
+  else if (entry.frame === "live" || entry.frame === "warming") dropFrame(draft, id);
 };
 
 const activate = (draft: Draft, id: string) => {
@@ -151,8 +153,8 @@ const activate = (draft: Draft, id: string) => {
     draft.set(id, { frame: "live", capture: false });
     return;
   }
-  for (const [other, entry] of draft.entries) if (other !== id && entry.frame === "warming") draft.set(other, { frame: "none" });
-  draft.set(id, { frame: "warming" });
+  for (const [other, entry] of draft.entries) if (other !== id && entry.frame === "warming") draft.set(other, { frame: "none", used: false });
+  draft.set(id, { frame: "warming", used: false });
 };
 
 const applyView = (draft: Draft, screens: ReadonlyArray<ViewScreen>) => {
@@ -226,6 +228,9 @@ export const reduceTiers = (state: TierState, event: TierEvent): TierState => {
       break;
     case "ready":
       if (draft.active === event.id && draft.get(event.id).frame === "warming") draft.set(event.id, { frame: "live" });
+      break;
+    case "used":
+      if (known(draft, event.id) && draft.get(event.id).frame !== "none") draft.set(event.id, { used: event.used });
       break;
     case "loadFailed":
       if (!known(draft, event.id)) break;

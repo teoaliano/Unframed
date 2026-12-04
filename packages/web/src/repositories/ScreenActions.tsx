@@ -1,6 +1,6 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { mapFlowInstruction, openSetupWarnings, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupNotes, setupTag, showStatesInstruction } from "@unframed/domain";
-import { ChevronDown, CopyPlus, ExternalLink, Info, LayoutGrid, MonitorSmartphone, RotateCcw, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
+import { KEEP_SCREEN_PAGE, mapFlowInstruction, openSetupWarnings, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupNotes, setupTag, showStatesInstruction } from "@unframed/domain";
+import { ChevronDown, CopyPlus, ExternalLink, Info, LayoutGrid, Lock, MonitorSmartphone, RotateCcw, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
 import { useState } from "react";
 import { useEditor, useValue, type Editor, type TLShape, type TLShapeId } from "tldraw";
 import { Button } from "~/components/ui/button";
@@ -14,7 +14,7 @@ import { showError } from "../toasts.tsx";
 import { NO_PROVIDER, useAskAgent } from "./askAgent.ts";
 import { BranchChip, placeScreenBeside, screenPropsOf, useScreenInstance, type PlaceScreen } from "./BranchChip.tsx";
 import type { StoreOwner } from "../canvas/doc.ts";
-import { resetScreen } from "./framePool.tsx";
+import { keepablePage, keepScreenPage, resetScreen } from "./framePool.tsx";
 import { repositoryState, useRepositorySetup } from "./store.ts";
 
 const updateScreen = (editor: Editor, shapeId: TLShapeId, patch: Partial<ScreenShapeProps>, mark: string) => {
@@ -51,6 +51,18 @@ export const ResetScreen = ({ owner, shapeId, size = "icon-sm" }: { readonly own
     <Tip label="Reset">
       <Button variant="ghost" size={size} className="shrink-0" aria-label="Reset" disabled={instance?.state !== "live"} onClick={() => resetScreen(project, shapeId)}>
         <RotateCcw aria-hidden />
+      </Button>
+    </Tip>
+  );
+};
+
+export const KeepScreenPage = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
+  const project = useCanvasProject();
+  const keepable = useValue("screen keepable page", () => keepablePage(project, shapeId, screenPropsOf(owner, shapeId)) !== undefined, [project, owner, shapeId]);
+  return (
+    <Tip label={KEEP_SCREEN_PAGE}>
+      <Button variant="ghost" size={size} className="shrink-0" aria-label={KEEP_SCREEN_PAGE} disabled={!keepable} onClick={() => keepScreenPage(project, shapeId)}>
+        <Lock aria-hidden />
       </Button>
     </Tip>
   );
@@ -298,6 +310,7 @@ export const ScreenActions = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       <ViewportMenu shapeId={shapeId} />
       <OpenInBrowser owner={editor} shapeId={shapeId} />
       <ResetScreen owner={editor} shapeId={shapeId} />
+      <KeepScreenPage owner={editor} shapeId={shapeId} />
       <SetupNotes />
       <KeepView shapeId={shapeId} />
       <MapFlow shapeId={shapeId} />

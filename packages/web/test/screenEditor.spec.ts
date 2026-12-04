@@ -98,14 +98,27 @@ test("a Screen's editor header has its chrome and none of a page's own actions, 
   });
 });
 
-test("navigating in the live app moves the Screen and its tab title follows; deleting the Screen closes its editor", async ({ page }) => {
+test("navigating in the live app leaves the Screen and its tab title on its saved route until Keep this page in the header saves it; deleting the Screen closes its editor", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const first = await onRoute(page, engine, project, "/app");
     await openFromToolbar(page, first.id);
+    const keep = centreColumn(page).getByRole("button", { name: "Keep this page", exact: true });
+    await expect(app(page).getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
+    await expect(keep).toBeDisabled();
     await app(page).getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(app(page).locator("#where")).toHaveText("/app/about");
+    await expect(keep).toBeEnabled();
+    await page.waitForTimeout(500);
+    expect((await screenShapes(engine, project))[0].props.route).toBe("/app");
+    await expect(editorTab(page)).toHaveText(`${first.props.title} · /app`);
+    await expect(preview(page)).toHaveAttribute("data-route", "/app");
+
+    await keep.click();
     await expect.poll(async () => (await screenShapes(engine, project))[0].props.route).toBe("/app/about");
     await expect(editorTab(page)).toHaveText(`${first.props.title} · /app/about`);
     await expect(preview(page)).toHaveAttribute("data-route", "/app/about");
+    await expect(app(page).locator("#where")).toHaveText("/app/about");
+    await expect(keep).toBeDisabled();
 
     const [shape] = await screenShapes(engine, project);
     const rpc = await engine.rpc();
