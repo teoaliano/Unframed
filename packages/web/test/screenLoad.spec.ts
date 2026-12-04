@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { PROGRESS_SHOW_AFTER_MS } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
@@ -29,6 +30,23 @@ test("a Screen whose page is still loading its modules says Loading the page… 
     await expect(screen).not.toHaveAttribute("data-painted", "true");
     await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 15_000 });
     await expect(loadingOf(page, first.id)).toHaveCount(0);
+  });
+});
+
+test("a Screen holds back Loading the page… for its first moments, so a page that paints at once never flashes it", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, w: 640, h: 480 } }]);
+    await page.evaluate((id) => {
+      new MutationObserver(() => {
+        if ((window as any).__loadingAt === undefined && document.querySelector(`[data-screen-of="${id}"] [data-testid=screen-loading]`) !== null) (window as any).__loadingAt = performance.now();
+      }).observe(document.body, { subtree: true, childList: true });
+    }, first.id);
+    const clickedAt = await page.evaluate(() => performance.now());
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 15_000 });
+    const loadingAt = await page.evaluate(() => (window as any).__loadingAt as number | undefined);
+    if (loadingAt !== undefined) expect(loadingAt - clickedAt).toBeGreaterThanOrEqual(PROGRESS_SHOW_AFTER_MS);
   });
 });
 

@@ -93,6 +93,8 @@ export const frameProgress = (status: { readonly live: boolean; readonly painted
   return status.painted ? SCREEN_REACHING_STATE : SCREEN_LOADING_PAGE;
 };
 
+export const PROGRESS_SHOW_AFTER_MS = 200;
+
 export const STARTUP_GRACE_MS = 3000;
 
 const STARTING_STATES: ReadonlySet<Instance["state"]> = new Set(["creating", "installing", "starting"]);

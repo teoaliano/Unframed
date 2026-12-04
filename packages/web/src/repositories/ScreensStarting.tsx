@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { STARTUP_GRACE_MS, pictureKeyOf, startupCover } from "@unframed/domain";
+import { PROGRESS_SHOW_AFTER_MS, STARTUP_GRACE_MS, pictureKeyOf, startupCover } from "@unframed/domain";
 import { useEffect, useState } from "react";
 import { Box, useEditor, useValue } from "tldraw";
 import { Empty, EmptyDescription, EmptyMedia } from "~/components/ui/empty";
@@ -7,8 +7,6 @@ import { Spinner } from "~/components/ui/spinner";
 import { useCanvasProject } from "../context.ts";
 import { useContainerFlag } from "../canvas/containerFlag.ts";
 import { repositoryState } from "./store.ts";
-
-const SHOW_AFTER_MS = 200;
 
 export const ScreensStarting = () => {
   const editor = useEditor();
@@ -19,7 +17,7 @@ export const ScreensStarting = () => {
   const [graceOver, setGraceOver] = useState(false);
   const [done, setDone] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setShown(true), SHOW_AFTER_MS);
+    const timer = setTimeout(() => setShown(true), PROGRESS_SHOW_AFTER_MS);
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {

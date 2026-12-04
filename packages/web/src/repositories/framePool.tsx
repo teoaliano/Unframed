@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, useValue, type Atom } from "tldraw";
 import type { StoreOwner } from "../canvas/doc.ts";
@@ -189,6 +189,14 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   });
   const interactive = wanted && frame.status.settled;
   const progress = parked || demoting ? undefined : frameProgress(frame.status);
+  const waiting = progress !== undefined;
+  const [overdue, setOverdue] = useState(false);
+  useEffect(() => {
+    setOverdue(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setOverdue(true), PROGRESS_SHOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   useEffect(() => {
     if (interactive) return;
     const inside = () => {
@@ -262,7 +270,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
         {frame.content}
       </div>
       {frame.failure}
-      {progress !== undefined && <ScreenProgressBadge label={progress} testId="screen-loading" />}
+      {progress !== undefined && overdue && <ScreenProgressBadge label={progress} testId="screen-loading" />}
       <ScreenStateNote project={project} shapeId={shapeId} live={frame.status.live} />
       {slot?.overlay}
       {slot?.selected === true && <div className="pointer-events-none absolute inset-0 border-(length:--screen-ring) border-(--selection-stroke)" data-screen-ring="" />}
