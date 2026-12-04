@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
+import { getPriority } from "node:os";
 import { join, relative } from "node:path";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
@@ -273,6 +274,27 @@ describe("running an Instance", () => {
     const port = (await rpc.call("instances.start", { project, id: first.id })).upstreamPort!;
     expect((await engine.stop()).code).toBe(0);
     expect(await answers(port)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("runs the setup command and the dev server, with everything they start, at low priority and leaves the engine at its own", async () => {
+    const root = await makeRepo("Niced", { "install.js": 'require("node:fs").writeFileSync("installed.txt", String(require("node:os").getPriority()));\n' });
+    const engine = await startEngine({ env: await repoEngineEnv() });
+    const rpc = await engine.rpc();
+    const added = await rpc.call("repositories.add", { path: root });
+    const first = await settled(rpc, added.name, added.instance.id);
+    const normal = getPriority();
+    const low = Math.min(19, normal + 10);
+    expect(await readFile(join(first.worktree, "installed.txt"), "utf8")).toBe(String(low));
+
+    const live = await rpc.call("instances.start", { project: added.name, id: first.id });
+    expect(live.log).toContain("$ npm run dev -- --port");
+    const { pid } = await info(live.upstreamPort!);
+    const [ppid, pgid] = execFileSync("ps", ["-o", "ppid=,pgid=", "-p", String(pid)], { encoding: "utf8" }).trim().split(/\s+/).map(Number);
+    expect(pid).not.toBe(pgid);
+    expect(ppid).not.toBe(engine.pid);
+    expect(getPriority(pid)).toBe(low);
+    expect(getPriority(pgid!)).toBe(low);
+    expect(getPriority(engine.pid)).toBe(normal);
   });
 
   it.skipIf(process.platform === "win32")("sweeps a dev server a dead engine left behind on the next start", async () => {

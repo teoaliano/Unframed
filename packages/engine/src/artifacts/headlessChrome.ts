@@ -14,6 +14,7 @@ import { rm } from "node:fs/promises";
 import type { Browser } from "puppeteer-core";
 import { killGroup, spawnReaper } from "../lifeline.ts";
 import { errorText, logError } from "../log.ts";
+import { atLowPriority } from "../lowPriority.ts";
 import { makeChromeProfile } from "./chromeProfiles.ts";
 
 /** How long the browser stays up with nothing to do. */
@@ -65,15 +66,9 @@ export class HeadlessChrome {
       process.on("exit", onExit);
       let browser: Browser;
       try {
-        browser = await puppeteer.launch({
-          executablePath,
+        const chromeArgs = await puppeteer.defaultArgs({
           headless: true,
-          pipe: true,
           userDataDir: profile,
-          // main.ts owns the signals: puppeteer's SIGINT handler would exit before the shutdown hooks run.
-          handleSIGINT: false,
-          handleSIGTERM: false,
-          handleSIGHUP: false,
           args: [
             "--no-first-run",
             "--no-default-browser-check",
@@ -83,6 +78,18 @@ export class HeadlessChrome {
             // Chrome on a Mac otherwise copies its whole app into the temp folder on every launch.
             "--disable-features=MacAppCodeSignClone",
           ],
+        });
+        const launcher = atLowPriority(executablePath, chromeArgs);
+        browser = await puppeteer.launch({
+          executablePath: launcher.file,
+          ignoreDefaultArgs: true,
+          args: launcher.args,
+          headless: true,
+          pipe: true,
+          // main.ts owns the signals: puppeteer's SIGINT handler would exit before the shutdown hooks run.
+          handleSIGINT: false,
+          handleSIGTERM: false,
+          handleSIGHUP: false,
         });
       } catch (error) {
         process.off("exit", onExit);

@@ -7,7 +7,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { getPriority, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromeCandidates } from "@unframed/domain";
 import { afterEach, describe, expect, it } from "vitest";
@@ -116,6 +116,25 @@ afterEach(() => {
 });
 
 describe.skipIf(chrome === undefined || !unix)("the engine's headless Chrome", () => {
+  it("runs every one of its processes at low priority and leaves the engine at its own", { timeout: 60_000 }, async () => {
+    const engine = await startEngine({ env: { UNFRAMED_TEST_CANVAS: "1" } });
+    await render(engine.port, engine.dataDir);
+    await until(() => snapshotTaken(engine.dataDir), "the headless Chrome to take the snapshot", CHROME_START_MS);
+    const normal = getPriority();
+    const niceness = (pid: number) => {
+      try {
+        return getPriority(pid);
+      } catch {
+        return undefined;
+      }
+    };
+    const chromes = chromesOf(engine.pid).filter((row) => !row.command.includes("unframed-reaper"));
+    expect(chromes.length).toBeGreaterThan(1);
+    expect(new Set(chromes.map((row) => niceness(row.pid)).filter((value) => value !== undefined))).toEqual(new Set([Math.min(19, normal + 10)]));
+    expect(getPriority(engine.pid)).toBe(normal);
+    await engine.stop();
+  });
+
   it("is gone, profile and all, within 5 s of the engine being killed with SIGKILL", { timeout: 60_000 }, async () => {
     const engine = await startEngine({ env: { UNFRAMED_TEST_CANVAS: "1" } });
     await render(engine.port, engine.dataDir);
