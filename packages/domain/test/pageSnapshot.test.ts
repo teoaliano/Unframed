@@ -306,7 +306,14 @@ describe("font families in a page copy", () => {
     expect(scopeFontFamilies("Arial, sans-serif", scoped)).toBe("Arial, sans-serif");
   });
 
-  it("leaves values that only contain a family name inside a function or string alone", () => {
-    for (const value of ["var(--brand, Brand Sans)", "0 0 1px rgba(0, 0, 0, 0.5), 0 2px red", '"Brand Sans, more"', "url(Brand Sans)"]) expect(scopeFontFamilies(value, scoped)).toBe(value);
+  it("leaves values that only contain a family name inside another function or a string alone", () => {
+    for (const value of ["0 0 1px rgba(0, 0, 0, 0.5), 0 2px red", '"Brand Sans, more"', "url(Brand Sans)", "var(--brand)", "var(--brand, Arial) Brand Sans"]) expect(scopeFontFamilies(value, scoped)).toBe(value);
+  });
+
+  it("renames the families the copy declares inside a var() fallback, at any depth", () => {
+    expect(scopeFontFamilies("var(--brand, Brand Sans)", scoped)).toBe('var(--brand, "uf1-1")');
+    expect(scopeFontFamilies('var(--brand, "Brand Sans", serif), -apple-system', scoped)).toBe('var(--brand, "uf1-1", serif), "uf1-0"');
+    expect(scopeFontFamilies("var(--a, var(--b, Brand Sans))", scoped)).toBe('var(--a, var(--b, "uf1-1"))');
+    expect(scopeFontFamilies(' VAR( --brand ,"Brand Sans") ', scoped)).toBe(' VAR( --brand ,"uf1-1") ');
   });
 });
