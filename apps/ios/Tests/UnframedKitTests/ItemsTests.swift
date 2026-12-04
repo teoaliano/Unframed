@@ -82,6 +82,7 @@ final class ModelTests: XCTestCase {
     func testDecodesTheSharedItemsExample() throws {
         let answer = try example("items").decoded(as: ItemsAnswer.self)
         XCTAssertEqual(answer.items.map(\.kind), [.page, .image, .text])
+        XCTAssertEqual(answer.items.map(\.picture), ["/api/file/board/card.html?t=tok&snapshot=480x320&mode=none&kit=none&v=1", "/api/file/board/fox.png?t=tok", nil])
         let model = { var model = ProjectModel(project: "board"); model.apply(answer); return model }()
         let now = parseDate("2026-12-04T12:00:00.000Z")!
         var calendar = Calendar(identifier: .gregorian)

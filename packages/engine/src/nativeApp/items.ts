@@ -1,4 +1,4 @@
-import type { NativeItemsAnswer, ShellStreamItem, UnframedError } from "@unframed/contracts";
+import type { ArtifactSnapshot, NativeItemsAnswer, ShellStreamItem, UnframedError } from "@unframed/contracts";
 import { chatsByShapeOf, nativeItemsOf, projectSlug, type CanvasRecord } from "@unframed/domain";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,6 +15,7 @@ export interface ItemDeps {
   readonly onCommit: (listener: (project: string) => void) => () => void;
   readonly fileUrl: (project: string, file: string) => string;
   readonly previewUrl: (project: string, file: string) => string | null;
+  readonly snapshots: (project: string) => Stream.Stream<ArtifactSnapshot, UnframedError>;
   readonly refreshMs?: number;
 }
 
@@ -31,12 +32,23 @@ export const commitListeners = () => {
   };
 };
 
+const withQuery = (url: string, query: string) => `${url}${url.includes("?") ? "&" : "?"}${query}`;
+
+const unsigned = (url: string | null) => url?.replace(/[?&]t=[^&]*/, "") ?? null;
+
 export const nativeItemsStream = (deps: ItemDeps, project: string): Stream.Stream<NativeItemsAnswer, UnframedError> =>
   Stream.callback<NativeItemsAnswer, UnframedError>((queue) =>
     Effect.gen(function* () {
       const slug = projectSlug(project);
       const firstSeen = new Map<string, string>();
       const chatTags = new Map<string, ReadonlyArray<string>>();
+      const stills = new Map<string, ArtifactSnapshot>();
+      const stillUrl = (file: string) => {
+        const still = stills.get(file);
+        if (still === undefined) return null;
+        const size = `${Math.round(still.w)}x${Math.round(still.h)}`;
+        return withQuery(deps.fileUrl(project, file), `snapshot=${size}&mode=${encodeURIComponent(still.mode ?? "none")}&kit=${encodeURIComponent(still.kit ?? "none")}&v=${still.at}`);
+      };
       let clock = 0;
       let last = "";
       let timer: NodeJS.Timeout | undefined;
@@ -54,9 +66,10 @@ export const nativeItemsStream = (deps: ItemDeps, project: string): Stream.Strea
           chatsByShape: chatsByShapeOf([...chatTags].map(([id, tags]) => ({ id, tags }))),
           fileUrl: (file) => deps.fileUrl(project, file),
           previewUrl: (file) => deps.previewUrl(project, file),
+          stillUrl,
         });
         const answer: NativeItemsAnswer = { project, items };
-        const text = JSON.stringify(items.map((item) => ({ ...item, url: item.url?.split("?")[0] ?? null })));
+        const text = JSON.stringify(items.map((item) => ({ ...item, url: item.url?.split("?")[0] ?? null, still: unsigned(item.still) })));
         if (text === last) return;
         last = text;
         Queue.offerUnsafe(queue, answer);
@@ -107,6 +120,15 @@ export const nativeItemsStream = (deps: ItemDeps, project: string): Stream.Strea
           if (timer !== undefined) clearTimeout(timer);
           if (refresh !== undefined) clearInterval(refresh);
         }),
+      );
+      yield* Effect.forkScoped(
+        Stream.runForEach(deps.snapshots(project), (still) =>
+          Effect.sync(() => {
+            if ((stills.get(still.file)?.at ?? -Infinity) >= still.at) return;
+            stills.set(still.file, still);
+            schedule();
+          }),
+        ).pipe(Effect.ignore),
       );
       yield* Effect.forkScoped(
         Stream.runForEach(deps.shell(project), (item) =>

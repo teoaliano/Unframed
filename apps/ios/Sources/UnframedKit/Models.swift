@@ -46,12 +46,21 @@ public struct Item: Codable, Equatable, Sendable, Identifiable {
     public let title: String
     public let createdAt: String?
     public let url: String?
+    public let still: String?
     public let text: String?
     public let dials: [String: JSONValue]?
     public let cost: Double?
     public let chats: [String]
 
     public var created: Date? { createdAt.flatMap(parseDate) }
+
+    public var picture: String? {
+        switch kind {
+        case .image: url
+        case .page, .motion: still
+        case .video, .text: nil
+        }
+    }
 }
 
 public struct ItemsAnswer: Codable, Equatable, Sendable {

@@ -10,6 +10,7 @@ export interface ItemSources {
   readonly chatsByShape: ReadonlyMap<string, ReadonlyArray<string>>;
   readonly fileUrl: (file: string) => string;
   readonly previewUrl: (file: string) => string | null;
+  readonly stillUrl: (file: string) => string | null;
 }
 
 const TEXT_TITLE_MAX = 80;
@@ -41,16 +42,16 @@ export const nativeItemsOf = (records: ReadonlyArray<CanvasRecord>, sources: Ite
       const media = mediaSource(typeof assetId === "string" ? byId.get(assetId) : undefined);
       const file = media.file;
       if (file === undefined && media.url === undefined) continue;
-      items.push({ ...base, title: file ?? media.url ?? "", url: file !== undefined ? sources.fileUrl(file) : (media.url ?? null), text: null, dials: null });
+      items.push({ ...base, title: file ?? media.url ?? "", url: file !== undefined ? sources.fileUrl(file) : (media.url ?? null), still: null, text: null, dials: null });
     } else if (kind === "text") {
       const text = plainText(props.richText);
       const firstLine = text.split("\n").find((line) => line.trim() !== "")?.trim() ?? "";
-      items.push({ ...base, title: firstLine.slice(0, TEXT_TITLE_MAX), url: null, text, dials: null });
+      items.push({ ...base, title: firstLine.slice(0, TEXT_TITLE_MAX), url: null, still: null, text, dials: null });
     } else {
       const file = typeof props.file === "string" && props.file !== "" ? props.file : undefined;
       if (file === undefined) continue;
       const dials = obj(props.dials);
-      items.push({ ...base, title: artifactTitle(props), url: sources.previewUrl(file), text: null, dials: Object.keys(dials).length === 0 ? null : dials });
+      items.push({ ...base, title: artifactTitle(props), url: sources.previewUrl(file), still: sources.stillUrl(file), text: null, dials: Object.keys(dials).length === 0 ? null : dials });
     }
   }
   return items.sort((a, b) => {

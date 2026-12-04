@@ -75,10 +75,12 @@ struct ItemThumbnail: View {
                 Text(item.text ?? "").font(.caption2).padding(6).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             case .video:
                 Image(systemName: "play.rectangle").font(.title2)
-            case .page:
-                Image(systemName: "doc.richtext").font(.title2)
-            case .motion:
-                Image(systemName: "film").font(.title2)
+            case .page, .motion:
+                if item.picture != nil {
+                    RemoteImage(item: item)
+                } else {
+                    Image(systemName: item.kind == .page ? "doc.richtext" : "film").font(.title2)
+                }
             }
         }
         .opacity(app.policy.canOpenLive(item.kind) ? 1 : 0.4)
@@ -122,9 +124,9 @@ struct RemoteImage: View {
                 ProgressView()
             }
         }
-        .task(id: item.url) {
+        .task(id: item.picture) {
             if let saved = app.offline.thumbnail(itemId: item.id), let made = UIImage(data: saved) { image = made }
-            guard let url = item.url, let client = app.client, app.online, let data = try? await client.data(at: url), let made = UIImage(data: data) else { return }
+            guard let url = item.picture, let client = app.client, app.online, let data = try? await client.data(at: url), let made = UIImage(data: data) else { return }
             image = made
             if let small = made.preparingThumbnail(of: CGSize(width: 320, height: 320))?.jpegData(compressionQuality: 0.7) {
                 app.offline.saveThumbnail(itemId: item.id, data: small)

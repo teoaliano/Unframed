@@ -72,6 +72,7 @@ export const NativeItem = Schema.Struct({
   title: Schema.String,
   createdAt: Schema.NullOr(Schema.String),
   url: Schema.NullOr(Schema.String),
+  still: Schema.NullOr(Schema.String),
   text: Schema.NullOr(Schema.String),
   dials: Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
   cost: Schema.NullOr(Schema.Number),

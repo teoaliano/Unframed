@@ -127,6 +127,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
             onCommit: commits.add,
             fileUrl: (name, file) => sign(`/api/file/${encodeURIComponent(name)}/${encodeURIComponent(file)}`),
             previewUrl: (name, file) => (deviceId === undefined ? null : nativeAccess.previewUrl(deviceId, name, file)),
+            snapshots: (name) => artifacts.snapshots(name),
             ...(deviceId === undefined ? {} : { refreshMs: Math.max(1000, Math.floor(config.signedUrlTtlMs / 2)) }),
           },
           project,

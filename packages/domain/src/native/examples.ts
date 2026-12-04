@@ -62,9 +62,9 @@ export const NATIVE_EXAMPLES: Readonly<Record<string, unknown>> = {
   "items.json": items({
     project: "board",
     items: [
-      { id: "shape:card", kind: "page", title: "Card", createdAt: "2026-12-04T10:00:00.000Z", url: "https://studio.ts.net:8443/t/tok/p/board/card.html", text: null, dials: { size: 20 }, cost: null, chats: ["chat-card"] },
-      { id: "shape:fox", kind: "image", title: "fox.png", createdAt: "2026-12-03T09:00:00.000Z", url: "/api/file/board/fox.png?t=tok", text: null, dials: null, cost: 0.04, chats: [] },
-      { id: "shape:haiku", kind: "text", title: "A haiku", createdAt: null, url: null, text: "A haiku\nabout foxes", dials: null, cost: 0.001, chats: [] },
+      { id: "shape:card", kind: "page", title: "Card", createdAt: "2026-12-04T10:00:00.000Z", url: "https://studio.ts.net:8443/t/tok/p/board/card.html", still: "/api/file/board/card.html?t=tok&snapshot=480x320&mode=none&kit=none&v=1", text: null, dials: { size: 20 }, cost: null, chats: ["chat-card"] },
+      { id: "shape:fox", kind: "image", title: "fox.png", createdAt: "2026-12-03T09:00:00.000Z", url: "/api/file/board/fox.png?t=tok", still: null, text: null, dials: null, cost: 0.04, chats: [] },
+      { id: "shape:haiku", kind: "text", title: "A haiku", createdAt: null, url: null, still: null, text: "A haiku\nabout foxes", dials: null, cost: 0.001, chats: [] },
     ],
   }),
   "plan-implement.json": {

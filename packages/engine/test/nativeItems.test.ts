@@ -56,6 +56,23 @@ describe("native.items", () => {
     await stream.close();
   });
 
+  it("hands a page a signed link to its latest still once the engine renders one", async () => {
+    const { engine, port, device } = await startBoard({ UNFRAMED_TEST_RENDERER: "ok" });
+    await writeFile(join(engine.dataDir, "output", PROJECT, "card.html"), "<p>Card</p>");
+    await seed(engine, [imageAsset("fox", "project-file:fox.png"), imageShape("fox", "1", "asset:fox")]);
+    await seed(engine, [pageShape("card", "4", { file: "card.html", title: "Card" })]);
+    const stream = (await nativeRpc(port, device.key)).subscribe("native.items", { project: PROJECT });
+    let items = (await stream.next()).items;
+    while (items[0]!.still === null) items = (await stream.next()).items;
+    expect(items.find((item) => item.kind === "image")!.still).toBeNull();
+    const still = items[0]!.still!;
+    expect(still).toMatch(/^\/api\/file\/board\/card\.html\?t=[^&]+&snapshot=480x320&mode=none&kit=none&v=\d+$/);
+    const served = await nativeRequest(port, still);
+    expect(served.status).toBe(200);
+    expect(served.body.subarray(1, 4).toString("latin1")).toBe("PNG");
+    await stream.close();
+  });
+
   it("lists the conversations tagged with an item", async () => {
     const { engine, port, device } = await startBoard();
     await seed(engine, [pageShape("card", "4", { file: "card.html", title: "Card" })]);
