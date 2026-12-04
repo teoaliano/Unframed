@@ -3,7 +3,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { ColourSwatches, SwatchFace, type ColourView } from "../canvas/StyleRow.tsx";
-import { DialScope } from "../canvas/dialLazy.tsx";
+import { DialScope, preloadDial } from "../canvas/dialLazy.tsx";
 import { ToolbarHint, ToolbarSurface } from "../generate/SelectionToolbar.tsx";
 
 const COLOUR_POPUP = "data-home-colour";
@@ -40,6 +40,11 @@ export const RenameToolbar = ({
     if (commit) latest.current.onCommit(latest.current.name);
     else latest.current.onCancel();
   };
+
+  const colourable = colour !== undefined;
+  useEffect(() => {
+    if (colourable) void preloadDial();
+  }, [colourable]);
 
   useEffect(() => {
     const away = (event: PointerEvent) => {

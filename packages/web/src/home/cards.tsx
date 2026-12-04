@@ -3,7 +3,7 @@ import { useState, type DragEvent, type ReactNode } from "react";
 import { Button, InlineButton } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
-const MOTION = "transition-transform duration-420 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
+const motion = (hover: boolean) => cn("transition-transform ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", hover ? "duration-260" : "duration-180");
 
 export interface HomeImage {
   readonly preview: string;
@@ -41,7 +41,7 @@ export const FolderVisual = ({ papers, seed, hover }: { readonly papers: Readonl
           <span
             key={image.full}
             data-slot="home-folder-paper"
-            className={cn("absolute top-[20%] left-[12%] block h-[58%] w-[76%] overflow-hidden rounded-sm bg-(--home-folder-paper-surface) shadow-md shadow-(color:--home-folder-paper-shadow)", MOTION)}
+            className={cn("absolute top-[20%] left-[12%] block h-[58%] w-[76%] overflow-hidden rounded-sm bg-(--home-folder-paper-surface) shadow-md shadow-(color:--home-folder-paper-shadow)", motion(hover))}
             style={{ transform: `translateX(${offset * 11}%) translateY(${-lift * 16 - offset * offset * 3}%) rotate(${tilt}deg)` }}
           >
             <Picture image={image} className="block size-full object-cover" />
@@ -51,7 +51,7 @@ export const FolderVisual = ({ papers, seed, hover }: { readonly papers: Readonl
       <div
         className={cn(
           "absolute inset-x-0 bottom-0 h-[64%] origin-bottom rounded-xl bg-linear-to-b from-(--home-folder-highlight) via-(--home-folder-front) via-14% to-(--home-folder-front) shadow-[inset_0_1px_0_var(--home-folder-gloss)]",
-          MOTION,
+          motion(hover),
         )}
         style={{ transform: `rotateX(${-lift * 31}deg)` }}
       >
@@ -75,7 +75,7 @@ export const PolaroidVisual = ({ images, seed, hover }: { readonly images: Reado
           <div
             key={index}
             data-slot="home-print"
-            className={cn("absolute top-1/2 left-1/2 w-[54%] rounded-xs bg-(--home-polaroid-paper) px-[5%] pt-[5%] shadow-lg shadow-(color:--home-polaroid-shadow) ring-1 ring-(--home-polaroid-edge)", MOTION)}
+            className={cn("absolute top-1/2 left-1/2 w-[54%] rounded-xs bg-(--home-polaroid-paper) px-[5%] pt-[5%] shadow-lg shadow-(color:--home-polaroid-shadow) ring-1 ring-(--home-polaroid-edge)", motion(hover))}
             style={{
               transform: `translate(-50%, -50%) translate(${x * spread * 14}px, ${y * spread * 7 - top * lift * 10}px) rotate(${turn * spread * 7 * (1 - top * lift * 0.8)}deg) scale(${1 + top * lift * 0.03})`,
             }}
