@@ -148,7 +148,7 @@ struct ConversationScreen: View {
                     .disabled(!app.policy.canAttach)
                 TextField("Message", text: $text, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...6)
                 if thread?.running == true {
-                    Button { send(.interrupt(threadId: threadId)) } label: { Image(systemName: "stop.circle.fill").font(.title2) }
+                    Button { send([.interrupt(threadId: threadId)]) } label: { Image(systemName: "stop.circle.fill").font(.title2) }
                 }
                 Button { submit() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !app.policy.canSend || (isNew && !created && choices?.canSend != true))
@@ -200,27 +200,21 @@ struct ConversationScreen: View {
         }
     }
 
-    private func send(_ command: ChatCommand) {
+    private func send(_ commands: [ChatCommand]) {
         guard let client = app.client else { return }
         let project = app.model.project
         Task {
-            do { try await client.dispatch(command, project: project) } catch { self.error = error.localizedDescription }
-        }
-    }
-
-    private func implementInNewChat(_ plan: ProposedPlan) {
-        guard let client = app.client, let model = choices?.selection else { return }
-        let project = app.model.project
-        let fresh = "chat-\(UUID().uuidString.prefix(8).lowercased())"
-        let tags = thread?.tags ?? []
-        Task {
             do {
-                try await client.dispatch(.create(threadId: fresh, model: model, runtimeMode: choices?.runtimeMode ?? .fullAccess, interactionMode: .build, tags: tags), project: project)
-                try await client.dispatch(.send(threadId: fresh, messageId: "msg-\(UUID().uuidString)", text: "Implement the plan.", attachments: [], selection: [], steer: false, fromPlan: PlanSource(threadId: threadId, planId: plan.id)), project: project)
+                for command in commands { try await client.dispatch(command, project: project) }
             } catch {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    private func implementInNewChat(_ plan: ProposedPlan) {
+        guard let thread, let model = choices?.selection else { return }
+        send(PlanActions.implementInNewChat(from: thread, plan: plan, fallback: model, newThreadId: "chat-\(UUID().uuidString.prefix(8).lowercased())"))
     }
 
     private func attach(_ picked: [PhotosPickerItem]) async {
@@ -264,7 +258,7 @@ struct PromptCard: View {
     let threadId: String
     let prompt: Prompt
     let enabled: Bool
-    let send: (ChatCommand) -> Void
+    let send: ([ChatCommand]) -> Void
     let implementElsewhere: (ProposedPlan) -> Void
     @State private var picked: [String: String] = [:]
     @State private var free: [String: String] = [:]
@@ -310,21 +304,18 @@ struct PromptCard: View {
                         let own = free[question.id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                         answers[question.id] = .string(own.isEmpty ? (picked[question.id] ?? "") : own)
                     }
-                    send(.answer(threadId: threadId, requestId: requestId, answers: answers))
+                    send([.answer(threadId: threadId, requestId: requestId, answers: answers)])
                 }
                 .buttonStyle(.borderedProminent)
             case .plan(let plan):
                 Text("The plan is ready").font(.headline)
                 Text(LocalizedStringKey(plan.planMarkdown)).font(.callout)
                 HStack {
-                    Button("Implement") {
-                        send(.setInteraction(threadId: threadId, mode: .build))
-                        send(.send(threadId: threadId, messageId: "msg-\(UUID().uuidString)", text: "Implement the plan.", attachments: [], selection: [], steer: false, fromPlan: PlanSource(threadId: threadId, planId: plan.id)))
-                    }
+                    Button("Implement") { send(PlanActions.implementHere(threadId: threadId, plan: plan)) }
                     .buttonStyle(.borderedProminent)
                     Button("Implement in a new chat") { implementElsewhere(plan) }
                 }
-                Button("Refine") { send(.setInteraction(threadId: threadId, mode: .plan)) }.font(.footnote)
+                Button("Refine") { send([.setInteraction(threadId: threadId, mode: .plan)]) }.font(.footnote)
             }
         }
         .disabled(!enabled)
@@ -333,7 +324,7 @@ struct PromptCard: View {
     }
 
     private func respond(_ requestId: String, _ decision: ApprovalDecision) {
-        send(.approve(threadId: threadId, requestId: requestId, decision: decision))
+        send([.approve(threadId: threadId, requestId: requestId, decision: decision)])
     }
 }
 #endif

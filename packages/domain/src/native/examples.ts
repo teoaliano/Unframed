@@ -1,4 +1,7 @@
 import type { CanvasToPanel, NativeItemsAnswer, PanelToCanvas } from "@unframed/contracts";
+import { implementPlanText, implementPlanTitle } from "../agent/planRules.ts";
+
+const PLAN = "  # Landing page\n\n- One hero, one gallery.\n";
 
 const canvas = (value: CanvasToPanel): CanvasToPanel => value;
 const panel = (value: PanelToCanvas): PanelToCanvas => value;
@@ -64,4 +67,10 @@ export const NATIVE_EXAMPLES: Readonly<Record<string, unknown>> = {
       { id: "shape:haiku", kind: "text", title: "A haiku", createdAt: null, url: null, text: "A haiku\nabout foxes", dials: null, cost: 0.001, chats: [] },
     ],
   }),
+  "plan-implement.json": {
+    plan: PLAN,
+    text: implementPlanText(PLAN),
+    title: implementPlanTitle(PLAN),
+    untitled: implementPlanTitle("- just steps"),
+  },
 };

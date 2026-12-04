@@ -71,6 +71,7 @@ public enum ChatCommand: Sendable {
     case answer(threadId: String, requestId: String, answers: [String: JSONValue])
     case dismiss(threadId: String, requestId: String)
     case setInteraction(threadId: String, mode: InteractionMode)
+    case rename(threadId: String, title: String)
 
     func json(projectId: String, now: Date = Date()) -> JSONValue {
         var fields: [String: JSONValue] = ["commandId": .string(UUID().uuidString), "projectId": .string(projectId)]
@@ -115,6 +116,10 @@ public enum ChatCommand: Sendable {
             fields["type"] = .string("thread.interaction-mode.set")
             fields["threadId"] = .string(threadId)
             fields["interactionMode"] = .string(mode.rawValue)
+        case .rename(let threadId, let title):
+            fields["type"] = .string("thread.meta.update")
+            fields["threadId"] = .string(threadId)
+            fields["title"] = .string(title)
         }
         return .object(fields)
     }
@@ -239,6 +244,12 @@ public struct Conversation: Codable, Equatable, Sendable {
     public var messages: [ChatMessage]
     public var activities: [ChatActivity]
     public var proposedPlans: [ProposedPlan]
+    public var modelSelection: JSONValue?
+
+    public var model: ModelSelection? {
+        guard let provider = modelSelection?["provider"]?.string, let model = modelSelection?["model"]?.string else { return nil }
+        return ModelSelection(provider: provider, model: model, effort: modelSelection?["traits"]?["effort"]?.string)
+    }
 
     public var running: Bool { session?.status == "running" || session?.status == "starting" }
 

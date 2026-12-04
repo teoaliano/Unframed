@@ -86,6 +86,74 @@ final class ChatTests: XCTestCase {
         _ = try await follow("chat-s") { !$0.running }
     }
 
+    private func run(_ commands: [ChatCommand]) async throws {
+        for command in commands { try await client.dispatch(command, project: "board") }
+    }
+
+    private func readyPlan(_ threadId: String) async throws -> ProposedPlan {
+        try await engine.seed("board", [Records.page("card", file: "card.html", title: "Card")])
+        try await client.dispatch(.create(threadId: threadId, model: selection, runtimeMode: .fullAccess, interactionMode: .plan, tags: ["shape:card"]), project: "board")
+        try await client.dispatch(.send(threadId: threadId, messageId: "m1", text: "plan the landing page", attachments: [], selection: [], steer: false, fromPlan: nil), project: "board")
+        let ready = try await follow(threadId) { thread in thread.prompts.contains { if case .plan = $0 { return true } else { return false } } }
+        guard case .plan(let plan)? = ready.thread?.prompts.last else { throw XCTSkip("no plan") }
+        return plan
+    }
+
+    func testImplementSendsTheMacsTextAndTitle() throws {
+        let shared = try example("plan-implement")
+        let plan = shared["plan"]!.string!
+        XCTAssertEqual(PlanActions.implementText(plan), shared["text"]?.string)
+        XCTAssertEqual(PlanActions.newChatTitle(plan), shared["title"]?.string)
+        XCTAssertEqual(PlanActions.newChatTitle("- just steps"), shared["untitled"]?.string)
+    }
+
+    func testImplementsAReadyPlanInTheSameChat() async throws {
+        let plan = try await readyPlan("chat-plan")
+        try await run(PlanActions.implementHere(threadId: "chat-plan", plan: plan))
+        let done = try await follow("chat-plan") { thread in
+            !thread.running && thread.proposedPlans.first?.implementedAt != nil && thread.messages.contains { $0.text == "Built the landing page from the plan." }
+        }
+        XCTAssertEqual(done.thread?.interactionMode, "default")
+        XCTAssertEqual(done.thread?.messages.filter { $0.role == "user" }.last?.text, PlanActions.implementText(plan.planMarkdown))
+        XCTAssertFalse(done.thread!.prompts.contains { if case .plan = $0 { return true } else { return false } })
+    }
+
+    func testImplementsAReadyPlanInANewChat() async throws {
+        let plan = try await readyPlan("chat-source")
+        let source = try await follow("chat-source") { _ in true }.thread!
+        try await run(PlanActions.implementInNewChat(from: source, plan: plan, fallback: selection, newThreadId: "chat-built"))
+        let built = try await follow("chat-built") { thread in !thread.running && thread.messages.contains { $0.text == "Built the landing page from the plan." } }
+        XCTAssertEqual(built.thread?.title, PlanActions.newChatTitle(plan.planMarkdown))
+        XCTAssertTrue(source.tags.contains("shape:card"))
+        XCTAssertTrue(built.thread!.tags.contains("shape:card"))
+        XCTAssertEqual(built.thread?.interactionMode, "default")
+        let marked = try await follow("chat-source") { $0.proposedPlans.first?.implementationThreadId == "chat-built" }
+        XCTAssertNotNil(marked.thread?.proposedPlans.first?.implementedAt)
+    }
+
+    func testRefinesAReadyPlanAndStaysInPlanMode() async throws {
+        _ = try await readyPlan("chat-refine")
+        try await run(PlanActions.refine(threadId: "chat-refine", text: "make the hero taller"))
+        let refined = try await follow("chat-refine") { thread in !thread.running && thread.messages.filter { $0.role == "assistant" }.count >= 2 }
+        XCTAssertEqual(refined.thread?.interactionMode, "plan")
+        XCTAssertEqual(refined.thread?.messages.filter { $0.role == "user" }.map(\.text), ["plan the landing page", "make the hero taller"])
+    }
+
+    func testSendingWhileATurnRunsSteersIt() async throws {
+        try await client.dispatch(.create(threadId: "chat-steer", model: selection, runtimeMode: .approvalRequired, interactionMode: .build, tags: []), project: "board")
+        try await client.dispatch(.send(threadId: "chat-steer", messageId: "m1", text: "clean the build", attachments: [], selection: [], steer: false, fromPlan: nil), project: "board")
+        let running = try await follow("chat-steer") { $0.running }
+        let turn = running.thread?.messages.first?.turnId
+        try await client.dispatch(.send(threadId: "chat-steer", messageId: "m2", text: "keep the logs", attachments: [], selection: [], steer: true, fromPlan: nil), project: "board")
+        let steered = try await follow("chat-steer") { thread in thread.messages.filter { $0.role == "user" }.count == 2 }
+        XCTAssertTrue(steered.thread!.running)
+        XCTAssertEqual(steered.thread?.messages.filter { $0.role == "user" }.map(\.turnId), [turn, turn])
+        do {
+            try await client.dispatch(.send(threadId: "chat-steer", messageId: "m3", text: "not a steer", attachments: [], selection: [], steer: false, fromPlan: nil), project: "board")
+            XCTFail("a plain send into a running turn should be refused")
+        } catch {}
+    }
+
     func testNewChatsStartFromTheMacsSavedModelAndEffort() async throws {
         let mac = engine.mac()
         _ = try await mac.call("preferences.set", .object(["key": .string("agent.defaults"), "value": .object(["claude": .object(["model": .string("claude-sonnet"), "effort": .string("low")])])]))
