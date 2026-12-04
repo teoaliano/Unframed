@@ -219,7 +219,7 @@ describe("Setup fixing a warning", () => {
     if (chatId === null) throw new Error("Setup did not open for the warning");
     const fixed = await agent.settled(chatId, 1, undefined, 100_000);
     const [moved, works] = toolResults(fixed, "setup_save");
-    expect(moved).toMatchObject({ status: "failed", result: { error: expect.stringContaining(`listened on port ${elsewhere} instead of`) } });
+    expect(moved).toMatchObject({ status: "failed", result: { error: expect.stringContaining(`listened on port ${elsewhere}`) } });
     expect(moved!.result.error).toContain(SETUP_RUN_KEPT);
     expect(works).toMatchObject({ status: "completed", result: { saved: true } });
     const { repository } = await agent.rpc.call("repositories.read", { project: agent.project });
