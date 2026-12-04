@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
-import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ScreenSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
+import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
 import { UnframedError, unframedError } from "@unframed/contracts";
 import { projectSlug, SCREEN_APPEARANCE_KEY, screenAppearanceOf, shapeKind } from "@unframed/domain";
 import { PreferencesStore } from "../preferencesStore.ts";
@@ -60,7 +60,6 @@ export class Artifacts extends Context.Service<
     }) => Effect.Effect<{ id: string; status: "queued"; placeholder: string }, UnframedError>;
     readonly renderStatus: (project: string, id: string) => Effect.Effect<RenderStatus, UnframedError>;
     readonly snapshots: (project: string) => Stream.Stream<ArtifactSnapshot, UnframedError>;
-    readonly screenSnapshots: (project: string) => Stream.Stream<ScreenSnapshot, UnframedError>;
     readonly screenCapture: (project: string, shapeId: string, copy: PageCopy) => Effect.Effect<{ key: string | null }, UnframedError>;
     readonly fileChanges: (project: string) => Stream.Stream<ArtifactFileChange, UnframedError>;
     readonly timeline: (project: string, file: string) => Effect.Effect<MotionTimelineReading, UnframedError>;
@@ -127,7 +126,6 @@ export const artifactsLayer = Layer.effect(
       rasterizer: screenRasterizer,
       framer: frameRenderer,
       pictures: new PictureStore((project) => media.folder(project)),
-      folder: (project) => media.folder(project),
       read: (project) => run(rooms.read(project)),
       instance: (project, id) => run(Effect.orElseSucceed(instances.status(project, id), () => undefined)),
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
@@ -336,11 +334,6 @@ export const artifactsLayer = Layer.effect(
               ),
             );
           }),
-        ),
-      screenSnapshots: (project) =>
-        Stream.concat(
-          Stream.unwrap(Effect.map(Effect.promise(() => screens.list(projectSlug(project))), (known) => Stream.fromIterable(known))),
-          Stream.never,
         ),
       screenCapture: (project, shapeId, copy) =>
         Effect.map(

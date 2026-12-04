@@ -1,6 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
-import type { Instance, ScreenCapturePart, ScreenSnapshot } from "@unframed/contracts";
+import type { Instance, ScreenCapturePart } from "@unframed/contracts";
 import { framePart, type FramePart, partExtension, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenSnapshotName, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
@@ -12,8 +10,6 @@ import { isScreenShape, type ScreenShape } from "./firstScreen.ts";
 import { pictureKey, type PictureRasters, type PictureStore } from "./pictureStore.ts";
 import { scalePngs } from "./pngScale.ts";
 import { screenStatePayload } from "./screenState.ts";
-
-export const SCREEN_SNAPSHOT_FOLDER = join(".cache", "screens");
 
 const DEBOUNCE_MS = 1000;
 const SETTLE_MS = 500;
@@ -207,17 +203,11 @@ export const chromeFrameRenderer =
       }
     });
 
-interface LegacySignature {
-  readonly w: number;
-  readonly h: number;
-}
-
 interface ScreenSnapshotDeps {
   readonly renderer: ScreenRenderer | undefined;
   readonly rasterizer: ScreenRasterizer | undefined;
   readonly framer: FrameRenderer | undefined;
   readonly pictures: PictureStore;
-  readonly folder: (project: string) => Promise<string | undefined>;
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
   readonly instance: (project: string, id: string) => Promise<Instance | undefined>;
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
@@ -277,22 +267,6 @@ export class ScreenSnapshots {
     const key = `${project}/${id}`;
     this.revisions.set(key, this.revisionOf(project, id) + 1);
     this.reconsider(project, id);
-  }
-
-  async list(project: string): Promise<ScreenSnapshot[]> {
-    const folder = await this.deps.folder(project);
-    if (folder === undefined) return [];
-    const dir = join(folder, SCREEN_SNAPSHOT_FOLDER);
-    const names = await readdir(dir).catch(() => [] as string[]);
-    const found: ScreenSnapshot[] = [];
-    for (const name of names) {
-      if (!name.endsWith(".png")) continue;
-      const bare = name.slice(0, -".png".length);
-      const signature = await readFile(join(dir, `${bare}.json`), "utf8").then((text) => JSON.parse(text) as LegacySignature, () => undefined);
-      const info = await stat(join(dir, name)).catch(() => undefined);
-      if (signature !== undefined && info?.isFile()) found.push({ shape: `shape:${bare}`, w: signature.w, h: signature.h, at: Math.floor(info.mtimeMs) });
-    }
-    return found.sort((a, b) => a.at - b.at);
   }
 
   async capture(project: string, shapeId: string, copy: PageCopy): Promise<string | null> {

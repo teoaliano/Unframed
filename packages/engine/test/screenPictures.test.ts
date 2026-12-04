@@ -194,7 +194,6 @@ describe("Screen pictures", () => {
     const first = await pictureOf(rpc, project, screen.id);
     expect(first).toMatch(KEY);
     expect(await readFile(join(store(engine, project), `${first}.html`), "utf8")).toContain(`<p>http://127.0.0.1:${live.proxyPort}/</p>`);
-    expect(existsSync(join(engine.dataDir, "output", project, ".cache", "screens"))).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 2500));
     const counted = captures(engine);
     expect(counted).toBeGreaterThanOrEqual(1);

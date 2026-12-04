@@ -214,12 +214,3 @@ export const InstancesBranches = Rpc.make("instances.branches", {
   error: UnframedError,
 });
 
-export const ScreenSnapshot = Schema.Struct({ shape: Schema.String, w: Schema.Number, h: Schema.Number, at: Schema.Number });
-export type ScreenSnapshot = typeof ScreenSnapshot.Type;
-
-export const ScreensSnapshots = Rpc.make("screens.snapshots", {
-  payload: Schema.Struct({ project: Schema.String }),
-  success: ScreenSnapshot,
-  error: UnframedError,
-  stream: true,
-});
