@@ -232,7 +232,7 @@ const regionsAtPoints = (page: import("@playwright/test").Page) =>
 
 test("in document order, as Electron resolves overlapping regions, nothing declared after the tabs makes them drag again", async ({ page, engine }) => {
   await openCanvas(page, engine);
-  const expected = { lights: "drag", logo: "drag", tab: "no-drag", close: "no-drag", allProjects: "no-drag", empty: "drag", settings: "no-drag" };
+  const expected = { lights: "drag", logo: "no-drag", tab: "no-drag", close: "no-drag", allProjects: "no-drag", empty: "drag", settings: "no-drag" };
   expect(await regionsAtPoints(page)).toEqual(expected);
   await page.addStyleTag({ content: SHIPPED_SHELL_CSS });
   expect(await regionsAtPoints(page)).toEqual(expected);

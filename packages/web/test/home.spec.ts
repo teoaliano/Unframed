@@ -1,0 +1,178 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import type { TestEngine } from "../../engine/test/engineProcess.ts";
+import { openCanvas, roomRecords } from "./canvas.ts";
+import { expect, test } from "./fixtures.ts";
+import { pngBytes } from "./images.ts";
+
+const home = (page: Page) => page.getByTestId("home");
+const card = (page: Page, name: string) => home(page).locator(`[data-home-card][data-name='${name}']`);
+const toolbar = (page: Page) => page.getByTestId("home-rename-toolbar");
+
+const openHome = async (page: Page) => {
+  await page.getByTestId("home-logo").click();
+  await expect(home(page)).toBeVisible();
+};
+
+const projects = async (engine: TestEngine) => (await (await engine.rpc()).call("projects.list")).projects;
+
+const savedFolders = async (engine: TestEngine) =>
+  (await (await engine.rpc()).call("preferences.get", { keys: ["home.folders"] })).values["home.folders"] as
+    | { folders: Array<{ id: string; name: string; color?: string }>; members: Record<string, string> }
+    | undefined;
+
+const kitOf = async (engine: TestEngine, project: string) =>
+  ((await roomRecords(engine, project)).find((record) => record.id === "document:document") as { meta?: { unframed?: { kit?: { name: string } } } } | undefined)?.meta?.unframed?.kit;
+
+test("the logo opens the Projects home and closes it again, back to the canvas", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  const logo = page.getByTestId("home-logo");
+  await expect(logo).toHaveAttribute("aria-pressed", "false");
+  await openHome(page);
+  await expect(logo).toHaveAttribute("aria-pressed", "true");
+  await expect(home(page).getByRole("heading", { name: "Projects" })).toBeVisible();
+
+  await logo.click();
+  await expect(home(page)).toBeHidden();
+  await expect(page.locator("[data-canvas-project='default'] .tl-canvas")).toBeVisible();
+
+  await openHome(page);
+  await page.keyboard.press("Escape");
+  await expect(home(page)).toBeHidden();
+
+  await openHome(page);
+  await page.locator("[role=tab][data-project='default']").click();
+  await expect(home(page)).toBeHidden();
+});
+
+test("home lists every project with its images", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await (await engine.rpc()).call("projects.create", { name: "beta" });
+  await writeFile(join(engine.dataDir, "output", "beta", "one.png"), pngBytes(64, 48, 1));
+  await writeFile(join(engine.dataDir, "output", "beta", "two.png"), pngBytes(64, 48, 2));
+  await openHome(page);
+
+  await expect(home(page).locator("[data-home-card]")).toHaveCount(2);
+  await expect(page.getByTestId("home-count")).toHaveText("0 folders · 2 projects");
+  await expect(card(page, "beta").locator("[data-slot=home-card-chip]")).toHaveText("2 images");
+  await expect(card(page, "default").locator("[data-slot=home-card-chip]")).toHaveText("0 images");
+  const prints = card(page, "beta").locator("[data-slot=home-print] img");
+  await expect(prints).toHaveCount(3);
+  await expect(prints.first()).toHaveAttribute("src", /\/api\/file\/beta\/(one|two)\.png/);
+  await expect.poll(() => prints.first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(64);
+});
+
+test("opening a project from home shows its canvas in a tab", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await (await engine.rpc()).call("projects.create", { name: "beta" });
+  await openHome(page);
+
+  await card(page, "beta").getByRole("button", { name: "Open beta" }).click();
+  await expect(home(page)).toBeHidden();
+  await expect(page.locator("[data-canvas-project='beta'] .tl-canvas")).toBeVisible();
+  await expect(page.locator("[role=tab][data-active='true']")).toHaveText("beta");
+});
+
+test("the rename toolbar sits on the title: Enter renames, Escape leaves the name as it was", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await (await engine.rpc()).call("projects.create", { name: "beta" });
+  await openHome(page);
+
+  await card(page, "beta").hover();
+  await card(page, "beta").getByRole("button", { name: "Rename beta" }).click();
+  await expect(toolbar(page)).toBeVisible();
+  await expect(toolbar(page)).toContainText("0 images");
+  await expect(card(page, "beta").locator("[data-slot=home-card-name]")).toBeHidden();
+  await expect(toolbar(page).getByRole("button", { name: "Colour" })).toHaveCount(0);
+  const field = toolbar(page).getByRole("textbox", { name: "Name" });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("beta");
+
+  const title = await card(page, "beta").locator("[data-slot=home-card-name]").boundingBox();
+  const bar = await toolbar(page).boundingBox();
+  expect(Math.abs(bar!.y + bar!.height / 2 - (title!.y + title!.height / 2))).toBeLessThan(2);
+
+  await field.fill("Gamma Shots");
+  await field.press("Enter");
+  await expect(toolbar(page)).toBeHidden();
+  await expect(card(page, "gamma-shots")).toBeVisible();
+  await expect.poll(() => projects(engine)).toEqual(["default", "gamma-shots"]);
+
+  await card(page, "gamma-shots").locator("[data-slot=home-card-name]").dblclick();
+  await toolbar(page).getByRole("textbox", { name: "Name" }).fill("never");
+  await page.keyboard.press("Escape");
+  await expect(toolbar(page)).toBeHidden();
+  await expect(home(page)).toBeVisible();
+  await expect(card(page, "gamma-shots").locator("[data-slot=home-card-name]")).toHaveText("gamma-shots");
+  expect(await projects(engine)).toEqual(["default", "gamma-shots"]);
+});
+
+test("a new folder is named and coloured from its toolbar, and holds the projects dropped on it", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await (await engine.rpc()).call("projects.create", { name: "beta" });
+  await openHome(page);
+
+  await home(page).getByRole("button", { name: "New folder" }).click();
+  await expect(toolbar(page)).toBeVisible();
+  const field = toolbar(page).getByRole("textbox", { name: "Name" });
+  await expect(field).toHaveValue("Untitled folder");
+  await field.fill("Brand");
+  await field.press("Enter");
+  const folder = home(page).locator("[data-home-card=folder]");
+  await expect(folder.locator("[data-slot=home-card-name]")).toHaveText("Brand");
+  await expect.poll(async () => (await savedFolders(engine))?.folders.map((each) => each.name)).toEqual(["Brand"]);
+
+  await folder.hover();
+  await folder.getByRole("button", { name: "Rename Brand" }).click();
+  await toolbar(page).getByRole("button", { name: "Colour" }).click();
+  const swatches = page.getByRole("group", { name: "Colour swatches" });
+  await expect(swatches.getByRole("button")).toHaveCount(13);
+  await swatches.getByRole("button", { name: "Blue" }).click();
+  await expect(folder.locator("[data-slot=home-folder-dot]")).toHaveAttribute("data-color", "#3e63dd");
+  await toolbar(page).getByRole("textbox", { name: "Name" }).press("Enter");
+  await expect.poll(async () => (await savedFolders(engine))?.folders[0]?.color).toBe("#3e63dd");
+
+  await folder.hover();
+  await folder.getByRole("button", { name: "Rename Brand" }).click();
+  await toolbar(page).getByRole("button", { name: "Colour" }).click();
+  await page.getByRole("group", { name: "Colour swatches" }).getByRole("button", { name: "Red" }).click();
+  await expect(folder.locator("[data-slot=home-folder-dot]")).toHaveAttribute("data-color", "#e5484d");
+  await toolbar(page).getByRole("textbox", { name: "Name" }).press("Escape");
+  await expect(folder.locator("[data-slot=home-folder-dot]")).toHaveAttribute("data-color", "#3e63dd");
+  await expect.poll(async () => (await savedFolders(engine))?.folders[0]?.color).toBe("#3e63dd");
+
+  await card(page, "beta").dragTo(folder);
+  await expect(card(page, "beta")).toHaveCount(0);
+  await expect(folder.locator("[data-slot=home-card-chip]")).toHaveText("1 project");
+  await folder.getByRole("button", { name: "Open Brand" }).click();
+  await expect(home(page).getByRole("heading", { name: "Brand" })).toBeVisible();
+  await expect(card(page, "beta")).toBeVisible();
+  await expect(page.getByTestId("home-count")).toHaveText("1 project");
+});
+
+test("New project starts a blank project, or one with a kit, and opens its rename", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await openHome(page);
+
+  await home(page).getByRole("button", { name: "New project" }).click();
+  const menu = page.getByRole("menu", { name: "New project" });
+  await expect(menu.getByRole("menuitemradio", { name: "None" })).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByRole("menuitemradio", { name: "Apple" })).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Blank canvas" }).click();
+  await expect(card(page, "untitled-project")).toBeVisible();
+  await expect(toolbar(page).getByRole("textbox", { name: "Name" })).toHaveValue("untitled-project");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => projects(engine)).toEqual(["default", "untitled-project"]);
+  expect(await kitOf(engine, "untitled-project")).toBeUndefined();
+
+  await home(page).getByRole("button", { name: "New project" }).click();
+  await page.getByRole("menuitemradio", { name: "Apple" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "Apple" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("menuitem", { name: "Blank canvas" }).click();
+  await expect(card(page, "untitled-project-2")).toBeVisible();
+  await toolbar(page).getByRole("textbox", { name: "Name" }).fill("Launch");
+  await toolbar(page).getByRole("textbox", { name: "Name" }).press("Enter");
+  await expect(card(page, "launch")).toBeVisible();
+  await expect.poll(async () => (await kitOf(engine, "launch"))?.name).toBe("Apple");
+});

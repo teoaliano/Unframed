@@ -9,6 +9,7 @@ import { useTabState } from "../project/activation.ts";
 import { ProjectMenu } from "./ProjectMenu.tsx";
 import { PROJECT_ACTION, type ProjectActionDetail } from "./tabEvents.ts";
 import { copyLink } from "./copyLink.ts";
+import { closeHome } from "../home/state.ts";
 
 /**
  * Every project's live work, from `projects.activity` (spec 17). Projects with no work are
@@ -145,7 +146,10 @@ export const TabStrip = ({
           <ProjectMenu />
         </div>
       }
-      onActivate={(name) => void activation.activate(name)}
+      onActivate={(name) => {
+        closeHome();
+        void activation.activate(name);
+      }}
       {...(device
         ? {}
         : {
