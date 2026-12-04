@@ -292,23 +292,31 @@ test("a page copy that declares a font the canvas uses leaves the canvas's fonts
       ":root { --brand: \"Brand Sans\", serif; } h1 { font-family: -apple-system, sans-serif; } p { font-family: var(--brand); }",
       "</style></head><body><h1>System</h1><p>Brand</p><span style=\"font-family: 'Inline Face'\">Inline</span></body></html>",
     ].join("");
-    const rpc = await engine.rpc();
-    let key: string | null;
-    try {
-      ({ key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null });
-    } finally {
-      await rpc.close();
-    }
+    const capture = async (html: string) => {
+      const rpc = await engine.rpc();
+      try {
+        return ((await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null }).key;
+      } finally {
+        await rpc.close();
+      }
+    };
+    const key = await capture(html);
     expect(key).toMatch(/^[a-f0-9]{40}$/);
     await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
     await zoomOn(page, screenOf(page, a), /^page$/, -60);
     await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
     const faces = () => page.evaluate(() => [...document.fonts].map((face) => ({ family: face.family.replace(/^["']|["']$/g, ""), status: face.status })));
-    await expect.poll(async () => (await faces()).filter((face) => /^uf\d+-\d+$/.test(face.family) && face.status !== "unloaded").length, { timeout: 10_000 }).toBe(3);
+    const scoped = async () => (await faces()).filter((face) => /^uf-[0-9a-z]+$/.test(face.family) && face.status !== "unloaded").length;
+    await expect.poll(scoped, { timeout: 10_000 }).toBe(3);
     const families = (await faces()).map((face) => face.family.toLowerCase());
     expect(families).not.toContain("-apple-system");
     expect(families).not.toContain("brand sans");
     expect(families).not.toContain("inline face");
+
+    const next = await capture(html.replace("</style>", `@font-face { font-family: "Other Face"; src: ${font}; }</style>`).replace("</body>", "<em style=\"font-family: 'Other Face'\">Other</em></body>"));
+    expect(next).not.toBe(key);
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", next!);
+    await expect.poll(scoped, { timeout: 10_000 }).toBe(4);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPTURE_MAX_BYTES, captureFits, MAX_REQUEST_BYTES, PICTURE_KEY, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
+import { CAPTURE_MAX_BYTES, captureFits, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
@@ -99,5 +99,21 @@ describe("the size of a live capture", () => {
     expect(captureFits("\u0001".repeat(CAPTURE_MAX_BYTES / 5), [])).toBe(false);
     expect(captureFits("<p>small</p>", [{ url: "http://127.0.0.1/a.png", type: "image/png", data: "A".repeat(CAPTURE_MAX_BYTES) }])).toBe(false);
     expect(captureFits("<p>small</p>", [])).toBe(true);
+  });
+});
+
+describe("the recent page copies", () => {
+  it("keeps at most its limit, dropping the one used longest ago", () => {
+    const recent = new RecentMap<string, number>(2);
+    recent.set("a", 1).set("b", 2);
+    expect(recent.get("a")).toBe(1);
+    recent.set("c", 3);
+    expect([...recent.keys()]).toEqual(["a", "c"]);
+    recent.set("a", 4).set("d", 5);
+    expect([...recent.entries()]).toEqual([
+      ["a", 4],
+      ["d", 5],
+    ]);
+    expect(recent.get("c")).toBeUndefined();
   });
 });

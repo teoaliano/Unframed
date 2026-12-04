@@ -1,4 +1,4 @@
-import { fontFamilyKey, rootSelectors, scopeFontFamilies } from "@unframed/domain";
+import { fontFamilyKey, RecentMap, rootSelectors, scopedFamilyName, scopeFontFamilies } from "@unframed/domain";
 
 export interface PreparedPageCopy {
   readonly template: HTMLTemplateElement;
@@ -35,13 +35,14 @@ const DROPPED = "script, iframe, frame, frameset, object, embed, link, meta, bas
 const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "xlink:href", "poster", "data", "background"]);
 const PARTS = /(?<![\w./-])parts\/([0-9a-f]{40}(?:\.[A-Za-z0-9]+)?)/g;
 
-const prepared = new Map<string, Promise<PreparedPageCopy>>();
+const PREPARED_LIMIT = 48;
+
+const prepared = new RecentMap<string, Promise<PreparedPageCopy>>(PREPARED_LIMIT);
 const roots = new WeakMap<HTMLElement, ShadowRoot>();
 const fontTexts = new Set<string>();
 let fontSheet: CSSStyleSheet | undefined;
 let baseSheet: CSSStyleSheet | undefined;
 let stillSheet: CSSStyleSheet | undefined;
-let copies = 0;
 
 type Families = ReadonlyMap<string, string>;
 
@@ -91,11 +92,19 @@ const fallBack = (sheet: CSSStyleSheet, registered: ReadonlyArray<Registered>, r
   }
 };
 
-const declaredFamilies = (list: CSSRuleList, found: Set<string>): void => {
+const faceDescriptors = (rule: CSSFontFaceRule): string => {
+  let body = "";
+  for (const name of Array.from(rule.style)) {
+    if (name !== "font-family") body += ` ${name}: ${rule.style.getPropertyValue(name)};`;
+  }
+  return body;
+};
+
+const declaredFamilies = (list: CSSRuleList, found: Map<string, string[]>): void => {
   for (const rule of Array.from(list)) {
     if (rule instanceof CSSFontFaceRule) {
       const key = fontFamilyKey(rule.style.getPropertyValue("font-family"));
-      if (key !== undefined) found.add(key);
+      if (key !== undefined) found.set(key, [...(found.get(key) ?? []), faceDescriptors(rule)]);
     } else if (rule instanceof CSSGroupingRule || rule instanceof CSSStyleRule) declaredFamilies(rule.cssRules, found);
   }
 };
@@ -104,11 +113,7 @@ const scopedFace = (rule: CSSFontFaceRule, families: Families): string | undefin
   const key = fontFamilyKey(rule.style.getPropertyValue("font-family"));
   const family = key === undefined ? undefined : families.get(key);
   if (family === undefined) return undefined;
-  let body = `font-family: "${family}";`;
-  for (const name of Array.from(rule.style)) {
-    if (name !== "font-family") body += ` ${name}: ${rule.style.getPropertyValue(name)};`;
-  }
-  return `@font-face { ${body} }`;
+  return `@font-face { font-family: "${family}";${faceDescriptors(rule)} }`;
 };
 
 const scopeDeclarations = (style: CSSStyleDeclaration, families: Families): void => {
@@ -206,10 +211,9 @@ const build = async (url: string, partsUrl: string): Promise<PreparedPageCopy> =
   const sheet = parsedSheet(css);
   const shadows: CSSStyleSheet[] = [];
   takeShadows(parsed.body, shadows);
-  const declared = new Set<string>();
+  const declared = new Map<string, string[]>();
   for (const each of [sheet, ...shadows]) declaredFamilies(each.cssRules, declared);
-  const copy = ++copies;
-  const families: Families = new Map([...declared].map((key, index) => [key, `uf${copy}-${index}`]));
+  const families: Families = new Map([...declared].map(([key, faces]) => [key, scopedFamilyName(key, faces)]));
   const registered: Registered[] = [];
   adapt(sheet.cssRules, sheet, true, families, registered);
   fallBack(sheet, registered, "[data-uf-html]");
