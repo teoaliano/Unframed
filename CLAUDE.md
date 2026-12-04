@@ -31,6 +31,8 @@ Every pull request that adds or changes what a user sees either ships or lands b
 
 `pnpm dev:app` (Apple silicon only) builds "Unframed Dev" from this checkout as it stands, branch and uncommitted changes included, and installs it in `/Applications` beside the production app. It keeps its own data (`~/Library/Application Support/Unframed Dev`) and outputs (`~/Pictures/Unframed Dev`), never updates itself, and turns every flag on. It needs no tag or release: run it again to pick up new code, with `--open` to launch it afterwards. Export `TLDRAW_LICENSE_KEY` first, or its canvas shows tldraw's license notice.
 
+To debug a bug the person reports from the dev app, read its activity log first: `pnpm activity` prints the last 200 events of `~/Library/Application Support/Unframed Dev/logs/activity.jsonl` (what the person clicked and selected, Screen tiers and frames, Instances, Setup, chats, toasts, errors and every RPC, in order), with `--project`, `--kind` and `--since 10m` to narrow it.
+
 ## Commands
 
 - `pnpm typecheck`, `pnpm test` (engine and domain seams), `pnpm test:browser` (browser seam; CI runs it on Linux with Playwright's Chromium, a local Mac run uses the installed Chrome).

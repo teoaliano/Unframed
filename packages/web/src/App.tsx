@@ -15,6 +15,7 @@ import { readClientMode } from "./deviceMode.ts";
 import { OPEN_PROJECT_LIST } from "./chrome/tabEvents.ts";
 import { Button } from "~/components/ui/button";
 import type { EngineConnection } from "./rpc/engine.ts";
+import { installActivity, recordWindowOpen } from "./activity.ts";
 import { reportIpadAvailability } from "./settings/ipadAvailability.ts";
 import { SettingsHost } from "./settings/SettingsHost.tsx";
 import { setThemeChoice, THEME_KEY, themeChoiceOf } from "./theme/theme.ts";
@@ -71,6 +72,7 @@ export const App = ({ engine }: { readonly engine: EngineConnection }) => {
   const activation = useMemo(() => new ProjectActivation(engine), [engine]);
   useRpcHealth(engine);
   useThemePreference(engine);
+  useEffect(() => installActivity(engine), [engine]);
   const loaded = useRef(false);
   useEffect(() => {
     if (loaded.current) return;
@@ -80,6 +82,7 @@ export const App = ({ engine }: { readonly engine: EngineConnection }) => {
       void reportIpadAvailability(engine).catch(() => undefined);
     };
     void readClientMode(engine).then((device) => {
+      recordWindowOpen(device);
       if (device) new DeviceTabs(activation, engine).start();
       else onMac();
     }, onMac);

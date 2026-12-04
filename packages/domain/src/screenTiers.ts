@@ -266,3 +266,21 @@ export const reduceTiers = (state: TierState, event: TierEvent): TierState => {
   admitPages(draft);
   return draft.done();
 };
+
+export interface FrameChange {
+  readonly id: string;
+  readonly from: FrameState;
+  readonly to: FrameState;
+}
+
+export const frameChanges = (before: TierState, after: TierState): FrameChange[] => {
+  if (before === after) return [];
+  const changes: FrameChange[] = [];
+  const ids = new Set([...before.entries.keys(), ...after.entries.keys()]);
+  for (const id of ids) {
+    const from = before.entries.get(id)?.frame ?? "none";
+    const to = after.entries.get(id)?.frame ?? "none";
+    if (from !== to) changes.push({ id, from, to });
+  }
+  return changes;
+};

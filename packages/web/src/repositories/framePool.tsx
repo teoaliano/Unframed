@@ -11,6 +11,7 @@ import { installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
@@ -363,17 +364,23 @@ const ReportAppearance = () => {
   const engine = useEngine();
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
-    const report = () => void engine.call("preferences.set", { key: SCREEN_APPEARANCE_KEY, value: query.matches ? "dark" : "light" }).catch(() => undefined);
-    const shown = () => {
-      if (document.visibilityState === "visible") report();
+    const report = (trigger: string) => {
+      const value = query.matches ? "dark" : "light";
+      recordActivity("screen.appearance.report", { value, trigger });
+      void engine.call("preferences.set", { key: SCREEN_APPEARANCE_KEY, value }).catch(() => undefined);
     };
-    report();
-    query.addEventListener("change", report);
-    window.addEventListener("focus", report);
+    const changed = () => report("change");
+    const focused = () => report("focus");
+    const shown = () => {
+      if (document.visibilityState === "visible") report("shown");
+    };
+    report("open");
+    query.addEventListener("change", changed);
+    window.addEventListener("focus", focused);
     document.addEventListener("visibilitychange", shown);
     return () => {
-      query.removeEventListener("change", report);
-      window.removeEventListener("focus", report);
+      query.removeEventListener("change", changed);
+      window.removeEventListener("focus", focused);
       document.removeEventListener("visibilitychange", shown);
     };
   }, [engine]);

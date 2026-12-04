@@ -8,6 +8,7 @@ import type { SelectionApply } from "@unframed/contracts";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { errorText } from "../log.ts";
+import { recordActivity } from "../activity.ts";
 import { exportKit, kitUsage } from "../kits/kitFiles.ts";
 import { kitOf } from "../kits/tokensFile.ts";
 import type { TLRecord } from "@tldraw/tlschema";
@@ -18,7 +19,7 @@ import { clearStoredModels } from "../lastUsed.ts";
 import { Native } from "../native.ts";
 import { Catalogue } from "../openRouter/catalogue.ts";
 import { ElevenLabsError, listAudioModels, listVoices, subscriptionStatus } from "../elevenLabs/client.ts";
-import { ELEVENLABS_NO_KEY, FEATURE_OFF_MESSAGES, REPOSITORY_FOLDER_PROMPT, featureList, GENERATION_PROVIDERS, providerServesMessage } from "@unframed/domain";
+import { ACTIVITY_BATCH_MAX, ELEVENLABS_NO_KEY, FEATURE_OFF_MESSAGES, REPOSITORY_FOLDER_PROMPT, featureList, GENERATION_PROVIDERS, providerServesMessage } from "@unframed/domain";
 import type { Feature } from "@unframed/contracts";
 import { vercelCredits } from "../vercel/client.ts";
 import { providerCatalogues } from "../runs/providers.ts";
@@ -208,6 +209,16 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "files.reveal": (input) => revealFiles(input).pipe(Effect.provideContext(context)),
       "files.path": (input) => filePath(input).pipe(Effect.provideContext(context)),
       "files.copy": (input) => Effect.map(media.copy(input.project, input.file, input.from), (file) => ({ file })),
+      "activity.record": ({ window, events }) =>
+        featureOn("activity-log", () =>
+          Effect.sync(() => {
+            for (const event of events.slice(0, ACTIVITY_BATCH_MAX)) {
+              const at = Number.isNaN(Date.parse(event.at)) ? new Date().toISOString() : event.at;
+              recordActivity("web", event.kind.slice(0, 80), { ...(event.project === undefined ? {} : { project: event.project }), window, ...event.fields }, at);
+            }
+            return {};
+          }),
+        ),
       "selection.report": ({ project, windowId, shapeIds }) =>
         Effect.as(
           Effect.sync(() => selectionHub.report(projectSlug(project), windowId, shapeIds)),

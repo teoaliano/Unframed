@@ -7,6 +7,7 @@ import { readJsonBody } from "../http/body.ts";
 import { sendJson } from "../http/respond.ts";
 import { ENGINE_VERSION } from "./version.ts";
 import { errorText } from "../log.ts";
+import { activity } from "../activity.ts";
 import type { ConnectionBook, ConnectionRecord } from "../agentConnections/book.ts";
 
 /** The one tool an outside connection has before the canvas tools join the list (spec 14). */
@@ -69,6 +70,23 @@ export interface ToolAnswer {
 
 /** A tool call the tool refuses, with the sentence the agent reads. */
 export const refusal = (message: string): ToolAnswer => ({ value: { error: message }, isError: true });
+
+const ID_ARGUMENTS = ["shapeId", "shapeIds", "instance", "id"] as const;
+
+export const recordToolCall = (kind: "agent.tool" | "outside.tool", where: { readonly project: string; readonly chat?: string; readonly connection?: string }, tool: string, args: Record<string, unknown>, answer: ToolAnswer, startedAt: number): void => {
+  const ids = Object.fromEntries(ID_ARGUMENTS.flatMap((name) => (typeof args[name] === "string" || Array.isArray(args[name]) ? [[name, args[name]]] : [])));
+  const value = answer.value as { error?: unknown } | null | undefined;
+  activity(kind, {
+    project: where.project,
+    ...(where.chat === undefined ? {} : { chat: where.chat }),
+    ...(where.connection === undefined ? {} : { connection: where.connection }),
+    tool,
+    ...ids,
+    ok: answer.isError !== true,
+    ms: Date.now() - startedAt,
+    ...(answer.isError === true && typeof value === "object" && value !== null && value.error !== undefined ? { error: String(value.error) } : {}),
+  });
+};
 
 export interface McpTool {
   readonly name: string;
@@ -321,7 +339,9 @@ const handleOutside = async (message: JsonRpcRequest, outside: OutsideRoute, ses
       try {
         const slug = name === "" ? undefined : await outside.projectSlug(name);
         if (slug === undefined) return rpcResult(message.id, toolText(refusal(`no project named "${name}"; call projects_list for the names`)));
+        const startedAt = Date.now();
         const answer = await outside.call({ session, slug, tool, args: rest });
+        recordToolCall("outside.tool", { project: slug }, tool.name, rest, answer, startedAt);
         return rpcResult(message.id, toolText(answer));
       } catch (error) {
         return rpcResult(message.id, toolText({ value: { error: errorText(error) }, isError: true }));
@@ -363,11 +383,13 @@ const handle = async (
       onCall?.(binding);
       const args = typeof params.arguments === "object" && params.arguments !== null ? (params.arguments as Record<string, unknown>) : {};
       let answer: ToolAnswer;
+      const startedAt = Date.now();
       try {
         answer = await tool.call(binding, args);
       } catch (error) {
         answer = { value: { error: errorText(error) }, isError: true };
       }
+      recordToolCall("agent.tool", { project: binding.project, chat: binding.chatId, ...(binding.connectionId === undefined ? {} : { connection: binding.connectionId }) }, tool.name, args, answer, startedAt);
       return rpcResult(message.id, toolText(answer));
     }
     default:

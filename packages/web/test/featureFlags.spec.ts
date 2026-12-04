@@ -1,4 +1,6 @@
-import { centre, emptyCanvasPoint, openCanvas, roomRecords, shapeOnScreen, waitForRoom } from "./canvas.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { centre, emptyCanvasPoint, openCanvas, roomRecords, shapeOnScreen, toast, waitForRoom } from "./canvas.ts";
 import { expect, startAgentEngine, test as base } from "./agent.ts";
 import { makeTempDir, type TestEngine } from "../../engine/test/engineProcess.ts";
 import { filledArtifact } from "./artifacts.ts";
@@ -50,6 +52,20 @@ test("with nodes off, Node is in neither add menu, and an existing node and wire
   await page.keyboard.press("Delete");
   await waitForRoom(plain, "default", (records) => (records.some((record) => record.id === "shape:n") ? undefined : true));
   expect((await roomRecords(plain, "default")).filter((record) => record.type === "wire")).toHaveLength(0);
+});
+
+test("with the activity log off, clicks, selections, toasts and errors leave no activity file", async ({ page, plain }) => {
+  await openCanvas(page, plain);
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.keyboard.press("Escape");
+  await seedBoard(plain, [promptShape("fox", "201", "a lone red fox", { x: -440, y: 0 })]);
+  await clickShape(page, "shape:fox");
+  await expect(toolbar(page)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("unframed:open-link", { detail: "unframed://project/Not A Slug" })));
+  await expect(toast(page, "That link is not an Unframed link.")).toBeVisible();
+  await page.evaluate(() => void Promise.reject(new Error("nobody caught this")));
+  await page.waitForTimeout(1500);
+  expect(existsSync(join(plain.dataDir, "logs", "activity.jsonl"))).toBe(false);
 });
 
 const PAGE = `<!doctype html><html><body><main><h1>Welcome</h1></main></body></html>`;
