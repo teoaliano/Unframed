@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
@@ -48,6 +49,18 @@ describe("repository analysis", () => {
     expect(new Set(posts!.result.cases.map((found: any) => found.kind))).toEqual(new Set(["loading", "error", "empty"]));
     expect(posts!.result.cases.find((found: any) => found.kind === "empty")).toMatchObject({ file: "src/pages/Posts.tsx", line: 7, reads: expect.stringContaining("data.length") });
     expect(post!.result).toMatchObject({ route: "/posts/:id", prepared: [] });
+  });
+
+  it("excludes the analysis files from git before it writes them, so none is ever left untracked", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {}, ROUTER_APP);
+    const exclude = join(agent.root, ".git/info/exclude");
+    await appendFile(exclude, "");
+    await chmod(exclude, 0o444);
+    const [analysed] = toolResults(await stateTurn(agent, [{ name: "repo_analyse", input: {} }]), "repo_analyse");
+    await chmod(exclude, 0o644);
+    expect(analysed).toMatchObject({ status: "failed" });
+    expect(existsSync(join(agent.instance.worktree, ".unframed/analysis"))).toBe(false);
+    expect(git(agent.instance.worktree, "status", "--porcelain")).not.toContain(".unframed");
   });
 
   it("keeps what the agent added to the Code map when it runs again, and places Screens for routes in labelled groups", { timeout: 90_000 }, async () => {
