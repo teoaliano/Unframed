@@ -299,6 +299,8 @@ export class ScreenSnapshots {
   async capture(project: string, shapeId: string, copy: PageCopy): Promise<string | null> {
     const shape = (await this.deps.read(project)).find((record) => record.id === shapeId);
     if (!isScreenShape(shape)) throw new ScreenCaptureRefused(`There is no Screen ${shapeId} on this canvas.`);
+    const shown = await this.stateHasPicture(project, shape, copy);
+    if (shown !== undefined) return shown;
     const of = `${project}/${shapeId}`;
     const ticket = ++this.captureCount;
     this.latestCaptures.set(of, ticket);
@@ -337,6 +339,13 @@ export class ScreenSnapshots {
     } finally {
       if (this.latestCaptures.get(of) === ticket) this.latestCaptures.delete(of);
     }
+  }
+
+  private async stateHasPicture(project: string, shape: ScreenShape, copy: PageCopy): Promise<string | undefined> {
+    const current = shape.props.picture;
+    if (current === undefined || Math.round(copy.w) !== Math.round(shape.props.w) || Math.round(copy.h) !== Math.round(shape.props.h)) return undefined;
+    const known = await this.deps.pictures.keyFor(project, this.signatureOf(project, shape, await this.appearance()));
+    return known === current && (await this.deps.pictures.has(project, known)) ? known : undefined;
   }
 
   private revisionOf(project: string, id: string): number {
