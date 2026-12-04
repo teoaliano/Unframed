@@ -1,4 +1,6 @@
 import { TooltipProvider } from "~/components/ui/tooltip";
+import { InlineButton } from "~/components/ui/button";
+import { toggleHome, useHomeOpen } from "../home/state.ts";
 import logoUrl from "../../../../assets/brand/logo.svg?url";
 import { useEffect, useRef, useState } from "react";
 import { platform } from "../canvas/platform.ts";
@@ -19,6 +21,15 @@ const LogoMark = () => (
     style={{ mask: `url("${logoUrl}") center / contain no-repeat`, WebkitMask: `url("${logoUrl}") center / contain no-repeat` }}
   />
 );
+
+const LogoButton = () => {
+  const open = useHomeOpen();
+  return (
+    <InlineButton aria-label="Projects" aria-pressed={open} data-testid="home-logo" className="[-webkit-app-region:no-drag]" onClick={toggleHome}>
+      <LogoMark />
+    </InlineButton>
+  );
+};
 
 /**
  * The top bar (spec 17): one full-width bar, drawn by `components/ui/top-bar`. Its three regions keep
@@ -57,7 +68,7 @@ export const TopCorners = () => {
       <TabStrip
         platform={settingsOnLeft ? "windows" : "macos"}
         controls="space"
-        logo={<LogoMark />}
+        logo={<LogoButton />}
         settings={SettingsButton && <SettingsButton />}
         regions={{
           // The bar's fill and outline sit with the strip above the sidebar (600). Under it, the sidebar hid the bar's left

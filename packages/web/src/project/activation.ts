@@ -21,6 +21,7 @@ import {
   unpinTab,
 } from "@unframed/domain";
 import { useSyncExternalStore } from "react";
+import { closeHome } from "../home/state.ts";
 import { isConnectionFailure, type EngineConnection } from "../rpc/engine.ts";
 import { showError } from "../toasts.tsx";
 
@@ -165,7 +166,8 @@ export class ProjectActivation {
     });
   }
 
-  async activate(key: string): Promise<void> {
+  async activate(key: string, options: { readonly reveal?: boolean } = {}): Promise<void> {
+    if (options.reveal !== false) closeHome();
     if (this.deviceHooks !== undefined) {
       this.deviceHooks.choose(projectOfTab(key));
       return;
@@ -366,7 +368,7 @@ export class ProjectActivation {
     const restored = restoreTabs({ order: savedOrder, active: savedActive, pinned: savedPins }, projects);
     if (restored.active !== undefined) {
       this.update({ order: restored.order, pinned: restored.pinned, editors: savedEditors(saved?.editors), closed: [], loaded: true });
-      await this.activate(restored.active);
+      await this.activate(restored.active, { reveal: false });
       return;
     }
 
@@ -389,7 +391,7 @@ export class ProjectActivation {
     }
     if (this.generation !== started) return;
     this.update({ loaded: true });
-    await this.activate(target);
+    await this.activate(target, { reveal: false });
   }
 }
 
