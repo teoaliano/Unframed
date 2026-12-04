@@ -202,6 +202,19 @@
 
 :root .dialkit-root[data-theme] .dialkit-slider-label {
   z-index: 1;
+  display: block;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--dial-row-height);
+}
+
+:root .dialkit-root[data-theme] .dialkit-folder-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :root .dialkit-root[data-theme] .dialkit-slider-hashmarks {

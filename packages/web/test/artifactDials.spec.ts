@@ -507,6 +507,52 @@ test("a parameter's description shows in a kit tooltip beside the panel, on the 
   await expect(tip).toHaveText("How fast the intro plays");
 });
 
+test("long panel, section and slider names stay on one line, end in an ellipsis clear of the value, and show in full in the tooltip", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  await writeBridge(agent);
+  const section = "Checkout summary card, enterprise tier (Northwind Industries Holdings)";
+  const slider = "cardPaddingBlockWhenTheDisclaimerIsVisible";
+  const config = { [section]: { [slider]: [1284, 0, 2000], tint: "#a78bfa" }, size: [12, 8, 40] };
+  const descriptions = { [`${section}.${slider}`]: "Space above and below the card" };
+  await filledArtifact(agent, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: describedPage(config, descriptions) });
+  await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
+  await openEditor(page, "shape:tuned", "Tuned");
+  const dials = editor(page).getByTestId("artifact-dials");
+  const tip = page.getByTestId("parameter-description");
+  const cut = (locator: Locator) => locator.evaluate((element) => ({ cut: element.scrollWidth > element.clientWidth, ellipsis: getComputedStyle(element).textOverflow, wrap: getComputedStyle(element).whiteSpace }));
+  const hover = async (locator: Locator) => {
+    const box = (await locator.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  };
+
+  const title = dials.locator(".dialkit-folder-title:not(.dialkit-folder-title-root)").first();
+  await expect(title).toHaveText(section);
+  expect(await cut(title)).toEqual({ cut: true, ellipsis: "ellipsis", wrap: "nowrap" });
+  await hover(title);
+  await expect(page.getByTestId("parameter-name")).toHaveText(section);
+
+  const row = dials.locator(".dialkit-slider-wrapper").first();
+  const label = row.locator(".dialkit-slider-label");
+  const value = row.locator(".dialkit-slider-value");
+  await expect(value).toHaveText("1284");
+  expect(await cut(label)).toEqual({ cut: true, ellipsis: "ellipsis", wrap: "nowrap" });
+  const [labelBox, valueBox, rowBox] = await Promise.all([label.boundingBox(), value.boundingBox(), row.boundingBox()]);
+  expect(labelBox!.x + labelBox!.width, "the label ends before the value starts").toBeLessThan(valueBox!.x);
+  expect(labelBox!.y).toBeGreaterThanOrEqual(rowBox!.y - 0.5);
+  expect(labelBox!.y + labelBox!.height, "the label stays inside its row").toBeLessThanOrEqual(rowBox!.y + rowBox!.height + 0.5);
+  await page.mouse.move(1200, 700);
+  await expect(tip).toHaveCount(0);
+  await hover(label);
+  await expect(page.getByTestId("parameter-name")).toHaveText(await label.textContent() ?? "");
+  await expect(tip).toContainText("Space above and below the card");
+
+  const short = dials.getByText("Size", { exact: true });
+  expect((await cut(short)).cut).toBe(false);
+  await hover(short);
+  await page.waitForTimeout(700);
+  await expect(tip).toHaveCount(0);
+});
+
 test("every kind of control and a folder take their description from the descriptions map", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await writeBridge(agent);
