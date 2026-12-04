@@ -1,5 +1,5 @@
 import { centre, openCanvas, shapeOnScreen, toast } from "./canvas.ts";
-import { filledArtifact } from "./artifacts.ts";
+import { dialsPage, filledArtifact } from "./artifacts.ts";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { IPAD_DOTENV, openDevice, TEST_NAME, testIpad, type DeviceClient } from "./ipad.ts";
@@ -79,6 +79,22 @@ test("with the native-app flag, a Safari device runs a selected page live from i
     expect(src.pathname).toMatch(new RegExp(`^/t/[^/]+/p/${project}/`));
     await expect(device.page.frameLocator("iframe[data-artifact-frame]").getByRole("heading", { name: "Poster" })).toBeVisible();
     await expect(device.page.getByRole("button", { name: "Parameters" })).toHaveCount(0);
+
+    await filledArtifact(engine, {
+      id: "shape:p2",
+      kind: "page",
+      ref: "151",
+      at: { x: 0, y: 260 },
+      size: { w: 260, h: 180 },
+      title: "Tuned",
+      html: dialsPage({ size: [12, 8, 40] }),
+      dials: { size: 30 },
+      project,
+    });
+    await expect(shapeOnScreen(device.page, "shape:p2")).toBeVisible({ timeout: 20_000 });
+    await clickShape(device.page, "shape:p2");
+    const tuned = device.page.frameLocator('[data-shape-id="shape:p2"] iframe[data-artifact-frame], iframe[data-artifact-frame]').last();
+    await expect(tuned.locator("#values")).toHaveText(JSON.stringify({ size: 30 }));
   } finally {
     await device?.close();
     await engine.dispose();
