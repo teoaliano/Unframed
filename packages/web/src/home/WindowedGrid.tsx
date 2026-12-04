@@ -178,7 +178,7 @@ export const WindowedGrid = ({
   const items: ReactElement[] = [];
   const offWindow = windowed ? view.pins : [];
   const pin = (at: Pin) =>
-    render(at.index, { position: "absolute", left: 0, right: 0, top: at.top, gridRow: 1, gridColumn: (at.index % view.columns) + 1 });
+    render(at.index, { position: "absolute", left: 0, right: 0, top: at.top, gridRow: "1 / span 1", gridColumn: `${(at.index % view.columns) + 1} / span 1` });
   for (const at of offWindow) if (at.index < from) items.push(pin(at));
   skipped.current = items.length;
   for (let index = from; index < to; index++) items.push(render(index));

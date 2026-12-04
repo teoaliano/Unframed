@@ -218,6 +218,9 @@ test("a folder of hundreds of projects keeps only the cards near the view in the
   await home(page).evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
   await expect(card(page, "p299")).toBeInViewport();
   await expect(toolbar(page)).toBeAttached();
+  const held = await card(page, "p000").boundingBox();
+  const windowed = await card(page, "p299").boundingBox();
+  expect(Math.abs(held!.width - windowed!.width)).toBeLessThan(1);
   expect(await home(page).locator("[data-home-card]").count()).toBeLessThan(60);
   expect(Math.abs((await home(page).evaluate((element) => element.scrollHeight)) - height)).toBeLessThan(2);
 
