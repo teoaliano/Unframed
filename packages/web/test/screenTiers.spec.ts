@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
@@ -158,6 +159,19 @@ test("a duplicated Screen shows the original's picture at once", async ({ page }
     );
     expect(shown).toHaveLength(1);
     expect(shown[0]).toContain(picture);
+  });
+});
+
+test("a duplicated Screen lands the Screens' gap to the right of the original", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await clickShape(page, first.id);
+    await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.keyboard.press("ControlOrMeta+d");
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    const copy = (await screenShapes(engine, project)).find((shape) => shape.id !== first.id)!;
+    expect(copy.x).toBe(first.x + first.props.w + SCREEN_GAP);
+    expect(copy.y).toBe(first.y);
   });
 });
 

@@ -1,4 +1,5 @@
-import type { TLUiActionItem, TLUiOverrides, TLUiToolItem } from "tldraw";
+import { SCREEN_GAP } from "@unframed/domain";
+import { Box, type TLUiActionItem, type TLUiOverrides, type TLUiToolItem } from "tldraw";
 import { addShape, type AddKind } from "./addShapes.ts";
 import { ungroup, wrapSelection } from "./groups.ts";
 import { COMMENT_TOOL, commentsUi } from "../comments/state.ts";
@@ -62,6 +63,19 @@ export const overrides: TLUiOverrides = {
     replace("frame-selection", group);
     replace("ungroup", ungroupSelection);
     replace("remove-frame", ungroupSelection);
+    const duplicate = actions.duplicate;
+    if (duplicate)
+      actions.duplicate = {
+        ...duplicate,
+        onSelect: (source) => {
+          const ids = editor.getSelectedShapeIds();
+          const screens = ids.length > 0 && ids.every((id) => editor.getShape(id)?.type === "screen");
+          if (!screens || !editor.isIn("select.idle") || editor.getInstanceState().duplicateProps || editor.getCameraOptions().isLocked) return duplicate.onSelect(source);
+          const bounds = Box.Common(ids.flatMap((id) => editor.getShapePageBounds(id) ?? []));
+          editor.markHistoryStoppingPoint("duplicate shapes");
+          editor.duplicateShapes(ids, { x: bounds.width + SCREEN_GAP, y: 0 });
+        },
+      };
     const used = new Set(Object.values(actions).flatMap((action) => bindings(action.kbd)));
     if (!used.has("shift+c")) {
       actions["toggle-comments"] = {
