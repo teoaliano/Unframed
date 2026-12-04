@@ -165,7 +165,7 @@ const useSetupChat = (project: string): SetupChatState | undefined => {
   return chat.status === "running" ? "running" : "idle";
 };
 
-export const ScreenOverlay = ({ project, instance, pictured = false }: { readonly project: string; readonly instance: string; readonly pictured?: boolean }) => {
+export const ScreenOverlay = ({ project, instance, pictured = false, quiet = false }: { readonly project: string; readonly instance: string; readonly pictured?: boolean; readonly quiet?: boolean }) => {
   const state = repositoryState(project);
   const setupChat = useSetupChat(project);
   const overlay = useValue(
@@ -174,6 +174,7 @@ export const ScreenOverlay = ({ project, instance, pictured = false }: { readonl
     [state, instance, setupChat],
   );
   if (overlay.kind === "none") return null;
+  if (quiet && (overlay.kind === "progress" || overlay.kind === "failed")) return null;
   if (pictured && overlay.kind === "progress")
     return (
       <div

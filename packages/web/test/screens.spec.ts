@@ -656,6 +656,13 @@ test("opening a Repository starts only its last used Instance, and resting the p
       await putShapes(engine, project, [{ ...first, id: "shape:second", x: first.x + first.props.w + 80, props: { ...first.props, instance: other.id, title: other.branch } }]);
       await rpc.call("instances.stop", { project, id: used });
 
+      await page.addInitScript(() => {
+        const seen: string[] = [];
+        (window as unknown as { __overlays: string[] }).__overlays = seen;
+        new MutationObserver(() => {
+          for (const overlay of document.querySelectorAll("[data-testid=screen-overlay]")) seen.push(overlay.getAttribute("data-overlay") ?? "");
+        }).observe(document, { subtree: true, childList: true });
+      });
       await page.reload();
       await expect(screen).toHaveCount(2);
       await expect.poll(() => state(used), { timeout: 30_000 }).toBe("live");
@@ -668,6 +675,10 @@ test("opening a Repository starts only its last used Instance, and resting the p
       await expect.poll(() => state(other.id), { timeout: 30_000 }).toBe("live");
       expect(await demanded()).toEqual([]);
       await expect(page.locator("iframe[data-screen-frame]")).toHaveCount(0);
+      expect(await page.evaluate(() => (window as unknown as { __overlays: string[] }).__overlays)).toEqual([]);
+
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(page.locator('[data-shape-id="shape:second"] [data-testid=screen]')).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     } finally {
       await rpc.close();
     }
