@@ -2,6 +2,7 @@ import { farOffscreen, isArtifactKind, liveArtifacts, LIVE_SELECTED_LIMIT, PIN_L
 import type { RenderStatus } from "@unframed/contracts";
 import { atom, computed, react, type Atom, type Computed, type Editor, type TLShapeId, type TLStore } from "tldraw";
 import { isDeviceClient } from "../deviceMode.ts";
+import { hasDevicePreviews } from "../native/previews.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 
 export const previewPort: Atom<number | undefined> = atom("preview port", undefined);
@@ -104,7 +105,7 @@ export const artifactsOf = (owner: StoreOwner): CanvasArtifacts => {
 };
 
 export const isLive = (editor: Editor, id: TLShapeId): boolean => {
-  if (isDeviceClient()) return false;
+  if (isDeviceClient() && !hasDevicePreviews()) return false;
   const state = artifactsOf(editor);
   if (!state.live.get().has(id)) return false;
   if (state.tuning.get() === id) return true;

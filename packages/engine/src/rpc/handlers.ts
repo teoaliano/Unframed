@@ -135,7 +135,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "native.previewBase": ({ project }, { headers }) =>
         featureOn("native-app", () => {
           const deviceId = headers[DEVICE_ID_HEADER];
-          return Effect.succeed({ base: deviceId === undefined ? null : nativeAccess.previewBase(deviceId, project) });
+          return Effect.succeed({ base: deviceId === undefined ? null : (nativeAccess.previewBase(deviceId, project) ?? ipad.previewBase(deviceId, project)) });
         }),
       "native.setDials": ({ project, shapeId, values }) =>
         featureOn("native-app", () =>

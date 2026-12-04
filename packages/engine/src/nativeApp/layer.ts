@@ -17,13 +17,14 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type { Route, UpgradeRoute } from "../http/api.ts";
+import { previewPrefix } from "../http/signedPreview.ts";
 import { Presence } from "../ipad/presence.ts";
 import { errorText, logError, logInfo } from "../log.ts";
 import { Config } from "../services.ts";
 import { SettingsStore } from "../settingsStore.ts";
 import { NativeDeviceStore } from "./deviceStore.ts";
 import { startNativeListener, type NativeListener } from "./listener.ts";
-import { devicePreviewUrl, previewPrefix, startNativePreviewListener, type NativePreviewListener } from "./previewListener.ts";
+import { devicePreviewBase, startNativePreviewListener, type NativePreviewListener } from "./previewListener.ts";
 import { makeTailscale, tailscaleCommand } from "./tailscale.ts";
 
 const CHECK_MS = 60_000;
@@ -276,12 +277,12 @@ export const nativeLayer = Layer.effect(
       previewBase: (deviceId, project) => {
         if (preview === undefined || reading.state !== "ready") return null;
         const token = store.signPath(deviceId, previewPrefix(project), config.signedUrlTtlMs);
-        return token === undefined ? null : devicePreviewUrl(reading.name, token, project, "").replace(/\/$/, "");
+        return token === undefined ? null : devicePreviewBase(reading.name, token, project);
       },
       previewUrl: (deviceId, project, file) => {
         if (preview === undefined || reading.state !== "ready") return null;
         const token = store.signPath(deviceId, previewPrefix(project), config.signedUrlTtlMs);
-        return token === undefined ? null : devicePreviewUrl(reading.name, token, project, file);
+        return token === undefined ? null : `${devicePreviewBase(reading.name, token, project)}/${encodeURIComponent(file)}`;
       },
       stop: Effect.promise(() => {
         stopWatch();

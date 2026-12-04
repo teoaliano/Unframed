@@ -188,6 +188,7 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
     ipad.install({
       routes: [fileRoute, upload, ...agents.attachmentRoutes, ...clientRoutes],
       upgrades: upgrade,
+      outputDir: () => runtime.runPromise(booted.outputDir),
     }),
   );
   await runtime.runPromise(

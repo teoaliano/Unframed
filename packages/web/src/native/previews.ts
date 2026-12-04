@@ -2,7 +2,7 @@ import { atom, useValue, type Atom } from "tldraw";
 import { useEffect } from "react";
 import type { EngineConnection } from "../rpc/engine.ts";
 import { useFeature } from "../features.ts";
-import { nativeEngineOrigin } from "./device.ts";
+import { useIsDevice } from "../deviceMode.ts";
 
 const REFRESH_MS = 30 * 60 * 1000;
 
@@ -10,8 +10,10 @@ const bases: Atom<ReadonlyMap<string, string>> = atom("native preview bases", ne
 
 export const nativePreviewBase = (project: string): string | undefined => bases.get().get(project);
 
+export const hasDevicePreviews = (): boolean => bases.get().size > 0;
+
 export const useNativePreviews = (engine: EngineConnection, project: string): string | undefined => {
-  const on = useFeature("native-app") && nativeEngineOrigin() !== undefined;
+  const on = useFeature("native-app") && useIsDevice();
   useEffect(() => {
     if (!on) return;
     let live = true;
