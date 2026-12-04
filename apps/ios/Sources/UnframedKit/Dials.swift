@@ -48,10 +48,13 @@ public struct DialsSession: Sendable {
     public private(set) var name = "Parameters"
     public private(set) var entries: [DialEntry] = []
     public private(set) var values: [String: JSONValue] = [:]
+    public private(set) var toPage: [String: JSONValue]?
+    private var saved: [String: JSONValue]
 
     public init(project: String, shapeId: String, saved: [String: JSONValue]?) {
         self.project = project
         self.shapeId = shapeId
+        self.saved = saved ?? [:]
         values = saved ?? [:]
     }
 
@@ -67,17 +70,21 @@ public struct DialsSession: Sendable {
         guard message["type"]?.string == "dials", let announcement = message["announcement"], announcement["type"]?.string == "unframed:dials" else { return false }
         name = announcement["name"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? "Parameters"
         entries = DialEntry.parse(announcement["schema"])
-        values = announcement["values"]?.object ?? defaults
+        let announced = announcement["values"]?.object ?? defaults
+        values = announced.merging(saved) { _, kept in kept }
+        toPage = values == announced ? nil : values
         return true
     }
 
     public mutating func set(_ key: String, _ value: JSONValue) -> [String: JSONValue] {
         values[key] = value
+        saved = values
         return values
     }
 
     public mutating func reset() -> [String: JSONValue] {
         values = defaults
+        saved = values
         return values
     }
 

@@ -52,7 +52,9 @@ struct ItemScreen: View {
             case .page, .motion:
                 LivePreview(item: item, controller: preview) { message in
                     var session = dials ?? DialsSession(project: app.model.project, shapeId: item.id, saved: item.dials)
-                    if session.hear(message) { dials = session }
+                    guard session.hear(message) else { return }
+                    dials = session
+                    if let values = session.toPage { preview.run(DialsSession.hostScript(values)) }
                 }
             }
             buttons(item)

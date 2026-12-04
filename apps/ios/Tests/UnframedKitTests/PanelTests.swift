@@ -36,6 +36,28 @@ final class PanelTests: XCTestCase {
         XCTAssertEqual(markerScript(), "window.unframedNative = {\"app\":\"unframed-native\",\"bridge\":1};")
     }
 
+    func testSavedDialsWinOverWhatAFreshPageAnnounces() throws {
+        let announce: ([String: JSONValue]) -> JSONValue = { values in
+            .object(["type": .string("dials"), "announcement": .object([
+                "type": .string("unframed:dials"),
+                "schema": .object([
+                    "hue": .object(["kind": .string("range"), "value": .number(10), "min": .number(0), "max": .number(360)]),
+                    "label": .object(["kind": .string("text"), "value": .string("Hi")]),
+                ]),
+                "values": .object(values),
+            ])])
+        }
+        var session = DialsSession(project: "board", shapeId: "shape:card", saved: ["hue": .number(200)])
+        XCTAssertTrue(session.hear(announce(["hue": .number(10), "label": .string("Hi")])))
+        XCTAssertEqual(session.values, ["hue": .number(200), "label": .string("Hi")])
+        XCTAssertEqual(session.toPage, ["hue": .number(200), "label": .string("Hi")])
+        XCTAssertTrue(session.hear(announce(["hue": .number(200), "label": .string("Hi")])))
+        XCTAssertNil(session.toPage)
+        var fresh = DialsSession(project: "board", shapeId: "shape:card", saved: nil)
+        XCTAssertTrue(fresh.hear(announce(["hue": .number(10), "label": .string("Hi")])))
+        XCTAssertNil(fresh.toPage)
+    }
+
     func testDialsFromTheHostPageAndTheirDefaults() throws {
         var session = DialsSession(project: "board", shapeId: "shape:card", saved: nil)
         guard case .parameters(let parameters) = CanvasToPanel(json: try example("canvas-parameters")) else { return XCTFail() }
