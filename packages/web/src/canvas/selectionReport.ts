@@ -11,7 +11,6 @@ import { activityOn, recordActivity, WINDOW_ID } from "../activity.ts";
 /** Reports wait this long after the last change, so a drag reports once. */
 const REPORT_DEBOUNCE_MS = 150;
 
-const windowId = WINDOW_ID;
 const SHAPES_LOGGED = 20;
 
 export const installSelectionReporter = (editor: Editor, engine: EngineConnection, project: string): (() => void) => {
@@ -23,7 +22,7 @@ export const installSelectionReporter = (editor: Editor, engine: EngineConnectio
     const reported = shapeIds.join(" ");
     if (!force && reported === last) return;
     last = reported;
-    void engine.call("selection.report", { project, windowId, shapeIds }).catch(() => undefined);
+    void engine.call("selection.report", { project, windowId: WINDOW_ID, shapeIds }).catch(() => undefined);
   };
   const schedule = () => {
     clearTimeout(timer);
@@ -38,7 +37,7 @@ export const installSelectionReporter = (editor: Editor, engine: EngineConnectio
     logged = key;
     recordActivity("canvas.selection", { project, count: ids.length, shapes: ids.slice(0, SHAPES_LOGGED).map((id) => ({ id, type: editor.getShape(id)?.type })) });
   });
-  const stopStream = engine.subscribe("selection.subscribe", { project, windowId }, (apply) => {
+  const stopStream = engine.subscribe("selection.subscribe", { project, windowId: WINDOW_ID }, (apply) => {
     if (apply.kind === "snapshot") {
       void renderSnapshot(editor, apply).then((result) => engine.call("selection.snapshotResult", result).catch(() => undefined));
       return;
