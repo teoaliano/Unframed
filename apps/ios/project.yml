@@ -11,6 +11,7 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "6.0"
+    PRODUCT_DISPLAY_NAME: Unframed
 targets:
   Unframed:
     type: application
@@ -18,6 +19,21 @@ targets:
     sources: [App]
     info:
       path: App/Info.plist
+      properties:
+        CFBundleDisplayName: $(PRODUCT_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSCameraUsageDescription: Unframed uses the camera to scan the pairing code your machine shows.
+        NSPhotoLibraryAddUsageDescription: Unframed saves images and videos you choose to your photo library.
+        NSPhotoLibraryUsageDescription: Unframed attaches the photos you choose to a chat with the agent.
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: design.unframed.app

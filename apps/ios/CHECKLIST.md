@@ -2,6 +2,13 @@
 
 Run this on a real iPhone and a real iPad, both signed in to the same tailnet as the machine. The machine runs an engine built from the commit you are about to ship, with the `native-app` flag on.
 
+## A local build, without TestFlight
+
+1. Install Tailscale on the Mac and the iPhone or iPad, and sign both in to the same tailnet.
+2. Run `pnpm dev:app --open` from this checkout. It installs Unframed Dev with every flag on, `native-app` included.
+3. Plug the device in with a cable, unlock it, tap Trust, and turn on Developer Mode in Settings, Privacy & Security.
+4. Run `pnpm ios:device`. It builds the app as Unframed Dev, signs it with the team's development certificate, installs it and opens it. Pick a device with `UNFRAMED_IOS_DEVICE=<name>` when more than one is plugged in.
+
 ## Pairing
 
 - [ ] On the machine, open Settings, then iPhone and iPad app. Turn it on. "Pair a device" shows a QR code and a 6-digit code.

@@ -161,9 +161,13 @@ jobs:
         working-directory: apps/ios
         run: swift test
 
-      - name: The iPhone and iPad screens compile
+      - name: The iPhone and iPad app builds
         working-directory: apps/ios
-        run: xcodebuild -scheme UnframedUI -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+        run: |
+          brew install xcodegen
+          xcodegen generate --quiet
+          git diff --exit-code -- App/Info.plist
+          xcodebuild -project Unframed.xcodeproj -scheme Unframed -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 
   test:
     name: test
