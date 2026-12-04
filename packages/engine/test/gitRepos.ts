@@ -158,6 +158,10 @@ const server = http.createServer((req, res) => {
       "</script></body></html>",
     ].join(""));
   }
+  if (url.pathname === "/restless") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Restless</title></head><body style=\\"margin: 0\\"><p id=\\"bar\\">Moving</p><div id=\\"dot\\" style=\\"position: absolute; left: 0; top: 40px; width: 20px; height: 20px; background: #f00\\"></div><script>var x = 0; setInterval(function () { x = (x + 7) % 600; document.getElementById('dot').style.left = x + 'px'; }, 30);</script></body></html>");
+  }
   if (url.pathname === "/lazy-sheet") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([

@@ -11,6 +11,7 @@ export const QUIET_CAP_MS = 15_000;
 
 export const SNAPSHOT_SETTLE_MS = 300;
 export const SNAPSHOT_GAP_MS = 800;
+export const SNAPSHOT_RESTLESS_MS = 1500;
 export const SNAPSHOT_PART_MAX_BYTES = 8 * 1024 * 1024;
 export const SNAPSHOT_TOTAL_MAX_BYTES = 24 * 1024 * 1024;
 export const CANVAS_RETRY_MS = 1000;
@@ -24,6 +25,7 @@ export interface SnapshotConfig {
   readonly totalMax: number;
   readonly canvasMs: number;
   readonly canvasFrames: number;
+  readonly restless: number;
 }
 
 export interface BridgeConfig {
@@ -552,6 +554,9 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
   let observer: any;
   let timer: any;
   let changedAt = 0;
+  let movingSince = 0;
+  let contentChangedAt = 0;
+  let watchedAt = 0;
   let capturedAt = -Infinity;
   let busy = false;
   let again = false;
@@ -571,7 +576,8 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
       const taken = await win.__unframedSnapshot();
       if (final || taken.html !== posted) {
         posted = taken.html;
-        post({ final, snapshot: taken });
+        const now = Date.now();
+        post({ final, snapshot: taken, restless: now - changedAt < config.settle && now - movingSince >= config.restless && contentChangedAt < watchedAt });
       }
     } catch (error) {
       if (final) post({ final, snapshot: null, error: error instanceof Error ? error.message : String(error) });
@@ -600,26 +606,36 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
   };
   const changed = () => {
     if (!watching) return;
-    changedAt = Date.now();
+    const now = Date.now();
+    if (now - changedAt >= config.settle) movingSince = now;
+    changedAt = now;
     if (timer === undefined) timer = win.setTimeout(fire, config.settle);
+  };
+  const typed = () => {
+    contentChangedAt = Date.now();
+    changed();
   };
   const watch = (on: boolean) => {
     if (on === watching) return;
     watching = on;
     if (on) {
+      watchedAt = Date.now();
       if (typeof win.MutationObserver === "function") {
-        observer = new win.MutationObserver(changed);
+        observer = new win.MutationObserver((records: any[]) => {
+          if (records.some((record) => record.type !== "attributes" || (record.attributeName !== "style" && record.attributeName !== "class"))) contentChangedAt = Date.now();
+          changed();
+        });
         observer.observe(win.document, { subtree: true, childList: true, attributes: true, characterData: true });
       }
       win.addEventListener("scroll", changed, true);
-      win.addEventListener("input", changed, true);
+      win.addEventListener("input", typed, true);
       changed();
       return;
     }
     observer?.disconnect();
     observer = undefined;
     win.removeEventListener("scroll", changed, true);
-    win.removeEventListener("input", changed, true);
+    win.removeEventListener("input", typed, true);
     if (timer !== undefined) win.clearTimeout(timer);
     timer = undefined;
     again = false;
@@ -700,7 +716,7 @@ export const screenBridgeSource = (): string =>
     `(${nearLazyLoads.toString()})(window, ${LAZY_LOAD_MARGIN_PX});`,
     `(${patchDocumentCookie.toString()})(window, ${crossSiteCookie.toString()});`,
     ...dialsBridgeSource().split("\n").slice(1, -1),
-    `(${snapshotBridge.toString()})(window, ${JSON.stringify({ settle: SNAPSHOT_SETTLE_MS, gap: SNAPSHOT_GAP_MS, partMax: SNAPSHOT_PART_MAX_BYTES, totalMax: SNAPSHOT_TOTAL_MAX_BYTES, canvasMs: CANVAS_RETRY_MS, canvasFrames: CANVAS_RETRY_FRAMES } satisfies SnapshotConfig)}, ${snapshotPage.toString()}, { units: ${inlineViewportUnits.toString()}, urls: ${rewriteCssUrls.toString()}, selectors: ${renameSelectors.toString()}, standIns: ${JSON.stringify(STAND_INS)}, blank: ${blankPixels.toString()}, canvas: ${readCanvas.toString()} });`,
+    `(${snapshotBridge.toString()})(window, ${JSON.stringify({ settle: SNAPSHOT_SETTLE_MS, gap: SNAPSHOT_GAP_MS, partMax: SNAPSHOT_PART_MAX_BYTES, totalMax: SNAPSHOT_TOTAL_MAX_BYTES, canvasMs: CANVAS_RETRY_MS, canvasFrames: CANVAS_RETRY_FRAMES, restless: SNAPSHOT_RESTLESS_MS } satisfies SnapshotConfig)}, ${snapshotPage.toString()}, { units: ${inlineViewportUnits.toString()}, urls: ${rewriteCssUrls.toString()}, selectors: ${renameSelectors.toString()}, standIns: ${JSON.stringify(STAND_INS)}, blank: ${blankPixels.toString()}, canvas: ${readCanvas.toString()} });`,
     `(${screenBridge.toString()})(window, ${JSON.stringify({ param: STATE_PARAM, stepTimeout: STEP_TIMEOUT_MS, quietIdle: QUIET_IDLE_MS, quietCap: QUIET_CAP_MS } satisfies BridgeConfig)}, ${matchMock.toString()}, ${cutParam.toString()}, ${quietWatch.toString()}, ${stepExpired.toString()});`,
     ...editBridgeSource({ stamp: true }).split("\n").slice(1, -1),
     "",

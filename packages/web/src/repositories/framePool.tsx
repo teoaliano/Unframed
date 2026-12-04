@@ -130,10 +130,19 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const sent = useRef<string | undefined>(undefined);
   const finals = useRef(0);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
-  const capture = (snapshot: PageSnapshotMessage | null, final: boolean) => {
+  const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
     if (tierEntry(project, shapeId)?.used === true) return;
     if (snapshot === null) {
       dispatchTier(project, { type: "captureFailed", id: shapeId });
+      return;
+    }
+    const kept = pictureKeyOf(shown.props);
+    if (restless && kept !== undefined) {
+      if (final) {
+        recordActivity("screen.capture.kept", { project, shape: shapeId, picture: kept, reason: "the page was still moving" });
+        ++finals.current;
+        setLanded({ key: kept });
+      }
       return;
     }
     if (!final && snapshot.html === sent.current) return;

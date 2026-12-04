@@ -34,7 +34,7 @@ interface FrameEvents {
   readonly onRoute: (route: string, replaying: boolean) => void;
   readonly onInput: () => void;
   readonly onSteps: (result: StepsResult) => void;
-  readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean) => void;
+  readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => void;
 }
 
 export interface PageSnapshotMessage {
@@ -105,9 +105,9 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       else if (data.type === "unframed:screen:steps")
         handlers.current.onSteps({ ok: data.ok === true, ...(typeof data.step === "number" ? { step: data.step } : {}), ...(typeof data.reason === "string" ? { reason: data.reason } : {}) });
       else if (data.type === "unframed:snapshot") {
-        const posted = data as { snapshot?: unknown; final?: unknown };
+        const posted = data as { snapshot?: unknown; final?: unknown; restless?: unknown };
         const snapshot = typeof posted.snapshot === "object" && posted.snapshot !== null ? (posted.snapshot as PageSnapshotMessage) : null;
-        if (snapshot !== null || posted.final === true) handlers.current.onSnapshot(snapshot, posted.final === true);
+        if (snapshot !== null || posted.final === true) handlers.current.onSnapshot(snapshot, posted.final === true, posted.restless === true);
       } else if (data.type === "unframed:dials") {
         if (nonEmpty(saved.current)) post({ type: "unframed:dials:set", values: saved.current });
         hearFrame(owner, shapeId, data as DialsAnnouncement);
@@ -226,7 +226,7 @@ interface ScreenFrameInput {
   readonly edit?: ScreenEditHooks | undefined;
   readonly parked: boolean;
   readonly onReady: () => void;
-  readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean) => void;
+  readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => void;
   readonly onPost: (post: FramePost | undefined) => void;
   readonly onPage: (route: string | undefined) => void;
   readonly onUsed: (used: boolean) => void;

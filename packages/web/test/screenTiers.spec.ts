@@ -107,6 +107,22 @@ test("leaving a live Screen keeps its frame in view until the picture of what it
   });
 });
 
+test("a live Screen whose page never stops moving keeps its picture when it is let go, so the canvas doesn't swap in a frozen moment of it", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a], () => "/restless");
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    const before = (await screenOf(page, a).getAttribute("data-picture"))!;
+    await clickShape(page, a);
+    await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.waitForTimeout(2500);
+    await page.keyboard.press("Escape");
+    await expect(screenOf(page, a)).toHaveAttribute("data-tier", "parked", { timeout: 10_000 });
+    await page.waitForTimeout(1500);
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", before);
+  });
+});
+
 test("a live Screen that draws with WebGL keeps its drawing in the picture it leaves", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
