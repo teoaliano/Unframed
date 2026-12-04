@@ -21,6 +21,11 @@ interface View {
 
 const firstView = (columns: number): View => ({ columns, first: 0, last: FIRST_ROWS, before: 0, after: 0, pins: [] });
 
+const layoutOf = (el: HTMLElement) => {
+  const style = getComputedStyle(el);
+  return { columns: Math.max(1, style.gridTemplateColumns.split(" ").length), gap: Number.parseFloat(style.rowGap) || 0 };
+};
+
 const samePins = (a: ReadonlyArray<Pin>, b: ReadonlyArray<Pin>) => a.length === b.length && a.every((pin, at) => pin.index === b[at]!.index && pin.top === b[at]!.top);
 
 export const WindowedGrid = ({
@@ -69,9 +74,7 @@ export const WindowedGrid = ({
     const el = grid.current;
     const box = scroller.current;
     if (el === null || box === null || heights.current.size === 0) return;
-    const style = getComputedStyle(el);
-    const columns = Math.max(1, style.gridTemplateColumns.split(" ").length);
-    const gap = Number.parseFloat(style.rowGap) || 0;
+    const { columns, gap } = layoutOf(el);
     const { count: total, pinned: held } = latest.current;
     const rows = Math.ceil(total / columns);
     const fallback = estimate();
@@ -109,14 +112,12 @@ export const WindowedGrid = ({
     const box = scroller.current;
     if (el === null || box === null) return;
     const current = shown.current;
-    const style = getComputedStyle(el);
-    const columns = Math.max(1, style.gridTemplateColumns.split(" ").length);
+    const { columns, gap } = layoutOf(el);
     if (columns !== current.columns) {
       heights.current.clear();
       setView(firstView(columns));
       return;
     }
-    const gap = Number.parseFloat(style.rowGap) || 0;
     const rows = Math.ceil(latest.current.count / columns);
     const before = estimate();
     const anchorTops = tops(gap, rows, before);
