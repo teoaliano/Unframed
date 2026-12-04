@@ -674,3 +674,48 @@ test("the window in use sets the appearance Screens are pictured in: one opened 
     await other.close();
   });
 });
+
+test("opening a Repository starts only its last used Instance, and resting the pointer on another Screen starts that one before any click", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const screen = page.locator("[data-testid=screen]");
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    saveSetup(engine, project, {});
+    const rpc = await engine.rpc();
+    try {
+      const state = async (id: string) => (await rpc.call("instances.status", { project, id })).state;
+      const demanded = async () => (await rpc.call("instances.demand", { project, client: "probe", ids: [] })).instances.map((instance) => instance.id);
+      const [first] = await screenShapes(engine, project);
+      const used = first.props.instance as string;
+      const other = await rpc.call("instances.create", { project, branch: "try/hover" });
+      await expect.poll(() => state(other.id), { timeout: 30_000 }).toBe("stopped");
+      await putShapes(engine, project, [{ ...first, id: "shape:second", x: first.x + first.props.w + 80, props: { ...first.props, instance: other.id, title: other.branch } }]);
+      await rpc.call("instances.stop", { project, id: used });
+
+      await page.addInitScript(() => {
+        const seen: string[] = [];
+        (window as unknown as { __overlays: string[] }).__overlays = seen;
+        new MutationObserver(() => {
+          for (const overlay of document.querySelectorAll("[data-testid=screen-overlay]")) seen.push(overlay.getAttribute("data-overlay") ?? "");
+        }).observe(document, { subtree: true, childList: true });
+      });
+      await page.reload();
+      await expect(screen).toHaveCount(2);
+      await expect.poll(() => state(used), { timeout: 30_000 }).toBe("live");
+      await page.waitForTimeout(1000);
+      expect(await state(other.id)).toBe("stopped");
+      expect(await demanded()).toEqual([]);
+
+      const box = (await page.locator('[data-shape-id="shape:second"]').boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await expect.poll(() => state(other.id), { timeout: 30_000 }).toBe("live");
+      expect(await demanded()).toEqual([]);
+      await expect(page.locator("iframe[data-screen-frame]")).toHaveCount(0);
+      expect(await page.evaluate(() => (window as unknown as { __overlays: string[] }).__overlays)).toEqual([]);
+
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(page.locator('[data-shape-id="shape:second"] [data-testid=screen]')).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    } finally {
+      await rpc.close();
+    }
+  });
+});

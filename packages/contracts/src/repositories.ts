@@ -107,6 +107,12 @@ export const InstancesDemand = Rpc.make("instances.demand", {
   error: UnframedError,
 });
 
+export const InstancesPrestart = Rpc.make("instances.prestart", {
+  payload: Schema.Struct({ project: Schema.String, id: Schema.optionalKey(Schema.String) }),
+  success: Schema.Struct({ instance: Schema.NullOr(Schema.String) }),
+  error: UnframedError,
+});
+
 export const InstancesSubscribe = Rpc.make("instances.subscribe", {
   payload: Schema.Struct({ project: Schema.String }),
   success: Instance,

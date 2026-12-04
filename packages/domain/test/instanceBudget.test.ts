@@ -37,7 +37,7 @@ describe("idle stop", () => {
   const now = 1_000_000_000;
 
   it("waits ten minutes after the last demand and the last file change", () => {
-    expect(INSTANCE_IDLE_MS).toBe(10 * 60 * 1000);
+    expect(INSTANCE_IDLE_MS).toBe(30 * 60 * 1000);
     expect(idleToStop({ demanded: false, lastDemandedAt: now - INSTANCE_IDLE_MS, lastChangeAt: now - INSTANCE_IDLE_MS - 1, now, idleMs: INSTANCE_IDLE_MS })).toBe(true);
     expect(idleToStop({ demanded: false, lastDemandedAt: now - INSTANCE_IDLE_MS + 1, lastChangeAt: 0, now, idleMs: INSTANCE_IDLE_MS })).toBe(false);
     expect(idleToStop({ demanded: false, lastDemandedAt: 0, lastChangeAt: now - 1000, now, idleMs: INSTANCE_IDLE_MS })).toBe(false);

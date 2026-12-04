@@ -114,6 +114,8 @@ describe("UNFRAMED_FEATURES", () => {
     await expect(rpc.call("instances.start", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.stop", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.demand", { project: "app", client: "window-1", ids: [instance.id] })).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("instances.prestart", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("instances.prestart", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.branches", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.diff", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.patch", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
