@@ -156,10 +156,12 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "repositories.add": ({ path, name }) =>
         featureOn("repositories", () =>
           Effect.gen(function* () {
-            const added = yield* repositories.add(path, name);
-            const records = yield* rooms.read(added.name);
-            yield* rooms.apply(added.name, { put: [screenRecord(records, added.instance, { x: 0, y: 0 })], remove: [] }, { kind: "server", id: "repositories.add" });
-            yield* Effect.ignore(agents.openSetup(added.name));
+            const { placed, ...added } = yield* repositories.add(path, name);
+            if (placed) {
+              const records = yield* rooms.read(added.name);
+              yield* rooms.apply(added.name, { put: [screenRecord(records, added.instance, { x: 0, y: 0 })], remove: [] }, { kind: "server", id: "repositories.add" });
+            }
+            if (!added.existing) yield* Effect.ignore(agents.openSetup(added.name));
             return { ...added, repository: (yield* repositories.read(added.name)) ?? added.repository };
           }),
         ),

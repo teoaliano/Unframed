@@ -1,5 +1,5 @@
 import { UnframedError, type ProjectKind } from "@unframed/contracts";
-import { projectSlug } from "@unframed/domain";
+import { projectSlug, repositoryAlreadyAdded, repositoryNameTaken, repositoryProjectName } from "@unframed/domain";
 import { Check, FileText, FolderGit2, FolderSearch, Link, Plus, Wrench } from "lucide-react";
 import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { useValue } from "tldraw";
@@ -225,7 +225,10 @@ export const ProjectMenu = () => {
       const { path } = await engine.call("repositories.pickFolder");
       if (path === "") return;
       const added = await engine.call("repositories.add", { path });
-      if (added.uncommitted) showNotice("Uncommitted changes in your checkout are not carried into Instances.", "info");
+      const folderName = repositoryProjectName(added.repository.root);
+      if (added.existing) showNotice(repositoryAlreadyAdded(added.name), "info");
+      else if (added.name !== folderName) showNotice(repositoryNameTaken(added.name, folderName), "info");
+      if (added.uncommitted && !added.existing) showNotice("Uncommitted changes in your checkout are not carried into Instances.", "info");
       await activation.activate(added.name);
     } catch (error) {
       showError(messageOf(error));

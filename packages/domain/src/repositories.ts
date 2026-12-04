@@ -9,6 +9,9 @@ export const NO_GIT = "Unframed could not find git. Install git or Xcode's comma
 
 export const projectKindOf = (value: unknown): ProjectKind => (value === "repository" ? "repository" : "whiteboard");
 
+export const repositoryNameTaken = (name: string, taken: string): string => `Added as “${name}”: a project named “${taken}” already exists.`;
+export const repositoryAlreadyAdded = (name: string): string => `That folder is already the Repository “${name}”.`;
+
 export const repositoryProjectName = (root: string): string => projectSlug(root.split(/[\\/]/).filter((part) => part !== "").at(-1) ?? "");
 
 export const gitRoots = (output: string): { readonly root: string; readonly gitCommonDir: string } | undefined => {

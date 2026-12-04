@@ -71,7 +71,7 @@ export const RepositoriesPickFolder = Rpc.make("repositories.pickFolder", {
 
 export const RepositoriesAdd = Rpc.make("repositories.add", {
   payload: Schema.Struct({ path: Schema.String, name: Schema.optionalKey(Schema.String) }),
-  success: Schema.Struct({ name: Schema.String, repository: Repository, uncommitted: Schema.Boolean, instance: Instance }),
+  success: Schema.Struct({ name: Schema.String, repository: Repository, uncommitted: Schema.Boolean, instance: Instance, existing: Schema.Boolean }),
   error: UnframedError,
 });
 

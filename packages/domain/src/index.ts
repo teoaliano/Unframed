@@ -7,7 +7,7 @@ export * from "./preferences.ts";
 export { connectionFailure, reconnectDelay, type ConnectionFailure } from "./reconnect.ts";
 export * from "./settings.ts";
 export * from "./settingsPatch.ts";
-export { projectSlug } from "./slug.ts";
+export { freeProjectSlug, projectSlug } from "./slug.ts";
 export * from "./designLink.ts";
 export { acceptTestOrigin } from "./testOrigin.ts";
 export * from "./refs.ts";
