@@ -36,6 +36,9 @@ import { watchFolder } from "./folderWatch.ts";
 import { chromeSnapshotRenderer, Snapshots, stubSnapshotRenderer, type SnapshotRenderer } from "./snapshots.ts";
 import { SettingsStore } from "../settingsStore.ts";
 import { Instances } from "../instances/layer.ts";
+import { LoginShell } from "../loginShell.ts";
+import { makeGit } from "../repositories/git.ts";
+import { worktreeRevision } from "../screens/worktreeRevision.ts";
 import { chromeFrameRenderer, chromeScreenRasterizer, chromeScreenRenderer, ScreenCaptureRefused, ScreenSnapshots, stubFrameRenderer, stubScreenRasterizer, stubScreenRenderer, type FrameRenderer, type PageCopy, type ScreenRasterizer, type ScreenRenderer } from "../screens/screenSnapshots.ts";
 import { PictureStore } from "../screens/pictureStore.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
@@ -112,6 +115,7 @@ export const artifactsLayer = Layer.effect(
       publish: (project, snapshot) => void run(PubSub.publish(written, { project, snapshot })),
     });
     const instances = yield* Instances;
+    const git = makeGit(yield* LoginShell);
     const preferences = yield* PreferencesStore;
     const appearance = () => run(Effect.map(preferences.get([SCREEN_APPEARANCE_KEY]), (values) => screenAppearanceOf(values[SCREEN_APPEARANCE_KEY])));
     const screenRenderer: ScreenRenderer | undefined =
@@ -129,6 +133,12 @@ export const artifactsLayer = Layer.effect(
       read: (project) => run(rooms.read(project)),
       instance: (project, id) => run(Effect.orElseSucceed(instances.status(project, id), () => undefined)),
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
+      revision: (project, id) =>
+        run(
+          Effect.flatMap(Effect.orElseSucceed(instances.status(project, id), () => undefined), (instance) =>
+            instance === undefined ? Effect.succeed(undefined) : worktreeRevision(git, instance.worktree),
+          ),
+        ),
       setPicture: async (project, shapeId, key) => {
         await run(
           rooms.applyWhen(

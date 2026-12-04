@@ -45,22 +45,22 @@ describe("picture names", () => {
 });
 
 describe("screenSignature", () => {
-  const base = { instance: "a1b2c3d4", revision: 3, route: "/app", w: 1280, h: 800 };
+  const base = { instance: "a1b2c3d4", revision: "3", route: "/app", w: 1280, h: 800 };
 
   it("gives two Screens with the same state the same signature, whatever the key order", () => {
     const one = screenSignature({ ...base, steps: [{ action: "click", target: { role: "button", name: "Menu" } }], dials: { b: 1, a: { y: 2, x: 1 } } });
-    const two = screenSignature({ dials: { a: { x: 1, y: 2 }, b: 1 }, steps: [{ target: { name: "Menu", role: "button" }, action: "click" }], h: 800.2, w: 1279.6, route: "/app", revision: 3, instance: "a1b2c3d4" });
+    const two = screenSignature({ dials: { a: { x: 1, y: 2 }, b: 1 }, steps: [{ target: { name: "Menu", role: "button" }, action: "click" }], h: 800.2, w: 1279.6, route: "/app", revision: "3", instance: "a1b2c3d4" });
     expect(one).toBe(two);
   });
 
   it("reads missing steps and mocks as none and missing dials as null", () => {
     expect(screenSignature(base)).toBe(screenSignature({ ...base, steps: [], mocks: [], dials: null }));
-    expect(JSON.parse(screenSignature(base))).toEqual({ dials: null, h: 800, instance: "a1b2c3d4", mocks: [], revision: 3, route: "/app", steps: [], w: 1280 });
+    expect(JSON.parse(screenSignature(base))).toEqual({ dials: null, h: 800, instance: "a1b2c3d4", mocks: [], revision: "3", route: "/app", steps: [], w: 1280 });
   });
 
   it("changes with the revision, the route, the size and the state", () => {
     const signature = screenSignature(base);
-    expect(screenSignature({ ...base, revision: 4 })).not.toBe(signature);
+    expect(screenSignature({ ...base, revision: "4" })).not.toBe(signature);
     expect(screenSignature({ ...base, route: "/settings" })).not.toBe(signature);
     expect(screenSignature({ ...base, w: 390 })).not.toBe(signature);
     expect(screenSignature({ ...base, mocks: [{ url: "/api/items", fail: true }] })).not.toBe(signature);

@@ -44,7 +44,7 @@ export const pictureContentType = (name: string): string => {
 
 export interface ScreenSignatureInput {
   readonly instance: string;
-  readonly revision: number;
+  readonly revision: string;
   readonly route: string;
   readonly steps?: ReadonlyArray<unknown> | undefined;
   readonly mocks?: ReadonlyArray<unknown> | undefined;

@@ -214,6 +214,7 @@ interface ScreenSnapshotDeps {
   readonly instance: (project: string, id: string) => Promise<Instance | undefined>;
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
+  readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
 }
 
@@ -228,8 +229,9 @@ export class ScreenSnapshots {
   private readonly deps: ScreenSnapshotDeps;
   private readonly projects = new Map<string, ProjectScreens>();
   private readonly liveStates = new Map<string, boolean>();
-  private readonly revisions = new Map<string, number>();
-  private readonly firstRevision = Date.now();
+  private readonly revisions = new Map<string, string>();
+  private readonly pendingRevisions = new Map<string, Promise<void>>();
+  private revisionCount = 0;
   private readonly latestCaptures = new Map<string, number>();
   private readonly liveTickets = new Map<string, number>();
   private readonly livePictures = new Map<string, { readonly key: string; readonly signature: string }>();
@@ -266,9 +268,7 @@ export class ScreenSnapshots {
   }
 
   touched(project: string, id: string): void {
-    const key = `${project}/${id}`;
-    this.revisions.set(key, this.revisionOf(project, id) + 1);
-    this.reconsider(project, id);
+    void this.refreshRevision(project, id).then(() => this.reconsider(project, id));
   }
 
   async capture(project: string, shapeId: string, sent: PageCopy): Promise<string | null> {
@@ -306,8 +306,36 @@ export class ScreenSnapshots {
     }
   }
 
-  private revisionOf(project: string, id: string): number {
-    return this.revisions.get(`${project}/${id}`) ?? this.firstRevision;
+  private revisionOf(project: string, id: string): string {
+    return this.revisions.get(`${project}/${id}`) ?? this.unknownRevision();
+  }
+
+  private unknownRevision(): string {
+    return `unknown-${process.pid}-${Date.now()}-${++this.revisionCount}`;
+  }
+
+  private refreshRevision(project: string, id: string): Promise<void> {
+    const key = `${project}/${id}`;
+    const pending: Promise<void> = this.deps
+      .revision(project, id)
+      .catch((error: unknown) => {
+        logError(`revision of ${id} in ${project}: ${errorText(error)}`);
+        return undefined;
+      })
+      .then((revision) => {
+        if (this.pendingRevisions.get(key) !== pending) return;
+        this.pendingRevisions.delete(key);
+        this.revisions.set(key, revision ?? this.unknownRevision());
+      });
+    this.pendingRevisions.set(key, pending);
+    return pending;
+  }
+
+  private revisionReady(project: string, id: string): Promise<void> {
+    const key = `${project}/${id}`;
+    const pending = this.pendingRevisions.get(key);
+    if (pending !== undefined) return pending;
+    return this.revisions.has(key) ? Promise.resolve() : this.refreshRevision(project, id);
   }
 
   private appearance(): Promise<ScreenAppearance | undefined> {
@@ -390,7 +418,10 @@ export class ScreenSnapshots {
       clearTimeout(state.timers.get(record.id));
       const timer = setTimeout(() => {
         state.timers.delete(record.id);
-        this.queue = this.queue.then(() => this.render(project, state, record.id)).catch((error: unknown) => logError(`picture of ${record.id} in ${project}: ${errorText(error)}`));
+        this.queue = this.queue
+          .then(() => this.revisionReady(project, record.props.instance))
+          .then(() => this.render(project, state, record.id))
+          .catch((error: unknown) => logError(`picture of ${record.id} in ${project}: ${errorText(error)}`));
       }, DEBOUNCE_MS);
       timer.unref();
       state.timers.set(record.id, timer);

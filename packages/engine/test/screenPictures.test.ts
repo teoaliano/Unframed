@@ -213,6 +213,24 @@ describe("Screen pictures", () => {
     expect((await screenOf(rpc, project, screen.id)).props.picture).toBe(first);
   });
 
+  it("keeps a Screen's picture key across an engine restart with no capture, and captures again once a file in the worktree changes", { timeout: 120_000 }, async () => {
+    const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    await goLive(rpc, project, instance);
+    const first = await pictureOf(rpc, project, screen.id);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect((await engine.stop()).code).toBe(0);
+
+    const next = await startEngine({ dataDir: engine.dataDir, env: await repoEngineEnv({ UNFRAMED_TEST_CANVAS: "1", UNFRAMED_TEST_RENDERER: "ok" }) });
+    const again = await next.rpc();
+    const live = await goLive(again, project, instance);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    expect(captures(next)).toBe(0);
+    expect((await screenOf(again, project, screen.id)).props.picture).toBe(first);
+
+    await writeFile(join(live.worktree, "src-change.txt"), "changed\n");
+    await eventually(async () => captures(next), (count) => count >= 1);
+  });
+
   it("gives the same page at another size its own key and rasters", async () => {
     const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     const html = "<!doctype html><html><head></head><body><p>Same page</p></body></html>";
