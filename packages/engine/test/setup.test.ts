@@ -249,7 +249,7 @@ describe("Setup fixing a warning", () => {
     await expect.poll(async () => (await agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id })).state, { timeout: 30_000 }).toBe("live");
   });
 
-  it("sends Fix requests into the Setup chat that is running instead of opening another, even when they arrive together",{ timeout: 90_000 }, async () => {
+  it("sends Fix requests into the Setup chat that is running instead of opening another, even when they arrive together", { timeout: 90_000 }, async () => {
     const agent = await startRepositoryAgent({}, {
       setup: { when: SETUP_WHEN, turns: [{ text: "Saved.", tools: [call("setup_save", SAVED)] }] },
       fix: { when: "^Fix this warning from Setup", turns: [{ question: ASK, text: "Looked at both." }] },
