@@ -182,4 +182,25 @@ describe("the take-home patch", () => {
     execFileSync("git", ["apply", "--binary", "-"], { cwd: clone, input: patch.patch });
     for (const file of ["committed.txt", "staged.txt", "src/pages/index.html", "new.bin"]) expect(await readFile(join(clone, file))).toEqual(await readFile(join(worktree, file)));
   });
+
+  it("is the same for the agent as for the app, and both refuse a removed Instance alike", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent();
+    const worktree = agent.instance.worktree;
+    await writeFile(join(worktree, "src/pages/index.html"), "<h1>Hello again</h1>\n");
+    await writeFile(join(worktree, "added.txt"), "added\n");
+
+    const app = await agent.rpc.call("instances.patch", { project: agent.project, id: agent.instance.id });
+    const [answered] = toolResults(await stateTurn(agent, [{ name: "instance_patch", input: { id: agent.instance.id } }]), "instance_patch");
+    expect(answered).toMatchObject({ status: "completed", result: { base: app.base, files: app.files, patch: app.patch, truncated: false } });
+    expect(app.files.map((file: any) => file.path)).toEqual(["added.txt", "src/pages/index.html"]);
+
+    await agent.rpc.call("instances.remove", { project: agent.project, id: agent.instance.id, force: true });
+    const refused = await agent.rpc.call("instances.patch", { project: agent.project, id: agent.instance.id }).then(
+      () => undefined,
+      (error: Error) => error.message,
+    );
+    expect(refused).toBe("That branch's worktree was removed.");
+    const [agentRefused] = toolResults(await stateTurn(agent, [{ name: "instance_patch", input: { id: agent.instance.id } }]), "instance_patch");
+    expect(agentRefused).toMatchObject({ status: "failed", result: { error: refused } });
+  });
 });

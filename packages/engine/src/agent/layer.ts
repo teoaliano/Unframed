@@ -49,8 +49,7 @@ import { AnalysisTools } from "../repositories/analysisTools.ts";
 import { analyseWorktree } from "../repositories/analysis.ts";
 import { makeGit } from "../repositories/git.ts";
 import { LoginShell } from "../loginShell.ts";
-import { instancePatch } from "../instances/instancePatch.ts";
-import { readInstances } from "../instances/tables.ts";
+import { instancePatch, resolveInstanceTarget } from "../instances/instancePatch.ts";
 import { chromeFreezer, chromeRestoreProver } from "../screens/frozenStates.ts";
 
 export class Agents extends Context.Service<
@@ -143,15 +142,7 @@ export const agentsLayer = Layer.effect(
       mockLog: (project, id) => run(instances.mockLog(project, id)),
       shareSetupFiles: (project, from, files) => run(instances.shareSetupFiles(project, from, files)),
       projectFolder: (project) => run(projects.folder(projectSlug(project))),
-      patch: async (project, id) => {
-        const slug = projectSlug(project);
-        const repository = await run(repositories.read(slug));
-        if (repository === undefined) throw unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
-        const instance = await run(instances.status(slug, id));
-        if (instance.state === "removed") throw unframedError("conflict", "That Instance was removed.");
-        const stored = (await run(database.peek(slug, readInstances)))?.find((candidate) => candidate.id === id);
-        return run(instancePatch(git, { worktree: instance.worktree, baseRef: instance.baseRef, baseCommit: stored?.baseCommit ?? instance.baseRef, setupFiles: repository.setup?.files ?? [] }));
-      },
+      patch: (project, id) => run(Effect.flatMap(resolveInstanceTarget({ repositories, instances, database }, project, id), (at) => instancePatch(git, at))),
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
       instances: instanceTools,
       freeze: chromeFreezer(artifacts.chrome),

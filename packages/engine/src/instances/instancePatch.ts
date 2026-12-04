@@ -2,10 +2,14 @@ import { randomBytes } from "node:crypto";
 import { copyFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import type { UnframedError } from "@unframed/contracts";
-import { excludedPathspecs, parseNumstat, takeHomePathspecs } from "@unframed/domain";
+import { unframedError, type UnframedError } from "@unframed/contracts";
+import { excludedPathspecs, INSTANCE_REMOVED, NOT_A_REPOSITORY_PROJECT, parseNumstat, projectSlug, takeHomePathspecs } from "@unframed/domain";
 import * as Effect from "effect/Effect";
+import type { ProjectDatabase } from "../projectDatabase.ts";
 import { gitFailure, gitOutput, gitStdout, type Git } from "../repositories/git.ts";
+import type { Repositories } from "../repositories/layer.ts";
+import type { Instances } from "./layer.ts";
+import { readInstances } from "./tables.ts";
 
 export interface PatchTarget {
   readonly worktree: string;
@@ -13,6 +17,38 @@ export interface PatchTarget {
   readonly baseCommit: string;
   readonly setupFiles: ReadonlyArray<string>;
 }
+
+export interface InstanceTarget extends PatchTarget {
+  readonly slug: string;
+  readonly branch: string;
+  readonly pathspec: ReadonlyArray<string>;
+  readonly baseBranch: string;
+}
+
+export const resolveInstanceTarget = (
+  services: { readonly repositories: Repositories["Service"]; readonly instances: Instances["Service"]; readonly database: ProjectDatabase["Service"] },
+  project: string,
+  id: string,
+) =>
+  Effect.gen(function* () {
+    const slug = projectSlug(project);
+    const repository = yield* services.repositories.read(slug);
+    if (repository === undefined) return yield* unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
+    const instance = yield* services.instances.status(slug, id);
+    if (instance.state === "removed") return yield* unframedError("conflict", INSTANCE_REMOVED);
+    const stored = (yield* services.database.peek(slug, readInstances))?.find((candidate) => candidate.id === id);
+    const setupFiles = repository.setup?.files ?? [];
+    return {
+      slug,
+      worktree: instance.worktree,
+      branch: instance.branch,
+      baseRef: instance.baseRef,
+      baseCommit: stored?.baseCommit ?? instance.baseRef,
+      setupFiles,
+      pathspec: ["--", ".", ...excludedPathspecs(setupFiles)],
+      baseBranch: repository.baseBranch,
+    } satisfies InstanceTarget;
+  });
 
 export interface InstancePatch {
   readonly base: string;
