@@ -70,6 +70,27 @@ describe("the activity log", () => {
     expect(await readFile(logFile(engine), "utf8")).not.toContain("sk-or-v1");
   });
 
+  it("stamps a window's event with an ISO time, whatever text its at carries", async () => {
+    const engine = await startEngine();
+    const rpc = await engine.rpc();
+    const before = Date.now();
+    const padded = `2020-01-01 10:00:00 GMT (${"x".repeat(5000)})`;
+    await rpc.call("activity.record", {
+      window: "w",
+      events: [
+        { at: padded, kind: "ui.padded" },
+        { at: "not a time", kind: "ui.invalid" },
+      ],
+    });
+    const events = await eventually(engine, (seen) => seen.some((event) => event.kind === "ui.invalid"));
+    expect(Number.isNaN(Date.parse(padded))).toBe(false);
+    expect(events.find((event) => event.kind === "ui.padded")?.at).toBe("2020-01-01T10:00:00.000Z");
+    const invalid = Date.parse(events.find((event) => event.kind === "ui.invalid")!.at);
+    expect(invalid).toBeGreaterThanOrEqual(before);
+    expect(events.find((event) => event.kind === "ui.invalid")!.at).toBe(new Date(invalid).toISOString());
+    expect(await readFile(logFile(engine), "utf8")).not.toContain("xxxx");
+  });
+
   it("never writes a key the person typed into settings, an error that carries one, or an environment's values", async () => {
     const engine = await startEngine();
     const rpc = await engine.rpc();

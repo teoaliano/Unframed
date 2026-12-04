@@ -225,7 +225,8 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
         featureOn("activity-log", () =>
           Effect.sync(() => {
             for (const event of events.slice(0, ACTIVITY_BATCH_MAX)) {
-              const at = Number.isNaN(Date.parse(event.at)) ? new Date().toISOString() : event.at;
+              const parsed = Date.parse(event.at);
+              const at = new Date(Number.isNaN(parsed) ? Date.now() : parsed).toISOString();
               recordActivity("web", event.kind.slice(0, 80), { ...(event.project === undefined ? {} : { project: event.project }), window, ...event.fields }, at);
             }
             return {};
