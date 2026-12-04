@@ -51,8 +51,8 @@ final class PairingTests: XCTestCase {
 
     func testARemovedDeviceIsCutOffMidSession() async throws {
         let (client, _, paired) = try await engine.pairedClient()
-        let stream = Reader(client.items(project: "board"))
         try await engine.createProject("board")
+        let stream = Reader(client.items(project: "board"))
         _ = try await stream.next()
         let mac = engine.mac()
         _ = try await mac.call("native.revoke", .object(["id": .string(paired.deviceId)]))
