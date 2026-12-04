@@ -311,7 +311,7 @@ const build = (source: string, partsUrl: string): PreparedPageCopy => {
   return { template, sheet, shadows };
 };
 
-export const preparePageCopy = (url: string, partsUrl: string, when: (run: () => void) => void = (run) => run()): Promise<PreparedPageCopy> => {
+export const preparePageCopy = (url: string, partsUrl: string, when: (run: () => void) => void): Promise<PreparedPageCopy> => {
   const known = prepared.get(url);
   if (known !== undefined) return known;
   const pending = fetchText(url).then(
