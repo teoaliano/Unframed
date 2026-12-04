@@ -80,6 +80,19 @@ describe("folder changes", () => {
     expect(looseProjects(state, projects)).toEqual(["comfy"]);
   });
 
+  it("keeps a project named after a built-in object property", () => {
+    const projects = ["constructor", "tostring", "toString", "valueOf", "__proto__", "hasOwnProperty"];
+    expect(looseProjects(state, projects)).toEqual(projects);
+    expect(projectsIn(state, "a", projects)).toEqual([]);
+    const moved = moveProject(moveProject(state, "constructor", "a"), "__proto__", "b");
+    expect(projectsIn(moved, "a", projects)).toEqual(["constructor"]);
+    expect(projectsIn(moved, "b", projects)).toEqual(["__proto__"]);
+    expect(looseProjects(moved, projects)).toEqual(["tostring", "toString", "valueOf", "hasOwnProperty"]);
+    expect(renameMember(state, "valueOf", "values")).toBe(state);
+    expect(projectsIn(renameMember(moved, "__proto__", "proto"), "b", ["proto", "__proto__"])).toEqual(["proto"]);
+    expect(projectsIn(readHomeFolders(JSON.parse(JSON.stringify(moved))), "b", projects)).toEqual(["__proto__"]);
+  });
+
   it("counts in words", () => {
     expect(countLabel(1, "project", "projects")).toBe("1 project");
     expect(countLabel(0, "project", "projects")).toBe("0 projects");

@@ -36,8 +36,7 @@ export const readHomeFolders = (value: unknown): HomeFolders => {
     if (folder !== undefined && !folders.some((known) => known.id === folder.id)) folders.push(folder);
   }
   const ids = new Set(folders.map((folder) => folder.id));
-  const members: Record<string, string> = {};
-  for (const [project, folder] of Object.entries(record(raw.members) ?? {})) if (typeof folder === "string" && ids.has(folder)) members[project] = folder;
+  const members = Object.fromEntries(Object.entries(record(raw.members) ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string" && ids.has(entry[1])));
   return { folders, members };
 };
 
@@ -54,29 +53,30 @@ export const updateFolder = (state: HomeFolders, id: string, change: { readonly 
   }),
 });
 
+const folderOfProject = (state: HomeFolders, project: string): string | undefined => (Object.hasOwn(state.members, project) ? state.members[project] : undefined);
+
+const withMember = (state: HomeFolders, drop: ReadonlyArray<string>, add: { readonly project: string; readonly folder: string } | undefined): HomeFolders => ({
+  ...state,
+  members: Object.fromEntries([...Object.entries(state.members).filter(([project]) => !drop.includes(project)), ...(add === undefined ? [] : [[add.project, add.folder] as const])]),
+});
+
 export const moveProject = (state: HomeFolders, project: string, folder: string | undefined): HomeFolders => {
   const target = folder !== undefined && state.folders.some((each) => each.id === folder) ? folder : undefined;
-  if (state.members[project] === target) return state;
-  const members = { ...state.members };
-  if (target === undefined) delete members[project];
-  else members[project] = target;
-  return { ...state, members };
+  if (folderOfProject(state, project) === target) return state;
+  return withMember(state, [project], target === undefined ? undefined : { project, folder: target });
 };
 
 export const renameMember = (state: HomeFolders, from: string, to: string): HomeFolders => {
-  const folder = state.members[from];
+  const folder = folderOfProject(state, from);
   if (folder === undefined || from === to) return state;
-  const members = { ...state.members };
-  delete members[from];
-  members[to] = folder;
-  return { ...state, members };
+  return withMember(state, [from, to], { project: to, folder });
 };
 
 export const forgetMember = (state: HomeFolders, project: string): HomeFolders => moveProject(state, project, undefined);
 
-export const projectsIn = (state: HomeFolders, folder: string, projects: ReadonlyArray<string>): string[] => projects.filter((project) => state.members[project] === folder);
+export const projectsIn = (state: HomeFolders, folder: string, projects: ReadonlyArray<string>): string[] => projects.filter((project) => folderOfProject(state, project) === folder);
 
-export const looseProjects = (state: HomeFolders, projects: ReadonlyArray<string>): string[] => projects.filter((project) => state.members[project] === undefined);
+export const looseProjects = (state: HomeFolders, projects: ReadonlyArray<string>): string[] => projects.filter((project) => folderOfProject(state, project) === undefined);
 
 const COUNT = new Intl.NumberFormat("en");
 
