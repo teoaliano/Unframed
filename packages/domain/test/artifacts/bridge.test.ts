@@ -3,7 +3,7 @@ import { dialsBridgeSource } from "../../src/index.ts";
 
 type Listener = (event: { source: unknown; origin: string; data: unknown }) => void;
 
-const stubWindow = (options: { origin?: string; framed?: boolean; variables?: unknown } = {}) => {
+const stubWindow = (options: { origin?: string; framed?: boolean; variables?: unknown; parents?: string[] } = {}) => {
   const posted: Array<{ message: any; targetOrigin: string }> = [];
   const errors: unknown[][] = [];
   const listeners: Listener[] = [];
@@ -28,7 +28,7 @@ const stubWindow = (options: { origin?: string; framed?: boolean; variables?: un
     ...(options.variables === undefined ? {} : { __hfVariables: options.variables }),
   };
   win.parent = options.framed === false ? win : parent;
-  new Function("window", dialsBridgeSource())(win);
+  new Function("window", dialsBridgeSource(options.parents))(win);
   const send = (data: unknown, from: { source?: unknown; origin?: string } = {}) => {
     for (const listener of listeners) listener({ source: from.source ?? parent, origin: from.origin ?? "http://localhost:8787", data });
   };
@@ -49,6 +49,26 @@ const stubWindow = (options: { origin?: string; framed?: boolean; variables?: un
   };
   return { win, parent, posted, errors, send, wheel, rightClick, loaded, tokensChanged };
 };
+
+describe("the bridge's parent check", () => {
+  it("answers a hello only from its own origin, loopback, or the one extra parent it was built with", () => {
+    const device = "https://studio.tail1.ts.net";
+    const plain = stubWindow();
+    plain.win.unframed.dials("Scene", { speed: [1, 0, 2] }, () => {});
+    plain.posted.length = 0;
+    plain.send({ type: "unframed:dials:hello" }, { origin: device });
+    expect(plain.posted).toEqual([]);
+
+    const built = stubWindow({ parents: [device] });
+    built.win.unframed.dials("Scene", { speed: [1, 0, 2] }, () => {});
+    built.posted.length = 0;
+    built.send({ type: "unframed:dials:hello" }, { origin: device });
+    expect(built.posted.map((post) => post.targetOrigin)).toEqual([device]);
+    built.posted.length = 0;
+    built.send({ type: "unframed:dials:hello" }, { origin: "https://evil.example" });
+    expect(built.posted).toEqual([]);
+  });
+});
 
 describe("the built bridge", () => {
   it("starts with the generated-file comment and defines dials and defaultDials", () => {

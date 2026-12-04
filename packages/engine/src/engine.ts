@@ -194,6 +194,7 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
     nativeAccess.install({
       routes: [fileRoute, upload, ...agents.attachmentRoutes, ...clientRoutes],
       upgrades: upgrade,
+      outputDir: () => runtime.runPromise(booted.outputDir),
     }),
   );
   process.stdout.write(banner(apiPort, settings));

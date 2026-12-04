@@ -115,7 +115,8 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "native.revoke": ({ id }) => featureOn("native-app", () => Effect.as(nativeAccess.revoke(id), {})),
       "native.items": ({ project }, { headers }) => {
         if (!config.features.has("native-app")) return Stream.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES["native-app"]));
-        const sign = signedFor(headers[DEVICE_ID_HEADER]);
+        const deviceId = headers[DEVICE_ID_HEADER];
+        const sign = signedFor(deviceId);
         return nativeItemsStream(
           {
             read: (name) => rooms.read(name) as Effect.Effect<ReadonlyArray<never>, UnframedError>,
@@ -123,7 +124,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
             shell: (name) => agents.subscribeShell(name, undefined),
             onCommit: commits.add,
             fileUrl: (name, file) => sign(`/api/file/${encodeURIComponent(name)}/${encodeURIComponent(file)}`),
-            previewUrl: () => null,
+            previewUrl: (name, file) => (deviceId === undefined ? null : nativeAccess.previewUrl(deviceId, name, file)),
           },
           project,
         );

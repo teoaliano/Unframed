@@ -10,7 +10,7 @@ import {
   type NativeStatus,
   type UnframedError,
 } from "@unframed/contracts";
-import { nativeAddress, type TailscaleReading } from "@unframed/domain";
+import { nativeAddress, nativeHostPage, type TailscaleReading } from "@unframed/domain";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -23,6 +23,7 @@ import { Config } from "../services.ts";
 import { SettingsStore } from "../settingsStore.ts";
 import { NativeDeviceStore } from "./deviceStore.ts";
 import { startNativeListener, type NativeListener } from "./listener.ts";
+import { devicePreviewUrl, previewPrefix, startNativePreviewListener, type NativePreviewListener } from "./previewListener.ts";
 import { makeTailscale, tailscaleCommand } from "./tailscale.ts";
 
 const CHECK_MS = 60_000;
@@ -30,6 +31,7 @@ const CHECK_MS = 60_000;
 export interface NativeRoutes {
   readonly routes: ReadonlyArray<Route>;
   readonly upgrades: ReadonlyArray<UpgradeRoute>;
+  readonly outputDir: () => Promise<string>;
 }
 
 export class NativeAccess extends Context.Service<
@@ -43,6 +45,7 @@ export class NativeAccess extends Context.Service<
     readonly devices: Effect.Effect<ReadonlyArray<NativeDevice>>;
     readonly revoke: (id: string) => Effect.Effect<void, UnframedError>;
     readonly signPath: (deviceId: string, path: string) => string | undefined;
+    readonly previewUrl: (deviceId: string, project: string, file: string) => string | null;
     readonly stop: Effect.Effect<void>;
   }
 >()("unframed/engine/NativeAccess") {}
@@ -67,7 +70,9 @@ export const nativeLayer = Layer.effect(
     let funnel = false;
     let installed: NativeRoutes | undefined;
     let listener: NativeListener | undefined;
+    let preview: NativePreviewListener | undefined;
     let served = false;
+    let previewServed = false;
     let checkTimer: NodeJS.Timeout | undefined;
     let applying: Promise<void> = Promise.resolve();
 
@@ -86,9 +91,15 @@ export const nativeLayer = Layer.effect(
       }
       const running = listener;
       listener = undefined;
+      preview?.stop();
+      preview = undefined;
       if (served) {
         served = false;
         await tailscale.unserve(NATIVE_APP_HTTPS_PORT);
+      }
+      if (previewServed) {
+        previewServed = false;
+        await tailscale.unserve(NATIVE_PREVIEW_HTTPS_PORT);
       }
       if (running === undefined) return;
       running.stop();
@@ -138,6 +149,7 @@ export const nativeLayer = Layer.effect(
         },
         routes: installed.routes,
         upgrades: installed.upgrades,
+        hostPage: () => nativeHostPage(nativeAddress(machine(), NATIVE_PREVIEW_HTTPS_PORT)),
       });
       if (!started.ok) {
         logInfo(`  iPhone and iPad app: the device listener could not start: ${started.error}`);
@@ -151,6 +163,21 @@ export const nativeLayer = Layer.effect(
       }
       served = true;
       listener = started.listener;
+      const previewStarted = await startNativePreviewListener({
+        machine,
+        outputDir: installed.outputDir,
+        verify: (prefix, token) => store.verifyPath(prefix, token) !== undefined,
+      });
+      if (previewStarted.ok) {
+        const previewServing = await tailscale.serve(NATIVE_PREVIEW_HTTPS_PORT, previewStarted.listener.port);
+        if (previewServing.ok) {
+          previewServed = true;
+          preview = previewStarted.listener;
+        } else {
+          previewStarted.listener.stop();
+          logInfo(`  iPhone and iPad app: tailscale serve refused the preview port: ${previewServing.error}`);
+        }
+      } else logInfo(`  iPhone and iPad app: the preview listener could not start: ${previewStarted.error}`);
       checkTimer = setInterval(() => void check().catch((error: unknown) => logError(`native: check failed: ${errorText(error)}`)), config.testNativeCheckMs ?? CHECK_MS);
       checkTimer.unref();
       logInfo(`  devices:  ${nativeAddress(name)}`);
@@ -194,7 +221,7 @@ export const nativeLayer = Layer.effect(
         listening: listener !== undefined,
         funnel,
         appPort: listener?.port ?? null,
-        previewPort: null,
+        previewPort: preview?.port ?? null,
       };
     });
 
@@ -220,6 +247,11 @@ export const nativeLayer = Layer.effect(
             removed ? Effect.promise(() => presence.closeDevice(id, 1008)) : Effect.fail(unframedError("not_found", "That device is not paired any more.")),
         ),
       signPath: (deviceId, path) => store.signPath(deviceId, path, config.signedUrlTtlMs),
+      previewUrl: (deviceId, project, file) => {
+        if (preview === undefined || reading.state !== "ready") return null;
+        const token = store.signPath(deviceId, previewPrefix(project), config.signedUrlTtlMs);
+        return token === undefined ? null : devicePreviewUrl(reading.name, token, project, file);
+      },
       stop: Effect.promise(stopAll),
     });
   }),

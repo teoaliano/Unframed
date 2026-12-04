@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { Duplex } from "node:stream";
 import { NATIVE_APP_ORIGIN, NATIVE_KEY_HEADER, NATIVE_KEY_PROTOCOL, type NativeHello } from "@unframed/contracts";
-import { internalErrorMessage, NATIVE_PAIR_FIRST, nativeGuard } from "@unframed/domain";
+import { internalErrorMessage, NATIVE_HOST_PATH, NATIVE_PAIR_FIRST, nativeGuard } from "@unframed/domain";
 import type { Route, UpgradeRoute } from "../http/api.ts";
 import { HttpBodyError } from "../http/body.ts";
 import { refuseUpgrade } from "../http/guard.ts";
@@ -27,7 +27,7 @@ export interface NativeListenerOptions {
   readonly auth: NativeAuth;
   readonly routes: ReadonlyArray<Route>;
   readonly upgrades: ReadonlyArray<UpgradeRoute>;
-  readonly openRoutes?: ReadonlyArray<Route>;
+  readonly hostPage: () => { readonly html: string; readonly csp: string };
 }
 
 export interface NativeListener {
@@ -101,8 +101,18 @@ export const startNativeListener = async (
       sendJson(res, answer.status, answer.body);
       return;
     }
-    for (const route of options.openRoutes ?? []) {
-      if (await route(req, res, url)) return;
+    if (url.pathname === NATIVE_HOST_PATH && (req.method === "GET" || req.method === "HEAD")) {
+      const page = options.hostPage();
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "content-length": Buffer.byteLength(page.html),
+        "content-security-policy": page.csp,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+      });
+      res.end(req.method === "HEAD" ? undefined : page.html);
+      return;
     }
     const key = headerKey(req);
     const token = url.searchParams.get("t");
