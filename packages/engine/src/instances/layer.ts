@@ -756,20 +756,24 @@ export const instancesLayer = Layer.effect(
 
     const singlePort = (context: RepositoryContext) => context.repository.setup?.portMode.mode === "single";
 
+    const holdingRepository = <A>(slug: string, work: () => Promise<A>): Promise<A> => {
+      const run = (repositoryLocks.get(slug) ?? Promise.resolve()).then(work);
+      repositoryLocks.set(
+        slug,
+        run.catch(() => undefined),
+      );
+      return run;
+    };
+
     const startInstance = (context: RepositoryContext, live: Live): Promise<UnframedError | undefined> => {
       if (!singlePort(context)) return enqueue(live, startNow(context, live));
       yieldPrestart(context.slug, live);
-      const run = (repositoryLocks.get(context.slug) ?? Promise.resolve()).then(async () => {
+      return holdingRepository(context.slug, async () => {
         for (const other of lives.values()) {
           if (other !== live && other.project === context.slug && (other.state === "live" || other.state === "starting")) await stopNow(other, "single port");
         }
         return enqueue(live, startNow(context, live));
       });
-      repositoryLocks.set(
-        context.slug,
-        run.catch(() => undefined),
-      );
-      return run;
     };
 
     const start = (project: string, id: string) =>
@@ -966,13 +970,7 @@ export const instancesLayer = Layer.effect(
         live.demandOrder = 0;
         await enqueue(live, startNow(context, live));
       };
-      if (!singlePort(found)) return begin();
-      const run = (repositoryLocks.get(found.slug) ?? Promise.resolve()).then(begin);
-      repositoryLocks.set(
-        found.slug,
-        run.catch(() => undefined),
-      );
-      return run;
+      return singlePort(found) ? holdingRepository(found.slug, begin) : begin();
     };
 
     const runPrestarts = (key: string | undefined): void => {
