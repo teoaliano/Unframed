@@ -279,7 +279,7 @@ test("a Screen large on screen shows a static copy of its page in a closed shado
   });
 });
 
-test("while the canvas zooms, a page copy skips its rendering and its picture shows; when the zoom stops the same copy is back, not rebuilt", async ({ page }) => {
+test("while the canvas zooms, a page copy stays on screen and the canvas's zoom variable holds still until the camera stops", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);
     const [a] = IDS as [string];
@@ -287,17 +287,24 @@ test("while the canvas zooms, a page copy skips its rendering and its picture sh
     const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
     await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
     await copy.evaluate((element) => ((element as HTMLElement & { __same?: boolean }).__same = true));
+    const variable = () => page.evaluate(() => Number(getComputedStyle(document.querySelector(".tl-container")!).getPropertyValue("--tl-zoom")));
+    const before = await variable();
     const box = (await screenOf(page, a).boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const seen = page.evaluate(
       (id) =>
-        new Promise<{ hidden: boolean; picture: boolean }>((resolve) => {
-          const host = () => document.querySelector(`[data-shape-id="${id}"] [data-testid=screen-page-copy]`) as HTMLElement | null;
+        new Promise<{ variable: number; shown: boolean }>((resolve) => {
+          const layer = document.querySelector(".tl-html-layer") as HTMLElement;
+          const scale = () => /scale\(([\d.]+)\)/.exec(layer.style.transform)?.[1];
+          const start = scale();
           const look = () => {
-            const element = host();
-            if (element?.getAttribute("data-zooming") === "true") {
-              const picture = document.querySelector(`[data-shape-id="${id}"] img[data-testid=screen-snapshot]`);
-              resolve({ hidden: getComputedStyle(element).contentVisibility === "hidden" && getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)", picture: picture !== null && picture.getBoundingClientRect().width > 0 });
+            if (scale() !== start) {
+              const element = document.querySelector(`[data-shape-id="${id}"] [data-testid=screen-page-copy]`) as (HTMLElement & { __same?: boolean }) | null;
+              const style = element === null ? undefined : getComputedStyle(element);
+              resolve({
+                variable: Number(getComputedStyle(document.querySelector(".tl-container")!).getPropertyValue("--tl-zoom")),
+                shown: element?.__same === true && style?.contentVisibility === "visible" && style.visibility === "visible" && style.backgroundColor !== "rgba(0, 0, 0, 0)",
+              });
               return;
             }
             requestAnimationFrame(look);
@@ -312,9 +319,8 @@ test("while the canvas zooms, a page copy skips its rendering and its picture sh
       await page.waitForTimeout(16);
     }
     await page.keyboard.up("Control");
-    expect(await seen).toEqual({ hidden: true, picture: true });
-    await expect(copy).not.toHaveAttribute("data-zooming", "true");
-    expect(await copy.evaluate((element) => getComputedStyle(element).contentVisibility)).toBe("visible");
+    expect(await seen).toEqual({ variable: before, shown: true });
+    await expect.poll(variable).not.toBe(before);
     expect(await copy.evaluate((element) => (element as HTMLElement & { __same?: boolean }).__same)).toBe(true);
     await expect(copy).toHaveAttribute("data-built", "true");
   });

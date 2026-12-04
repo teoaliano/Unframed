@@ -5,6 +5,7 @@ import { Box, useEditor, useValue } from "tldraw";
 import { Empty, EmptyDescription, EmptyMedia } from "~/components/ui/empty";
 import { Spinner } from "~/components/ui/spinner";
 import { useCanvasProject } from "../context.ts";
+import { useContainerFlag } from "../canvas/containerFlag.ts";
 import { repositoryState } from "./store.ts";
 
 const SHOW_AFTER_MS = 200;
@@ -47,9 +48,11 @@ export const ScreensStarting = () => {
   useEffect(() => {
     if (label === undefined && graceOver) setDone(true);
   }, [label, graceOver]);
-  if (done || label === undefined || !(shown || loaded)) return null;
+  const covering = !(done || label === undefined || !(shown || loaded));
+  useContainerFlag(editor, "data-screens-starting", covering);
+  if (!covering) return null;
   return (
-    <div className="pointer-events-auto absolute inset-0 z-[calc(var(--tl-layer-watermark)_-_1)] flex bg-(--screens-starting-surface)" data-testid="screens-starting" data-screens-starting="">
+    <div className="pointer-events-auto absolute inset-0 z-[calc(var(--tl-layer-watermark)_-_1)] flex bg-(--screens-starting-surface)" data-testid="screens-starting">
       <Empty>
         <EmptyMedia>
           <Spinner size="lg" tone="muted" aria-hidden />

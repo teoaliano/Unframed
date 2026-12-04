@@ -170,12 +170,12 @@
 }
 
 :root .tl-container[data-parameters-panel],
-:root .tl-container:has([data-comments-sidebar]),
-:root .tl-container:has([data-screens-starting]) {
+:root .tl-container[data-comments-sidebar],
+:root .tl-container[data-screens-starting] {
   --tl-layer-watermark: 251;
 }
 
-:root .tl-container:has([data-comments-sidebar]) .tlui-layout__bottom {
+:root .tl-container[data-comments-sidebar] .tlui-layout__bottom {
   padding-right: calc(var(--spacing) * 80);
 }
 
