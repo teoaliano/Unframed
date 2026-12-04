@@ -40,5 +40,5 @@ export const tellAgent = (client: ChatClient, shapeId: string, elements: Readonl
   const merged = [...current, ...chips.filter((chip) => !current.some((existing) => sameChip(existing, chip)))];
   const text = instruction !== undefined && stored.text.trim() === "" ? instruction : stored.text;
   client.setDraft(key, { ...stored, text, elements: merged });
-  client.setUi({ chosen: key, pinned: null });
+  client.setUi({ chosen: key, open: true, collapsed: false });
 };

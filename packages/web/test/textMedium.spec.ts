@@ -32,7 +32,7 @@ test("the text medium: the switch offers text, the tray holds only the model, th
   // An image alone gives a text run nothing to say.
   await page.keyboard.press("Escape");
   await expect(composer(page)).toHaveCount(0);
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:photo");
   await openComposer(page);
   await chooseText(page);

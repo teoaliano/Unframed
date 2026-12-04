@@ -15,7 +15,7 @@ import { requestActivity } from "./chatProjector.ts";
 import { offersDecision } from "./permissionPolicy.ts";
 import { isCompactCommand } from "./turnText.ts";
 
-const TITLE_MAX = 60;
+export const CHAT_TITLE_MAX = 60;
 
 export const NO_EVENTS = "Command produced no events.";
 
@@ -30,12 +30,12 @@ const event = (type: PendingEvent["type"], chatId: string, payload: Record<strin
   ...(metadata === undefined ? {} : { metadata }),
 });
 
-const userTitle = (typed: string): string => typed.trim().slice(0, TITLE_MAX).trim();
+const userTitle = (typed: string): string => typed.trim().slice(0, CHAT_TITLE_MAX).trim();
 
 export const agentTitle = (reply: string): string => {
   const first = reply.trim().split(/\r?\n/)[0] ?? "";
   const unquoted = first.trim().replace(/^["'“‘`]+|["'”’`]+$/g, "");
-  return unquoted.trim().slice(0, TITLE_MAX).trim();
+  return unquoted.trim().slice(0, CHAT_TITLE_MAX).trim();
 };
 
 const sameSelection = (a: ModelSelection, b: ModelSelection): boolean =>

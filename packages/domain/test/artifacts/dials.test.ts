@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { assignDialValues, defaultDialValues, mergeDialValues, normaliseDials, type DialSchema } from "../../src/index.ts";
+import { assignDialValues, defaultDialValues, hiddenDials, mergeDialValues, normaliseDials, type DialSchema } from "../../src/index.ts";
 
-const schemaOf = (config: unknown, descriptions?: unknown): DialSchema => {
-  const normalised = normaliseDials(config, descriptions);
+const schemaOf = (config: unknown, descriptions?: unknown, conditions?: unknown): DialSchema => {
+  const normalised = normaliseDials(config, descriptions, conditions);
   if (!normalised.ok) throw new Error(normalised.error);
   return normalised.schema;
 };
@@ -137,5 +137,62 @@ describe("default values and the merge rule", () => {
     const current = { accent: "#000000", scene: { speed: 2, label: "x" } };
     expect(assignDialValues(current, { scene: { speed: 4 } })).toEqual({ accent: "#000000", scene: { speed: 4, label: "x" } });
     expect(assignDialValues(current, "nothing")).toEqual(current);
+  });
+});
+
+describe("contextual parameters", () => {
+  const styles = { style: ["Polaroid", "Fan"], title: "Projects", polaroid: { count: [3, 1, 6], tape: false, tapeColor: "#ffffff" }, fan: { spread: [1, 0, 2] } };
+
+  it("shows a folder named after an option of a dropdown beside it only while that option is picked", () => {
+    const schema = schemaOf(styles);
+    expect(schema.polaroid?.when).toEqual({ style: ["Polaroid"] });
+    expect(schema.fan?.when).toEqual({ style: ["Fan"] });
+    expect(hiddenDials(schema, null)).toEqual(["fan", "fan.spread"]);
+    expect(hiddenDials(schema, { style: "Fan" })).toEqual(["polaroid", "polaroid.count", "polaroid.tape", "polaroid.tapeColor"]);
+  });
+
+  it("matches the folder to the option ignoring case, spaces and punctuation, and leaves a folder no option names alone", () => {
+    const schema = schemaOf({ look: ["Dark mode", "Light"], darkMode: { glow: 1 }, extras: { grain: 1 } });
+    expect(schema.darkMode?.when).toEqual({ look: ["Dark mode"] });
+    expect(schema.extras?.when).toBeUndefined();
+    expect(hiddenDials(schema, { look: "Light" })).toEqual(["darkMode", "darkMode.glow"]);
+  });
+
+  it("shows a parameter with a declared condition only while every parameter it names holds one of its values", () => {
+    const schema = schemaOf(styles, undefined, { title: { style: ["Polaroid", "Fan"] }, "polaroid.tapeColor": { "polaroid.tape": true } });
+    expect(schema.polaroid?.kind === "folder" && schema.polaroid.of.tapeColor?.when).toEqual({ "polaroid.tape": [true] });
+    expect(hiddenDials(schema, null)).toEqual(["polaroid.tapeColor", "fan", "fan.spread"]);
+    expect(hiddenDials(schema, { polaroid: { tape: true } })).toEqual(["fan", "fan.spread"]);
+  });
+
+  it("hides a parameter whose condition names a hidden one", () => {
+    const schema = schemaOf({ on: false, glow: [1, 0, 2], tint: "#ffffff" }, undefined, { glow: { on: true }, tint: { glow: [1] } });
+    expect(hiddenDials(schema, null)).toEqual(["glow", "tint"]);
+    expect(hiddenDials(schema, { on: true })).toEqual([]);
+  });
+
+  it("lets a declared condition replace the folder convention", () => {
+    const schema = schemaOf(styles, undefined, { fan: { title: "Fans" } });
+    expect(schema.fan?.when).toEqual({ title: ["Fans"] });
+    expect(hiddenDials(schema, { style: "Fan" })).toContain("fan");
+  });
+
+  it("ignores a condition on a missing path, on a folder, on itself or inside itself, with a value that is not plain, or that is not an object", () => {
+    const schema = schemaOf(styles, undefined, {
+      title: { missing: true, polaroid: true, title: "x" },
+      polaroid: { "polaroid.tape": true },
+      "fan.spread": { style: [null, {}] },
+      style: "Fan",
+    });
+    expect(schema.title?.when).toBeUndefined();
+    expect(schema.style?.when).toBeUndefined();
+    expect(schema.polaroid?.when).toEqual({ style: ["Polaroid"] });
+    expect(schema.fan?.kind === "folder" && schema.fan.of.spread?.when).toBeUndefined();
+  });
+
+  it("does not loop on conditions that name each other", () => {
+    const schema = schemaOf({ a: true, b: true }, undefined, { a: { b: true }, b: { a: true } });
+    expect(hiddenDials(schema, null)).toEqual([]);
+    expect(hiddenDials(schema, { a: false })).toEqual(["b"]);
   });
 });

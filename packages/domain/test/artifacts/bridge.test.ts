@@ -71,6 +71,13 @@ describe("the built bridge", () => {
     });
   });
 
+  it("takes a conditions map as a fifth argument and announces it with the schema carrying each condition", () => {
+    const { win, posted } = stubWindow();
+    win.unframed.dials("Scene", { glow: false, tint: "#ffffff" }, () => {}, {}, { tint: { glow: true } });
+    expect(posted[0]?.message.conditions).toEqual({ tint: { glow: true } });
+    expect(posted[0]?.message.schema.tint).toEqual({ kind: "color", value: "#ffffff", when: { glow: [true] } });
+  });
+
   it("announces no descriptions for a declaration without them", () => {
     const { win, posted } = stubWindow();
     win.unframed.dials("Scene", { speed: [1, 0.5, 2] }, () => {});
@@ -91,6 +98,7 @@ describe("the built bridge", () => {
           name: "Scene",
           config: { accent: "#a78bfa", speed: [1, 0.5, 2] },
           descriptions: null,
+          conditions: null,
           schema: { accent: { kind: "color", value: "#a78bfa" }, speed: { kind: "range", value: 1, min: 0.5, max: 2 } },
           values: { accent: "#a78bfa", speed: 1 },
         },

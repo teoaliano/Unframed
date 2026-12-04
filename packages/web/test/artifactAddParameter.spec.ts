@@ -73,21 +73,21 @@ test("Add sends the premade instruction into a new chat tagged with the artifact
   expect(await userTexts(agent, chat!.id)).toEqual([addParameterInstruction({ wanted: "the accent colour and the intro speed", kind: "page", title: "Tuned" })]);
   const sent = (await engineChat(agent, chat!.id)).messages.find((message) => message.role === "user");
   expect(sent?.context?.selection).toEqual(["shape:tuned"]);
-  await expect(editor(page).locator('[data-editor-column="rail"]').getByRole("tab", { selected: true })).toHaveCount(1);
+  await expect(editor(page).locator('[data-editor-column="rail"] aside[data-view="chat"]')).toHaveCount(1);
 });
 
 test("Add continues the artifact's own idle chat when it has one", async ({ page, agent }) => {
   await openOnPage(page, agent);
   const chatId = await createChat(agent, { title: "About tuned", tags: ["shape:tuned"] });
   await createChat(agent, { title: "Elsewhere" });
-  await expect(editor(page).getByRole("tab", { name: /About tuned/ })).toBeVisible();
+  await expect(editor(page).locator("[data-chat-id]").filter({ hasText: /About tuned/ })).toBeVisible();
   await toggle(page).click();
   await box(page).fill("the title size");
   await editor(page).getByRole("button", { name: "Add", exact: true }).click();
   await expect(box(page)).toHaveCount(0, { timeout: 10_000 });
   expect(await engineChats(agent)).toHaveLength(2);
   expect(await userTexts(agent, chatId)).toEqual([addParameterInstruction({ wanted: "the title size", kind: "page", title: "Tuned" })]);
-  await expect(editor(page).getByRole("tab", { name: /About tuned/, selected: true })).toBeVisible();
+  await expect(editor(page).locator('aside[data-view="chat"] h2')).toHaveText("About tuned");
 });
 
 plain("with no provider ready, Add says to connect one, keeps the box open and sends nothing", async ({ page, engine }) => {
@@ -103,7 +103,7 @@ plain("with no provider ready, Add says to connect one, keeps the box open and s
 test("Apply sends the current values into the artifact's own chat as the new defaults, and says so", async ({ page, agent }) => {
   await openOnPage(page, agent);
   const chatId = await createChat(agent, { title: "About tuned", tags: ["shape:tuned"] });
-  await expect(editor(page).getByRole("tab", { name: /About tuned/ })).toBeVisible();
+  await expect(editor(page).locator("[data-chat-id]").filter({ hasText: /About tuned/ })).toBeVisible();
   await expect(editor(page).getByRole("button", { name: "Copy parameters" })).toBeHidden();
   const apply = editor(page).getByRole("button", { name: "Apply" });
   await apply.click();
@@ -112,7 +112,7 @@ test("Apply sends the current values into the artifact's own chat as the new def
   expect(await userTexts(agent, chatId)).toEqual([applyParametersInstruction({ name: "Look", kind: "page", title: "Tuned", values: { size: 12 } })]);
   const sent = (await engineChat(agent, chatId)).messages.find((message) => message.role === "user");
   expect(sent?.context?.selection).toEqual(["shape:tuned"]);
-  await expect(editor(page).getByRole("tab", { name: /About tuned/, selected: true })).toBeVisible();
+  await expect(editor(page).locator('aside[data-view="chat"] h2')).toHaveText("About tuned");
   await expect(editor(page).locator('[data-editor-column="rail"]').getByText(/Update the unframed\.dials configuration for "Look"/)).toBeVisible();
 });
 

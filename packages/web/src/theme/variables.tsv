@@ -639,7 +639,6 @@ Components	agent-rail/outside-line-border	COLOR	{border/default}
 Components	agent-rail/outside-line-foreground	COLOR	{text/muted}		
 Components	agent-rail/outside-line-surface	COLOR	{surface/card}		
 Components	agent-rail/title-icon	COLOR	{text/default}		
-Components	agent-rail/width	FLOAT	380		
 Components	alert/default/border	COLOR	{border/default}		
 Components	alert/default/icon	COLOR	{text/muted}		
 Components	alert/default/surface	COLOR	{color-alpha/white/0}	{border/strong}	
@@ -1186,6 +1185,21 @@ Components	catalogue/usage/header-surface	COLOR	{surface/muted}
 Components	catalogue/usage/header-surface-opacity	FLOAT	{opacity/40}		
 Components	chain-dialog/meta	COLOR	{text/muted}		
 Components	chain-dialog/width	FLOAT	440		
+Components	chat-list/empty	COLOR	{text/muted}		
+Components	chat-list/empty-state/description	COLOR	{text/muted}		
+Components	chat-list/empty-state/icon	COLOR	{text/muted}		
+Components	chat-list/empty-state/title	COLOR	{text/default}		
+Components	chat-list/filter/foreground	COLOR	{text/muted}		
+Components	chat-list/menu-width	FLOAT	260		
+Components	chat-list/row/meta	COLOR	{text/muted}		
+Components	chat-list/row/preview	COLOR	{text/muted}		
+Components	chat-list/row/preview-waiting	COLOR	{status/info-text}		
+Components	chat-list/row/surface-active	COLOR	{surface/accent}		
+Components	chat-list/row/surface-hover	COLOR	{surface/accent}		
+Components	chat-list/row/title	COLOR	{text/default}		
+Components	chat-list/section-label	COLOR	{text/muted}		
+Components	chat-list/status-failed	COLOR	{status/error}		
+Components	chat-list/status-finished	COLOR	{status/success}		
 Components	chat-markdown/blockquote-border	COLOR	{border/default}		
 Components	chat-markdown/blockquote-foreground	COLOR	{text/muted}		
 Components	chat-markdown/checked/task-checkbox-check	COLOR	{surface/background}		
@@ -1211,13 +1225,6 @@ Components	chat-markdown/table-border-opacity	FLOAT	{opacity/60}
 Components	chat-markdown/table-foreground	COLOR	{color-alpha/zinc-800/80}	{color-alpha/neutral-100/80}	
 Components	chat-markdown/task-checkbox-border	COLOR	{border/strong}		
 Components	chat-markdown/task-checkbox-surface	COLOR	{surface/background}		
-Components	chat-tabs/border	COLOR	{border/default}		
-Components	chat-tabs/detach-menu-width	FLOAT	260		
-Components	chat-tabs/empty-foreground	COLOR	{text/muted}		
-Components	chat-tabs/more-menu-width	FLOAT	300		
-Components	chat-tabs/status-failed	COLOR	{status/error}		
-Components	chat-tabs/status-finished	COLOR	{status/success}		
-Components	chat-tabs/tab-menu-width	FLOAT	260		
 Components	checkbox/border	COLOR	{border/strong}		
 Components	checkbox/border-invalid	COLOR	{status/error}		
 Components	checkbox/border-invalid-focus	COLOR	{status/error}		
@@ -1574,6 +1581,14 @@ Components	kit-import-dialog/drop/foreground	COLOR	{text/muted}
 Components	kit-import-dialog/drop/surface-dragging	COLOR	{surface/accent}		
 Components	kit-import-dialog/label	COLOR	{text/default}		
 Components	kit-import-dialog/width	FLOAT	520		
+Components	kit-panel/current/border	COLOR	{border/default}		
+Components	kit-panel/current/surface	COLOR	{surface/card}		
+Components	kit-panel/empty	COLOR	{text/muted}		
+Components	kit-panel/row/meta	COLOR	{text/muted}		
+Components	kit-panel/row/surface-hover	COLOR	{surface/accent}		
+Components	kit-panel/row/title	COLOR	{text/default}		
+Components	kit-panel/section-label	COLOR	{text/muted}		
+Components	kit-panel/swatch/border	COLOR	{border/default}		
 Components	kit-replace-dialog/width	FLOAT	400		
 Components	kit-table/alias/surface	COLOR	{surface/muted}		
 Components	kit-table/error/foreground	COLOR	{status/error}		
@@ -1613,6 +1628,15 @@ Components	library-dialog/height	FLOAT	760
 Components	library-dialog/meta	COLOR	{text/muted}		
 Components	library-dialog/row/divider	COLOR	{border/default}		
 Components	library-dialog/width	FLOAT	680		
+Components	library-panel/empty	COLOR	{text/muted}		
+Components	library-panel/footer/border	COLOR	{border/default}		
+Components	library-panel/footer/foreground	COLOR	{text/muted}		
+Components	library-panel/row/meta	COLOR	{text/muted}		
+Components	library-panel/row/surface-hover	COLOR	{surface/accent}		
+Components	library-panel/row/title	COLOR	{text/default}		
+Components	library-panel/thumb/border	COLOR	{border/default}		
+Components	library-panel/thumb/foreground	COLOR	{text/muted}		
+Components	library-panel/thumb/surface	COLOR	{surface/muted}		
 Components	listbox/border	COLOR	{border/glass}		
 Components	listbox/empty/foreground	COLOR	{text/muted}		
 Components	listbox/group-label/foreground	COLOR	{text/muted}		
@@ -1989,6 +2013,17 @@ Components	sheet/shadow	COLOR	{color-alpha/black/5}
 Components	sheet/shadow-inset/color	COLOR	{color-alpha/black/4}	{color-alpha/white/6}	
 Components	sheet/shadow-inset/y	FLOAT	1	-1	
 Components	sheet/surface	COLOR	{surface/popover}		
+Components	sidebar/badge/foreground	COLOR	{color/white}		
+Components	sidebar/badge/surface	COLOR	{status/info}		
+Components	sidebar/border	COLOR	{border/default}		
+Components	sidebar/item/foreground	COLOR	{text/muted}		
+Components	sidebar/item/foreground-active	COLOR	{text/default}		
+Components	sidebar/item/surface-active	COLOR	{surface/accent}		
+Components	sidebar/item/surface-hover	COLOR	{surface/accent}		
+Components	sidebar/panel/width	FLOAT	380		
+Components	sidebar/rail/width	FLOAT	48		
+Components	sidebar/surface	COLOR	{surface/background}		
+Components	sidebar/title	COLOR	{text/default}		
 Components	skeleton/surface	COLOR	{text/muted}		
 Components	skeleton/surface-opacity	FLOAT	{opacity/16}		
 Components	spinner/current/foreground	COLOR	{text/default}		

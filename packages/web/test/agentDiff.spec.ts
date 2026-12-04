@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { openCanvas } from "./canvas.ts";
 import { putRecords, promptRecord } from "./media.ts";
-import { artifactColumn, expect, openRail, rail, rpcOf, say, scriptFolder, startAgentEngine } from "./agent.ts";
+import { artifactColumn, expect, openedChat, openNewChat, openRail, rpcOf, say, scriptFolder, startAgentEngine, tabs } from "./agent.ts";
 import { test as base } from "./fixtures.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { expectSlot, expectToken, inBothSchemes, tokenColor } from "./kit.ts";
@@ -34,7 +34,7 @@ const twoTurns = async (page: Page, engine: TestEngine) => {
   await writeFile(join(folder, "landing-v2.html"), V2);
   const [landing] = artifactColumn([{ id: "shape:pg1", kind: "page", title: "Landing", file: "landing-v1.html" }]);
   await putRecords(engine, [landing, promptRecord("shape:n1", "900", "a note", { x: -600, y: 400 })]);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await say(panel, "rewrite the landing page");
   await expect(panel.locator("[data-role='assistant']").last()).toContainText("Rewrote the landing page.");
   await say(panel, "rewrite the note");
@@ -42,7 +42,7 @@ const twoTurns = async (page: Page, engine: TestEngine) => {
   return panel;
 };
 
-const diffPanel = (page: Page) => rail(page).getByTestId("diff-panel");
+const diffPanel = (page: Page) => openedChat(page).getByTestId("diff-panel");
 
 test("View diff opens the panel on that page: its turn, the changed file with its counts, and the patch highlighted as HTML", async ({ page, agent }) => {
   const panel = await twoTurns(page, agent);
@@ -117,7 +117,9 @@ test("Stacked and Split are remembered; line wrapping and whitespace say what th
   await expect(diff.getByRole("navigation", { name: "Changed files" }).getByRole("button")).toHaveText(["Landing+2−1"]);
 
   await page.reload();
-  const again = await openRail(page);
+  await openRail(page);
+  await tabs(page).first().click();
+  const again = openedChat(page);
   await again.getByTestId("recap-card").first().getByRole("button", { name: "View diff" }).click();
   await expect(diffPanel(page).getByRole("button", { name: "Split diff view" })).toHaveAttribute("aria-pressed", "true");
 });

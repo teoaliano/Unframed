@@ -1,12 +1,14 @@
 import { openCanvas, roomShapes } from "./canvas.ts";
 import { putRecords } from "./media.ts";
-import { artifactColumn, engineChats, expect, onlyChat, openRail, promptBox, say, tabs, test } from "./agent.ts";
+import { artifactColumn, backToChats, chatList, chatTitle, engineChats, expect, onlyChat, openedChat, openNewChat, openRail, promptBox, rowNames, say, tabs, test } from "./agent.ts";
 import { expectToken, inBothSchemes, styleOf } from "./kit.ts";
 
-test("typing and Enter starts a chat: the message shows at once, the reply streams in and the tab gets its name; Shift+Enter breaks the line", async ({ page, agent }) => {
+test("typing and Enter starts a chat: the message shows at once, the reply streams in and the chat gets its name; Shift+Enter breaks the line", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  const panel = await openRail(page);
-  await expect(panel.getByText("No chats yet", { exact: true })).toBeVisible();
+  const list = await openRail(page);
+  await expect(chatList(page).getByText("No chats yet", { exact: true })).toBeVisible();
+  await list.locator("header").getByRole("button", { name: "New chat" }).click();
+  const panel = openedChat(page);
   const box = promptBox(panel);
   await box.click();
   await box.pressSequentially("what is on the board?");
@@ -19,8 +21,10 @@ test("typing and Enter starts a chat: the message shows at once, the reply strea
   await expect(box).toHaveText("");
   await expect(panel.locator("[data-role='assistant']")).toContainText("Three shapes: motion m1");
   await expect(panel.locator("[data-role='assistant'] header")).toHaveText("Claude");
-  await expect(tabs(page)).toHaveText(["What is on the board"]);
-  await expect(tabs(page).first()).toHaveAttribute("aria-selected", "true");
+  await expect(chatTitle(panel)).toHaveText("What is on the board");
+  await backToChats(page);
+  await expect(rowNames(page)).toHaveText(["What is on the board"]);
+  await expect(tabs(page).first()).toHaveAttribute("aria-current", "true");
 
   const chat = await onlyChat(agent, (current) => current.latestTurn?.state === "completed");
   expect(chat.messages.filter((message) => message.role === "user").map((message) => message.text)).toEqual(["what is on the board?\nin short"]);
@@ -30,13 +34,15 @@ test("typing and Enter starts a chat: the message shows at once, the reply strea
 test("Delete asks first, then the chat is gone and what it changed on the canvas stays", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Intro" }, { id: "shape:m2", kind: "motion", title: "Outro" }]));
-  const panel = await openRail(page);
-  await expect(panel.getByRole("button", { name: "Delete chat" })).toBeDisabled();
+  const panel = await openNewChat(page);
+  const actions = panel.getByRole("button", { name: /actions$/ });
+  await expect(actions).toHaveCount(0);
   await say(panel, "make both titles red");
   await expect(panel.locator("[data-role='assistant']")).toContainText("Set both titles to red");
   await expect.poll(async () => (await roomShapes(agent, "default", "motion")).map((shape) => shape.props.title).sort()).toEqual(["Intro (red)", "Outro (red)"]);
 
-  await panel.getByRole("button", { name: "Delete chat" }).click();
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog.getByText("Delete this chat?", { exact: true })).toBeVisible();
   await expect(dialog.getByText("The conversation is removed for good. What the agent changed on the canvas stays.", { exact: true })).toBeVisible();
@@ -49,12 +55,14 @@ test("Delete asks first, then the chat is gone and what it changed on the canvas
   });
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(tabs(page)).toHaveCount(1);
+  await expect(chatTitle(panel)).toBeVisible();
+  expect(await engineChats(agent)).toHaveLength(1);
 
-  await panel.getByRole("button", { name: "Delete chat" }).click();
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete chat" }).click();
   await expect(tabs(page)).toHaveCount(0);
-  await expect(panel.getByText("No chats yet", { exact: true })).toBeVisible();
+  await expect(chatList(page).getByText("No chats yet", { exact: true })).toBeVisible();
   await expect.poll(async () => (await engineChats(agent)).length).toBe(0);
   expect((await roomShapes(agent, "default", "motion")).map((shape) => shape.props.title).sort()).toEqual(["Intro (red)", "Outro (red)"]);
 });

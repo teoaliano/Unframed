@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
-import { artifactColumn, createChat, openRail, promptBox, say, scriptFolder, startAgentEngine, startProvidersEngine } from "./agent.ts";
+import { artifactColumn, createChat, openChat, openedChat, openNewChat, openRail, promptBox, say, scriptFolder, startAgentEngine, startProvidersEngine } from "./agent.ts";
 import { filledArtifact } from "./artifacts.ts";
 import { centre, openCanvas, shapeOnScreen } from "./canvas.ts";
 import { expect, test } from "./fixtures.ts";
 import { clickShape, composer, openComposer, pressSend, test as generationTest } from "./generation.ts";
 import { addRuns, setFree, test as textTest } from "./texting.ts";
 import { unkittedControls } from "./kit.ts";
-import { openLibrary } from "./library.ts";
+import { libraryDialog, openLibrary } from "./library.ts";
 import { dropFiles, groupRecord, inGroup, promptRecord, putRecords } from "./media.ts";
 
 /** A tab's right-click menu item for `project`: Rename project, Delete project, Close, Close all tabs. */
@@ -72,11 +72,11 @@ test("the chrome, canvas menus and dialogs render every control through the kit"
   await expect(page.getByTestId("selection-toolbar")).toBeVisible();
   await sweep(page, false);
 
-  await dropFiles(page, { x: 5, y: 450 }, [{ name: "huge.mp4", mime: "video/mp4", size: 26_214_401 }]);
+  await dropFiles(page, { x: 60, y: 450 }, [{ name: "huge.mp4", mime: "video/mp4", size: 26_214_401 }]);
   await expect(page.locator("[data-slot='toast-title']")).toBeVisible();
   await sweep(page, false);
 
-  await putRecords(engine, [groupRecord("shape:named", "named", { x: -400, y: 20 }, { w: 380, h: 240 })]);
+  await putRecords(engine, [groupRecord("shape:named", "named", { x: -360, y: 20 }, { w: 380, h: 240 })]);
   const group = (await shapeOnScreen(page, "shape:named").boundingBox())!;
   await page.mouse.click(group.x + 2, group.y + group.height / 2);
   await page.keyboard.press("F2");
@@ -93,15 +93,21 @@ test("the chat rail, its transcript and the work log render every control throug
   const agent = await startAgentEngine({ script: await scriptFolder({ work: WORK }) });
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const list = await openRail(page);
     await sweep(page, false);
+    await list.locator("header").getByRole("button", { name: "New chat" }).click();
+    const panel = openedChat(page);
     await say(panel, "do the work please");
     await expect(panel.locator("[data-role='assistant']")).toContainText("All done.");
     await panel.getByTestId("worked-for").getByRole("button").click();
     await panel.getByTestId("work-group").getByRole("button").first().click();
     await panel.getByTestId("work-row").first().getByRole("button").click();
     await sweep(page, false);
-    await panel.getByRole("button", { name: "Delete chat" }).click();
+    await panel.getByRole("button", { name: / actions$/ }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await sweep(page);
+    await panel.getByRole("button", { name: / actions$/ }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(page.getByRole("alertdialog")).toBeVisible();
     await sweep(page);
   } finally {
@@ -114,7 +120,7 @@ test("the Agent tray's pickers, menus and model dialog render every control thro
   const engine: TestEngine = await startProvidersEngine(dir);
   try {
     await openCanvas(page, engine);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await expect(panel.getByTestId("model-picker")).toHaveText("Opus 5.5", { timeout: 20_000 });
     await sweep(page, false);
     await panel.getByTestId("model-picker").click();
@@ -154,7 +160,7 @@ test("the diff panel renders every control through the kit", async ({ page }) =>
     await writeFile(join(folder, "landing-v2.html"), "<h1>Two</h1>\n");
     const [landing] = artifactColumn([{ id: "shape:pg1", kind: "page", title: "Landing", file: "landing-v1.html" }]);
     await putRecords(agent, [landing, promptRecord("shape:n1", "900", "a note", { x: -600, y: 400 })]);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await say(panel, "rewrite the landing page");
     await expect(panel.locator("[data-role='assistant']").last()).toContainText("Rewrote the landing page.");
     await panel.getByTestId("recap-card").first().getByRole("button", { name: "View diff" }).click();
@@ -173,7 +179,7 @@ test("a pending approval and a question render every control through the kit", a
   try {
     await openCanvas(page, agent);
     await createChat(agent, { runtimeMode: "approval-required", title: "Cleanup" });
-    const panel = await openRail(page);
+    const panel = await openChat(page, "Cleanup");
     await say(panel, "clean the build please");
     await expect(panel.getByTestId("approval-panel")).toBeVisible();
     await sweep(page, false);
@@ -185,7 +191,7 @@ test("a pending approval and a question render every control through the kit", a
 
     await createChat(agent, { title: "Asking" });
     await page.reload();
-    const asking = await openRail(page);
+    const asking = await openChat(page, "Asking");
     await say(asking, "ask me first about the page");
     await expect(asking.getByTestId("question-panel")).toBeVisible();
     await sweep(page, false);
@@ -232,7 +238,11 @@ test("the Library and Add to library render every control through the kit", asyn
   await openCanvas(page, engine);
   await openLibrary(page);
   await sweep(page);
-  await putRecords(engine, [groupRecord("shape:set", "set", { x: -400, y: 20 }, { w: 380, h: 240 }), inGroup(promptRecord("shape:line", "300", "a knight"), "shape:set", { x: 28, y: 56 })]);
+  await page.keyboard.press("Escape");
+  await expect(libraryDialog(page)).toHaveCount(0);
+  await page.getByTestId("sidebar").getByRole("button", { name: "Library" }).click();
+  await expect(page.getByTestId("sidebar-panel")).toHaveAttribute("data-state", "closed");
+  await putRecords(engine, [groupRecord("shape:set", "set", { x: -360, y: 20 }, { w: 380, h: 240 }), inGroup(promptRecord("shape:line", "300", "a knight"), "shape:set", { x: 28, y: 56 })]);
   await expect(shapeOnScreen(page, "shape:line")).toBeVisible();
   const box = (await shapeOnScreen(page, "shape:set").boundingBox())!;
   await page.mouse.move(box.x + 10, box.y - 8);

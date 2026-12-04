@@ -38,7 +38,7 @@ const LogoButton = () => {
  * macOS, the start region on Windows, right after the logo.
  */
 export const TopCorners = () => {
-  const { settingsButton: SettingsButton, leftCardDocked, artifactEditorOpen } = useSlots();
+  const { settingsButton: SettingsButton } = useSlots();
   const activation = useActivation();
   const { active } = useTabState(activation);
   useTabShortcuts(activation);
@@ -47,7 +47,6 @@ export const TopCorners = () => {
   const [edges, setEdges] = useState({ left: 0, right: 0 });
   const os = platform();
   const settingsOnLeft = os === "win32";
-  const docked = leftCardDocked && !artifactEditorOpen;
 
   useEffect(() => {
     const measure = () => {
@@ -72,14 +71,10 @@ export const TopCorners = () => {
         logo={<LogoButton />}
         settings={SettingsButton && <SettingsButton />}
         regions={{
-          // The bar's fill and outline sit with the strip above the docked rail (600). Under it, the rail hid the bar's left
-          // flare and bottom border, and the rail's right border showed through the bar.
+          // The bar's fill and outline sit with the strip above the sidebar (600). Under it, the sidebar hid the bar's left
+          // flare and bottom border, and the sidebar's right border showed through the bar.
           frame: { className: "absolute inset-x-0 top-0 *:data-[slot=top-bar-body]:z-[650]" },
-          start: {
-            ref: left,
-            className: "unframed-chrome-left data-docked:z-[700] data-docked:border-transparent data-docked:bg-transparent",
-            "data-docked": docked ? "" : undefined,
-          },
+          start: { ref: left, className: "unframed-chrome-left" },
           tabs: { className: "unframed-tabs", style: { left: edges.left, right: edges.right }, "data-testid": "tab-strip" },
           end: { ref: right, className: "unframed-chrome-right" },
         }}

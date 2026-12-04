@@ -1,11 +1,11 @@
 import { emptyCanvasPoint, openCanvas } from "./canvas.ts";
 import { clickShape } from "./generation.ts";
 import { putRecords } from "./media.ts";
-import { artifactColumn, createChat, engineChat, expect, openRail, tabs, test } from "./agent.ts";
+import { artifactColumn, chatList, chatNames, chatRow, createChat, engineChat, expect, openRail, tabs, test } from "./agent.ts";
 
 const at = (day: number) => `2026-09-${String(day).padStart(2, "0")}T10:00:00.000Z`;
 
-test("selecting artifacts filters the tabs to the chats tagged with any of them, with the empty strip's copy, and the active tab stays visible", async ({ page, agent }) => {
+test("selecting artifacts narrows the list to the chats tagged with any of them, with its empty copy and Show all chats, and the open chat stays highlighted", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await putRecords(
     agent,
@@ -23,37 +23,50 @@ test("selecting artifacts filters the tabs to the chats tagged with any of them,
   // Opened again, the view fits the new shapes too.
   await openCanvas(page, agent);
   const panel = await openRail(page);
-  // All four labels fit the docked rail, so none waits under More.
-  await expect(tabs(page)).toHaveText(["Loose", "About both", "About beta", "About alpha"]);
+  await expect(chatNames(page)).toHaveText(["Loose", "About both", "About beta", "About alpha"]);
+  await expect(panel.getByRole("switch")).toHaveCount(0);
 
-  // Choose a chat, then select an artifact it is not about: the active tab moves to one that is shown.
-  await tabs(page).filter({ hasText: "About beta" }).click();
+  // Open a chat and go back: its row stays highlighted while the selection narrows the list.
+  await chatRow(page, "About beta").click();
+  await panel.getByRole("button", { name: "Back to chats" }).click();
+  await expect(chatRow(page, "About beta")).toHaveAttribute("aria-current", "true");
   await clickShape(page, "shape:p1");
-  await expect(tabs(page)).toHaveText(["About both", "About alpha"]);
-  await expect(tabs(page).filter({ hasText: "About both" })).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByRole("switch", { name: "Only chats on the selected artifact" })).toBeChecked();
+  await expect(chatNames(page)).toHaveText(["About both", "About alpha"]);
 
   // Any of the selected artifacts: two selected show the chats about either.
   await clickShape(page, "shape:p2", ["Shift"]);
-  await expect(tabs(page)).toHaveText(["About both", "About beta", "About alpha"]);
+  await expect(panel.getByRole("switch", { name: "Only chats on the selected artifacts" })).toBeChecked();
+  await expect(chatNames(page)).toHaveText(["About both", "About beta", "About alpha"]);
+  await expect(chatRow(page, "About beta")).toHaveAttribute("aria-current", "true");
 
-  // Two artifacts nobody has talked about: the strip says the first message starts a chat.
+  // Two artifacts nobody has talked about: the list says a new chat starts on them.
   await clickShape(page, "shape:p3");
   await clickShape(page, "shape:p4", ["Shift"]);
   await expect(tabs(page)).toHaveCount(0);
-  await expect(panel.getByText("Nothing said about these yet. Your first message starts a chat.", { exact: true })).toBeVisible();
+  await expect(chatList(page).getByText("No chats on the selected artifacts yet. A new chat starts on it.", { exact: true })).toBeVisible();
 
-  // Exactly one: the strip says nothing, since the composer already asks for the first message.
+  // Exactly one, then Show all chats turns the filter off; the next selection change turns it on again.
   await clickShape(page, "shape:p3");
   await expect(tabs(page)).toHaveCount(0);
-  await expect(panel.getByTestId("chat-tabs")).toHaveText("");
+  await expect(chatList(page).getByText("No chats on the selected artifact yet. A new chat starts on it.", { exact: true })).toBeVisible();
+  await chatList(page).getByRole("button", { name: "Show all chats" }).click();
+  await expect(panel.getByRole("switch")).not.toBeChecked();
+  await expect(chatNames(page)).toHaveText(["Loose", "About both", "About beta", "About alpha"]);
+  await clickShape(page, "shape:p4");
+  await expect(panel.getByRole("switch")).toBeChecked();
+  await expect(tabs(page)).toHaveCount(0);
+  await panel.getByRole("switch").click();
+  await expect(chatNames(page)).toHaveText(["Loose", "About both", "About beta", "About alpha"]);
 
-  // Nothing selected shows every chat again.
+  // Nothing selected shows every chat again, with no switch.
   const empty = await emptyCanvasPoint(page);
   await page.mouse.click(empty.x - 300, empty.y);
-  await expect(tabs(page)).toHaveText(["Loose", "About both", "About beta", "About alpha"]);
+  await expect(panel.getByRole("switch")).toHaveCount(0);
+  await expect(chatNames(page)).toHaveText(["Loose", "About both", "About beta", "About alpha"]);
 });
 
-test("Detach unlinks one artifact from a chat, picked from a submenu when there are several, and the tab leaves the filter for it", async ({ page, agent }) => {
+test("Detach unlinks one artifact from a chat, picked from a submenu when there are several, and the row leaves the filter for it", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await putRecords(
     agent,
@@ -68,28 +81,30 @@ test("Detach unlinks one artifact from a chat, picked from a submenu when there 
   await openCanvas(page, agent);
   await openRail(page);
   await clickShape(page, "shape:p1");
-  await expect(tabs(page)).toHaveText(["About both", "About alpha"]);
+  await expect(chatNames(page)).toHaveText(["About both", "About alpha"]);
 
   // Linked to two artifacts: Detach from opens a submenu naming them.
-  await tabs(page).filter({ hasText: "About both" }).click({ button: "right" });
+  await chatRow(page, "About both").hover();
+  await chatList(page).getByRole("button", { name: "About both actions" }).click();
   const menu = page.getByRole("menu", { name: "About both actions" });
   await expect(menu.getByRole("menuitem")).toHaveText(["Rename", "Detach from", "Delete"]);
   await menu.getByRole("menuitem", { name: "Detach from" }).click();
   const pick = page.getByRole("menu", { name: "Detach from" });
   await expect(pick.getByRole("menuitem")).toHaveText(["Alpha", "Beta"]);
   await pick.getByRole("menuitem", { name: "Alpha" }).click();
-  await expect(tabs(page)).toHaveText(["About alpha"]);
+  await expect(chatNames(page)).toHaveText(["About alpha"]);
   await expect.poll(async () => (await engineChat(agent, both)).tags).toEqual(["shape:m1"]);
 
   // Linked to one: a single item names it.
-  await tabs(page).filter({ hasText: "About alpha" }).click({ button: "right" });
+  await chatRow(page, "About alpha").hover();
+  await chatList(page).getByRole("button", { name: "About alpha actions" }).click();
   await page.getByRole("menu", { name: "About alpha actions" }).getByRole("menuitem", { name: "Detach from Alpha" }).click();
   await expect(tabs(page)).toHaveCount(0);
   await expect.poll(async () => (await engineChat(agent, alpha)).tags).toEqual([]);
 
   // Detach removes a link, not a chat: the motion still finds the chat it stays linked to.
   await clickShape(page, "shape:m1");
-  await expect(tabs(page)).toHaveText(["About both"]);
+  await expect(chatNames(page)).toHaveText(["About both"]);
 });
 
 test("Detach works from the keyboard, says what it did in a toast whose Undo links the artifact again, and a long title is cut to the menu's width", async ({ page, agent }) => {
@@ -107,10 +122,11 @@ test("Detach works from the keyboard, says what it did in a toast whose Undo lin
   await createChat(agent, { title: "Long one", tags: ["shape:p2"], createdAt: at(2) });
   await openCanvas(page, agent);
   await openRail(page);
-  await expect(tabs(page)).toHaveText(["Long one", "About both"]);
+  await expect(chatNames(page)).toHaveText(["Long one", "About both"]);
 
   // The menu keeps its width; the title is cut with an ellipsis and shown whole on hover.
-  await tabs(page).filter({ hasText: "Long one" }).click({ button: "right" });
+  await chatRow(page, "Long one").hover();
+  await chatList(page).getByRole("button", { name: "Long one actions" }).click();
   const longMenu = page.getByRole("menu", { name: "Long one actions" });
   const item = longMenu.getByRole("menuitem", { name: `Detach from ${long}` });
   await expect(item).toBeVisible();
@@ -120,11 +136,14 @@ test("Detach works from the keyboard, says what it did in a toast whose Undo lin
   await page.keyboard.press("Escape");
   await expect(longMenu).toHaveCount(0);
 
-  // Keyboard: ArrowRight on Detach from moves focus into the submenu, and Enter there detaches.
-  await tabs(page).filter({ hasText: "About both" }).click({ button: "right" });
+  // Keyboard: Enter on the row's actions opens the menu, ArrowRight on Detach from moves focus into the submenu, and Enter there detaches.
+  await chatRow(page, "About both").focus();
+  await page.keyboard.press("Tab");
+  await expect(chatList(page).getByRole("button", { name: "About both actions" })).toBeFocused();
+  await page.keyboard.press("Enter");
   const menu = page.getByRole("menu", { name: "About both actions" });
   await expect(menu).toBeVisible();
-  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Rename" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Detach from" })).toBeFocused();
   await page.keyboard.press("ArrowRight");

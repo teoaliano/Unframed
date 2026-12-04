@@ -649,3 +649,81 @@ test("on the canvas panel, a long select value or label stays inside its control
   expect(await trigger.locator(".dialkit-select-value").evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   expect(await styleOf(panel.locator(".dialkit-color-label"), "text-overflow")).toBe("ellipsis");
 });
+
+const conditionedPage = (config: Record<string, unknown>, conditions: Record<string, unknown>) => `<!doctype html><html><head><style>body{margin:0;font:14px sans-serif}</style>${BRIDGE_TAG}</head><body><pre id="values">none</pre>
+<script>
+unframed.dials("Look", ${JSON.stringify(config)}, function (v) {
+  document.getElementById("values").textContent = JSON.stringify(v);
+}, {}, ${JSON.stringify(conditions)});
+</script></body></html>`;
+
+test("the panel shows only the parameters that apply: a folder named after a style shows while that style is picked, and a switch reveals what it conditions", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  await writeBridge(agent);
+  const config = { style: ["Polaroid", "Fan"], polaroid: { count: [3, 1, 6], tape: false, tapeColor: "#ffffff" }, fan: { spread: [1, 0, 2] } };
+  await filledArtifact(agent, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: conditionedPage(config, { "polaroid.tapeColor": { "polaroid.tape": true } }) });
+  await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  const dials = canvasPanel(page, "Tuned").getByTestId("artifact-dials");
+  const folder = (title: string) => dials.locator(".dialkit-folder:not(.dialkit-folder-root)").filter({ has: page.locator(".dialkit-folder-title", { hasText: new RegExp(`^${title}$`) }) });
+
+  await expect(folder("Polaroid")).toBeVisible();
+  await expect(folder("Fan")).toBeHidden();
+  await expect(dials.getByRole("slider", { name: "Count" })).toBeVisible();
+  await expect(dials.getByText("Tape Color", { exact: true })).toBeHidden();
+
+  await dials.getByRole("radiogroup").filter({ has: page.getByRole("radio", { name: "On" }) }).getByRole("radio", { name: "On" }).click();
+  await expect(dials.getByText("Tape Color", { exact: true })).toBeVisible();
+
+  await dials.locator(".dialkit-select-trigger").click();
+  await page.getByRole("option", { name: "Fan" }).click();
+  await expect(folder("Fan")).toBeVisible();
+  await expect(folder("Polaroid")).toBeHidden();
+  await expect(dials.getByRole("slider", { name: "Spread" })).toBeVisible();
+  await expect.poll(() => shown(insideFrame(page, "shape:tuned"))).toEqual({ style: "Fan", polaroid: { count: 3, tape: true, tapeColor: "#ffffff" }, fan: { spread: 1 } });
+});
+
+test("Reset puts every dial back to the values the artifact declares, in the frame and on the shape, and waits until a dial moves", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  await writeBridge(agent);
+  await filledArtifact(agent, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: dialsPage({ size: [12, 8, 40], scene: { speed: [1, 0, 5] } }) });
+  await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
+  await openEditor(page, "shape:tuned", "Tuned");
+  const reset = editor(page).getByRole("button", { name: "Reset parameters" });
+  await expect(reset).toBeDisabled();
+
+  const slider = editor(page).getByTestId("artifact-dials").getByRole("slider", { name: "Size" });
+  await slider.focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => shown(editorFrame(page))).toEqual({ size: 14, scene: { speed: 1 } });
+  await expect.poll(() => dialsOf(agent, "shape:tuned")).toEqual({ size: 14, scene: { speed: 1 } });
+  await expect(reset).toBeEnabled();
+
+  await reset.click();
+  await expect(slider).toHaveAttribute("aria-valuenow", "12");
+  await expect.poll(() => shown(editorFrame(page))).toEqual({ size: 12, scene: { speed: 1 } });
+  await expect.poll(() => dialsOf(agent, "shape:tuned")).toEqual({ size: 12, scene: { speed: 1 } });
+  await expect(reset).toBeDisabled();
+});
+
+test("a shape that opens with values other than the declared ones can be reset from the canvas panel", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  await writeBridge(agent);
+  await filledArtifact(agent, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: dialsPage({ size: [12, 8, 40] }) });
+  const tab = await connectTab(agent.port, "default");
+  await tab.loaded;
+  const current = tab.get("shape:tuned");
+  await tab.put([{ ...current, props: { ...current.props, dials: { size: 30 } } }]);
+  await tab.close();
+  await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
+  await clickShape(page, "shape:tuned");
+  await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
+  const panel = page.getByRole("region", { name: "Parameters for Tuned" });
+  await expect(panel.getByRole("slider", { name: "Size" })).toHaveAttribute("aria-valuenow", "30");
+  await panel.getByRole("button", { name: "Reset parameters" }).click();
+  await expect(panel.getByRole("slider", { name: "Size" })).toHaveAttribute("aria-valuenow", "12");
+  await expect.poll(() => dialsOf(agent, "shape:tuned")).toEqual({ size: 12 });
+  await expect(panel.getByRole("button", { name: "Reset parameters" })).toBeDisabled();
+});

@@ -1,4 +1,8 @@
 
+type DialMatch = string | number | boolean;
+
+type DialCondition = { readonly [path: string]: ReadonlyArray<DialMatch> };
+
 type DialEntry = (
   | { readonly kind: "number"; readonly value: number }
   | { readonly kind: "boolean"; readonly value: boolean }
@@ -7,7 +11,7 @@ type DialEntry = (
   | { readonly kind: "range"; readonly value: number; readonly min: number; readonly max: number; readonly step?: number }
   | { readonly kind: "select"; readonly value: string; readonly options: ReadonlyArray<string> }
   | { readonly kind: "folder"; readonly of: DialSchema }
-) & { readonly description?: string };
+) & { readonly description?: string; readonly when?: DialCondition };
 
 export type DialSchema = { readonly [key: string]: DialEntry };
 
@@ -18,10 +22,11 @@ export type Normalised =
   | { readonly ok: false; readonly error: string };
 
 interface DialRules {
-  readonly normalise: (config: unknown, descriptions?: unknown) => Normalised;
+  readonly normalise: (config: unknown, descriptions?: unknown, conditions?: unknown) => Normalised;
   readonly defaults: (schema: DialSchema) => DialValues;
   readonly merge: (schema: DialSchema, saved: unknown) => DialValues;
   readonly assign: (current: DialValues, next: unknown) => DialValues;
+  readonly hidden: (schema: DialSchema, values: unknown) => ReadonlyArray<string>;
 }
 
 export function dialRules(): DialRules {
@@ -88,11 +93,61 @@ export function dialRules(): DialRules {
     return described;
   };
 
-  const normalise = (config: unknown, descriptions?: unknown): Normalised => {
+  const entryAt = (schema: DialSchema, path: string): DialEntry | undefined => {
+    let level: DialSchema | undefined = schema;
+    let entry: DialEntry | undefined;
+    for (const key of path.split(".")) {
+      entry = level !== undefined && Object.prototype.hasOwnProperty.call(level, key) ? level[key] : undefined;
+      level = entry?.kind === "folder" ? entry.of : undefined;
+    }
+    return entry;
+  };
+
+  const conditionFor = (schema: DialSchema, path: string, raw: unknown): DialCondition | undefined => {
+    if (!isObject(raw)) return undefined;
+    const condition: Record<string, ReadonlyArray<DialMatch>> = {};
+    for (const on of Object.keys(raw)) {
+      const target = entryAt(schema, on);
+      if (on === path || on.startsWith(path + ".") || target === undefined || target.kind === "folder") continue;
+      const wanted = raw[on];
+      const matches = (Array.isArray(wanted) ? wanted : [wanted]).filter((value): value is DialMatch => typeof value === "string" || typeof value === "boolean" || isNumber(value));
+      if (matches.length > 0) condition[on] = matches;
+    }
+    return Object.keys(condition).length > 0 ? condition : undefined;
+  };
+
+  const plain = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  const condition = (root: DialSchema, schema: DialSchema, conditions: Record<string, unknown>, prefix: string): DialSchema => {
+    const at = (key: string) => (prefix === "" ? key : prefix + "." + key);
+    const selects = Object.keys(schema).filter((key) => schema[key]!.kind === "select");
+    const conditioned: Record<string, DialEntry> = {};
+    for (const key of Object.keys(schema)) {
+      const path = at(key);
+      const entry = schema[key]!;
+      const inner = entry.kind === "folder" ? { ...entry, of: condition(root, entry.of, conditions, path) } : entry;
+      let when = Object.prototype.hasOwnProperty.call(conditions, path) ? conditionFor(root, path, conditions[path]) : undefined;
+      if (when === undefined && entry.kind === "folder") {
+        for (const select of selects) {
+          const options = (schema[select] as { options: ReadonlyArray<string> }).options;
+          const option = options.find((each) => plain(each) !== "" && plain(each) === plain(key));
+          if (option !== undefined) {
+            when = { [at(select)]: [option] };
+            break;
+          }
+        }
+      }
+      conditioned[key] = when === undefined ? inner : { ...inner, when };
+    }
+    return conditioned;
+  };
+
+  const normalise = (config: unknown, descriptions?: unknown, conditions?: unknown): Normalised => {
     if (!isObject(config)) return { ok: false, error: "dials: the parameters must be an object" };
     const built = build(config, "dials");
     if ("error" in built) return { ok: false, error: built.error };
-    return { ok: true, schema: isObject(descriptions) ? describe(built.schema, descriptions, "") : built.schema, dialkit: built.dialkit };
+    const described = isObject(descriptions) ? describe(built.schema, descriptions, "") : built.schema;
+    return { ok: true, schema: condition(described, described, isObject(conditions) ? conditions : {}, ""), dialkit: built.dialkit };
   };
 
   const defaults = (schema: DialSchema): DialValues => {
@@ -130,7 +185,47 @@ export function dialRules(): DialRules {
     return values;
   };
 
-  return { normalise, defaults, merge, assign };
+  const hidden = (schema: DialSchema, values: unknown): ReadonlyArray<string> => {
+    const merged = merge(schema, values);
+    const valueAt = (path: string): unknown => {
+      let level: unknown = merged;
+      for (const key of path.split(".")) level = isObject(level) ? level[key] : undefined;
+      return level;
+    };
+    const parentOf = (path: string): string => (path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : "");
+    const leadsTo = (from: string, to: string, visited: Set<string>): boolean => {
+      if (from === to) return true;
+      if (from === "" || visited.has(from)) return false;
+      visited.add(from);
+      return [parentOf(from), ...Object.keys(entryAt(schema, from)?.when ?? {})].some((next) => leadsTo(next, to, visited));
+    };
+    const seen = new Map<string, boolean>();
+    const shows = (path: string): boolean => {
+      const known = seen.get(path);
+      if (known !== undefined) return known;
+      seen.set(path, true);
+      const parent = parentOf(path);
+      const when = entryAt(schema, path)?.when ?? {};
+      const visible =
+        (parent === "" || shows(parent)) &&
+        Object.keys(when).every((on) => (leadsTo(on, path, new Set()) || shows(on)) && when[on]!.includes(valueAt(on) as DialMatch));
+      seen.set(path, visible);
+      return visible;
+    };
+    const paths: string[] = [];
+    const walk = (level: DialSchema, prefix: string) => {
+      for (const key of Object.keys(level)) {
+        const path = prefix === "" ? key : prefix + "." + key;
+        const entry = level[key]!;
+        if (!shows(path)) paths.push(path);
+        if (entry.kind === "folder") walk(entry.of, path);
+      }
+    };
+    walk(schema, "");
+    return paths;
+  };
+
+  return { normalise, defaults, merge, assign, hidden };
 }
 
 const rules = dialRules();
@@ -138,6 +233,7 @@ export const normaliseDials = rules.normalise;
 export const defaultDialValues = rules.defaults;
 export const mergeDialValues = rules.merge;
 export const assignDialValues = rules.assign;
+export const hiddenDials = rules.hidden;
 
 export interface DialsAnnouncement {
   readonly type: "unframed:dials";
@@ -146,6 +242,7 @@ export interface DialsAnnouncement {
   readonly schema: DialSchema;
   readonly values: DialValues;
   readonly descriptions?: unknown;
+  readonly conditions?: unknown;
 }
 
 interface BridgeWheel {
@@ -186,7 +283,7 @@ interface BridgeWindow {
 function installDialsBridge(win: BridgeWindow, dials: DialRules): void {
   const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
   const framed = (win.parent as unknown) !== win;
-  type State = { name: string; config: unknown; descriptions: unknown; schema: DialSchema; values: DialValues; apply: (values: DialValues) => void };
+  type State = { name: string; config: unknown; descriptions: unknown; conditions: unknown; schema: DialSchema; values: DialValues; apply: (values: DialValues) => void };
   let state: State | undefined;
   let asker: string | undefined;
   let menuAsker: string | undefined;
@@ -203,7 +300,7 @@ function installDialsBridge(win: BridgeWindow, dials: DialRules): void {
 
   const announce = (to?: string) => {
     if (!framed || state === undefined) return;
-    const message = { type: "unframed:dials", name: state.name, config: state.config, descriptions: state.descriptions, schema: state.schema, values: state.values };
+    const message = { type: "unframed:dials", name: state.name, config: state.config, descriptions: state.descriptions, conditions: state.conditions, schema: state.schema, values: state.values };
     try {
       win.parent.postMessage(message, to ?? asker ?? win.location.origin);
     } catch (error) {
@@ -217,8 +314,8 @@ function installDialsBridge(win: BridgeWindow, dials: DialRules): void {
     run(state);
   };
 
-  const declare = (name: unknown, config: unknown, apply: unknown, descriptions?: unknown) => {
-    const normalised = dials.normalise(config, descriptions);
+  const declare = (name: unknown, config: unknown, apply: unknown, descriptions?: unknown, conditions?: unknown) => {
+    const normalised = dials.normalise(config, descriptions, conditions);
     if (!normalised.ok) {
       win.console.error("[unframed] " + normalised.error);
       return null;
@@ -227,6 +324,7 @@ function installDialsBridge(win: BridgeWindow, dials: DialRules): void {
       name: name === null || name === undefined ? "Parameters" : String(name),
       config,
       descriptions: typeof descriptions === "object" && descriptions !== null && !Array.isArray(descriptions) ? descriptions : null,
+      conditions: typeof conditions === "object" && conditions !== null && !Array.isArray(conditions) ? conditions : null,
       schema: normalised.schema,
       values: dials.merge(normalised.schema, win.__hfVariables?.unframedDials ?? null),
       apply: typeof apply === "function" ? (apply as (values: DialValues) => void) : () => {},

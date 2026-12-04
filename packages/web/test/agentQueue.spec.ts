@@ -3,7 +3,7 @@ import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas } from "./canvas.ts";
 import { clickShape } from "./generation.ts";
 import { putRecords } from "./media.ts";
-import { answerApproval, artifactColumn, createChat, engineChat, expect, openRail, pendingRequest, promptBox, rpcOf, scriptFolder, sendThrough, startAgentEngine, userTexts } from "./agent.ts";
+import { answerApproval, artifactColumn, createChat, engineChat, expect, openChat, pendingRequest, promptBox, rpcOf, scriptFolder, sendThrough, startAgentEngine, userTexts } from "./agent.ts";
 import { test as base } from "./fixtures.ts";
 import { platformOf } from "./platform.ts";
 
@@ -24,12 +24,12 @@ const test = base.extend<{ agent: TestEngine }>({
   },
 });
 
-/** A Supervised chat parked on its first approval, open in the rail. */
+/** A Supervised chat parked on its first approval, open in the Agent panel. */
 const parkedChat = async (page: Page, agent: TestEngine): Promise<{ panel: Locator; chatId: string }> => {
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { runtimeMode: "approval-required", title: "Parked" });
   await sendThrough(agent, chatId, "park here");
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Parked");
   await expect(panel.getByTestId("chat-status")).toHaveAttribute("data-status", "running");
   await expect(panel.getByRole("button", { name: "Stop generation" })).toBeVisible();
   return { panel, chatId };
@@ -112,7 +112,7 @@ test("Steer sends into the running turn at once: Cmd+Enter under Queue, Steer on
   // With Follow-up behavior on Steer, Enter steers and Cmd+Enter queues.
   await (await rpcOf(agent)).call("preferences.set", { key: "agent.followUp", value: "steer" });
   await openCanvas(page, agent);
-  const reopened = await openRail(page);
+  const reopened = await openChat(page, "Parked");
   await type(reopened, "steer by the setting");
   await expect.poll(async () => (await userTexts(agent, chatId)).at(-1)).toBe("steer by the setting");
   await type(reopened, "queue with the modifier", "ControlOrMeta+Enter");
@@ -124,7 +124,7 @@ test("under Steer, a message sent while /compact runs still waits in Up next, th
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { runtimeMode: "approval-required", title: "Compacting" });
   await sendThrough(agent, chatId, "/compact");
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Compacting");
   await expect(panel.getByTestId("chat-status")).toHaveAttribute("data-status", "running");
   await type(panel, "make five more options");
   const queued = panel.getByTestId("queued-message");
@@ -320,7 +320,7 @@ const parkedWithArtifacts = async (page: Page, agent: TestEngine) => {
   const chatId = await createChat(agent, { runtimeMode: "approval-required", title: "Parked", tags: ["shape:p1", "shape:p2"] });
   await sendThrough(agent, chatId, "park here");
   await openCanvas(page, agent);
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Parked");
   await expect(panel.getByTestId("chat-status")).toHaveAttribute("data-status", "running");
   await clickShape(page, "shape:p1");
   await clickShape(page, "shape:p2", ["Shift"]);

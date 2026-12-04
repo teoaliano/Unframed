@@ -46,7 +46,7 @@ test("pasting into another project copies every file in; a pasted page always ge
   await expect(shapeOnScreen(page, "shape:landing")).toHaveCount(1);
   await expect(shapeOnScreen(page, "shape:photo")).toHaveCount(1);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.keyboard.press("ControlOrMeta+a");
   await copySelection(page, ["text/html", "image/png"]);
   await page.keyboard.press("ControlOrMeta+v");

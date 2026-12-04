@@ -1,22 +1,14 @@
 import type { LibraryEntry } from "@unframed/domain";
 import { useEffect } from "react";
-import { TldrawUiButtonIcon, TldrawUiToolbarButton, useEditor, useValue } from "tldraw";
+import { useValue } from "tldraw";
 import { useCanvasDoc } from "../canvas/doc.ts";
 import { registerSlot } from "../chrome/slots.ts";
 import { LibraryDialog } from "../library/LibraryDialog.tsx";
 import { libraryUi } from "../library/state.ts";
 import { KitDialog } from "./KitDialog.tsx";
+import { KitPanel } from "./KitPanel.tsx";
 import { UpdateFromKitDialog, useLibraryKit } from "./KitApply.tsx";
 import { kitUi } from "./state.ts";
-
-const KitButton = () => {
-  const editor = useEditor();
-  return (
-    <TldrawUiToolbarButton type="tool" title="Kit" tooltip="Kit" onClick={() => kitUi(editor).update((state) => ({ ...state, open: true }))}>
-      <TldrawUiButtonIcon icon="palette" />
-    </TldrawUiToolbarButton>
-  );
-};
 
 export const KitDialogs = () => {
   const doc = useCanvasDoc();
@@ -38,7 +30,7 @@ export const KitDialogs = () => {
 };
 
 export const KitHost = () => {
-  useEffect(() => registerSlot("kitButton", KitButton), []);
+  useEffect(() => registerSlot("kitPanel", KitPanel), []);
   return <KitDialogs />;
 };
 

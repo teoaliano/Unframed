@@ -60,6 +60,7 @@ export * from "./agent/scriptedAgent.ts";
 export * from "./agent/claudeEvents.ts";
 export * from "./agent/codexEvents.ts";
 export * from "./agent/railRules.ts";
+export * from "./agent/chatList.ts";
 export * from "./agent/chatLayout.ts";
 export * from "./agent/agentDefaults.ts";
 export * from "./agent/planRules.ts";
