@@ -220,8 +220,7 @@ export const HomePage = () => {
               label="Folder"
               initial={each.name}
               hint={countLabel(members, "project", "projects")}
-              colour={{ value: each.color }}
-              onColour={(next) => save(updateFolder(latestFolders.current, each.id, { color: next }))}
+              colour={{ value: each.color, onChange: (next) => save(updateFolder(latestFolders.current, each.id, { color: next })) }}
               onCommit={(name) => {
                 setEditing(undefined);
                 save(updateFolder(latestFolders.current, each.id, { name }));

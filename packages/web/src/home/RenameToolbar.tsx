@@ -15,15 +15,13 @@ export const RenameToolbar = ({
   initial,
   hint,
   colour,
-  onColour,
   onCommit,
   onCancel,
 }: {
   readonly label: string;
   readonly initial: string;
   readonly hint: string;
-  readonly colour?: { readonly value: string | undefined } | undefined;
-  readonly onColour?: (next: string | null) => void;
+  readonly colour?: { readonly value: string | undefined; readonly onChange: (next: string | null) => void } | undefined;
   readonly onCommit: (name: string) => void;
   readonly onCancel: () => void;
 }) => {
@@ -71,7 +69,7 @@ export const RenameToolbar = ({
 
   return (
     <ToolbarSurface ref={root} role="toolbar" aria-label={label} data-testid="home-rename-toolbar" className="transition-[opacity,scale] duration-150 ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none" onKeyDown={onKeyDown}>
-      {colour !== undefined && onColour !== undefined && (
+      {colour !== undefined && (
         <Popover open={picking} onOpenChange={setPicking}>
           <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Colour" />}>
             <SwatchFace kind="fill" view={viewOf(colour.value)} />
@@ -80,7 +78,7 @@ export const RenameToolbar = ({
             {picking && (
               <Suspense fallback={null}>
                 <DialScope>
-                  <ColourSwatches label="Colour" view={viewOf(colour.value)} onPick={(hex) => onColour(hex === "none" ? null : hex)} close={() => setPicking(false)} />
+                  <ColourSwatches label="Colour" view={viewOf(colour.value)} onPick={(hex) => colour.onChange(hex === "none" ? null : hex)} close={() => setPicking(false)} />
                 </DialScope>
               </Suspense>
             )}
