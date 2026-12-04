@@ -71,14 +71,27 @@ CHROME=""
 for name in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge brave-browser; do
   if command -v "$name" >/dev/null 2>&1; then CHROME="$(command -v "$name")"; break; fi
 done
+SHELL_CACHE="$HOME/.cache/ms-playwright"
+find_shell() {
+  find "$SHELL_CACHE" -type f \( -name chrome-headless-shell -o -name headless_shell \) -perm -u+x 2>/dev/null | sort | tail -n 1
+}
+CHROME_PATH=""
 if [ -z "$CHROME" ] && [ ! -d "$HOME/.cache/puppeteer/chrome-headless-shell" ]; then
   if [ "$ARCH" = x64 ]; then
     say "No Chrome found. Downloading Chrome's headless build for previews and renders…"
     "$NODE" "$(dirname "$NPM")/npx" --yes @puppeteer/browsers install chrome-headless-shell@stable --path "$HOME/.cache/puppeteer" >/dev/null || say "Could not download Chrome. Install Chromium for previews and renders."
   else
-    say "No Chrome found. Install Chromium (for example: sudo apt install chromium) for previews and renders."
+    CHROME_PATH="$(find_shell)"
+    if [ -z "$CHROME_PATH" ]; then
+      say "No Chrome found. Downloading Chromium's headless build for previews and renders…"
+      PLAYWRIGHT_BROWSERS_PATH="$SHELL_CACHE" "$NODE" "$(dirname "$NPM")/npx" --yes playwright@1.63.0 install chromium-headless-shell >/dev/null || true
+      CHROME_PATH="$(find_shell)"
+    fi
+    [ -n "$CHROME_PATH" ] || say "Could not download Chromium. Install it (for example: sudo apt install chromium) for previews and renders."
   fi
 fi
+CHROME_LINE=""
+[ -n "$CHROME_PATH" ] && CHROME_LINE="Environment=UNFRAMED_CHROME_PATH=$CHROME_PATH"
 
 mkdir -p "$UNIT_DIR"
 cat > "$UNIT_DIR/unframed.service" <<UNIT
@@ -91,6 +104,7 @@ Environment=UNFRAMED_DATA_DIR=$DATA
 Environment=UNFRAMED_CLIENT_DIST=$APP/current/client/dist
 Environment=UNFRAMED_FEATURES=native-app
 Environment=UNFRAMED_NO_DESKTOP=1
+$CHROME_LINE
 ExecStart=$NODE $APP/current/server/index.js
 Restart=on-failure
 RestartSec=5
