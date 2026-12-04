@@ -21,6 +21,7 @@ import { Toasts } from "./toasts.tsx";
 import { HomePage } from "./home/HomePage.tsx";
 import { useHomeOpen } from "./home/state.ts";
 
+/** Feeds the RPC socket's state to the connection monitor. */
 const useRpcHealth = (engine: EngineConnection) => {
   useEffect(() => {
     connectionMonitor.setRpc(engine.state === "open" ? "up" : "down");
@@ -32,13 +33,19 @@ const useThemePreference = (engine: EngineConnection) => {
   useEffect(() => engine.subscribe("preferences.subscribe", { keys: [THEME_KEY] }, ({ value }) => setThemeChoice(themeChoiceOf(value))), [engine]);
 };
 
+/**
+ * The app frame: the canvas of the active project under the two floating chrome cards
+ * the desktop shell targets.
+ */
 const Frame = () => {
+  // Holds the app's settings.subscribe open from the start, through every reconnect.
   useSettings();
   const activation = useActivation();
   const { active: project, loaded } = useTabState(activation);
   const onboarding = useOnboarding(useEngine());
   const onboardingOpen = onboarding !== undefined && !onboarding.done;
   const home = useHomeOpen();
+  // isolate: the canvas and its chrome stack below every kit popup, which portals to <body> at t3code's z-50 to 140.
   return (
     <main className="relative isolate h-full w-full overflow-hidden bg-(--app-surface) text-(--app-foreground)">
       {project !== undefined && (

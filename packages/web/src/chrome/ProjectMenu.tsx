@@ -24,8 +24,13 @@ import { copyLink } from "./copyLink.ts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
 
+/** Answers the problem to show on the field, or nothing once it is done (having closed the dialog when it should). */
 type SubmitName = (name: string, slug: string, close: () => void) => Promise<string | undefined>;
 
+/**
+ * The one project name dialog: "New project" (spec 02) and "Rename project" (spec 10), so
+ * the two never disagree about what a valid name is. The name is slugged; an empty slug is refused here.
+ */
 const ProjectNameDialog = ({
   open,
   onOpenChange,
@@ -73,6 +78,7 @@ const ProjectNameDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={close}>
+      {/* The popup is the form, so its header, panel and footer stay the popup's own column. */}
       <DialogPopup className="max-w-(--project-dialog-width)" render={<form onSubmit={onSubmit} />}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -108,6 +114,7 @@ const ProjectNameDialog = ({
   );
 };
 
+/** A destructive confirm: title, description, Cancel and the action. */
 const Confirm = ({
   open,
   title,
@@ -172,9 +179,11 @@ export const ProjectMenu = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
+  // Cmd+T and the start state's button open this list (spec 17).
   useEffect(() => {
     const open = () => setMenuOpen(true);
     window.addEventListener(OPEN_PROJECT_LIST, open);
+    // A tab's right-click menu asks for Rename or Delete here, so the dialogs live in one place.
     const action = (event: Event) => {
       const { action: kind, name } = (event as CustomEvent<ProjectActionDetail>).detail;
       if (kind === "rename") setRenaming(name);
@@ -210,6 +219,7 @@ export const ProjectMenu = () => {
       return undefined;
     }
     try {
+      // The open canvas's edits reach the engine before its room closes for the rename.
       if (from === active) await activation.settle();
       const renamed = await engine.call("projects.rename", { name: from, to: name });
       close();
@@ -223,13 +233,19 @@ export const ProjectMenu = () => {
     return undefined;
   };
 
+  /**
+   * After a delete: the project leaves the list; an active one gives way to the first left,
+   * or a new `default`, mounted afresh since the new one may have the old one's name.
+   */
   const deleted = async (project: string) => {
     setDeleting(undefined);
     setProjects((current) => current.filter((each) => each !== project));
     announceProjectsChanged();
+    // The deleted project's tab leaves the strip; an active one gives way to its neighbour (spec 17).
     if (project === active) await activation.closeTab(project);
     else activation.forgetTab(project);
     const left = await refresh();
+    // The last project in the folder is gone: a new default replaces it, as spec 10 says.
     if (left !== undefined && left.length === 0 && activation.tabState().order.length === 0) {
       const created = await engine.call("projects.create", { name: "default" }).catch(() => undefined);
       if (created !== undefined) {
@@ -275,6 +291,7 @@ export const ProjectMenu = () => {
           <Plus aria-hidden />
         </MenuTrigger>
         <MenuPopup sideOffset={8} align="end" className="min-w-(--project-menu-width)">
+          {/* The current project is the kit's checked radio item: its check and its tint. */}
           <MenuRadioGroup value={active ?? ""}>
             {projects.map((project) => (
               <MenuRadioItem key={project} value={project} closeOnClick data-active={project === active ? "true" : undefined} onClick={() => void activation.activate(project)}>

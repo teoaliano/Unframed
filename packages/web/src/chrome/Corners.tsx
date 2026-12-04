@@ -10,6 +10,7 @@ import { TabStrip } from "./TabStrip.tsx";
 import { useTabShortcuts } from "./tabShortcuts.ts";
 import { useSlots } from "./slots.ts";
 
+/** Windows draws its caption buttons over the top-right corner (spec 01's repair). */
 const CAPTION_WIDTH = 144;
 
 const LogoMark = () => (
@@ -30,7 +31,12 @@ const LogoButton = () => {
   );
 };
 
-// The desktop shell moves these DOM hooks: keep their class names.
+/**
+ * The top bar (spec 17): one full-width bar, drawn by `components/ui/top-bar`. Its three regions keep
+ * the DOM hooks of spec 01 (`.unframed-chrome-left`, `.unframed-tabs`, `.unframed-chrome-right`), so the
+ * shell can still move them. Settings sits at the end opposite the window controls: the top-right on
+ * macOS, the start region on Windows, right after the logo.
+ */
 export const TopCorners = () => {
   const { settingsButton: SettingsButton } = useSlots();
   const activation = useActivation();
@@ -65,6 +71,8 @@ export const TopCorners = () => {
         logo={<LogoButton />}
         settings={SettingsButton && <SettingsButton />}
         regions={{
+          // The bar's fill and outline sit with the strip above the sidebar (600). Under it, the sidebar hid the bar's left
+          // flare and bottom border, and the sidebar's right border showed through the bar.
           frame: { className: "absolute inset-x-0 top-0 *:data-[slot=top-bar-body]:z-[650]" },
           start: { ref: left, className: "unframed-chrome-left" },
           tabs: { className: "unframed-tabs", style: { left: edges.left, right: edges.right }, "data-testid": "tab-strip" },
