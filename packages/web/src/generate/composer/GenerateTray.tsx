@@ -403,7 +403,6 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
     else if (message.type === "closed" && message.panel === "generate") onSent();
   });
 
-  const sources = sourcesLine;
   const recordedPrompt = recipe && !live ? recipe.recipe.selectionPrompt.trim() : "";
   const references = recipe && !live ? recordedReferences(recipe) : undefined;
   return (
@@ -427,11 +426,11 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
         </ToggleGroup>
         {!recipe && hint.startsWith("@") ? (
           <Badge variant="outline" data-testid="source-count" data-chip="group">
-            {sources}
+            {sourcesLine}
           </Badge>
         ) : (
           <span className="whitespace-nowrap text-xs text-(--generate-tray-note)" data-testid="source-count">
-            {sources}
+            {sourcesLine}
           </span>
         )}
       </div>

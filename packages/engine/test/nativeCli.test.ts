@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { newestEngineTag } from "../src/cli/update.ts";
 import { makeTempDir, repoRoot } from "./harness.ts";
-import { appPortOf, MACHINE, pairNative, startNativeEngine } from "./nativeClient.ts";
+import { appPortOf, fakeTailscale, MACHINE, pairNative, startNativeEngine } from "./nativeClient.ts";
 
 const cli = (dataDir: string, args: string[], input = "", env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> =>
   new Promise((resolve) => {
@@ -63,6 +63,12 @@ describe("the unframed command", () => {
     expect(answer.stdout).toContain("Key saved.");
     expect(answer.stdout).toMatch(/Codex: /);
     expect((await (await engine.rpc()).call("settings.get")).hasKey).toBe(true);
+  });
+
+  it("setup prints the operator command when the engine may not run tailscale serve", async () => {
+    const { engine } = await startNativeEngine({ tailscale: await fakeTailscale({ serveFails: true }) });
+    const answer = await cli(engine.dataDir, ["setup"], "\n");
+    expect(answer.stdout).toContain("sudo tailscale set --operator=$USER");
   });
 
   it("prints the usage for an unknown command", async () => {

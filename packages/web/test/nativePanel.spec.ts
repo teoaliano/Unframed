@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { repoRoot } from "../../engine/test/engineProcess.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas, roomRecords, shapeOnScreen } from "./canvas.ts";
-import { expect, test } from "./agent.ts";
+import { createChat, expect, test } from "./agent.ts";
 import { dialsPage, filledArtifact, insideFrame, writeBridge } from "./artifacts.ts";
 import { clickShape } from "./generation.ts";
 
@@ -154,4 +154,30 @@ test("injected with the machine's address and a device key, the page sends the k
     url: "wss://studio.tail1.ts.net/ws",
     protocols: [`unframed-key.${key}`],
   });
+});
+
+test("Parameters follows the selection to another page and closes on anything else", async ({ page, agent }) => {
+  await installNative(page);
+  await onBoard(page, agent);
+  await filledArtifact(agent, { id: "shape:other", kind: "page", ref: "151", at: { x: 120, y: -40 }, size: { w: 300, h: 200 }, title: "Other", html: dialsPage({ size: [20, 8, 40] }) });
+  await expect(shapeOnScreen(page, "shape:other")).toBeVisible();
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  await expect.poll(async () => (await lastOf(page, "parameters"))?.shapeId).toBe("shape:tuned");
+  await clickShape(page, "shape:other");
+  await expect.poll(async () => (await lastOf(page, "parameters"))?.shapeId).toBe("shape:other");
+  await clickShape(page, "shape:sample-subject");
+  await expect.poll(async () => (await sent(page)).at(-1)).toEqual({ type: "close", panel: "parameters" });
+});
+
+test("Open chat opens the agent chat, and that closes the native panel", async ({ page, agent }) => {
+  await installNative(page);
+  await onBoard(page, agent);
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  await expect.poll(() => lastOf(page, "parameters")).toBeDefined();
+  const [chat] = await Promise.all([createChat(agent, { title: "Tuning", tags: ["shape:tuned"] })]);
+  await receive(page, { type: "agent.openChat", chatId: chat });
+  await expect(page.locator("aside[data-view='chat']").getByRole("heading", { name: "Tuning" })).toBeVisible();
+  await expect.poll(async () => (await sent(page)).at(-1)).toEqual({ type: "close", panel: "parameters" });
 });

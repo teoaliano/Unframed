@@ -68,6 +68,29 @@ describe("the device app listener", () => {
     expect(engine.stdout()).toContain("Tailscale Funnel exposes the device ports");
   });
 
+  it("opens again once Tailscale signs back in, with no restart", async () => {
+    const tailscale = await fakeTailscale({ backend: "NeedsLogin" });
+    const { engine } = await startNativeEngine({ tailscale });
+    expect((await (await engine.rpc()).call("native.status")).listening).toBe(false);
+    await tailscale.set({});
+    await waitFor(async () => (await (await engine.rpc()).call("native.status")).listening);
+  });
+
+  it("opens again once Funnel is turned off", async () => {
+    const tailscale = await fakeTailscale({ funnel: [`${MACHINE}:443`] });
+    const { engine } = await startNativeEngine({ tailscale });
+    await tailscale.set({});
+    await waitFor(async () => {
+      const status = await (await engine.rpc()).call("native.status");
+      return status.listening && !status.funnel;
+    });
+  });
+
+  it("reports why tailscale serve refused", async () => {
+    const { engine } = await startNativeEngine({ tailscale: await fakeTailscale({ serveFails: true }) });
+    expect(await (await engine.rpc()).call("native.status")).toMatchObject({ listening: false, serveError: "Access denied: serve config denied" });
+  });
+
   it("answers the open hello with the API level and machine", async () => {
     const { engine } = await startNativeEngine();
     const port = await appPortOf(engine);

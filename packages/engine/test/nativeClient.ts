@@ -32,7 +32,7 @@ if (args[0] === "serve" && args[1] === "status") {
   process.exit(0);
 }
 if (args[0] === "serve") {
-  if (state.serveFails) { process.stderr.write("serve config denied\\n"); process.exit(1); }
+  if (state.serveFails) { process.stderr.write("Access denied: serve config denied\\n"); process.exit(1); }
   process.exit(0);
 }
 process.exit(1);

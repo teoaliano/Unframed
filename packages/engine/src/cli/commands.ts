@@ -80,10 +80,9 @@ export const setup = (dataDir: string, io: CliIo) =>
     const providers = (await engine.call("providers.getStatuses", { refresh: true })) as { claude: { name: string; status: string }; codex: { name: string; status: string } };
     io.out(providerLine(providers.claude));
     io.out(providerLine(providers.codex));
-    const native = (await engine.call("native.status")) as { tailscale: string; listening: boolean };
-    const serve = await io.run("tailscale", ["serve", "status"]);
+    const native = (await engine.call("native.status")) as { tailscale: string; listening: boolean; serveError: string | null };
     if (native.tailscale !== "ready") io.out(TAILSCALE_MISSING_LINE);
-    else if (!serve.ok && /access denied|permission|operator/i.test(`${serve.stderr}${serve.stdout}`)) {
+    else if (native.serveError !== null && /access denied|permission|operator/i.test(native.serveError)) {
       io.out("Unframed needs permission to run tailscale serve. Run this once:");
       io.out(`  ${OPERATOR_COMMAND}`);
     } else io.out(native.listening ? "Tailscale: ready." : "Tailscale: ready, but the device ports are closed. Check unframed status.");

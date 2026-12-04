@@ -15,6 +15,7 @@ export interface ItemDeps {
   readonly onCommit: (listener: (project: string) => void) => () => void;
   readonly fileUrl: (project: string, file: string) => string;
   readonly previewUrl: (project: string, file: string) => string | null;
+  readonly refreshMs?: number;
 }
 
 export const commitListeners = () => {
@@ -89,6 +90,14 @@ export const nativeItemsStream = (deps: ItemDeps, project: string): Stream.Strea
       };
 
       yield* build;
+      const refresh =
+        deps.refreshMs === undefined
+          ? undefined
+          : setInterval(() => {
+              last = "";
+              schedule();
+            }, deps.refreshMs);
+      refresh?.unref();
       const detach = deps.onCommit((committed) => {
         if (committed === slug || committed === project) schedule();
       });
@@ -96,6 +105,7 @@ export const nativeItemsStream = (deps: ItemDeps, project: string): Stream.Strea
         Effect.sync(() => {
           detach();
           if (timer !== undefined) clearTimeout(timer);
+          if (refresh !== undefined) clearInterval(refresh);
         }),
       );
       yield* Effect.forkScoped(

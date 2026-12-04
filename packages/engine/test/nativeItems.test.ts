@@ -112,6 +112,18 @@ describe("signed file URLs", () => {
     expect((await nativeRequest(port, url)).status).toBe(401);
   });
 
+  it("sends the list again with fresh links before they expire", async () => {
+    const { engine, port, device } = await startBoard({ UNFRAMED_TEST_SIGNED_URL_TTL_MS: "2000" });
+    await seed(engine, [imageAsset("fox", "project-file:fox.png"), imageShape("fox", "1", "asset:fox")]);
+    const stream = (await nativeRpc(port, device.key)).subscribe("native.items", { project: PROJECT });
+    const first = (await stream.next()).items[0]!.url!;
+    const again = (await stream.next()).items[0]!.url!;
+    expect(again).not.toBe(first);
+    await new Promise((done) => setTimeout(done, 1200));
+    expect((await nativeRequest(port, again)).status).toBe(200);
+    await stream.close();
+  });
+
   it("hands the Mac plain loopback URLs", async () => {
     const { engine } = await startBoard();
     await seed(engine, [imageAsset("fox", "project-file:fox.png"), imageShape("fox", "1", "asset:fox")]);

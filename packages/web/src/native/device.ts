@@ -1,4 +1,5 @@
 import { NATIVE_KEY_PROTOCOL } from "@unframed/contracts";
+import { NATIVE_KEY_PATTERN } from "@unframed/domain";
 
 declare global {
   interface Window {
@@ -27,7 +28,7 @@ export const socketBase = (location: Location): string => {
 export const installNativeSockets = (): void => {
   const origin = nativeEngineOrigin();
   const key = window.unframedDeviceKey;
-  if (origin === undefined || typeof key !== "string" || !/^[0-9a-f]{64}$/.test(key)) return;
+  if (origin === undefined || typeof key !== "string" || !NATIVE_KEY_PATTERN.test(key)) return;
   const host = new URL(origin).host;
   const Original = window.WebSocket;
   if ((Original as unknown as { unframedWrapped?: boolean }).unframedWrapped === true) return;

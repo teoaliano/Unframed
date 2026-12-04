@@ -85,11 +85,30 @@ export const nativeLayer = Layer.effect(
       await Promise.all(store.list().map((device) => presence.closeDevice(device.id, 1001)));
     };
 
+    let serveError: string | null = null;
+    let lastNote = "";
+    const note = (line: string) => {
+      if (line === lastNote) return;
+      lastNote = line;
+      logInfo(line);
+    };
+
+    const stopWatch = () => {
+      if (checkTimer === undefined) return;
+      clearInterval(checkTimer);
+      checkTimer = undefined;
+    };
+
+    const startWatch = () => {
+      if (checkTimer !== undefined) return;
+      checkTimer = setInterval(
+        () => void (listener === undefined ? apply() : check()).catch((error: unknown) => logError(`native: check failed: ${errorText(error)}`)),
+        config.testNativeCheckMs ?? CHECK_MS,
+      );
+      checkTimer.unref();
+    };
+
     const stopAll = async () => {
-      if (checkTimer !== undefined) {
-        clearInterval(checkTimer);
-        checkTimer = undefined;
-      }
       const running = listener;
       listener = undefined;
       preview?.stop();
@@ -120,13 +139,13 @@ export const nativeLayer = Layer.effect(
       const before = machine();
       reading = await tailscale.status();
       if (reading.state !== "ready") {
-        logInfo("  iPhone and iPad app: Tailscale is off or signed out, so the device ports stay closed.");
+        note("  iPhone and iPad app: Tailscale is off or signed out, so the device ports stay closed.");
         await stopAll();
         return;
       }
       if (await exposedByFunnel(reading.name)) {
         funnel = true;
-        logInfo("  iPhone and iPad app: Tailscale Funnel exposes the device ports to the internet, so they stay closed.");
+        note("  iPhone and iPad app: Tailscale Funnel exposes the device ports to the internet, so they stay closed.");
         await stopAll();
         return;
       }
@@ -160,9 +179,11 @@ export const nativeLayer = Layer.effect(
       const servedNow = await tailscale.serve(NATIVE_APP_HTTPS_PORT, started.listener.port);
       if (!servedNow.ok) {
         started.listener.stop();
-        logInfo(`  iPhone and iPad app: tailscale serve refused: ${servedNow.error}`);
+        serveError = servedNow.error;
+        note(`  iPhone and iPad app: tailscale serve refused: ${servedNow.error}`);
         return;
       }
+      serveError = null;
       served = true;
       listener = started.listener;
       const previewStarted = await startNativePreviewListener({
@@ -181,17 +202,18 @@ export const nativeLayer = Layer.effect(
           logInfo(`  iPhone and iPad app: tailscale serve refused the preview port: ${previewServing.error}`);
         }
       } else logInfo(`  iPhone and iPad app: the preview listener could not start: ${previewStarted.error}`);
-      checkTimer = setInterval(() => void check().catch((error: unknown) => logError(`native: check failed: ${errorText(error)}`)), config.testNativeCheckMs ?? CHECK_MS);
-      checkTimer.unref();
+      lastNote = "";
       logInfo(`  devices:  ${nativeAddress(name)}`);
     };
 
     const applyNow = async (): Promise<void> => {
       const view = await Effect.runPromise(settings.view);
       if (!flagOn || !view.nativeAccess) {
+        stopWatch();
         await stopAll();
         return;
       }
+      startWatch();
       reading = await tailscale.status();
       read = true;
       if (reading.state !== "ready") {
@@ -200,7 +222,7 @@ export const nativeLayer = Layer.effect(
       }
       funnel = await exposedByFunnel(reading.name);
       if (funnel) {
-        logInfo("  iPhone and iPad app: Tailscale Funnel exposes the device ports to the internet, so they stay closed.");
+        note("  iPhone and iPad app: Tailscale Funnel exposes the device ports to the internet, so they stay closed.");
         await stopAll();
         return;
       }
@@ -225,6 +247,7 @@ export const nativeLayer = Layer.effect(
         funnel,
         appPort: listener?.port ?? null,
         previewPort: preview?.port ?? null,
+        serveError,
       };
     });
 
@@ -260,7 +283,10 @@ export const nativeLayer = Layer.effect(
         const token = store.signPath(deviceId, previewPrefix(project), config.signedUrlTtlMs);
         return token === undefined ? null : devicePreviewUrl(reading.name, token, project, file);
       },
-      stop: Effect.promise(stopAll),
+      stop: Effect.promise(() => {
+        stopWatch();
+        return stopAll();
+      }),
     });
   }),
 );

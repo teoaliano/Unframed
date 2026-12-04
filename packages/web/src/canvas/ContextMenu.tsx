@@ -110,7 +110,7 @@ const UnframedSections = () => {
   const engine = useEngine();
   const project = useActiveProject(useActivation()) ?? "";
   const actions = useActions();
-  const device = useMachineActionsHidden();
+  const machineHidden = useMachineActionsHidden();
   const features = useFeatures();
   const [opened] = useState<Opened>(() => {
     const point = editor.inputs.getCurrentPagePoint().clone();
@@ -132,7 +132,7 @@ const UnframedSections = () => {
     libraryRegistered: currentSlots().addToLibrary !== undefined,
     platform: platform(),
     pinned: pinnedAtom(project).get(),
-    device,
+    device: machineHidden,
     features,
   });
 

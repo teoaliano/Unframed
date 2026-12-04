@@ -22,6 +22,7 @@ export const NativeStatus = Schema.Struct({
   funnel: Schema.Boolean,
   appPort: Schema.NullOr(Schema.Number),
   previewPort: Schema.NullOr(Schema.Number),
+  serveError: Schema.NullOr(Schema.String),
 });
 export type NativeStatus = typeof NativeStatus.Type;
 

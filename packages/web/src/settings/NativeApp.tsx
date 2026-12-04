@@ -2,27 +2,18 @@ import type { NativeDevice, NativeStatus } from "@unframed/contracts";
 import { nativeKindLabel, nativePairText, TAILSCALE_LINK, TAILSCALE_MISSING_LINE } from "@unframed/domain";
 import { CircleAlert, QrCode } from "lucide-react";
 import { useEffect, useState } from "react";
-import QRCode from "qrcode";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Label } from "~/components/ui/label";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { useEngine } from "../context.ts";
-import { showNotice } from "../toasts.tsx";
+import { PairDialog } from "./PairDialog.tsx";
 import { linkClass } from "./fields.tsx";
-
-const POLL_MS = 1000;
 
 export const FUNNEL_LINE = "Tailscale Funnel exposes ports 443 or 8443 on this machine to the internet, so the device ports stay closed. Turn Funnel off for them.";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-const countdownText = (expiresAt: string, now: number): string => {
-  const left = Math.max(0, Math.round((Date.parse(expiresAt) - now) / 1000));
-  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
-};
 
 const seenText = (lastSeenAt: string | null, now: number): string => {
   if (lastSeenAt === null) return "Never seen";
@@ -33,100 +24,6 @@ const seenText = (lastSeenAt: string | null, now: number): string => {
   if (hours < 24) return `Seen ${hours} h ago`;
   const days = Math.round(hours / 24);
   return `Seen ${days} ${days === 1 ? "day" : "days"} ago`;
-};
-
-const PairDialog = ({ open, onClose, onPaired }: { readonly open: boolean; readonly onClose: () => void; readonly onPaired: () => void }) => {
-  const engine = useEngine();
-  const [started, setStarted] = useState<{ code: string; machine: string; expiresAt: string } | undefined>(undefined);
-  const [image, setImage] = useState<string | undefined>(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!open) {
-      setStarted(undefined);
-      setImage(undefined);
-      setError(undefined);
-      return;
-    }
-    let live = true;
-    engine.call("native.pairStart").then(
-      (answer) => {
-        if (!live) return;
-        setStarted(answer);
-        void QRCode.toDataURL(nativePairText(answer.machine, answer.code), { margin: 1, width: 220 }).then((data) => live && setImage(data));
-      },
-      (failure: unknown) => live && setError(messageOf(failure)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [open, engine]);
-
-  useEffect(() => {
-    if (!open || started === undefined) return;
-    const known = new Set<string>();
-    let first = true;
-    const tick = () => {
-      setNow(Date.now());
-      void engine.call("native.devices").then(({ devices }) => {
-        if (first) {
-          for (const device of devices) known.add(device.id);
-          first = false;
-          return;
-        }
-        const paired = devices.find((device) => !known.has(device.id));
-        if (paired === undefined) return;
-        showNotice(`${paired.name} is paired.`, "info");
-        onPaired();
-        onClose();
-      }, () => undefined);
-    };
-    const timer = setInterval(tick, POLL_MS);
-    tick();
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, started, engine]);
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogPopup className="max-w-(--ipad-pair-dialog-width)" data-testid="native-pair-dialog">
-        <DialogHeader>
-          <DialogTitle>Pair a device</DialogTitle>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="flex flex-col items-center gap-4">
-            {error !== undefined && (
-              <Alert variant="error">
-                <CircleAlert />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            {started === undefined && error === undefined && <Spinner />}
-            {started !== undefined && (
-              <>
-                <p className="m-0 text-center text-sm text-(--ipad-pair-dialog-description)">
-                  In the Unframed app, tap Scan code. Or tap Type it in and enter {started.machine} and this code.
-                </p>
-                {image !== undefined && <img src={image} alt="Pairing code" width={220} height={220} className="rounded-lg border border-(--ipad-pair-dialog-qr-border)" data-testid="native-qr" />}
-                <p className="m-0 font-mono text-3xl tracking-[0.3em] text-(--ipad-pair-dialog-code-foreground)" data-testid="native-code">
-                  {started.code}
-                </p>
-                <p className="m-0 text-xs text-(--ipad-pair-dialog-description)" data-testid="native-countdown">
-                  {countdownText(started.expiresAt, now)}
-                </p>
-              </>
-            )}
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            Close
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
 };
 
 const DeviceRow = ({ device, now, confirming, onConfirm, onRemoved }: { readonly device: NativeDevice; readonly now: number; readonly confirming: boolean; readonly onConfirm: (id: string | undefined) => void; readonly onRemoved: () => void }) => {
@@ -239,7 +136,22 @@ export const NativeApp = ({ access, onAccess, canSwitch }: { readonly access: bo
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <PairDialog open={pairing} onClose={() => setPairing(false)} onPaired={refresh} />
+      <PairDialog
+        open={pairing}
+        title="Pair a device"
+        testId="native"
+        start={() =>
+          engine.call("native.pairStart").then((answer) => ({
+            code: answer.code,
+            qr: nativePairText(answer.machine, answer.code),
+            expiresAt: answer.expiresAt,
+            hint: `In the Unframed app, tap Scan code. Or tap Type it in and enter ${answer.machine} and this code.`,
+          }))
+        }
+        devices={() => engine.call("native.devices").then(({ devices: list }) => list)}
+        onClose={() => setPairing(false)}
+        onPaired={refresh}
+      />
     </section>
   );
 };
