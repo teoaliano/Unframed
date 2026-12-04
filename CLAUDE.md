@@ -45,7 +45,7 @@ Every pull request that adds or changes what a user sees either ships or lands b
 
 ## Design tokens: Figma and code are 1:1
 
-The Figma file "🦾 Unframed" is the source of the design. Its variables live in `packages/web/src/theme/variables.tsv`, and `pnpm --filter @unframed/web tokens` writes `src/theme/tokens.css` from it. `pnpm typecheck` fails when code and Figma drift.
+The Figma file "🦾 Unframed" is the source of the design. Its variables live in `packages/web/src/theme/variables.tsv`, and `pnpm --filter @unframed/web tokens` writes `src/theme/tokens.css` from it. `node scripts/iosTokens.ts` writes the iPhone and iPad app's `apps/ios/Sources/UnframedUI/Design/Tokens.swift` from the same file, and the app's screens build from the components beside it. `pnpm typecheck` fails when code and Figma drift.
 
 1. **Four collections.** Primitives (the Tailwind palette), Tokens (scales named as Tailwind names them: `spacing/2` is `p-2`, `size/4_5` is `size-4.5`, `radius/md` is `rounded-md`), Theme (cross-component meaning: `surface/background`, `text/muted`) and Components (one group per component: `menu/item/surface-highlighted` is `--menu-item-surface-highlighted`).
 2. **A component paints only with its own tokens.** It never reads a Theme token or a palette colour directly; its tokens alias them. A new component or part gets new tokens in Figma first.

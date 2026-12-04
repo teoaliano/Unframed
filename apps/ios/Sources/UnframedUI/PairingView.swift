@@ -14,23 +14,40 @@ struct PairingView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
+            VStack(spacing: Space.xl) {
                 Spacer()
-                Text("Unframed").font(.largeTitle.bold())
-                Text("Pair this device with your machine. In Unframed on it, open Settings, then iPhone and iPad app, then Pair a device.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-                Button("Scan code") { scanning = true }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                Button("Type it in") { typing = true }
-                if busy { ProgressView() }
+                VStack(spacing: Space.lg) {
+                    LogoMark(size: 84)
+                    Text("Unframed").font(.ufLargeTitle)
+                    Text("Pair this device with the machine that runs Unframed.")
+                        .font(.ufCallout)
+                        .foregroundStyle(Tokens.textMuted)
+                        .multilineTextAlignment(.center)
+                }
+                VStack(alignment: .leading, spacing: Space.md) {
+                    Step(number: 1, text: "Open Unframed on your machine.")
+                    Step(number: 2, text: "Go to Settings, then iPhone and iPad app.")
+                    Step(number: 3, text: "Tap Pair a device and scan the code.")
+                }
+                .card()
                 if let error {
-                    Text(error).foregroundStyle(.red).multilineTextAlignment(.center).padding(.horizontal)
+                    Banner(tone: .error, systemImage: "exclamationmark.triangle.fill", message: error)
                 }
                 Spacer()
+                VStack(spacing: Space.sm) {
+                    Button { scanning = true } label: { Label("Scan code", systemImage: "qrcode.viewfinder") }
+                        .buttonStyle(.uf(.primary, size: .large, fullWidth: true))
+                    Button("Type it in") { typing = true }
+                        .buttonStyle(.uf(.ghost, size: .large, fullWidth: true))
+                }
+                .disabled(busy)
+                .overlay { if busy { ProgressView().tint(Tokens.textMuted) } }
             }
+            .padding(.horizontal, Space.xl)
+            .padding(.bottom, Space.lg)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
+            .background(Tokens.surfaceBackground.ignoresSafeArea())
             .sheet(isPresented: $scanning) {
                 QRScanner { text in
                     scanning = false
@@ -41,6 +58,24 @@ struct PairingView: View {
                     submit(pair)
                 }
                 .ignoresSafeArea()
+                .overlay {
+                    VStack(spacing: Space.xl) {
+                        RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)
+                            .strokeBorder(.white.opacity(0.9), lineWidth: 3)
+                            .frame(width: 240, height: 240)
+                        Text("Point the camera at the code on your machine.")
+                            .font(.ufCallout)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, Space.lg)
+                            .padding(.vertical, Space.sm)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    Button { scanning = false } label: { Label("Close", systemImage: "xmark") }
+                        .buttonStyle(.icon(.secondary))
+                        .padding(Space.lg)
+                }
             }
             .sheet(isPresented: $typing) {
                 NavigationStack {
@@ -52,7 +87,9 @@ struct PairingView: View {
                         TextField("6-digit code", text: $code)
                             .keyboardType(.numberPad)
                     }
+                    .screenBackground()
                     .navigationTitle("Type it in")
+                    .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { typing = false } }
                         ToolbarItem(placement: .confirmationAction) {
@@ -89,6 +126,22 @@ struct PairingView: View {
         case .http(_, let message) where !message.isEmpty: return message
         case .unreachable: return offlineLine(machine)
         default: return "Pairing did not work. Start pairing again on \(machine)."
+        }
+    }
+}
+
+struct Step: View {
+    let number: Int
+    let text: String
+
+    var body: some View {
+        HStack(spacing: Space.md) {
+            Text("\(number)")
+                .font(.ufCaption.weight(.semibold))
+                .foregroundStyle(Tokens.actionOnPrimary)
+                .frame(width: Tokens.spacing6, height: Tokens.spacing6)
+                .background(Tokens.actionPrimary, in: Circle())
+            Text(text).font(.ufCallout)
         }
     }
 }

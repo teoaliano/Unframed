@@ -17,6 +17,7 @@ public struct RootView: View {
                 PhoneTabs()
             }
         }
+        .unframedTheme()
         .environment(app)
         .task { await app.connect() }
     }
@@ -31,6 +32,7 @@ struct PhoneTabs: View {
             AgentTab().tabItem { Label("Agent", systemImage: "bubble.left.and.bubble.right") }
                 .badge(app.chats.waitingCount)
         }
+        .tint(Tokens.actionPrimary)
     }
 }
 
@@ -39,17 +41,16 @@ struct OfflineBanner: View {
 
     var body: some View {
         if !app.online, let reach = app.reach {
-            VStack(alignment: .leading, spacing: 6) {
-                if let savedAt = app.savedAt, case .offline = reach {
-                    Text(app.policy.banner(savedAt: savedAt)).font(.footnote.bold())
-                }
-                Text(reach.message).font(.footnote)
-                Button("Try again") { Task { await app.connect() } }.font(.footnote.bold())
+            Banner(
+                tone: .warning,
+                systemImage: "wifi.slash",
+                title: app.savedAt.flatMap { savedAt in if case .offline = reach { app.policy.banner(savedAt: savedAt) } else { nil } },
+                message: reach.message
+            ) {
+                Button("Try again") { Task { await app.connect() } }.buttonStyle(.uf(.secondary, size: .small))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal)
+            .padding(.horizontal, Space.lg)
+            .padding(.vertical, Space.sm)
         }
     }
 }
@@ -58,13 +59,10 @@ struct CantReach: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        ContentUnavailableView {
-            Label("Can't reach \(app.machine?.machine ?? "your machine")", systemImage: "wifi.slash")
-        } description: {
-            Text(app.reach?.message ?? "")
-        } actions: {
-            Button("Try again") { Task { await app.connect() } }
+        EmptyState(systemImage: "wifi.slash", title: "Can't reach \(app.machine?.machine ?? "your machine")", message: app.reach?.message) {
+            Button("Try again") { Task { await app.connect() } }.buttonStyle(.uf())
         }
+        .padding(.top, Space.xxl)
     }
 }
 
@@ -77,10 +75,13 @@ struct ProjectTitle: View {
                 Button(name) { app.project = name }
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(app.project ?? "Projects").font(.headline)
-                Image(systemName: "chevron.down").font(.caption.bold())
+            HStack(spacing: Space.xxs) {
+                Text(app.project ?? "Projects").font(.ufHeadline).foregroundStyle(Tokens.textDefault)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Tokens.textMuted)
             }
+            .padding(.horizontal, Space.md)
+            .frame(height: Tokens.spacing8)
+            .background(Tokens.surfaceAccent, in: Capsule())
         }
     }
 }
