@@ -23,7 +23,7 @@ struct PairingView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)
                 Button { scanning = true } label: { Label("Scan code", systemImage: "qrcode.viewfinder") }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                     .controlSize(.large)
                 Button("Type it in") { typing = true }
                 if busy { ProgressView() }

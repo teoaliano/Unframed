@@ -271,7 +271,7 @@ struct PromptCard: View {
                 if !detail.isEmpty { Text(detail).font(.caption.monospaced()).foregroundStyle(.secondary) }
                 HStack {
                     Button("Decline", role: .destructive) { respond(requestId, .decline) }
-                    Button("Approve") { respond(requestId, .accept) }.buttonStyle(.borderedProminent)
+                    Button("Approve") { respond(requestId, .accept) }.primaryButton()
                 }
                 HStack {
                     Button("Always allow this session") { respond(requestId, .acceptForSession) }
@@ -306,13 +306,13 @@ struct PromptCard: View {
                     }
                     send([.answer(threadId: threadId, requestId: requestId, answers: answers)])
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryButton()
             case .plan(let plan):
                 Text("The plan is ready").font(.headline)
                 Text(LocalizedStringKey(plan.planMarkdown)).font(.callout)
                 HStack {
                     Button("Implement") { send(PlanActions.implementHere(threadId: threadId, plan: plan)) }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                     Button("Implement in a new chat") { implementElsewhere(plan) }
                 }
                 Button("Refine") { send([.setInteraction(threadId: threadId, mode: .plan)]) }.font(.footnote)

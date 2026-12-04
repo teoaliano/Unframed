@@ -7,7 +7,7 @@ type Variable = { collection: string; name: string; type: string; light: string;
 const source = join(repoRoot, "packages/web/src/theme/variables.tsv");
 const tokensFile = join(repoRoot, "apps/ios/Sources/UnframedUI/Design/Tokens.swift");
 const accentFile = join(repoRoot, "apps/ios/App/Assets.xcassets/AccentColor.colorset/Contents.json");
-const ACCENT = "action/highlight";
+const ACCENT = "action/primary";
 
 const variables: Variable[] = readFileSync(source, "utf8")
   .trim()

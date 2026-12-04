@@ -262,7 +262,7 @@ struct GeneratePanel: View {
                     if let cost = tray.cost { Text(cost).foregroundStyle(.secondary) }
                     Spacer()
                     Button(tray.sending ? "Generating…" : tray.sendLabel) { panel.send(.generatePress) }
-                        .buttonStyle(.borderedProminent)
+                        .primaryButton()
                         .disabled(!tray.canGenerate)
                 }
             }

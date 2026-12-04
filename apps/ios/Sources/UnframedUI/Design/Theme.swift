@@ -20,6 +20,8 @@ extension UIColor {
 }
 
 extension View {
-    func unframedTheme() -> some View { tint(Tokens.actionHighlight) }
+    func unframedTheme() -> some View { tint(Tokens.actionPrimary) }
+
+    func primaryButton() -> some View { buttonStyle(.borderedProminent).foregroundStyle(Tokens.actionOnPrimary) }
 }
 #endif
