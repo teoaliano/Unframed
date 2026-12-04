@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   BRIDGE_PATH,
   bridgeTag,
+  crossSiteCookieNames,
+  nextCrossSite,
   htmlInjector,
   proxiedResponseHeaders,
   rewriteLocation,
@@ -68,6 +70,16 @@ describe("upstream request headers", () => {
     expect(answered.crossSite).toEqual(new Map([["state", true], ["s", false]]));
     const posted = { ...base, cookie: "s=1; state=abc", "sec-fetch-site": "cross-site", origin: "null" };
     expect(upstreamRequestHeaders(posted, { path: "/callback", upgrade: false, method: "POST", crossSite: new Set(["state"]) }).cookie).toBe("state=abc");
+  });
+
+  it("records which cookies the app set SameSite=None as a change only when the set changes, and reads a saved set back", () => {
+    const held = new Set(["state"]);
+    expect(nextCrossSite(held, new Map([["state", true]]))).toBeUndefined();
+    expect(nextCrossSite(held, new Map([["s", false]]))).toBeUndefined();
+    expect(nextCrossSite(held, new Map([["nonce", true]]))).toEqual(new Set(["state", "nonce"]));
+    expect(nextCrossSite(held, new Map([["state", false]]))).toEqual(new Set());
+    expect(crossSiteCookieNames(["state", "nonce", "state", 3, ""])).toEqual(["nonce", "state"]);
+    expect(crossSiteCookieNames({ state: true })).toEqual([]);
   });
 
   it("asks for an unencoded body when the request accepts HTML", () => {

@@ -66,7 +66,7 @@ import { answers, freePort, spawnTracked, stopTracked, sweepLeftovers, type Trac
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { mockFilesOf, type MockFiles } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
-import { startInstanceProxy, type InstanceProxy } from "./proxy.ts";
+import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
 import { insertInstance, markInstalled, markRemoved, readInstances, type StoredInstance } from "./tables.ts";
 
 const LOG_TAIL_CHARS = 16_000;
@@ -421,6 +421,7 @@ export const instancesLayer = Layer.effect(
                   states: live.tokens,
                   mocks: live.mocks,
                   frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
+                  crossSite: await savedCrossSite(live.stored.worktree, context.repository.gitCommonDir),
                 }),
               catch: (error) => proxyFailed(errorText(error)),
             }),

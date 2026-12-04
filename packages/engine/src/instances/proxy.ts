@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
+import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { pipeline, Transform, type Readable } from "node:stream";
 import zlib from "node:zlib";
 import {
   BRIDGE_PATH,
+  CROSS_SITE_COOKIES_FILE,
+  crossSiteCookieNames,
   bridgeTag,
   htmlInjector,
   loopbackGuard,
@@ -13,6 +17,7 @@ import {
   MOCKS_EVENTS_PATH,
   MOCKS_LOG_PATH,
   MOCKS_SOURCE_PATH,
+  nextCrossSite,
   proxiedResponseHeaders,
   REAL_MODULE_PARAM,
   restorePrefix,
@@ -24,6 +29,7 @@ import {
   type FrozenState,
 } from "@unframed/domain";
 import { listenBothLoopbacks } from "../listen.ts";
+import { excludeFromGit } from "../repositories/git.ts";
 import { listeningHost } from "./processes.ts";
 import type { MockFiles } from "./mockFiles.ts";
 import type { StateTokens } from "./stateTokens.ts";
@@ -104,12 +110,35 @@ const rawHead = (req: http.IncomingMessage, headers: Record<string, unknown>): s
   return `${head}\r\n`;
 };
 
+export const savedCrossSite = async (worktree: string, gitCommonDir: string): Promise<{ readonly names: ReadonlyArray<string>; readonly save: (names: ReadonlyArray<string>) => void }> => {
+  const path = join(worktree, CROSS_SITE_COOKIES_FILE);
+  const text = await readFile(path, "utf8").catch(() => undefined);
+  let names: ReadonlyArray<string> = [];
+  try {
+    names = text === undefined ? [] : crossSiteCookieNames(JSON.parse(text));
+  } catch {
+    names = [];
+  }
+  let writing: Promise<void> = Promise.resolve();
+  const save = (next: ReadonlyArray<string>) => {
+    writing = writing
+      .then(async () => {
+        await excludeFromGit(gitCommonDir, [CROSS_SITE_COOKIES_FILE]);
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, `${JSON.stringify(next)}\n`);
+      })
+      .catch(() => undefined);
+  };
+  return { names, save };
+};
+
 export const startInstanceProxy = async (input: {
   readonly upstreamPort: number;
   readonly preferredPort?: number | null;
   readonly states: StateTokens;
   readonly mocks?: MockFiles | undefined;
   readonly frozen?: ((id: string) => Promise<FrozenState | undefined>) | undefined;
+  readonly crossSite?: { readonly names: ReadonlyArray<string>; readonly save: (names: ReadonlyArray<string>) => void } | undefined;
 }): Promise<InstanceProxy> => {
   const upstreamPort = input.upstreamPort;
   const bridge = screenBridgeSource();
@@ -128,7 +157,7 @@ export const startInstanceProxy = async (input: {
   };
 
   const sockets = new Set<net.Socket>();
-  const crossSite = new Set<string>();
+  let crossSite: ReadonlySet<string> = new Set(input.crossSite?.names ?? []);
   const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
     const decision = loopbackGuard({ origin: rewritesOrigin(req.url ?? "/", false) || ownPath(req.url ?? "/") ? req.headers.origin : undefined, host: req.headers.host });
     if (!decision.allowed) {
@@ -181,9 +210,10 @@ export const startInstanceProxy = async (input: {
       const headers = upstreamRequestHeaders(req.headers, { path, upgrade: false, method: req.method, crossSite });
       const upstream = http.request({ host, port: upstreamPort, method: req.method, path, headers: headers as http.OutgoingHttpHeaders, setHost: false }, (answer) => {
         const rewritten = proxiedResponseHeaders(answer.headers, { upstreamPort, proxyOrigin });
-        for (const [name, none] of rewritten.crossSite) {
-          if (none) crossSite.add(name);
-          else crossSite.delete(name);
+        const changed = nextCrossSite(crossSite, rewritten.crossSite);
+        if (changed !== undefined) {
+          crossSite = changed;
+          input.crossSite?.save([...changed].sort());
         }
         const out = rewritten.headers as http.OutgoingHttpHeaders;
         const status = answer.statusCode ?? 502;
