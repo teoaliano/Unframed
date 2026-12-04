@@ -16,7 +16,6 @@ import { ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.ts
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
-import { zoomingOf } from "../zooming.ts";
 
 type ScreenShape = TLShape<"screen">;
 
@@ -71,15 +70,12 @@ const PageCopy = ({ editor, project, shapeId, pictureKey, w, h }: { readonly edi
       unmount?.();
     };
   }, [editor, project, shapeId, pictureKey, w, h]);
-  const zooming = useValue("page copy zooming", () => zoomingOf(editor).get(), [editor]);
   return (
     <div
       ref={host}
-      className={`pointer-events-none absolute inset-0 overflow-hidden ${built && !zooming ? "bg-(--canvas-artifact-page)" : ""}`}
-      style={{ contentVisibility: zooming ? "hidden" : "visible" }}
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${built ? "bg-(--canvas-artifact-page)" : ""}`}
       data-testid="screen-page-copy"
       data-built={built ? "true" : undefined}
-      data-zooming={zooming ? "true" : undefined}
     />
   );
 };
