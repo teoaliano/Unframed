@@ -179,8 +179,7 @@ struct PanelView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { panel.open = false } label: { Label("Close", systemImage: "xmark") }
-                        .buttonStyle(.icon(.secondary, diameter: Tokens.spacing8))
+                    Button { panel.open = false } label: { Image(systemName: "xmark") }
                 }
             }
         }
@@ -219,10 +218,9 @@ struct ParametersPanel: View {
                         Button("Open chat") { panel.send(.agentOpenChat(chatId: chatId)) }
                     }
                 }
-                if let error = parameters.agent.error { Text(error).font(.ufCaption).foregroundStyle(Tokens.statusErrorText) }
+                if let error = parameters.agent.error { Text(error).foregroundStyle(.red) }
             }
         }
-        .screenBackground()
         .navigationTitle(parameters.name)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -239,7 +237,7 @@ struct GeneratePanel: View {
                 ForEach(tray.media) { Text($0.label.capitalized).tag($0.id) }
             }
             .pickerStyle(.segmented)
-            Text(tray.sources).font(.ufCaption).foregroundStyle(Tokens.textMuted)
+            Text(tray.sources).font(.footnote).foregroundStyle(.secondary)
             TextField(tray.placeholder, text: $instruction, axis: .vertical)
                 .lineLimit(3...8)
                 .onChange(of: instruction) { _, text in panel.send(.generateInstruction(text)) }
@@ -254,22 +252,21 @@ struct GeneratePanel: View {
                 }
             }
             if !tray.finalPrompt.isEmpty {
-                Section { Text(tray.finalPrompt).font(.ufCallout).textSelection(.enabled) } header: { SectionLabel(text: "Final prompt") }
+                Section("Final prompt") { Text(tray.finalPrompt).font(.callout).textSelection(.enabled) }
             }
             Section {
-                ForEach(tray.warnings, id: \.self) { Banner(tone: .warning, systemImage: "exclamationmark.triangle.fill", message: $0) }
-                ForEach(tray.blockers, id: \.self) { Banner(tone: .error, systemImage: "xmark.octagon.fill", message: $0) }
-                if let failure = tray.failure { Banner(tone: .error, systemImage: "exclamationmark.triangle.fill", message: failure) }
+                ForEach(tray.warnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                ForEach(tray.blockers, id: \.self) { Label($0, systemImage: "xmark.octagon").foregroundStyle(.red) }
+                if let failure = tray.failure { Text(failure).foregroundStyle(.red) }
                 HStack {
-                    if let cost = tray.cost { Badge(text: cost) }
+                    if let cost = tray.cost { Text(cost).foregroundStyle(.secondary) }
                     Spacer()
                     Button(tray.sending ? "Generating…" : tray.sendLabel) { panel.send(.generatePress) }
-                        .buttonStyle(.uf())
+                        .buttonStyle(.borderedProminent)
                         .disabled(!tray.canGenerate)
                 }
             }
         }
-        .screenBackground()
         .navigationTitle("Generate")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { instruction = tray.instruction }

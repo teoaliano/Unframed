@@ -23,7 +23,7 @@ struct ItemScreen: View {
             if let item {
                 content(item)
             } else {
-                EmptyState(systemImage: "questionmark.square.dashed", title: "This item is gone", message: "It was removed from the canvas.")
+                ContentUnavailableView("This item is gone", systemImage: "questionmark.square.dashed")
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -48,14 +48,7 @@ struct ItemScreen: View {
                     VideoPlayer(player: AVPlayer(url: endpoint.url(url)))
                 }
             case .text:
-                ScrollView {
-                    Text(item.text ?? "")
-                        .font(.ufBody)
-                        .lineSpacing(4)
-                        .textSelection(.enabled)
-                        .card(padding: Space.lg)
-                        .padding(Space.lg)
-                }
+                ScrollView { Text(item.text ?? "").textSelection(.enabled).padding() }
             case .page, .motion:
                 LivePreview(item: item, controller: preview) { message in
                     var session = dials ?? DialsSession(project: app.model.project, shapeId: item.id, saved: item.dials)
@@ -64,7 +57,6 @@ struct ItemScreen: View {
             }
             buttons(item)
         }
-        .background(Tokens.surfaceBackground.ignoresSafeArea())
         .navigationTitle(item.title)
         .sheet(isPresented: $showDials) {
             if let dials { DialsSheet(session: dials, preview: preview) { self.dials = $0 }.presentationDetents([.medium]) }
@@ -74,26 +66,24 @@ struct ItemScreen: View {
     }
 
     private func buttons(_ item: Item) -> some View {
-        HStack(spacing: Space.xs) {
+        HStack(spacing: 24) {
             if item.kind == .page || item.kind == .motion {
-                ActionItem(title: "Dials", systemImage: "slider.horizontal.3") { showDials = true }
+                Button { showDials = true } label: { Label("Dials", systemImage: "slider.horizontal.3") }
                     .disabled(dials?.hasDials != true || !app.online)
             }
-            ActionItem(title: "Made with", systemImage: "info.circle") { showMadeWith = true }
-            ActionItem(title: "Agent", systemImage: "bubble.left") { showAgent = true }
+            Button { showMadeWith = true } label: { Label("Made with", systemImage: "info.circle") }
+            Button { showAgent = true } label: { Label("Agent", systemImage: "bubble.left") }
             if item.kind == .image || item.kind == .video {
-                ActionItem(title: saved ?? "Save", systemImage: saved == "Saved" ? "checkmark" : "square.and.arrow.down") { Task { await saveToPhotos(item) } }
+                Button { Task { await saveToPhotos(item) } } label: { Label(saved ?? "Save to Photos", systemImage: "square.and.arrow.down") }
                     .disabled(!app.policy.canSaveToPhotos)
             }
             if item.kind == .text {
-                ActionItem(title: "Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text }
+                Button { UIPasteboard.general.string = item.text } label: { Label("Copy", systemImage: "doc.on.doc") }
             }
         }
-        .padding(Space.xs)
-        .background(Tokens.surfaceCard, in: Capsule())
-        .overlay(Capsule().strokeBorder(Tokens.borderDefault, lineWidth: 1))
-        .shadow(color: .black.opacity(0.08), radius: 16, y: 6)
-        .padding(.vertical, Space.md)
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .padding()
     }
 
     private func saveToPhotos(_ item: Item) async {
@@ -114,35 +104,6 @@ struct ItemScreen: View {
         } catch {
             saved = "Not saved"
         }
-    }
-}
-
-struct ActionItem: View {
-    let title: String
-    let systemImage: String
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: Space.xxs) {
-                Image(systemName: systemImage).font(.system(size: 17, weight: .medium)).frame(height: 22)
-                Text(title).font(.system(size: Tokens.fontSize2xs, weight: .medium))
-            }
-            .foregroundStyle(Tokens.buttonGhostForeground)
-            .frame(width: 68, height: 52)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(PressFade())
-        .opacity(enabled ? 1 : Tokens.opacityDisabled)
-    }
-}
-
-struct PressFade: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Tokens.surfaceAccent : .clear, in: Capsule())
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -240,7 +201,6 @@ struct DialsSheet: View {
                     apply(session.set(key, value))
                 }
             }
-            .screenBackground()
             .navigationTitle(session.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -334,11 +294,9 @@ struct MadeWithSheet: View {
                         }
                     }
                 } else if let recipe {
-                    Section {
-                        Text(recipe.prompt).font(.ufCallout).textSelection(.enabled)
-                        Button { UIPasteboard.general.string = recipe.prompt } label: { Label("Copy prompt", systemImage: "doc.on.doc") }
-                    } header: {
-                        SectionLabel(text: "Prompt")
+                    Section("Prompt") {
+                        Text(recipe.prompt).textSelection(.enabled)
+                        Button("Copy prompt") { UIPasteboard.general.string = recipe.prompt }
                     }
                     Section {
                         LabeledContent("Model", value: recipe.model)
@@ -352,7 +310,6 @@ struct MadeWithSheet: View {
                     ProgressView()
                 }
             }
-            .screenBackground()
             .navigationTitle("Made with")
             .navigationBarTitleDisplayMode(.inline)
         }
