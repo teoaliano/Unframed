@@ -67,3 +67,27 @@ agentTest("an error toast, an uncaught error and an unhandled rejection reach th
   agentExpect(web.find((event) => event.kind === "window.rejection")).toMatchObject({ error: "nobody caught this" });
   agentExpect(await readFile(join(agent.dataDir, "logs", "activity.jsonl"), "utf8")).not.toContain("sk-or-v1");
 });
+
+agentTest("panning and zooming the canvas each write one gesture with its frame rate, input delay and zoom", async ({ page, agent }) => {
+  await openCanvas(page, agent);
+  const box = (await page.locator(".tl-canvas").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let step = 0; step < 30; step++) {
+    await page.mouse.wheel(8, 4);
+    await page.waitForTimeout(16);
+  }
+  await agentExpect.poll(async () => (await eventsOf(agent)).filter((event) => event.kind === "canvas.gesture").length, { timeout: 10_000 }).toBe(1);
+  await page.keyboard.down("Control");
+  for (let step = 0; step < 30; step++) {
+    await page.mouse.wheel(0, -4);
+    await page.waitForTimeout(16);
+  }
+  await page.keyboard.up("Control");
+  await agentExpect.poll(async () => (await eventsOf(agent)).filter((event) => event.kind === "canvas.gesture").length, { timeout: 10_000 }).toBe(2);
+
+  const [pan, zoom] = (await eventsOf(agent)).filter((event) => event.kind === "canvas.gesture");
+  agentExpect(pan).toMatchObject({ source: "web", project: "default", gesture: "pan", frames: expect.any(Number), fps: expect.any(Number), frameP95: expect.any(Number), inputP50: expect.any(Number), liveFrames: 0 });
+  agentExpect(pan!.cameraFrames as number).toBeGreaterThan(5);
+  agentExpect(zoom).toMatchObject({ gesture: "zoom", project: "default" });
+  agentExpect(zoom!.zoomTo as number).toBeGreaterThan(zoom!.zoomFrom as number);
+});
