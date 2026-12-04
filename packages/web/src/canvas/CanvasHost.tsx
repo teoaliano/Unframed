@@ -43,6 +43,7 @@ import { ComponentShapeUtil, MotionShapeUtil, PageShapeUtil } from "./shapes/art
 import { AudioShapeUtil } from "./shapes/audio.tsx";
 import { keepScreensUpright, ScreenShapeUtil } from "./shapes/screen.tsx";
 import { installScreenDemand } from "../repositories/demand.ts";
+import { installPrestart } from "../repositories/prestart.ts";
 import { installScreenTiers } from "../repositories/tiers.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { watchRepository, watchScreenSnapshots } from "../repositories/store.ts";
@@ -192,6 +193,7 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
     else fitToShapes(editor);
     const stopScreenTiers = installScreenTiers(editor, project, { live: featureOn("repositories") && !isDeviceClient() });
     const stopScreenDemand = featureOn("repositories") ? installScreenDemand(editor, engine, project) : undefined;
+    const stopPrestart = featureOn("repositories") && !isDeviceClient() ? installPrestart(editor, engine, project) : undefined;
     const stopLinks = registerCanvas(project, editor);
     return () => {
       rememberCamera(project, editor.getCamera());
@@ -212,6 +214,7 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
       stopCatalogues();
       stopLongPress();
       stopScreenDemand?.();
+      stopPrestart?.();
       stopScreenTiers();
       stopLinks();
       detach?.();

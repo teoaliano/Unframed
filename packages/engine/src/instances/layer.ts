@@ -11,6 +11,7 @@ import {
   INSTANCE_IDLE_MS,
   INSTANCE_NOT_FOUND,
   INSTANCE_REMOVED,
+  NO_PRESTART,
   NO_RUN_COMMAND,
   NOT_A_REPOSITORY_PROJECT,
   REPOSITORY_NOT_FOUND,
@@ -23,6 +24,7 @@ import {
   evictionsOverBudget,
   idleToStop,
   instanceMemoryBudget,
+  mayPrestart,
   exitedBeforeListening,
   inferredSetup,
   listenedPorts,
@@ -31,6 +33,8 @@ import {
   proxyFailed,
   packageScripts,
   parseProcessTable,
+  prestartFinished,
+  prestartWanted,
   portInUse,
   processTreeRss,
   projectSlug,
@@ -48,6 +52,7 @@ import {
   unknownBase,
   unsavedWork,
   worktreePath,
+  type PrestartQueue,
 } from "@unframed/domain";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -67,7 +72,7 @@ import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { mockFilesOf, type MockFiles } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
 import { startInstanceProxy, type InstanceProxy } from "./proxy.ts";
-import { insertInstance, markInstalled, markRemoved, readInstances, type StoredInstance } from "./tables.ts";
+import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readInstances, type StoredInstance } from "./tables.ts";
 
 const LOG_TAIL_CHARS = 16_000;
 const LOG_PUBLISH_MS = 500;
@@ -101,6 +106,7 @@ export class Instances extends Context.Service<
     readonly stop: (project: string, id: string) => Effect.Effect<Instance, UnframedError>;
     readonly demand: (project: string, client: string, ids: ReadonlyArray<string>, connection?: string) => Effect.Effect<ReadonlyArray<Instance>, UnframedError>;
     readonly release: (connection: string) => Effect.Effect<void>;
+    readonly prestart: (project: string, id?: string) => Effect.Effect<{ readonly instance: string | null }, UnframedError>;
     readonly branches: (project: string) => Effect.Effect<{ readonly branches: ReadonlyArray<string>; readonly current: string }, UnframedError>;
     readonly saveSetup: (project: string, setup: RepositorySetup, from: string) => Effect.Effect<{ readonly copiedInto: ReadonlyArray<string> }, UnframedError>;
     readonly everyChange: Stream.Stream<Instance>;
@@ -650,6 +656,7 @@ export const instancesLayer = Layer.effect(
 
     const startInstance = (context: RepositoryContext, live: Live): Promise<UnframedError | undefined> => {
       if (!singlePort(context)) return enqueue(live, startNow(context, live));
+      yieldPrestart(context.slug, live);
       const run = (repositoryLocks.get(context.slug) ?? Promise.resolve()).then(async () => {
         for (const other of lives.values()) {
           if (other !== live && other.project === context.slug && (other.state === "live" || other.state === "starting")) await stopNow(other);
@@ -780,6 +787,7 @@ export const instancesLayer = Layer.effect(
     const settleDemand = (slug: string, before: ReadonlySet<string>, wanted: ReadonlyArray<string>) => {
       const after = demandedIn(slug);
       const now = Date.now();
+      recordUse(slug, [...new Set([...before, ...after])].filter((id) => before.has(id) !== after.has(id)), now);
       for (const id of before) {
         if (after.has(id)) continue;
         const live = lives.get(keyOf(slug, id))!;
@@ -816,6 +824,79 @@ export const instancesLayer = Layer.effect(
           if (clients.size === 0) demands.delete(slug);
           settleDemand(slug, before, []);
         }
+      });
+
+    const recordUse = (slug: string, ids: ReadonlyArray<string>, at: number) => {
+      if (ids.length === 0) return;
+      const stamp = new Date(at).toISOString();
+      void Effect.runPromise(Effect.ignore(writeDb(slug, (db) => ids.forEach((id) => markUsed(db, id, stamp)))));
+    };
+
+    let prestarts: PrestartQueue = NO_PRESTART;
+
+    const prestartContext = async (live: Live): Promise<RepositoryContext | undefined> => {
+      const found = await Effect.runPromise(Effect.result(repositoryOf(live.project)));
+      if (found._tag === "Failure" || !existsSync(found.success.repository.root)) return undefined;
+      const setup = found.success.repository.setup;
+      const others = [...lives.values()].filter((other) => other !== live && other.project === live.project);
+      const allowed = mayPrestart({
+        state: live.state,
+        demanded: isDemanded(live),
+        suppressed: live.suppressed,
+        installed: live.stored.installed,
+        setup: setup === null ? null : { runCommand: setup.runCommand, setupCommand: setup.setupCommand, single: setup.portMode.mode === "single" },
+        othersBusy: others.some((other) => other.state === "live" || other.state === "starting" || isDemanded(other)),
+        runningRss: running().map((instance) => instance.rss),
+        budget,
+      });
+      return allowed ? found.success : undefined;
+    };
+
+    const startPrestart = async (live: Live): Promise<void> => {
+      const found = await prestartContext(live);
+      if (found === undefined) return;
+      const begin = async () => {
+        const context = await prestartContext(live);
+        if (context === undefined) return;
+        live.demandOrder = 0;
+        await enqueue(live, startNow(context, live));
+      };
+      if (!singlePort(found)) return begin();
+      const run = (repositoryLocks.get(found.slug) ?? Promise.resolve()).then(begin);
+      repositoryLocks.set(
+        found.slug,
+        run.catch(() => undefined),
+      );
+      return run;
+    };
+
+    const runPrestarts = (key: string | undefined): void => {
+      if (key === undefined) return;
+      const live = lives.get(key);
+      void (live === undefined ? Promise.resolve() : startPrestart(live).catch(() => undefined)).then(() => {
+        const next = prestartFinished(prestarts);
+        prestarts = next.queue;
+        runPrestarts(next.start);
+      });
+    };
+
+    const yieldPrestart = (slug: string, live: Live) => {
+      const key = prestarts.running;
+      const current = key === undefined ? undefined : lives.get(key);
+      if (current === undefined || current === live || current.project !== slug || isDemanded(current)) return;
+      void stopNow(current);
+    };
+
+    const prestart = (project: string, id?: string) =>
+      Effect.gen(function* () {
+        const context = yield* repositoryOf(project);
+        const target = id ?? lastUsedInstance(context.db);
+        const live = target === undefined ? undefined : lives.get(keyOf(context.slug, target));
+        if (live === undefined || (yield* Effect.promise(() => prestartContext(live))) === undefined) return { instance: null };
+        const wanted = prestartWanted(prestarts, keyOf(context.slug, live.stored.id));
+        prestarts = wanted.queue;
+        runPrestarts(wanted.start);
+        return { instance: live.stored.id };
       });
 
     const ticker = setInterval(() => {
@@ -868,6 +949,6 @@ export const instancesLayer = Layer.effect(
 
     const stateToken = (project: string, id: string, payload: ScreenStatePayload) => Effect.map(find(project, id), ({ live }) => live.tokens.issue(payload));
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, mockLog, shareSetupFiles });
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, mockLog, shareSetupFiles });
   }),
 );

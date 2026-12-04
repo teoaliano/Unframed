@@ -11,7 +11,7 @@ import { createChatTables } from "./agent/chatTables.ts";
 import { createCommentChatsTable } from "./agent/commentChats.ts";
 import { ImportFailed, makeLegacyImporter, type ImportState } from "./legacy/importer.ts";
 import { createLegacyImportReportTable } from "./legacy/reportTable.ts";
-import { createInstanceTables } from "./instances/tables.ts";
+import { addLastUsedColumn, createInstanceTables } from "./instances/tables.ts";
 import { addSetupChatColumn, createRepositoryTables } from "./repositories/tables.ts";
 import { errorText } from "./log.ts";
 import { OpenProjects } from "./openProjects.ts";
@@ -41,6 +41,7 @@ export const MIGRATIONS: ReadonlyArray<Migration> = [
   { id: 6, name: "project_info and repository", up: createRepositoryTables },
   { id: 7, name: "instances", up: createInstanceTables },
   { id: 8, name: "repository setup_chat", up: addSetupChatColumn },
+  { id: 9, name: "instances last_used_at", up: addLastUsedColumn },
 ];
 
 /** `UNFRAMED_TEST_MIGRATION`'s extra migration, numbered far past any real one. */

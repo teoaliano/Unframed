@@ -193,6 +193,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "instances.stop": ({ project, id }) => featureOn("repositories", () => instances.stop(project, id)),
       "instances.demand": ({ project, client, ids }, { client: connection }) =>
         featureOn("repositories", () => Effect.map(instances.demand(project, client, ids, String(connection.id)), (list) => ({ instances: [...list] }))),
+      "instances.prestart": ({ project, id }) => featureOn("repositories", () => instances.prestart(project, id)),
       "instances.subscribe": ({ project }) =>
         config.features.has("repositories") ? instances.changes(project) : Stream.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES.repositories)),
       "projects.activity": () =>

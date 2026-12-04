@@ -1,4 +1,4 @@
-export const INSTANCE_IDLE_MS = 10 * 60 * 1000;
+export const INSTANCE_IDLE_MS = 30 * 60 * 1000;
 const BUDGET_SHARE = 0.25;
 
 export const instanceMemoryBudget = (totalMemoryBytes: number): number => Math.floor(totalMemoryBytes * BUDGET_SHARE);
