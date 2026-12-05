@@ -52,4 +52,32 @@ describe("merging a fresh code map with the last one", () => {
     expect(merged.routes.find((route) => route.path === "/settings")).toMatchObject({ name: "Settings", group: "settings" });
     expect(mergeCodeMap(undefined, generated)).toBe(generated);
   });
+
+  it("keeps the routes an agent declared by hand, marked as the agent's, and drops analysed routes the code no longer has", () => {
+    const files = tree({ "package.json": '{"dependencies":{"next":"15"}}', "app/page.tsx": "", "app/old/page.tsx": "" });
+    const generated = codeMapOf(files);
+    const edited = {
+      ...generated,
+      routes: [
+        ...generated.routes,
+        { path: "/?view=editor", name: "Editor", group: "editor", example: "/?view=editor" },
+        { path: "/settings", file: "src/Settings.tsx", line: 4, source: "agent" },
+        { name: "No path" },
+      ] as never,
+    };
+    const merged = mergeCodeMap(edited, codeMapOf(new Map([...files].filter(([path]) => path !== "app/old/page.tsx"))));
+    expect(merged.routes.map((route) => [route.path, route.source])).toEqual([
+      ["/", "files"],
+      ["/?view=editor", "agent"],
+      ["/settings", "agent"],
+    ]);
+    expect(merged.routes[1]).toMatchObject({ name: "Editor", group: "editor", example: "/?view=editor", file: "", line: 1, params: [], layouts: [] });
+    expect(merged.routes[2]).toMatchObject({ file: "src/Settings.tsx", line: 4, name: "Settings", group: "settings" });
+    expect(mergeCodeMap(merged, codeMapOf(files)).routes.map((route) => [route.path, route.source])).toEqual([
+      ["/", "files"],
+      ["/?view=editor", "agent"],
+      ["/old", "files"],
+      ["/settings", "agent"],
+    ]);
+  });
 });

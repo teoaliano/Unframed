@@ -20,7 +20,7 @@ export interface CodeRoute {
   readonly params: ReadonlyArray<string>;
   readonly group: string;
   readonly name: string;
-  readonly source: "files" | "config";
+  readonly source: "files" | "config" | "agent";
   readonly layouts: ReadonlyArray<string>;
   readonly entry?: string;
   readonly example?: string;

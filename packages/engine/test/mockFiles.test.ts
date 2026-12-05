@@ -71,13 +71,20 @@ describe("mock files on disk", () => {
 });
 
 describe("mock files", () => {
-  it("are served with the bridge before it, the files alone for a hot swap, and stay out of git", { timeout: 60_000 }, async () => {
+  it("are served with the bridge before it, the files alone for a hot swap, and stay out of git; one over the size limit is listed as not loaded", { timeout: 60_000 }, async () => {
     const { agent, proxy } = await liveAgent();
     await write(agent, ".unframed/mocks/todos.mock.js", TODOS);
     await write(agent, ".unframed/mocks/notes.txt", "not a mock");
+    await write(agent, ".unframed/mocks/huge.mock.js", `unframed.mock(({ http }) => { http.get("/api/huge", () => "${"x".repeat(600_000)}"); });\n`);
     const bridge = await text(proxy, "/__unframed/bridge.js");
     expect(bridge).toContain('window.__unframedMockFiles.load("todos.mock.js", function (unframed) {');
     expect(bridge).not.toContain("not a mock");
+    expect(bridge).not.toContain("huge.mock.js");
+    const listed = toolResults(await stateTurn(agent, [{ name: "mocks_read", input: {} }]), "mocks_read")[0]!.result.files;
+    expect(listed).toEqual([
+      { file: "huge.mock.js", loaded: false, reason: expect.stringContaining("over the 512 KB a mock file may be") },
+      expect.objectContaining({ file: "todos.mock.js", handlers: [{ method: "GET", pattern: "/api/todos" }, { method: "POST", pattern: "/api/todos" }] }),
+    ]);
     expect(bridge.indexOf("__unframedMockFiles.load(")).toBeLessThan(bridge.indexOf("__unframedScreenBridge = true"));
     const source = await text(proxy, "/__unframed/mocks.js");
     expect(source.trim().startsWith('window.__unframedMockFiles && window.__unframedMockFiles.load("todos.mock.js"')).toBe(true);

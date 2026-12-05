@@ -2,17 +2,47 @@ import { randomBytes } from "node:crypto";
 import { copyFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import type { UnframedError } from "@unframed/contracts";
-import { excludedPathspecs, parseNumstat, takeHomePathspecs } from "@unframed/domain";
+import { unframedError, type UnframedError } from "@unframed/contracts";
+import { excludedPathspecs, INSTANCE_REMOVED, NOT_A_REPOSITORY_PROJECT, parseNumstat, projectSlug, takeHomePathspecs } from "@unframed/domain";
 import * as Effect from "effect/Effect";
+import type { ProjectDatabase } from "../projectDatabase.ts";
 import { gitFailure, gitOutput, gitStdout, type Git } from "../repositories/git.ts";
+import type { Repositories } from "../repositories/layer.ts";
+import type { Instances } from "./layer.ts";
+import { readInstances } from "./tables.ts";
 
-export interface PatchTarget {
+export interface InstanceTarget {
+  readonly slug: string;
   readonly worktree: string;
+  readonly branch: string;
   readonly baseRef: string;
   readonly baseCommit: string;
-  readonly setupFiles: ReadonlyArray<string>;
+  readonly pathspec: ReadonlyArray<string>;
+  readonly baseBranch: string;
 }
+
+export const resolveInstanceTarget = (
+  services: { readonly repositories: Repositories["Service"]; readonly instances: Instances["Service"]; readonly database: ProjectDatabase["Service"] },
+  project: string,
+  id: string,
+) =>
+  Effect.gen(function* () {
+    const slug = projectSlug(project);
+    const repository = yield* services.repositories.read(slug);
+    if (repository === undefined) return yield* unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
+    const instance = yield* services.instances.status(slug, id);
+    if (instance.state === "removed") return yield* unframedError("conflict", INSTANCE_REMOVED);
+    const stored = (yield* services.database.peek(slug, readInstances))?.find((candidate) => candidate.id === id);
+    return {
+      slug,
+      worktree: instance.worktree,
+      branch: instance.branch,
+      baseRef: instance.baseRef,
+      baseCommit: stored?.baseCommit ?? instance.baseRef,
+      pathspec: ["--", ".", ...excludedPathspecs(repository.setup?.files ?? [])],
+      baseBranch: repository.baseBranch,
+    } satisfies InstanceTarget;
+  });
 
 export interface InstancePatch {
   readonly base: string;
@@ -38,20 +68,24 @@ export const withTemporaryIndex = <A>(git: Git, worktree: string, run: (env: Rec
     return yield* run({ GIT_INDEX_FILE: path }).pipe(Effect.ensuring(Effect.promise(() => Promise.all([rm(path, { force: true }), rm(`${path}.lock`, { force: true })]))));
   });
 
-export const instancePatch = (git: Git, at: PatchTarget) =>
+export const stagedDiff = (git: Git, at: { readonly worktree: string; readonly base: string; readonly pathspec: ReadonlyArray<string>; readonly binary: boolean; readonly failure: string }) =>
+  withTemporaryIndex(git, at.worktree, (env) =>
+    Effect.gen(function* () {
+      const added = yield* git(at.worktree, ["add", "-A", ...at.pathspec], env);
+      if (gitOutput(added) === undefined) return yield* gitFailure("Could not read the Instance's changes", added);
+      const numstat = yield* git(at.worktree, ["diff", "--cached", "--no-renames", "--numstat", "-z", at.base, ...at.pathspec], env);
+      const patch = yield* git(at.worktree, ["diff", "--cached", "--no-renames", ...(at.binary ? ["--binary"] : []), "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", at.base, ...at.pathspec], env);
+      const numstatText = gitStdout(numstat);
+      const patchText = gitStdout(patch);
+      if (numstatText === undefined) return yield* gitFailure(at.failure, numstat);
+      if (patchText === undefined) return yield* gitFailure(at.failure, patch);
+      return { files: parseNumstat(numstatText), patch: patchText };
+    }),
+  );
+
+export const instancePatch = (git: Git, at: InstanceTarget) =>
   Effect.gen(function* () {
     const base = yield* mergeBaseOf(git, at);
-    const pathspec = ["--", ".", ...excludedPathspecs(at.setupFiles), ...takeHomePathspecs];
-    return yield* withTemporaryIndex(git, at.worktree, (env) =>
-      Effect.gen(function* () {
-        const added = yield* git(at.worktree, ["add", "-A", ...pathspec], env);
-        if (gitOutput(added) === undefined) return yield* gitFailure("Could not read the Instance's changes", added);
-        const numstat = yield* git(at.worktree, ["diff", "--cached", "--no-renames", "--numstat", "-z", base, ...pathspec], env);
-        const patch = yield* git(at.worktree, ["diff", "--cached", "--binary", "--no-color", "--no-ext-diff", base, ...pathspec], env);
-        const numstatText = gitStdout(numstat);
-        const patchText = gitStdout(patch);
-        if (numstatText === undefined || patchText === undefined) return yield* gitFailure("Could not export the Instance's changes", numstatText === undefined ? numstat : patch);
-        return { base, files: parseNumstat(numstatText), patch: patchText } satisfies InstancePatch;
-      }),
-    );
+    const staged = yield* stagedDiff(git, { worktree: at.worktree, base, pathspec: [...at.pathspec, ...takeHomePathspecs], binary: true, failure: "Could not export the Instance's changes" });
+    return { base, ...staged } satisfies InstancePatch;
   });

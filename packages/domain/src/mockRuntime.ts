@@ -667,6 +667,8 @@ export function mockRuntime(
   win.__unframedMockFiles = {
     load,
     log: () => log.slice(),
+    note: (method: string, href: string, status: number | null, mock: string) =>
+      note({ at: Date.now(), method: String(method || "GET").toUpperCase(), url: shortUrl(String(href)), status, mock, site: site(new Error().stack || "") }),
     handlers: () => handlers.map((entry) => ({ file: entry.file, method: entry.method === "*" ? "ANY" : entry.method, pattern: entry.pattern })),
     sockets: () => sockets.map((entry) => ({ file: entry.file, pattern: entry.pattern })),
     switches: () => ({ ...switches }),

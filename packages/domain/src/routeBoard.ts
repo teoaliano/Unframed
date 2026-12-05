@@ -4,12 +4,6 @@ import { SCREEN_GAP } from "./screens.ts";
 import { withoutRestore } from "./mockRuntime.ts";
 import { titleCase } from "./repoAnalysis/text.ts";
 
-export const ANALYSIS_FILES = {
-  codeMap: ".unframed/analysis/code-map.json",
-  designSystem: ".unframed/analysis/design-system.json",
-  states: ".unframed/analysis/states.json",
-} as const;
-
 export const PLACE_MAX_SCREENS = 24;
 
 export interface RouteToPlace {
