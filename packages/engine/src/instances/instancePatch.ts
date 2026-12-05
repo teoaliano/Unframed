@@ -11,16 +11,12 @@ import type { Repositories } from "../repositories/layer.ts";
 import type { Instances } from "./layer.ts";
 import { readInstances } from "./tables.ts";
 
-export interface PatchTarget {
+export interface InstanceTarget {
+  readonly slug: string;
   readonly worktree: string;
+  readonly branch: string;
   readonly baseRef: string;
   readonly baseCommit: string;
-  readonly setupFiles: ReadonlyArray<string>;
-}
-
-export interface InstanceTarget extends PatchTarget {
-  readonly slug: string;
-  readonly branch: string;
   readonly pathspec: ReadonlyArray<string>;
   readonly baseBranch: string;
 }
@@ -37,15 +33,13 @@ export const resolveInstanceTarget = (
     const instance = yield* services.instances.status(slug, id);
     if (instance.state === "removed") return yield* unframedError("conflict", INSTANCE_REMOVED);
     const stored = (yield* services.database.peek(slug, readInstances))?.find((candidate) => candidate.id === id);
-    const setupFiles = repository.setup?.files ?? [];
     return {
       slug,
       worktree: instance.worktree,
       branch: instance.branch,
       baseRef: instance.baseRef,
       baseCommit: stored?.baseCommit ?? instance.baseRef,
-      setupFiles,
-      pathspec: ["--", ".", ...excludedPathspecs(setupFiles)],
+      pathspec: ["--", ".", ...excludedPathspecs(repository.setup?.files ?? [])],
       baseBranch: repository.baseBranch,
     } satisfies InstanceTarget;
   });
@@ -89,9 +83,9 @@ export const stagedDiff = (git: Git, at: { readonly worktree: string; readonly b
     }),
   );
 
-export const instancePatch = (git: Git, at: PatchTarget) =>
+export const instancePatch = (git: Git, at: InstanceTarget) =>
   Effect.gen(function* () {
     const base = yield* mergeBaseOf(git, at);
-    const staged = yield* stagedDiff(git, { worktree: at.worktree, base, pathspec: ["--", ".", ...excludedPathspecs(at.setupFiles), ...takeHomePathspecs], binary: true, failure: "Could not export the Instance's changes" });
+    const staged = yield* stagedDiff(git, { worktree: at.worktree, base, pathspec: [...at.pathspec, ...takeHomePathspecs], binary: true, failure: "Could not export the Instance's changes" });
     return { base, ...staged } satisfies InstancePatch;
   });
