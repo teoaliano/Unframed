@@ -54,7 +54,7 @@ export const installScreenDemand = (editor: Editor, engine: EngineConnection, pr
       if (entries.get(shape.id)?.near === true && pictureKeyOf(props) === undefined && !snapshots.has(shape.id)) ids.add(props.instance);
     }
     return [...ids].sort();
-  });
+  }, { isEqual: sameIds });
   return installDemand(engine, project, WINDOW_CLIENT, () => wanted.get());
 };
 
