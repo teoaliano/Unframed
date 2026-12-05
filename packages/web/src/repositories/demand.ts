@@ -11,7 +11,7 @@ const RESEND_EVERY_MS = 10_000;
 
 const NONE: ReadonlyArray<string> = [];
 
-const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
+export const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
 
 const installDemand = (engine: EngineConnection, project: string, client: string, wanted: () => ReadonlyArray<string>): (() => void) => {
   const state = repositoryState(project);

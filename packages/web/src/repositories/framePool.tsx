@@ -8,7 +8,7 @@ import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
-import { installFramesDemand } from "./demand.ts";
+import { installFramesDemand, sameIds } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
@@ -320,7 +320,7 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   const engine = useEngine();
   const pool = poolOf(project);
   const tiers = tiersOf(project);
-  const framedList = useMemo(() => computed("screen frames", () => framedIds(pool, tiers), { isEqual: (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]) }), [pool, tiers]);
+  const framedList = useMemo(() => computed("screen frames", () => framedIds(pool, tiers), { isEqual: sameIds }), [pool, tiers]);
   const framed = useValue(framedList);
   const entries = framed.flatMap((shapeId) => {
     const entry = pool.get().get(shapeId);
