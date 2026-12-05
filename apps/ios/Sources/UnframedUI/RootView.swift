@@ -42,14 +42,15 @@ struct OfflineBanner: View {
         if !app.online, let reach = app.reach {
             VStack(alignment: .leading, spacing: 6) {
                 if let savedAt = app.savedAt, case .offline = reach {
-                    Text(app.policy.banner(savedAt: savedAt)).font(.footnote.bold())
+                    Text(app.policy.banner(savedAt: savedAt)).font(.footnote.weight(.bold)).foregroundStyle(Tokens.statusWarningText)
                 }
-                Text(reach.message).font(.footnote)
-                Button("Try again") { Task { await app.connect() } }.font(.footnote.bold())
+                Text(reach.message).font(.footnote).foregroundStyle(.secondary)
+                Button("Try again") { Task { await app.connect() } }.secondaryButton().controlSize(.small).padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .padding(14)
+            .background(Tokens.statusWarningSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Tokens.statusWarning.opacity(0.32)))
             .padding(.horizontal)
         }
     }

@@ -12,13 +12,17 @@ struct ProjectTab: View {
             ScrollView {
                 OfflineBanner()
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
+                    HStack(spacing: 8) {
                         ForEach(ItemFilter.allCases, id: \.self) { each in
-                            Button(each.rawValue) { filter = each }
-                                .buttonStyle(.bordered)
-                                .tint(each == filter ? .accentColor : .secondary)
+                            if each == filter {
+                                Button(each.rawValue) { filter = each }.primaryButton()
+                            } else {
+                                Button(each.rawValue) { filter = each }.secondaryButton().tint(.secondary)
+                            }
                         }
                     }
+                    .controlSize(.small)
+                    .sensoryFeedback(.selection, trigger: filter)
                     .padding(.horizontal)
                 }
                 let groups = app.model.groups(filter)
@@ -40,7 +44,7 @@ struct ProjectTab: View {
                                     }
                                 }
                             } header: {
-                                Text(group.title).font(.subheadline.bold()).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).background(.background)
+                                Text(group.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).background(.background)
                             }
                         }
                     }
@@ -94,7 +98,7 @@ struct ItemTile: View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay { ItemThumbnail(item: item) }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(Rectangle())
     }
 }
@@ -104,7 +108,7 @@ struct ItemRow: View {
 
     var body: some View {
         HStack {
-            ItemThumbnail(item: item).frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 6))
+            ItemThumbnail(item: item).frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading) {
                 Text(item.title).lineLimit(1)
                 Text(item.kind.rawValue.capitalized).font(.caption).foregroundStyle(.secondary)

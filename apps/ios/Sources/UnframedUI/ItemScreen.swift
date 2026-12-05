@@ -31,6 +31,9 @@ struct ItemScreen: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if let item { ShareButton(item: item) }
             }
+            if let item {
+                ToolbarItemGroup(placement: .bottomBar) { buttons(item) }
+            }
         }
         .onChange(of: app.online) { _, online in
             if !online, let item, !app.policy.canOpenLive(item.kind) { dismiss() }
@@ -57,7 +60,6 @@ struct ItemScreen: View {
                     if let values = session.toPage { preview.run(DialsSession.hostScript(values)) }
                 }
             }
-            buttons(item)
         }
         .navigationTitle(item.title)
         .sheet(isPresented: $showDials) {
@@ -67,25 +69,25 @@ struct ItemScreen: View {
         .sheet(isPresented: $showAgent) { ItemChats(item: item) }
     }
 
+    @ViewBuilder
     private func buttons(_ item: Item) -> some View {
-        HStack(spacing: 24) {
-            if item.kind == .page || item.kind == .motion {
-                Button { showDials = true } label: { Label("Dials", systemImage: "slider.horizontal.3") }
-                    .disabled(dials?.hasDials != true || !app.online)
-            }
-            Button { showMadeWith = true } label: { Label("Made with", systemImage: "info.circle") }
-            Button { showAgent = true } label: { Label("Agent", systemImage: "bubble.left") }
-            if item.kind == .image || item.kind == .video {
-                Button { Task { await saveToPhotos(item) } } label: { Label(saved ?? "Save to Photos", systemImage: "square.and.arrow.down") }
-                    .disabled(!app.policy.canSaveToPhotos)
-            }
-            if item.kind == .text {
-                Button { UIPasteboard.general.string = item.text } label: { Label("Copy", systemImage: "doc.on.doc") }
-            }
+        if item.kind == .page || item.kind == .motion {
+            Button { showDials = true } label: { Label("Dials", systemImage: "slider.horizontal.3") }
+                .disabled(dials?.hasDials != true || !app.online)
+            Spacer()
         }
-        .labelStyle(.iconOnly)
-        .font(.title3)
-        .padding()
+        Button { showMadeWith = true } label: { Label("Made with", systemImage: "info.circle") }
+        Spacer()
+        Button { showAgent = true } label: { Label("Agent", systemImage: "bubble.left.and.text.bubble.right") }
+        if item.kind == .image || item.kind == .video {
+            Spacer()
+            Button { Task { await saveToPhotos(item) } } label: { Label(saved ?? "Save to Photos", systemImage: saved == "Saved" ? "checkmark" : "square.and.arrow.down") }
+                .disabled(!app.policy.canSaveToPhotos)
+        }
+        if item.kind == .text {
+            Spacer()
+            Button { UIPasteboard.general.string = item.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+        }
     }
 
     private func saveToPhotos(_ item: Item) async {

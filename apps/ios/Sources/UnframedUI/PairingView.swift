@@ -22,10 +22,14 @@ struct PairingView: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)
-                Button { scanning = true } label: { Label("Scan code", systemImage: "qrcode.viewfinder") }
-                    .primaryButton()
-                    .controlSize(.large)
-                Button("Type it in") { typing = true }
+                VStack(spacing: 10) {
+                    Button { scanning = true } label: { Label("Scan code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
+                        .primaryButton()
+                    Button { typing = true } label: { Text("Type it in").frame(maxWidth: .infinity) }
+                        .secondaryButton()
+                }
+                .controlSize(.large)
+                .padding(.horizontal, 32)
                 if busy { ProgressView() }
                 if let error {
                     Text(error).foregroundStyle(.red).multilineTextAlignment(.center).padding(.horizontal)

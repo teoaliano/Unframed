@@ -22,6 +22,37 @@ extension UIColor {
 extension View {
     func unframedTheme() -> some View { tint(Tokens.actionPrimary) }
 
-    func primaryButton() -> some View { buttonStyle(.borderedProminent).foregroundStyle(Tokens.actionOnPrimary) }
+    func primaryButton() -> some View {
+        buttonStyle(.borderedProminent).buttonBorderShape(.capsule).foregroundStyle(Tokens.actionOnPrimary)
+    }
+
+    func secondaryButton() -> some View { buttonStyle(.bordered).buttonBorderShape(.capsule) }
+
+    func card() -> some View {
+        padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Tokens.surfaceCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Tokens.borderDefault))
+    }
+
+    @ViewBuilder
+    func glassPanel(cornerRadius: CGFloat) -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(Tokens.borderDefault))
+        }
+    }
+}
+
+struct Eyebrow: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text.uppercased()).font(.caption2.weight(.bold)).tracking(1.1).foregroundStyle(.secondary)
+    }
 }
 #endif

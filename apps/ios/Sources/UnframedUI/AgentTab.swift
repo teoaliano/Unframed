@@ -40,15 +40,25 @@ struct ChatRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(chat.title.isEmpty ? "New chat" : chat.title).font(.body.weight(.medium)).lineLimit(1)
-                if chat.status == "running" { ProgressView().controlSize(.mini) }
+            Text(chat.title.isEmpty ? "New chat" : chat.title).font(.body.weight(.medium)).lineLimit(2)
+            HStack(spacing: 6) {
+                if chat.status == "running" {
+                    ProgressView().controlSize(.mini)
+                    Text("Working").foregroundStyle(.secondary)
+                } else if chat.waiting {
+                    Circle().fill(Tokens.statusWarning).frame(width: 7, height: 7)
+                    Text(chat.hasPendingApproval ? "Needs your approval" : "Waiting for your answer").foregroundStyle(Tokens.statusWarningText)
+                } else {
+                    Text(chat.preview).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if let updated = parseDate(chat.updatedAt) {
+                    Text(updated, format: .relative(presentation: .named)).foregroundStyle(.tertiary)
+                }
             }
-            Text(chat.waiting ? (chat.hasPendingApproval ? "Waiting for your approval" : "Waiting for your answer") : chat.preview)
-                .font(.subheadline)
-                .foregroundStyle(chat.waiting ? Color.orange : .secondary)
-                .lineLimit(2)
+            .font(.footnote)
         }
+        .padding(.vertical, 4)
     }
 }
 
@@ -90,34 +100,38 @@ struct ConversationScreen: View {
     @State private var plan: InteractionMode = .build
     @State private var choices: NewChatChoices?
     @State private var openLog: Set<String> = []
+    @State private var sentCount = 0
 
     private var thread: Conversation? { follower.thread }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if let item {
-                        Label(item.title, systemImage: "paperclip").font(.caption).padding(6).background(.quaternary, in: Capsule())
+                        Label(item.title, systemImage: "paperclip").font(.footnote.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 6).background(Tokens.surfaceAccent, in: Capsule())
                     }
                     ForEach(thread?.messages ?? []) { message in
                         MessageBubble(message: message)
                         if message.role == "assistant", let turnId = message.turnId, let log = thread?.workLog(turnId: turnId), !log.isEmpty {
-                            DisclosureGroup(isExpanded: Binding(get: { openLog.contains(turnId) }, set: { open in if open { openLog.insert(turnId) } else { openLog.remove(turnId) } })) {
-                                ForEach(log) { Text($0.summary).font(.caption).foregroundStyle(.secondary) }
-                            } label: {
-                                Text("Worked through \(log.count) step\(log.count == 1 ? "" : "s")").font(.caption)
-                            }
+                            WorkLog(steps: log.map(\.summary), open: Binding(get: { openLog.contains(turnId) }, set: { open in if open { openLog.insert(turnId) } else { openLog.remove(turnId) } }))
                         }
                     }
                     ForEach(Array((thread?.prompts ?? []).enumerated()), id: \.offset) { _, prompt in
                         PromptCard(threadId: threadId, prompt: prompt, enabled: app.policy.canAnswer, send: send, implementElsewhere: implementInNewChat)
                     }
                 }
-                .padding()
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
             }
-            if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
-            composer
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 6) {
+                    if let error { Text(error).font(.footnote).foregroundStyle(Tokens.statusErrorText).padding(.horizontal) }
+                    composer
+                }
+            }
         }
         .navigationTitle(thread?.title.isEmpty == false ? thread!.title : "New chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -126,36 +140,67 @@ struct ConversationScreen: View {
         .onChange(of: photos) { _, picked in Task { await attach(picked) } }
     }
 
+    private var canSubmit: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && app.policy.canSend && (!isNew || created || choices?.canSend == true)
+    }
+
     private var composer: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             if choices?.canSend == false && isNew && !created {
-                Text(noProviderLine).font(.footnote).foregroundStyle(.secondary)
-            }
-            if isNew && !created {
-                Picker("Mode", selection: $plan) {
-                    Text("Build").tag(InteractionMode.build)
-                    Text("Plan").tag(InteractionMode.plan)
-                }
-                .pickerStyle(.segmented)
+                Text(noProviderLine).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
             }
             if !attachments.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack { ForEach(attachments, id: \.id) { Label($0.name, systemImage: "photo").font(.caption).padding(6).background(.quaternary, in: Capsule()) } }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack { ForEach(attachments, id: \.id) { Label($0.name, systemImage: "photo").font(.caption.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 6).background(Tokens.surfaceAccent, in: Capsule()) } }
                 }
             }
-            HStack(alignment: .bottom) {
-                PhotosPicker(selection: $photos, matching: .images) { Image(systemName: "photo.badge.plus") }
-                    .disabled(!app.policy.canAttach)
-                TextField("Message", text: $text, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...6)
-                if thread?.running == true {
-                    Button { send([.interrupt(threadId: threadId)]) } label: { Image(systemName: "stop.circle.fill").font(.title2) }
+            TextField(thread?.running == true ? "Steer the agent" : "Ask the agent", text: $text, axis: .vertical)
+                .lineLimit(1...6)
+                .padding(.horizontal, 6)
+                .padding(.top, 4)
+            HStack(spacing: 8) {
+                PhotosPicker(selection: $photos, matching: .images) {
+                    Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 36, height: 36).background(Tokens.surfaceAccent, in: Circle())
                 }
-                Button { submit() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !app.policy.canSend || (isNew && !created && choices?.canSend != true))
+                .disabled(!app.policy.canAttach)
+                .accessibilityLabel("Attach a photo")
+                if isNew && !created {
+                    Menu {
+                        Picker("Mode", selection: $plan) {
+                            Label("Build", systemImage: "hammer").tag(InteractionMode.build)
+                            Label("Plan", systemImage: "list.bullet.clipboard").tag(InteractionMode.plan)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(plan == .plan ? "Plan" : "Build")
+                            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(Tokens.surfaceAccent, in: Capsule())
+                    }
+                    .foregroundStyle(.primary)
+                }
+                Spacer()
+                if thread?.running == true {
+                    Button { send([.interrupt(threadId: threadId)]) } label: {
+                        Image(systemName: "stop.fill").font(.footnote.weight(.bold)).foregroundStyle(Tokens.actionOnPrimary).frame(width: 36, height: 36).background(Tokens.statusError, in: Circle())
+                    }
+                    .accessibilityLabel("Stop")
+                }
+                Button { submit() } label: {
+                    Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(Tokens.actionOnPrimary).frame(width: 36, height: 36).background(Tokens.actionPrimary.opacity(canSubmit ? 1 : 0.25), in: Circle())
+                }
+                .disabled(!canSubmit)
+                .accessibilityLabel("Send")
+                .sensoryFeedback(.impact(weight: .light), trigger: sentCount)
             }
         }
-        .padding()
-        .background(.bar)
+        .padding(10)
+        .glassPanel(cornerRadius: 27)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
     }
 
     private func follow() async {
@@ -185,6 +230,7 @@ struct ConversationScreen: View {
         let refs = attachments
         text = ""
         attachments = []
+        sentCount += 1
         Task {
             do {
                 if isNew && !created {
@@ -242,15 +288,52 @@ struct MessageBubble: View {
     let message: ChatMessage
 
     var body: some View {
-        HStack {
-            if message.role == "user" { Spacer(minLength: 40) }
-            Text(LocalizedStringKey(message.text))
-                .textSelection(.enabled)
-                .padding(10)
-                .background(message.role == "user" ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
-            if message.role != "user" { Spacer(minLength: 40) }
+        switch message.role {
+        case "user":
+            HStack {
+                Spacer(minLength: 48)
+                Text(LocalizedStringKey(message.text))
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Tokens.surfaceAccent, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+        case "reasoning":
+            Text(LocalizedStringKey(message.text)).font(.callout).italic().foregroundStyle(.secondary).textSelection(.enabled)
+        default:
+            Text(LocalizedStringKey(message.text)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .opacity(message.role == "reasoning" ? 0.6 : 1)
+    }
+}
+
+struct WorkLog: View {
+    let steps: [String]
+    @Binding var open: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("Worked through \(steps.count) step\(steps.count == 1 ? "" : "s")")
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            if open {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                        Text(step).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                    }
+                }
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) { Rectangle().fill(Tokens.borderDefault).frame(width: 1) }
+                .transition(.opacity)
+            }
+        }
     }
 }
 
@@ -267,60 +350,82 @@ struct PromptCard: View {
         VStack(alignment: .leading, spacing: 10) {
             switch prompt {
             case .approval(let requestId, let summary, let detail):
-                Text(summary).font(.headline)
-                if !detail.isEmpty { Text(detail).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                HStack {
-                    Button("Decline", role: .destructive) { respond(requestId, .decline) }
-                    Button("Approve") { respond(requestId, .accept) }.primaryButton()
+                Eyebrow("Approval needed")
+                Text(summary).font(.title3.weight(.bold))
+                if !detail.isEmpty {
+                    ScrollView {
+                        Text(detail).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 160)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack {
-                    Button("Always allow this session") { respond(requestId, .acceptForSession) }
-                    Button("Cancel") { respond(requestId, .cancel) }
+                VStack(spacing: 8) {
+                    Button { respond(requestId, .accept) } label: { Text("Approve").frame(maxWidth: .infinity) }.primaryButton()
+                    Button { respond(requestId, .acceptForSession) } label: { Text("Always allow this session").frame(maxWidth: .infinity) }.secondaryButton()
+                    Button(role: .destructive) { respond(requestId, .decline) } label: { Text("Decline").frame(maxWidth: .infinity) }.secondaryButton().tint(.red)
+                    Button("Cancel") { respond(requestId, .cancel) }.font(.footnote).foregroundStyle(.secondary)
                 }
-                .font(.footnote)
+                .controlSize(.large)
+                .padding(.top, 4)
             case .questions(let requestId, let questions):
+                Eyebrow(questions.count == 1 ? "Question" : "Questions")
                 ForEach(questions) { question in
-                    Text(question.question).font(.headline)
-                    ForEach(question.options, id: \.label) { option in
-                        Button {
-                            picked[question.id] = option.label
-                        } label: {
-                            HStack {
-                                Image(systemName: picked[question.id] == option.label ? "largecircle.fill.circle" : "circle")
-                                VStack(alignment: .leading) {
-                                    Text(option.label)
-                                    Text(option.description).font(.caption).foregroundStyle(.secondary)
+                    Text(question.question).font(.title3.weight(.bold))
+                    VStack(spacing: 8) {
+                        ForEach(question.options, id: \.label) { option in
+                            let selected = picked[question.id] == option.label
+                            Button {
+                                picked[question.id] = option.label
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(option.label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                                    if !option.description.isEmpty { Text(option.description).font(.footnote).foregroundStyle(.secondary) }
                                 }
+                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(selected ? Tokens.surfaceAccent : Tokens.surfaceBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(selected ? Tokens.actionPrimary : Tokens.borderDefault, lineWidth: selected ? 1.5 : 1))
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .sensoryFeedback(.selection, trigger: selected)
                         }
                     }
                     if question.allowCustomAnswer {
-                        TextField("Your own answer", text: Binding(get: { free[question.id] ?? "" }, set: { free[question.id] = $0 })).textFieldStyle(.roundedBorder)
+                        TextField("Your own answer", text: Binding(get: { free[question.id] ?? "" }, set: { free[question.id] = $0 }), axis: .vertical)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 48)
+                            .background(Tokens.surfaceBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tokens.borderDefault))
                     }
                 }
-                Button("Answer") {
+                Button {
                     var answers: [String: JSONValue] = [:]
                     for question in questions {
                         let own = free[question.id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                         answers[question.id] = .string(own.isEmpty ? (picked[question.id] ?? "") : own)
                     }
                     send([.answer(threadId: threadId, requestId: requestId, answers: answers)])
-                }
+                } label: { Text("Answer").frame(maxWidth: .infinity) }
                 .primaryButton()
+                .controlSize(.large)
+                .padding(.top, 4)
             case .plan(let plan):
-                Text("The plan is ready").font(.headline)
+                Eyebrow("Plan")
+                Text(PlanActions.title(of: plan.planMarkdown) ?? "The plan is ready").font(.title3.weight(.bold))
                 Text(LocalizedStringKey(plan.planMarkdown)).font(.callout)
-                HStack {
-                    Button("Implement") { send(PlanActions.implementHere(threadId: threadId, plan: plan)) }
-                    .primaryButton()
-                    Button("Implement in a new chat") { implementElsewhere(plan) }
+                VStack(spacing: 8) {
+                    Button { send(PlanActions.implementHere(threadId: threadId, plan: plan)) } label: { Text("Implement").frame(maxWidth: .infinity) }.primaryButton()
+                    Button { implementElsewhere(plan) } label: { Text("Implement in a new chat").frame(maxWidth: .infinity) }.secondaryButton()
+                    Button("Refine") { send([.setInteraction(threadId: threadId, mode: .plan)]) }.font(.footnote).foregroundStyle(.secondary)
                 }
-                Button("Refine") { send([.setInteraction(threadId: threadId, mode: .plan)]) }.font(.footnote)
+                .controlSize(.large)
+                .padding(.top, 4)
             }
         }
         .disabled(!enabled)
-        .padding()
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .card()
     }
 
     private func respond(_ requestId: String, _ decision: ApprovalDecision) {
