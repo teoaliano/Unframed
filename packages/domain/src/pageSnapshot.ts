@@ -1,3 +1,5 @@
+import { stableHash } from "./stableHash.ts";
+
 export interface PageSnapshot {
   readonly html: string;
   readonly w: number;
@@ -756,20 +758,7 @@ export const fontFamilyKey = (item: string): string | undefined => {
   return FAMILY_WORDS.test(text) ? text.split(/\s+/).join(" ").toLowerCase() : undefined;
 };
 
-const hashText = (text: string): string => {
-  let a = 0xdeadbeef;
-  let b = 0x41c6ce57;
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    a = Math.imul(a ^ code, 2654435761);
-    b = Math.imul(b ^ code, 1597334677);
-  }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
-};
-
-export const scopedFamilyName = (key: string, faces: ReadonlyArray<string>): string => `uf-${hashText(JSON.stringify([key, ...faces]))}`;
+export const scopedFamilyName = (key: string, faces: ReadonlyArray<string>): string => `uf-${stableHash(JSON.stringify([key, ...faces]))}`;
 
 const closingParen = (value: string, open: number): number | undefined => {
   let depth = 0;
