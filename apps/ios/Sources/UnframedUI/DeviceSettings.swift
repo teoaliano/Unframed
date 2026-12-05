@@ -37,6 +37,11 @@ struct DeviceSettings: View {
                         Text(code.code).font(.largeTitle.monospacedDigit()).frame(maxWidth: .infinity)
                     }
                 }
+                #if DEBUG
+                Section("Design") {
+                    NavigationLink("Prototypes") { PrototypesList() }
+                }
+                #endif
             }
             .navigationTitle("iPhone and iPad app")
             .navigationBarTitleDisplayMode(.inline)
