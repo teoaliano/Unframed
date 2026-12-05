@@ -49,6 +49,16 @@ export interface TurnInput {
   readonly command?: boolean;
 }
 
+export interface CompleteInput {
+  readonly projectDir: string;
+  readonly modelSelection: ModelSelection;
+  readonly system: string;
+  readonly prompt: string;
+  readonly environment?: RunEnvironment;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+}
+
 export interface TitleInput {
   readonly chatId: string;
   readonly projectDir: string;
@@ -98,4 +108,5 @@ export interface ProviderAdapter {
   stopAll(): Promise<void>;
   /** One small request on the chat's own provider that names it; `undefined` for no name. */
   title(input: TitleInput): Promise<string | undefined>;
+  complete(input: CompleteInput): Promise<string | undefined>;
 }

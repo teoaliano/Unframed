@@ -125,3 +125,17 @@ export const KitsChanged = Rpc.make("kits.subscribe", {
   error: UnframedError,
   stream: true,
 });
+
+export const KitExtractEvent = Schema.Union([
+  Schema.Struct({ stage: Schema.Literal("reading") }),
+  Schema.Struct({ stage: Schema.Literal("done"), kit: KitEntry, added: Schema.Number, skipped: Schema.Number }),
+  Schema.Struct({ stage: Schema.Literal("failed"), message: Schema.String }),
+]);
+export type KitExtractEvent = typeof KitExtractEvent.Type;
+
+export const KitsExtract = Rpc.make("kits.extract", {
+  payload: Schema.Struct({ id: Schema.optionalKey(Schema.String), name: Schema.optionalKey(Schema.String), text: Schema.String }),
+  success: KitExtractEvent,
+  error: UnframedError,
+  stream: true,
+});

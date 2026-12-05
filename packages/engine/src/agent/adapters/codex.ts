@@ -15,7 +15,7 @@ import {
   type RuntimeMode,
 } from "@unframed/domain";
 import { inAppCodexOutsideOffArgs } from "@unframed/domain";
-import type { AdapterContext, ProviderAdapter, SessionStart, TitleInput, TurnInput } from "../adapter.ts";
+import type { AdapterContext, CompleteInput, ProviderAdapter, SessionStart, TitleInput, TurnInput } from "../adapter.ts";
 import { CodexRpc, CodexRpcError, initializeCodex } from "../codexRpc.ts";
 import { MCP_SERVER_NAME } from "../mcp.ts";
 import { PermissionGate } from "../permissionGate.ts";
@@ -271,6 +271,15 @@ export const codexAdapter = (context: AdapterContext): ProviderAdapter => {
       for (const chatId of [...sessions.keys()]) stop(chatId);
     },
     async title(input: TitleInput) {
+      return this.complete({
+        projectDir: input.projectDir,
+        modelSelection: input.modelSelection,
+        system: CHAT_TITLE_SYSTEM_PROMPT,
+        prompt: chatTitlePrompt(input.firstMessage, input.answer),
+        ...(input.environment === undefined ? {} : { environment: input.environment }),
+      });
+    },
+    async complete(input: CompleteInput) {
       if (!input.environment) return undefined;
       let text = "";
       let resolveDone!: () => void;
@@ -299,13 +308,15 @@ export const codexAdapter = (context: AdapterContext): ProviderAdapter => {
             sandbox: "read-only",
             ephemeral: true,
             ...(input.modelSelection.model === "" ? {} : { model: input.modelSelection.model }),
-            developerInstructions: CHAT_TITLE_SYSTEM_PROMPT,
+            developerInstructions: input.system,
           }),
         );
-        const prompt = chatTitlePrompt(input.firstMessage, input.answer);
+        const prompt = input.prompt;
         await rpc.request("turn/start", { threadId: thread, input: [{ type: "text", text: prompt }] });
-        const timer = new Promise<void>((resolve) => setTimeout(resolve, 60_000).unref());
-        await Promise.race([done, timer]);
+        const timer = new Promise<void>((resolve) => setTimeout(resolve, input.timeoutMs ?? 60_000).unref());
+        const stopped = new Promise<void>((resolve) => input.signal?.addEventListener("abort", () => resolve()));
+        await Promise.race([done, timer, stopped]);
+        if (input.signal?.aborted === true) return undefined;
         return text.trim() === "" ? undefined : text;
       } finally {
         rpc.close();

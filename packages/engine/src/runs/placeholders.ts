@@ -4,7 +4,7 @@
  * marker whose work did not land.
  */
 import { randomUUID } from "node:crypto";
-import { AUDIO_DEFAULT_SIZE, projectFileMarker, resultMetaOf, unframedMetaOf, type ImageRunRequest, type ResultMeta, type RunMarker } from "@unframed/contracts";
+import { AUDIO_DEFAULT_SIZE, projectFileMarker, resultMetaOf, unframedMetaOf, type ImageRunRequest, type KitRef, type ResultMeta, type RunMarker } from "@unframed/contracts";
 import { plainText } from "@unframed/domain";
 import { toRichText, type TLRecord } from "@tldraw/tlschema";
 import { getIndexAbove, type IndexKey } from "@tldraw/utils";
@@ -60,6 +60,7 @@ export const imagePlaceholder = (input: {
   readonly ref: string;
   readonly marker: RunMarker;
   readonly result: ResultMeta;
+  readonly kit?: KitRef;
 }): TLRecord =>
   ({
     id: `shape:${randomUUID()}`,
@@ -73,7 +74,7 @@ export const imagePlaceholder = (input: {
     isLocked: false,
     opacity: 1,
     props: { w: PLACEHOLDER_WIDTH, h: input.height, playing: true, url: "", assetId: null, crop: null, flipX: false, flipY: false, altText: "" },
-    meta: { ref: input.ref, unframed: { run: input.marker, result: input.result } },
+    meta: { ref: input.ref, unframed: { run: input.marker, result: input.result, ...(input.kit === undefined ? {} : { kit: input.kit }) } },
   }) as unknown as TLRecord;
 
 /** The change that fills a placeholder: the file as its asset, the file's aspect at its width, the sidecar, no marker. */

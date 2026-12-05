@@ -27,7 +27,7 @@ import {
 import { ArtifactFileChanges, ArtifactOpenLive, ArtifactSnapshots, ComponentCopy, ComponentPinsSubscribe, ComponentUpdates, MotionRenderStart, MotionRenderStatus, MotionTimelineRpc, MotionUpload } from "./artifacts.ts";
 import { KitDefinition, KitExportFile, KitUsage } from "./kits.ts";
 import { KitSaveToLibrary, KitUpdateInLibrary } from "./library.ts";
-import { KitsChanged, KitsCreate, KitsDiscardDraft, KitsDuplicate, KitsExport, KitsList, KitsProject, KitsRemove, KitsSave, KitsSaveDraft, KitsSetDefault, KitsSetDraft, KitsUsage, PageSetKit } from "./appKits.ts";
+import { KitsChanged, KitsCreate, KitsDiscardDraft, KitsDuplicate, KitsExport, KitsExtract, KitsList, KitsProject, KitsRemove, KitsSave, KitsSaveDraft, KitsSetDefault, KitsSetDraft, KitsUsage, PageSetKit } from "./appKits.ts";
 import { LegacyImportMarkSeen, LegacyImportReport, LegacyImportRetry, LegacyImportStatus } from "./legacy.ts";
 import { AgentConnectionsCreate, AgentConnectionsCreateAnswer, AgentConnectionsListAnswer, AgentConnectionsRevoke, AgentConnectionsSetSpendLimit } from "./agentConnections.ts";
 import { SelectionApply, SelectionReport, SelectionSnapshotResult, SelectionSubscribe } from "./selection.ts";
@@ -412,6 +412,7 @@ export const UnframedRpcs = RpcGroup.make(
   PageSetKit,
   KitsExport,
   KitsChanged,
+  KitsExtract,
   LegacyImportStatus,
   LegacyImportReport,
   LegacyImportMarkSeen,

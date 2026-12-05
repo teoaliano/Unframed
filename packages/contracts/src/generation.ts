@@ -211,6 +211,7 @@ export const ImageRunRequest = Schema.Struct({
   batchExtraCost: Schema.optionalKey(Schema.Number),
   chat: Schema.optionalKey(RunChat),
   provider: Schema.optionalKey(GenerationProvider),
+  useKit: Schema.optionalKey(Schema.Struct({ id: Schema.optionalKey(Schema.String), mode: Schema.optionalKey(Schema.String) })),
 });
 export type ImageRunRequest = typeof ImageRunRequest.Type;
 
@@ -261,6 +262,7 @@ export type RunEvent = typeof RunEvent.Type;
 
 /** The image sidecar, beside each generated image. The first block is the old app's, field for field. */
 export interface ImageSidecar {
+  readonly kit?: { readonly id: string; readonly name: string; readonly version: number };
   /** The chat and turn that started the run, for a run an agent started (spec 14). */
   readonly chat?: RunChat;
   readonly prompt: string;

@@ -5,6 +5,9 @@
  * placeholder's run marker is the second copy.
  */
 import { randomUUID } from "node:crypto";
+import { AppKits } from "../kits/appKitsLayer.ts";
+import { kitsV2On } from "../kits/tokensFile.ts";
+import { useKitFor } from "../kits/useKitRun.ts";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
@@ -221,6 +224,7 @@ export const renderJobsLayer = Layer.effect(
   Effect.gen(function* () {
     const settings = yield* SettingsStore;
     const rooms = yield* CanvasRooms;
+    const appKits = yield* AppKits;
     const media = yield* MediaStore;
     const config = yield* Config;
     const shares = yield* ShareLinks;
@@ -409,10 +413,13 @@ export const renderJobsLayer = Layer.effect(
     /** A local clip is a video reference that is not an `https://` link; only one naming a project file can be shared. */
     type Inlined = { readonly entries: Record<string, unknown>[]; readonly local: Array<{ readonly index: number; readonly url: string; readonly file: string | undefined }> };
 
-    const start = async (request: VideoStartRequest, into?: NodeTarget) => {
+    const start = async (asked: VideoStartRequest, into?: NodeTarget) => {
       const key = await currentKey();
       if (key === "") throw refusal("no_key", "unavailable", NO_KEY_MESSAGE);
-      const project = projectSlug(request.project);
+      const project = projectSlug(asked.project);
+      const choice = asked.useKit;
+      const kitted = choice === undefined || !kitsV2On() || asked.prompt.trim() === "" ? undefined : await useKitFor((await readRoom(project)) ?? [], asked.recipe.sources, choice, (id) => appKits.files.find(id));
+      const request: VideoStartRequest = kitted === undefined ? asked : { ...asked, prompt: `${asked.prompt}\n\n${kitted.text}` };
       const folder = await media.folder(project);
       if (folder === undefined) throw refusal("invalid", "not_found", `There is no project named "${project}".`);
 
@@ -557,6 +564,7 @@ export const renderJobsLayer = Layer.effect(
       const placeholder = videoShape(records, shapeId, request.landing, {
         run: { runId: jobId, runIndex: 1, startedAt, durable: { params } },
         result: resultMeta(model, startedAt, request.recipe.sources),
+        ...(kitted === undefined ? {} : { kit: kitted.kit }),
       });
       if (!(await applyRoom(project, { put: [placeholder], remove: [] }, jobId))) {
         // No placeholder: the collector puts the result at the landing spot instead.

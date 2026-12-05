@@ -173,6 +173,7 @@ export const agentsLayer = Layer.effect(
       providerReady: async (provider) => (await run(detection.statuses({})))[provider].status === "ready",
     });
     yield* rooms.afterCommit((project, change) => runtime.commentCommitted(project, change));
+    if (config.features.has("kits-v2")) appKits.useAgent((input) => runtime.complete(input));
 
     const opened = (projectId: string) =>
       Effect.tryPromise({ try: () => runtime.project(projectId), catch: toUnframed });

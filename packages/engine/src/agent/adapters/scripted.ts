@@ -15,7 +15,7 @@ import {
   type RuntimeEventDraft,
   type ScriptTurn,
 } from "@unframed/domain";
-import type { AdapterContext, ProviderAdapter, SessionStart, TitleInput, TurnInput } from "../adapter.ts";
+import type { AdapterContext, CompleteInput, ProviderAdapter, SessionStart, TitleInput, TurnInput } from "../adapter.ts";
 import { McpClient } from "../mcp.ts";
 import { PermissionGate } from "../permissionGate.ts";
 import { errorText } from "../../log.ts";
@@ -310,6 +310,24 @@ export const scriptedAdapter = (scriptPath: string, context: AdapterContext): Pr
     hasSession: (chatId: string) => sessions.has(chatId),
     async stopAll() {
       for (const chatId of [...sessions.keys()]) stop(chatId);
+    },
+    async complete(input: CompleteInput) {
+      const picked = pickScript(await scripts(), input.prompt);
+      if (!("script" in picked)) return undefined;
+      const aborted = () => input.signal?.aborted === true;
+      if (aborted()) return undefined;
+      const turn = picked.script.turns[0];
+      const delay = turn?.delayMs ?? 0;
+      if (delay > 0) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, delay);
+          input.signal?.addEventListener("abort", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
+      return aborted() ? undefined : turn?.text;
     },
     async title(input: TitleInput) {
       const picked = pickScript(await scripts(), input.firstMessage);

@@ -50,6 +50,7 @@ export const VideoStartRequest = Schema.Struct({
   shareLocalVideos: Schema.optionalKey(Schema.Boolean),
   landing: PageBox,
   recipe: ResultRecipe,
+  useKit: Schema.optionalKey(Schema.Struct({ id: Schema.optionalKey(Schema.String), mode: Schema.optionalKey(Schema.String) })),
 });
 export type VideoStartRequest = typeof VideoStartRequest.Type;
 

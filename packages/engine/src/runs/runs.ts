@@ -52,6 +52,9 @@ import { makeTextRuns } from "./textRuns.ts";
 import { makeAudioRuns } from "./audioRuns.ts";
 import { extensionFor, mimeForFile, referenceName, resultBase, writeLoneSidecar, writeResultFile, writeSidecar } from "./resultFiles.ts";
 import { shapePageBoxes } from "./shapeBounds.ts";
+import { AppKits } from "../kits/appKitsLayer.ts";
+import { kitsV2On } from "../kits/tokensFile.ts";
+import { useKitFor } from "../kits/useKitRun.ts";
 import { applyNodeChange, dropVersion, fillVersion, finishRun, nodeSidecarFields, startVersions, type NodeTarget } from "../nodes/versions.ts";
 import { patchSidecarCost, readResultSidecar } from "./sidecars.ts";
 
@@ -121,6 +124,7 @@ export const runsLayer = Layer.effect(
   Effect.gen(function* () {
     const settings = yield* SettingsStore;
     const rooms = yield* CanvasRooms;
+    const appKits = yield* AppKits;
     const media = yield* MediaStore;
     const config = yield* Config;
     const events = yield* PubSub.unbounded<{ readonly project: string; readonly event: RunEvent }>();
@@ -255,9 +259,12 @@ export const runsLayer = Layer.effect(
       emptyPromptMessage: EMPTY_PROMPT_MESSAGE,
     });
 
-    const image = (request: ImageRunRequest, into?: NodeTarget) =>
+    const image = (asked: ImageRunRequest, into?: NodeTarget) =>
       Effect.gen(function* () {
-        const folder = yield* projectFolder(request.project);
+        const folder = yield* projectFolder(asked.project);
+        const choice = asked.useKit;
+        const kitted = choice === undefined || !kitsV2On() ? undefined : yield* Effect.flatMap(rooms.read(asked.project), (records) => Effect.promise(() => useKitFor(records, asked.sources, choice, (id) => appKits.files.find(id))));
+        const request: ImageRunRequest = kitted === undefined ? asked : { ...asked, outputs: asked.outputs.map((output) => (output.prompt.trim() === "" ? output : { ...output, prompt: `${output.prompt}\n\n${kitted.text}` })) };
         const project = projectSlug(request.project);
         yield* validate(request, folder);
         const current = yield* settings.read;
@@ -312,6 +319,7 @@ export const runsLayer = Layer.effect(
               ...(request.batchExtraCost === undefined ? {} : { batchExtraCost: request.batchExtraCost }),
               ...providerField(provider.id),
             },
+            ...(kitted === undefined ? {} : { kit: kitted.kit }),
           });
         });
 
@@ -386,6 +394,7 @@ export const runsLayer = Layer.effect(
             ...(request.chat === undefined ? {} : { chat: request.chat }),
             ...providerField(provider.id),
             ...nodeSidecarFields(into, versionIds[index]),
+            ...(kitted === undefined ? {} : { kit: kitted.kit }),
           };
           await writeSidecar(folder, base, sidecar).catch((error: unknown) => logError(`could not write the sidecar of ${file}: ${errorText(error)}`));
           logInfo(`generated → ${join(folder, file)}${cost === null ? "" : `  ($${cost.toFixed(4)})`}`);

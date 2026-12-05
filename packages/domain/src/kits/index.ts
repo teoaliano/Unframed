@@ -18,3 +18,4 @@ export { KIT_READ_DESCRIPTION, KIT_WRITE_DESCRIPTION, KIT_OPS_DESCRIPTION, KIT_R
 export { kitSummary, fontsLine, fontsLineParts, type KitSummary } from "./summary.ts";
 export { NO_KIT, asKit, documentKits, withDocumentKits, shapeKit, withShapeKit, shapeKitId, shapeKitOf, kitStampText, kitAttribute, withKitAttribute, projectTokensScript, kitUses, type DocumentKits, type ShapeKit } from "./projectKits.ts";
 export { useKitPrompt } from "./useKit.ts";
+export { KIT_EXTRACT_SYSTEM_PROMPT, KIT_EXTRACT_PROMPT, KIT_SUMMARY_SYSTEM_PROMPT, KIT_SUMMARY_PROMPT, kitExtractPrompt, kitSummaryPrompt, parseExtraction, extractionDraft, referenceValues, type Extraction } from "./jobs.ts";

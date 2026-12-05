@@ -326,6 +326,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "page.setKit": ({ project, shapeId, id, mode }) =>
         featureOn("kits-v2", () => Effect.map(appKits.pageKitChange(project, shapeId, id, mode), (prepared) => ({ file: prepared.file, kit: prepared.kit, put: prepared.change.put }))),
       "kits.export": ({ id, project, format }) => featureOn("kits-v2", () => appKits.exportFile(id, project, format)),
+      "kits.extract": (input) => (config.features.has("kits-v2") ? appKits.extract(input) : Stream.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES["kits-v2"]))),
       "kits.subscribe": () => (config.features.has("kits-v2") ? appKits.changes : Stream.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES["kits-v2"]))),
       "artifact.sourceTree": ({ project, file }) => artifacts.sourceTree(project, file),
       "artifact.prepareEdit": ({ project, shapeId }) => featureOn("element-editing", () => artifacts.prepareEdit(project, shapeId)),

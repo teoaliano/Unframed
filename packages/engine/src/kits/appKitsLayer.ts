@@ -2,10 +2,18 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
 import { TLDOCUMENT_ID } from "@tldraw/tlschema";
-import { isBareFileName, unframedError, UnframedError, type AppKit, type KitDefinition, type KitDraft, type KitEntry, type KitExportFormat, type KitRef } from "@unframed/contracts";
+import { isBareFileName, unframedError, UnframedError, type AppKit, type KitDefinition, type KitDraft, type KitEntry, type KitExportFormat, type KitExtractEvent, type KitRef } from "@unframed/contracts";
 import {
   artifactTitle,
+  asKit,
   documentKits,
+  extractionDraft,
+  KIT_EXTRACT_SYSTEM_PROMPT,
+  KIT_SUMMARY_SYSTEM_PROMPT,
+  kitExtractPrompt,
+  kitSummaryPrompt,
+  parseExtraction,
+  referenceValues,
   kitAttribute,
   kitUses,
   projectSlug,
@@ -21,6 +29,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { writeFileAtomic } from "../atomicFile.ts";
 import { CanvasRooms, type Applied, type CanvasChange, type ChangeOrigin } from "../canvas/rooms.ts";
@@ -47,6 +56,11 @@ interface Migrated {
   library?: boolean;
   presets: Record<string, string>;
 }
+
+export type AgentComplete = (input: { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal; readonly timeoutMs?: number }) => Promise<{ readonly text: string | undefined } | { readonly noAgent: true }>;
+
+const NO_AGENT = "Extracting tokens needs Claude or Codex connected. Connect one in Settings.";
+const EXTRACT_TIMEOUT_MS = 10 * 60_000;
 
 export interface PageKitChange {
   readonly change: CanvasChange;
@@ -86,6 +100,8 @@ export class AppKits extends Context.Service<
     readonly forWrite: (project: string, records: ReadonlyArray<TLRecord>, target: TLRecord | undefined, html: string) => Effect.Effect<{ html: string; kit: ShapeKit } | undefined, UnframedError>;
     readonly exportFile: (id: string, project: string, format: KitExportFormat) => Effect.Effect<{ file: string }, UnframedError>;
     readonly changes: Stream.Stream<{ id: string; version: number }>;
+    readonly extract: (input: { readonly id?: string; readonly name?: string; readonly text: string }) => Stream.Stream<KitExtractEvent, UnframedError>;
+    readonly useAgent: (complete: AgentComplete) => void;
   }
 >()("unframed/engine/AppKits") {}
 
@@ -107,6 +123,7 @@ export const appKitsLayer = Layer.effect(
     const files = new KitFiles(outputDir, shippedKitsDir(config.installRoot));
     const published = yield* PubSub.unbounded<{ id: string; version: number }>();
     const open = new Set<string>();
+    let agent: AgentComplete | undefined;
 
     const attempt = <A>(task: () => Promise<A>) => Effect.tryPromise({ try: task, catch: failure });
 
@@ -208,6 +225,58 @@ export const appKitsLayer = Layer.effect(
       await run(rooms.apply(project, { put: [documentPut(records, { defaultKit, kits: next })], remove: [] }, KIT_ORIGIN));
     };
 
+    const summarise = async (id: string, version: number): Promise<void> => {
+      if (agent === undefined) return;
+      const kit = await files.find(id);
+      if (kit === undefined || kit.shipped || kit.version !== version || kit.guidanceSummary !== undefined || kit.guidance === undefined || kit.guidance.trim() === "") return;
+      const answer = await agent({ system: KIT_SUMMARY_SYSTEM_PROMPT, prompt: kitSummaryPrompt(kit.name, kit.guidance) });
+      if (!("text" in answer) || answer.text === undefined || answer.text.trim() === "") return;
+      await files.setSummary(id, version, answer.text.trim());
+    };
+
+    const runExtraction = async (input: { readonly id?: string; readonly name?: string; readonly text: string }, signal: AbortSignal): Promise<KitExtractEvent> => {
+      if (agent === undefined) return { stage: "failed", message: NO_AGENT };
+      const target = input.id === undefined ? undefined : await files.get(input.id);
+      if (target?.shipped === true) return { stage: "failed", message: "Shipped kits are read-only. Duplicate it to edit." };
+      const answer = await agent({ system: KIT_EXTRACT_SYSTEM_PROMPT, prompt: kitExtractPrompt(input.text), signal, timeoutMs: EXTRACT_TIMEOUT_MS });
+      if (signal.aborted) return { stage: "failed", message: "Stopped." };
+      if ("noAgent" in answer) return { stage: "failed", message: NO_AGENT };
+      const parsed = answer.text === undefined ? undefined : parseExtraction(answer.text);
+      if (parsed === undefined || parsed.tokens.length === 0) return { stage: "failed", message: "The agent found no tokens in this file." };
+      const base = target === undefined ? asKit({ name: (input.name ?? parsed.name ?? "Imported kit").trim() || "Imported kit", modes: ["default"], tokens: [] }) : asKit(target.draft ?? target);
+      const draft = extractionDraft(base, parsed);
+      if (draft.added === 0) return { stage: "failed", message: "None of the tokens the agent found could be used." };
+      const prose = input.text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, "").trim();
+      const own = base.guidance;
+      const guidance = own === undefined || own.trim() === "" || own.trim() === prose || own.trim() === input.text.trim() ? referenceValues(prose, draft.kit) : own;
+      if (signal.aborted) return { stage: "failed", message: "Stopped." };
+      const kit = target ?? (await files.create(await files.freeName(base.name), { name: base.name, modes: ["default"], tokens: [] }));
+      const saved = await files.setDraft(kit.id, { name: kit.name, modes: draft.kit.modes, tokens: draft.kit.tokens, ...(guidance === "" ? {} : { guidance }) }, "extraction");
+      return { stage: "done", kit: saved, added: draft.added, skipped: draft.skipped };
+    };
+
+    const extract = (input: { readonly id?: string; readonly name?: string; readonly text: string }) =>
+      Stream.callback<KitExtractEvent, UnframedError>((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const abort = new AbortController();
+            Queue.offerUnsafe(queue, { stage: "reading" });
+            runExtraction(input, abort.signal).then(
+              (event) => {
+                Queue.offerUnsafe(queue, event);
+                Queue.endUnsafe(queue);
+              },
+              (error: unknown) => {
+                Queue.offerUnsafe(queue, { stage: "failed", message: errorText(error) });
+                Queue.endUnsafe(queue);
+              },
+            );
+            return abort;
+          }),
+          (abort) => Effect.sync(() => abort.abort()),
+        ),
+      );
+
     if (on) {
       void migrateLibrary().catch((error) => logError(`could not move library kits into app-wide kits: ${errorText(error)}`));
       yield* rooms.afterOpen((project, room) => {
@@ -219,6 +288,7 @@ export const appKitsLayer = Layer.effect(
       });
       files.onChange((change: KitChange) => {
         void run(PubSub.publish(published, { id: change.id, version: change.version }));
+        if (change.saved === true) void summarise(change.id, change.version).catch((error) => logError(`kit ${change.id}: no guidance summary: ${errorText(error)}`));
         for (const project of open) {
           void refreshProject(project, change.id).catch((error) => logError(`${project}: could not follow kit ${change.id}: ${errorText(error)}`));
         }
@@ -324,6 +394,10 @@ export const appKitsLayer = Layer.effect(
           return yield* attempt(() => exportKit(folder, kitOfEntry(kit), format));
         }),
       changes: Stream.unwrap(Effect.map(PubSub.subscribe(published), (subscription) => Stream.fromSubscription(subscription))),
+      extract,
+      useAgent: (complete) => {
+        agent = complete;
+      },
     });
   }),
 );

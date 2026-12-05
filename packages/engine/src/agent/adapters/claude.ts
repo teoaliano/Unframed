@@ -20,7 +20,7 @@ import {
   type RuntimeEventDraft,
   type RuntimeMode,
 } from "@unframed/domain";
-import type { AdapterContext, ProviderAdapter, SessionStart, TitleInput, TurnInput } from "../adapter.ts";
+import type { AdapterContext, CompleteInput, ProviderAdapter, SessionStart, TitleInput, TurnInput } from "../adapter.ts";
 import { MCP_SERVER_NAME } from "../mcp.ts";
 import { PermissionGate } from "../permissionGate.ts";
 import { errorText } from "../../log.ts";
@@ -354,19 +354,30 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
       for (const chatId of [...sessions.keys()]) stop(chatId);
     },
     async title(input: TitleInput) {
+      return this.complete({
+        projectDir: input.projectDir,
+        modelSelection: input.modelSelection,
+        system: CHAT_TITLE_SYSTEM_PROMPT,
+        prompt: chatTitlePrompt(input.firstMessage, input.answer),
+        ...(input.environment === undefined ? {} : { environment: input.environment }),
+      });
+    },
+    async complete(input: CompleteInput) {
       if (!input.environment) return undefined;
       const { query } = await import("@anthropic-ai/claude-agent-sdk");
       const abort = new AbortController();
-      const timer = setTimeout(() => abort.abort(), 60_000);
+      const timer = setTimeout(() => abort.abort(), input.timeoutMs ?? 60_000);
       timer.unref();
+      const stop = () => abort.abort();
+      input.signal?.addEventListener("abort", stop);
       try {
         const handle = query({
-          prompt: chatTitlePrompt(input.firstMessage, input.answer),
+          prompt: input.prompt,
           options: {
             pathToClaudeCodeExecutable: input.environment.executable,
             env: input.environment.env,
             cwd: input.projectDir,
-            systemPrompt: CHAT_TITLE_SYSTEM_PROMPT,
+            systemPrompt: input.system,
             settingSources: [],
             tools: [],
             mcpServers: {},
@@ -382,6 +393,7 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
         return undefined;
       } finally {
         clearTimeout(timer);
+        input.signal?.removeEventListener("abort", stop);
         abort.abort();
       }
     },

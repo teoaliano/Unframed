@@ -1152,6 +1152,32 @@ export class AgentRuntime {
     agent.turnChanges.dropAfter(chatId, rewind.keep);
   }
 
+  async complete(input: { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal; readonly timeoutMs?: number }): Promise<{ readonly text: string | undefined } | { readonly noAgent: true }> {
+    let provider: AgentProvider | undefined;
+    if (this.deps.testAgentScript !== undefined) provider = "claude";
+    else {
+      for (const candidate of ["claude", "codex"] as const) {
+        if (this.deps.providerReady === undefined || (await this.deps.providerReady(candidate).catch(() => false))) {
+          provider = candidate;
+          break;
+        }
+      }
+    }
+    if (provider === undefined) return { noAgent: true };
+    const adapter = this.adapterFor(provider);
+    const environment = adapter.provider === "scripted" ? undefined : await this.deps.runEnvironment(provider);
+    const text = await adapter.complete({
+      projectDir: this.deps.dataDir,
+      modelSelection: { provider, model: "", traits: {} },
+      system: input.system,
+      prompt: input.prompt,
+      ...(environment === undefined ? {} : { environment }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+      ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+    });
+    return { text };
+  }
+
   async searchThreads(project: string, query: string, limit: number | undefined): Promise<ThreadSearchMatch[]> {
     const agent = await this.project(project);
     return searchChats(Object.values(agent.engine.model.chats), query, limit ?? SEARCH_LIMIT_MAX);

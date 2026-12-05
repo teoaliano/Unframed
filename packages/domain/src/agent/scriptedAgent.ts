@@ -27,6 +27,7 @@ export interface ScriptTurn {
   /** Token usage reported as the turn ends, as a provider reports its context window (spec 08's meter). */
   readonly usage?: { readonly usedTokens: number; readonly maxTokens?: number; readonly totalProcessedTokens?: number };
   readonly title?: string;
+  readonly delayMs?: number;
   readonly isError?: boolean;
   readonly errorSubtype?: string;
   readonly expectPreamble?: string;

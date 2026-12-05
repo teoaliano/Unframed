@@ -12,6 +12,7 @@ const UNKNOWN_KIT = "There is no kit with that id.";
 export interface KitChange {
   readonly id: string;
   readonly version: number;
+  readonly saved?: true;
   readonly removed?: true;
 }
 
@@ -168,7 +169,7 @@ export class KitFiles {
       const finalName = options.uniqueName === true ? await this.freeName(body.name) : body.name;
       const kit: AppKit = { format: 2, id: await this.mintId(finalName), version: 1, ...body, name: finalName };
       await this.write(kit);
-      this.emit({ id: kit.id, version: kit.version });
+      this.emit({ id: kit.id, version: kit.version, saved: true });
       return this.entry(kit, false);
     });
   }
@@ -187,7 +188,7 @@ export class KitFiles {
       const { guidanceSummary: _summary, guidance: _guidance, ...rest } = current;
       const kit: AppKit = { ...rest, ...body, version: current.version + 1 };
       await this.write(kit);
-      this.emit({ id, version: kit.version });
+      this.emit({ id, version: kit.version, saved: true });
       return this.entry(kit, false);
     });
   }
