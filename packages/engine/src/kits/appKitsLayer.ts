@@ -44,10 +44,12 @@ import { exportKit } from "./kitFiles.ts";
 import { KitFiles, kitOfEntry, KITS_FOLDER, type KitChange } from "./kitStore.ts";
 import { kitOf, useKitsV2 } from "./tokensFile.ts";
 
-declare const __UNFRAMED_BUNDLE__: boolean | undefined;
+declare const __UNFRAMED_SHIPPED_KITS__: Record<string, string> | undefined;
 
-const shippedKitsDir = (installRoot: string): string =>
-  typeof __UNFRAMED_BUNDLE__ === "boolean" && __UNFRAMED_BUNDLE__ ? join(installRoot, "server", "design-md") : join(installRoot, "assets", "design-md");
+const shippedKitText = (installRoot: string) => (folder: string): Promise<string | undefined> =>
+  typeof __UNFRAMED_SHIPPED_KITS__ === "object"
+    ? Promise.resolve(__UNFRAMED_SHIPPED_KITS__[folder] === undefined ? undefined : Buffer.from(__UNFRAMED_SHIPPED_KITS__[folder], "base64").toString("utf8"))
+    : readFile(join(installRoot, "assets", "design-md", folder, "DESIGN.md"), "utf8").catch(() => undefined);
 
 const KIT_ORIGIN: ChangeOrigin = { kind: "server", id: "kits" };
 const MIGRATION_FILE = "migrated.json";
@@ -120,7 +122,7 @@ export const appKitsLayer = Layer.effect(
     useKitsV2(on);
 
     const outputDir = () => run(settings.outputDir);
-    const files = new KitFiles(outputDir, shippedKitsDir(config.installRoot));
+    const files = new KitFiles(outputDir, shippedKitText(config.installRoot));
     const published = yield* PubSub.unbounded<{ id: string; version: number }>();
     const open = new Set<string>();
     let agent: AgentComplete | undefined;
@@ -160,6 +162,7 @@ export const appKitsLayer = Layer.effect(
         const state = await migrated();
         if (state.library === true) return state;
         const { presets: entries } = await run(presets.list);
+        if (!entries.some((preset) => preset.kind === "kit" && state.presets[preset.id] === undefined)) return state;
         for (const preset of entries) {
           if (preset.kind !== "kit" || state.presets[preset.id] !== undefined) continue;
           const kit = preset.kit as KitDefinition;
@@ -176,53 +179,76 @@ export const appKitsLayer = Layer.effect(
     const sameTokens = (a: { readonly tokens: ReadonlyArray<unknown>; readonly modes: ReadonlyArray<string> }, b: { readonly tokens: ReadonlyArray<unknown>; readonly modes: ReadonlyArray<string> }) =>
       JSON.stringify(a.tokens) === JSON.stringify(b.tokens) && JSON.stringify(a.modes) === JSON.stringify(b.modes);
 
+    const putDocument = (project: string, next: (current: DocumentKits | null) => DocumentKits | undefined) =>
+      run(
+        rooms.applyWhen(
+          project,
+          (get) => {
+            const document = get(TLDOCUMENT_ID) ?? readDocument([]);
+            const kits = next(documentKits([document]));
+            return kits === undefined ? undefined : { put: [{ ...document, meta: withDocumentKits(document.meta, kits) } as unknown as TLRecord], remove: [] };
+          },
+          KIT_ORIGIN,
+        ),
+      );
+
     const migrateProject = async (project: string, records: ReadonlyArray<TLRecord>): Promise<void> => {
       if (documentKits(records) !== null) return;
       const old = kitOf(records);
-      let kits: DocumentKits = { defaultKit: null, kits: {} };
-      if (old !== null) {
-        const state = await migrateLibrary();
-        const linked = old.from === undefined ? undefined : state.presets[old.from.presetId];
-        const reuse = linked === undefined ? undefined : await files.find(linked);
-        const kit = reuse !== undefined && sameTokens(reuse, old) ? reuse : await files.create(old.name, { name: old.name, modes: old.modes, tokens: old.tokens, ...(old.guidance === undefined ? {} : { guidance: old.guidance }) }, { uniqueName: true });
-        kits = { defaultKit: kit.id, kits: { [kit.id]: copyOf(kit) } };
-      }
-      const after = await run(rooms.read(project));
-      if (documentKits(after) !== null) return;
-      const put: TLRecord[] = [documentPut(after, kits)];
-      const defaultCopy = kits.defaultKit === null ? undefined : kits.kits[kits.defaultKit];
-      if (defaultCopy !== undefined) {
-        for (const record of after) {
-          if (!isArtifact(record) || shapeKit(record) !== undefined) continue;
-          put.push({ ...record, meta: withShapeKit(record.meta, refOf(defaultCopy)) } as unknown as TLRecord);
-        }
-      }
-      await run(rooms.apply(project, { put, remove: [] }, KIT_ORIGIN));
+      if (old === null) return;
+      const state = await migrateLibrary();
+      const linked = old.from === undefined ? undefined : state.presets[old.from.presetId];
+      const reuse = linked === undefined ? undefined : await files.find(linked);
+      const kit = reuse !== undefined && sameTokens(reuse, old) ? reuse : await files.create(old.name, { name: old.name, modes: old.modes, tokens: old.tokens, ...(old.guidance === undefined ? {} : { guidance: old.guidance }) }, { uniqueName: true });
+      const copy = copyOf(kit);
+      await run(
+        rooms.applyWhen(
+          project,
+          (get) => {
+            const document = get(TLDOCUMENT_ID) ?? readDocument([]);
+            if (documentKits([document]) !== null) return undefined;
+            const put: TLRecord[] = [{ ...document, meta: withDocumentKits(document.meta, { defaultKit: kit.id, kits: { [kit.id]: copy } }) } as unknown as TLRecord];
+            for (const record of records) {
+              const current = get(record.id as string);
+              if (current === undefined || !isArtifact(current) || shapeKit(current) !== undefined) continue;
+              put.push({ ...current, meta: withShapeKit(current.meta, refOf(copy)) } as unknown as TLRecord);
+            }
+            return { put, remove: [] };
+          },
+          KIT_ORIGIN,
+        ),
+      );
     };
 
     const refreshProject = async (project: string, only?: string): Promise<void> => {
-      const records = await run(rooms.read(project));
-      const current = documentKits(records);
+      const current = documentKits(await run(rooms.read(project)));
       if (current === null) return;
-      const next: Record<string, AppKit> = {};
-      let changed = false;
-      for (const [id, copy] of Object.entries(current.kits)) {
-        if (only !== undefined && id !== only) {
-          next[id] = copy;
-          continue;
-        }
+      const fresh = new Map<string, AppKit | undefined>();
+      for (const id of Object.keys(current.kits)) {
+        if (only !== undefined && id !== only) continue;
         const stored = await files.find(id);
-        if (stored === undefined) {
-          changed = true;
-          continue;
-        }
-        const fresh = copyOf(stored);
-        if (JSON.stringify(fresh) !== JSON.stringify(copy)) changed = true;
-        next[id] = fresh;
+        fresh.set(id, stored === undefined ? undefined : copyOf(stored));
       }
-      const defaultKit = current.defaultKit !== null && next[current.defaultKit] === undefined && current.kits[current.defaultKit] !== undefined ? null : current.defaultKit;
-      if (!changed && defaultKit === current.defaultKit) return;
-      await run(rooms.apply(project, { put: [documentPut(records, { defaultKit, kits: next })], remove: [] }, KIT_ORIGIN));
+      await putDocument(project, (now) => {
+        if (now === null) return undefined;
+        const next: Record<string, AppKit> = {};
+        let changed = false;
+        for (const [id, copy] of Object.entries(now.kits)) {
+          if (!fresh.has(id)) {
+            next[id] = copy;
+            continue;
+          }
+          const stored = fresh.get(id);
+          if (stored === undefined) {
+            changed = true;
+            continue;
+          }
+          if (JSON.stringify(stored) !== JSON.stringify(copy)) changed = true;
+          next[id] = stored;
+        }
+        const defaultKit = now.defaultKit !== null && next[now.defaultKit] === undefined && now.kits[now.defaultKit] !== undefined ? null : now.defaultKit;
+        return changed || defaultKit !== now.defaultKit ? { defaultKit, kits: next } : undefined;
+      });
     };
 
     const summarise = async (id: string, version: number): Promise<void> => {
@@ -380,9 +406,17 @@ export const appKitsLayer = Layer.effect(
       setDefault: (project, id) =>
         Effect.gen(function* () {
           const kit = id === null ? undefined : yield* attempt(() => files.get(id));
-          const records = yield* rooms.read(project);
-          const kits = withCopy(records, kitsIn(records), kit);
-          return yield* rooms.apply(project, { put: [documentPut(records, { ...kits, defaultKit: id })], remove: [] }, KIT_ORIGIN);
+          const applied = yield* rooms.applyWhen(
+            project,
+            (get) => {
+              const document = get(TLDOCUMENT_ID) ?? readDocument([]);
+              const kits = withCopy([], documentKits([document]) ?? { defaultKit: null, kits: {} }, kit);
+              return { put: [{ ...document, meta: withDocumentKits(document.meta, { ...kits, defaultKit: id }) } as unknown as TLRecord], remove: [] };
+            },
+            KIT_ORIGIN,
+          );
+          if (applied === undefined) return yield* unframedError("internal", "The default kit could not be set.");
+          return applied;
         }),
       pageKitChange,
       forWrite,

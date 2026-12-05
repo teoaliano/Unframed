@@ -10,7 +10,7 @@
  *   LICENSE, THIRD_PARTY_NOTICES
  */
 import { existsSync, realpathSync } from "node:fs";
-import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";
 import { buildWeb, repoRoot } from "./buildWeb.ts";
@@ -106,6 +106,11 @@ export const buildBundle = async (out: string, env: Record<string, string | unde
 
   await buildWeb(join(out, "client", "dist"), env);
 
+  const shippedKits: Record<string, string> = {};
+  for (const folder of await readdir(join(repoRoot, "assets", "design-md"), { withFileTypes: true })) {
+    if (folder.isDirectory()) shippedKits[folder.name] = (await readFile(join(repoRoot, "assets", "design-md", folder.name, "DESIGN.md"))).toString("base64");
+  }
+
   for (const [entry, outfile] of [
     [join(repoRoot, "packages/engine/src/main.ts"), join(out, "server", "index.js")],
     // The stdio shim is a second entry: the outside setups run it through the Electron binary (spec 14).
@@ -121,7 +126,7 @@ export const buildBundle = async (out: string, env: Record<string, string | unde
       sourcemap: false,
       legalComments: "none",
       logLevel: "warning",
-      define: { __UNFRAMED_BUNDLE__: "true" },
+      define: { __UNFRAMED_BUNDLE__: "true", __UNFRAMED_SHIPPED_KITS__: JSON.stringify(shippedKits) },
       // `ws` tries these optional speed-ups inside a try and works without them.
       external: [...RUNTIME_DEPENDENCIES, "bufferutil", "utf-8-validate"],
       // Inlined CommonJS packages still call require() for Node's own modules.
@@ -157,8 +162,6 @@ export const buildBundle = async (out: string, env: Record<string, string | unde
     packages: { "": { name: CLIENT_SHIM_NAME, version: engineManifest.version } },
   };
   await writeFile(join(out, "client", "package-lock.json"), `${JSON.stringify(lock, null, 2)}\n`);
-
-  await cp(join(repoRoot, "assets", "design-md"), join(out, "server", "design-md"), { recursive: true });
 
   const license = join(repoRoot, "LICENSE");
   if (existsSync(license)) await copyFile(license, join(out, "LICENSE"));

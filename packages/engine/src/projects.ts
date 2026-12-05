@@ -39,7 +39,7 @@ export const projectsLayer = Layer.effect(
           await mkdir(outputDir, { recursive: true });
           const entries = await readdir(outputDir, { withFileTypes: true });
           return entries
-            .filter((entry) => entry.isDirectory())
+            .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
             .map((entry) => entry.name)
             .sort();
         },

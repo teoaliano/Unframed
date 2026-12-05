@@ -11,7 +11,7 @@ const brand = (name = "Brand") => ({
 
 const started = async () => {
   const engine = await startEngine({ env: { UNFRAMED_FEATURES: "kits-v2" } });
-  return { engine, rpc: await engine.rpc(), kitsDir: join(engine.dataDir, "output", "kits") };
+  return { engine, rpc: await engine.rpc(), kitsDir: join(engine.dataDir, "output", ".kits") };
 };
 
 describe("app-wide kits (kits v2, tasks 3 to 5)", () => {

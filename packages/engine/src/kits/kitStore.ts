@@ -4,7 +4,7 @@ import { unframedError, type AppKit, type KitDefinition, type KitDraft, type Kit
 import { kitRefusal, SYSTEM_KITS, systemKitPreset, type Kit } from "@unframed/domain";
 import { writeFileAtomic } from "../atomicFile.ts";
 
-export const KITS_FOLDER = "kits";
+export const KITS_FOLDER = ".kits";
 
 const SHIPPED_REFUSAL = "Shipped kits are read-only. Duplicate it to edit.";
 const UNKNOWN_KIT = "There is no kit with that id.";
@@ -37,11 +37,11 @@ export class KitFiles {
   private readonly listeners = new Set<(change: KitChange) => void>();
 
   private readonly outputDir: () => Promise<string>;
-  private readonly shippedDir: string;
+  private readonly shippedText: (folder: string) => Promise<string | undefined>;
 
-  constructor(outputDir: () => Promise<string>, shippedDir: string) {
+  constructor(outputDir: () => Promise<string>, shippedText: (folder: string) => Promise<string | undefined>) {
     this.outputDir = outputDir;
-    this.shippedDir = shippedDir;
+    this.shippedText = shippedText;
   }
 
   onChange(listener: (change: KitChange) => void): () => void {
@@ -66,7 +66,7 @@ export class KitFiles {
   private shippedKits(): Promise<ReadonlyArray<AppKit>> {
     this.shipped ??= Promise.all(
       SYSTEM_KITS.map(async (entry) => {
-        const markdown = await readFile(join(this.shippedDir, entry.folder, "DESIGN.md"), "utf8").catch(() => undefined);
+        const markdown = await this.shippedText(entry.folder);
         if (markdown === undefined) return undefined;
         const preset = systemKitPreset(entry, markdown);
         if (preset.kind !== "kit") return undefined;

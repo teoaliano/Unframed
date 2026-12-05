@@ -16,7 +16,7 @@ export const SYSTEM_KITS: ReadonlyArray<SystemKit> = [
   { id: "kit-apple", name: "Apple", folder: "apple", summary: "Photography first: quiet UI, alternating light and dark tiles, one blue accent." },
   { id: "kit-claude", name: "Claude", folder: "claude", summary: "Warm cream canvas, serif headlines, coral calls to action." },
   { id: "kit-vercel", name: "Vercel", folder: "vercel", summary: "Stark black and white developer look with a multi-colour hero gradient." },
-  { id: "kit-notion", name: "Notion", folder: "notion", summary: "Friendly workspace: deep navy hero, illustrations, calm neutral surfaces." },
+  { id: "kit-notion", name: "Notion", folder: "notion", summary: "Friendly workspace with a deep navy hero, illustrations and calm neutral surfaces." },
   { id: "kit-airbnb", name: "Airbnb", folder: "airbnb", summary: "Warm, generous marketplace on white with Rausch pink for every primary action." },
   { id: "kit-linear", name: "Linear", folder: "linear.app", summary: "Near-black, dense and precise, with one lavender-blue accent." },
   { id: "kit-stripe", name: "Stripe", folder: "stripe", summary: "Deep navy ink, electric indigo and an atmospheric gradient mesh." },
