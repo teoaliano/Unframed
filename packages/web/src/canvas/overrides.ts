@@ -1,5 +1,5 @@
 import { SCREEN_GAP } from "@unframed/domain";
-import { Box, type TLUiActionItem, type TLUiOverrides, type TLUiToolItem } from "tldraw";
+import type { TLUiActionItem, TLUiOverrides, TLUiToolItem } from "tldraw";
 import { addShape, type AddKind } from "./addShapes.ts";
 import { ungroup, wrapSelection } from "./groups.ts";
 import { COMMENT_TOOL, commentsUi } from "../comments/state.ts";
@@ -69,9 +69,8 @@ export const overrides: TLUiOverrides = {
         ...duplicate,
         onSelect: (source) => {
           const ids = editor.getSelectedShapeIds();
-          const screens = ids.length > 0 && ids.every((id) => editor.getShape(id)?.type === "screen");
-          if (!screens || !editor.isIn("select.idle") || editor.getInstanceState().duplicateProps || editor.getCameraOptions().isLocked) return duplicate.onSelect(source);
-          const bounds = Box.Common(ids.flatMap((id) => editor.getShapePageBounds(id) ?? []));
+          const bounds = editor.getSelectionPageBounds();
+          if (bounds === null || !ids.every((id) => editor.getShape(id)?.type === "screen") || !editor.isIn("select.idle") || editor.getInstanceState().duplicateProps || editor.getCameraOptions().isLocked) return duplicate.onSelect(source);
           editor.markHistoryStoppingPoint("duplicate shapes");
           editor.duplicateShapes(ids, { x: bounds.width + SCREEN_GAP, y: 0 });
         },
