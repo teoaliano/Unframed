@@ -11,10 +11,7 @@ export const ScreenPreview = ({ shapeId, props, edit, overlay }: { readonly shap
   const project = useCanvasProject();
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => holdScreen(project, shapeId), [project, shapeId]);
-  const write = (next: ScreenShapeProps) => {
-    doc.update(shapeId, { ...next, steps: undefined, mocks: undefined, state: undefined }, "screen navigation");
-    return true;
-  };
+  const write = (next: ScreenShapeProps) => doc.update(shapeId, { ...next, steps: undefined, mocks: undefined, state: undefined }, "keep this page");
   const status = useScreenSlot(project, shapeId, {
     element,
     clip: () => element.current?.parentElement ?? null,
@@ -28,8 +25,8 @@ export const ScreenPreview = ({ shapeId, props, edit, overlay }: { readonly shap
     overlay,
   });
   return (
-    <div ref={element} className="absolute inset-0 overflow-hidden" data-testid="screen-preview" data-route={props.route} data-live={status.live ? "true" : undefined} data-painted={status.painted ? "true" : undefined}>
-      <ScreenPlaceholder project={project} shapeId={shapeId} props={props} painted={status.painted} />
+    <div ref={element} className="absolute inset-0 overflow-hidden" data-testid="screen-preview" data-route={props.route} data-live={status.live ? "true" : undefined} data-painted={status.settled ? "true" : undefined}>
+      <ScreenPlaceholder project={project} shapeId={shapeId} props={props} painted={status.settled} />
     </div>
   );
 };

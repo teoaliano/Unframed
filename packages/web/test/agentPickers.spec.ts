@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas } from "./canvas.ts";
-import { agentChromeButton, chosenControl, createChat, enablePlanMode, engineChat, expect, onlyChat, openRail, promptBox, say, sendThrough, startAgentEngine, startProvidersEngine, tabs } from "./agent.ts";
+import { chatTitle, chosenControl, createChat, enablePlanMode, engineChat, expect, onlyChat, openChat, openedChat, openNewChat, openRail, promptBox, say, sendThrough, startAgentEngine, startProvidersEngine, tabs } from "./agent.ts";
 import { test as base } from "./fixtures.ts";
 import { expectToken } from "./kit.ts";
 import { platformOf } from "./platform.ts";
@@ -28,10 +28,10 @@ const clear = async (page: Page) => {
 
 const commands = (page: Page) => page.getByRole("listbox", { name: "Commands" });
 
-/** Opens the rail once the providers have been checked and Claude is the draft's provider. */
+/** Opens a new chat once the providers have been checked and Claude is the draft's provider. */
 const railReady = async (page: Page, engine: TestEngine): Promise<Locator> => {
   await openCanvas(page, engine);
-  const panel = await openRail(page);
+  const panel = await openNewChat(page);
   await expect(panel.getByTestId("model-picker")).toHaveText("Opus 5.5", { timeout: 20_000 });
   return panel;
 };
@@ -152,7 +152,8 @@ test("the model picker: provider tabs with logos, search, the Legacy section, an
 
   // On a chat, a pick updates the chat, and the other provider's tab stays shut.
   const chatId = await createChat(providers, { title: "Existing" });
-  await expect(tabs(page)).toHaveText(["Existing"]);
+  await openChat(page, "Existing");
+  await expect(chatTitle(panel)).toHaveText("Existing");
   await expect(trigger).toHaveText("Opus 5.5");
   await trigger.click();
   await expect(popup.getByRole("tab", { name: "Codex" })).toHaveAttribute("aria-disabled", "true");
@@ -217,8 +218,11 @@ test("the model and traits are locked while a turn runs", async ({ page }) => {
     await openCanvas(page, agent);
     const chatId = await createChat(agent, { runtimeMode: "approval-required" });
     await sendThrough(agent, chatId, "clean the build now");
-    const panel = await openRail(page);
-    await expect(tabs(page).first().getByTestId("chat-status")).toHaveAttribute("data-status", "running");
+    await openRail(page);
+    // The turn runs until it asks for approval, so the row reads running, then waiting.
+    await expect(tabs(page).first().getByTestId("chat-status")).toHaveAttribute("data-status", /^(running|waiting)$/);
+    await tabs(page).first().click();
+    const panel = openedChat(page);
     await expect(panel.getByTestId("model-picker")).toBeDisabled();
     await expect(panel.getByTestId("traits-picker")).toHaveCount(0);
   } finally {
@@ -289,7 +293,7 @@ test("the access mode in More composer controls: four modes with what each does,
   const agent = await startAgentEngine();
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     expect(await chosenControl(panel, "Access")).toMatch(/^Full access/);
     await panel.getByRole("button", { name: "More composer controls" }).click();
     const access = page.getByRole("menu").getByRole("group").filter({ hasText: "Access" }).getByRole("menuitemradio");
@@ -307,7 +311,7 @@ test("the access mode in More composer controls: four modes with what each does,
     await say(panel, "clean the build please");
     const chat = await onlyChat(agent, (current) => current.latestTurn?.state === "running");
     expect(chat.runtimeMode).toBe("approval-required");
-    await expect(tabs(page).first().getByTestId("chat-status")).toHaveAttribute("data-status", "running");
+    await expect(panel.locator("header").getByTestId("chat-status")).toHaveAttribute("data-status", "running");
 
     // Mid-turn the mode still changes: Cmd+Shift+A from the box opens the menu.
     await promptBox(panel).click();
@@ -326,7 +330,7 @@ test("with plan mode on, the More menu offers Build and Plan, Shift+Tab flips it
     await enablePlanMode(agent);
     await openCanvas(page, agent);
     const chatId = await createChat(agent, { title: "Planning" });
-    const panel = await openRail(page);
+    const panel = await openChat(page, "Planning");
     expect(await chosenControl(panel, "Mode")).toBe("Build");
     await panel.getByRole("button", { name: "More composer controls" }).click();
     await page.getByRole("menuitemradio", { name: "Plan" }).click();
@@ -358,7 +362,7 @@ test("the context window meter fills to the scripted usage, turns red above 90 %
   const agent = await startAgentEngine({ script: scripts });
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     await expect(panel.getByTestId("context-meter")).toHaveCount(0);
     await say(panel, "how full is the context?");
     const meter = panel.getByTestId("context-meter");
@@ -407,7 +411,7 @@ test("a Claude chat past 200k tokens whose prompt cache has expired offers Compa
   const agent = await startAgentEngine({ script: scripts });
   try {
     await openCanvas(page, agent);
-    const panel = await openRail(page);
+    const panel = await openNewChat(page);
     const box = promptBox(panel);
     const chip = panel.getByRole("button", { name: /^Compact .* tokens of history before sending$/ });
     await say(panel, "read everything please");
@@ -455,7 +459,7 @@ test("below t3code's compact width the access mode folds into More composer cont
   try {
     await openCanvas(page, agent);
     const chatId = await createChat(agent, { title: "Compact" });
-    const panel = await openRail(page);
+    const panel = await openChat(page, "Compact");
     await expect(panel.getByRole("combobox", { name: "Runtime mode" })).toHaveCount(0);
     const more = panel.getByRole("button", { name: "More composer controls" });
     const send = panel.getByRole("button", { name: "Send", exact: true });
@@ -476,8 +480,7 @@ test.describe("on a narrow window", () => {
 
   test("no two controls in the Agent tray's footer overlap: the labels truncate first", async ({ page, providers }) => {
     await openCanvas(page, providers);
-    await agentChromeButton(page).click();
-    const tray = page.locator("[data-slot='sheet-popup']");
+    const tray = await openNewChat(page);
     await expect(tray.getByTestId("model-picker")).toHaveText(/^Opus/, { timeout: 20_000 });
     const send = tray.getByRole("button", { name: "Send", exact: true });
     const row = send.locator("xpath=ancestor::div[contains(@class,'items-center')][2]");

@@ -1,7 +1,6 @@
 import { editorTabKey } from "@unframed/domain";
 import { lazy, Suspense, useCallback, useEffect } from "react";
 import { useCanvasDoc } from "../canvas/doc.ts";
-import { registerSlot } from "../chrome/slots.ts";
 import { EditorKitHost } from "../kits/KitHost.tsx";
 import { useActivation, useCanvasProject } from "../context.ts";
 import { openArtifactTab } from "./editorTabs.ts";
@@ -19,7 +18,6 @@ export const EditorPage = ({ shapeId }: { readonly shapeId: string }) => {
   const open = useCallback((id: string) => openArtifactTab(doc, activation, project, id), [doc, activation, project]);
   const leave = useCallback((commit: () => Promise<void>) => activation.setBeforeLeave(commit), [activation]);
 
-  useEffect(() => registerSlot("artifactEditorOpen", true), []);
   useEffect(() => doc.select([shapeId]), [doc, shapeId]);
 
   return (

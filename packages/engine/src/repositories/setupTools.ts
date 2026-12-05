@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PackageManager, type Instance, type RepositorySetup } from "@unframed/contracts";
-import { agentShapeId, SETUP_LOGIN_REQUESTED, SETUP_LOGIN_RESOLVED, SETUP_PROPOSED, type ActivityInput, NO_CHROME_PREVIEW_MESSAGE, projectSlug, roomShapeId, screenUrl, SETUP_TOOL_TEXT } from "@unframed/domain";
+import { agentShapeId, SETUP_FIRST_SAVE_NEEDS, SETUP_LOGIN_REQUESTED, SETUP_LOGIN_RESOLVED, SETUP_PROPOSED, type ActivityInput, NO_CHROME_PREVIEW_MESSAGE, projectSlug, roomShapeId, screenUrl, SETUP_TOOL_TEXT } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import * as Schema from "effect/Schema";
 import { refusal, type McpBinding, type McpTool, type ToolAnswer } from "../agent/mcp.ts";
@@ -22,6 +22,7 @@ export interface SetupToolDeps {
   readonly status: (project: string, id: string) => Promise<Instance>;
   readonly render: () => ScreenRenderer | undefined;
   readonly saveSetup: (project: string, setup: RepositorySetup, from: string) => Promise<{ readonly copiedInto: ReadonlyArray<string> }>;
+  readonly saved: (project: string) => Promise<RepositorySetup | null>;
   readonly loginWaitMs?: number;
 }
 
@@ -29,10 +30,17 @@ class Refused extends Error {}
 
 const isPackageManager = Schema.is(PackageManager);
 
-const strings = (value: unknown, name: string): string[] => {
-  if (value === undefined) return [];
+const strings = (value: unknown, name: string, kept: ReadonlyArray<string> = []): string[] => {
+  if (value === undefined) return [...kept];
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) throw new Refused(`${name} must be a list of strings`);
   return (value as string[]).map((item) => item.trim()).filter((item) => item !== "");
+};
+
+const portModeOf = (value: unknown, kept: RepositorySetup["portMode"] | undefined): RepositorySetup["portMode"] => {
+  if (value === undefined) return kept ?? { mode: "free" };
+  if (value === 0) return { mode: "free" };
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65_535) throw new Refused("port is a whole number from 1 to 65535, or 0 when the app takes any port");
+  return { mode: "single", port: value };
 };
 
 const text = (name: string) => SETUP_TOOL_TEXT[name]!;
@@ -112,31 +120,38 @@ export class SetupTools {
     };
   }
 
+  private async read(binding: McpBinding): Promise<ToolAnswer> {
+    return { value: { setup: await this.deps.saved(binding.project) } };
+  }
+
   private async save(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {
-    const runCommand = typeof args.runCommand === "string" ? args.runCommand.trim() : "";
+    const saved = await this.deps.saved(binding.project);
+    if (saved === null && (args.runCommand === undefined || args.packageManager === undefined)) throw new Refused(SETUP_FIRST_SAVE_NEEDS);
+    const runCommand = args.runCommand === undefined ? saved!.runCommand : typeof args.runCommand === "string" ? args.runCommand.trim() : "";
     if (runCommand === "") throw new Refused("runCommand is the command that starts the dev server");
-    if (!isPackageManager(args.packageManager)) throw new Refused("packageManager is one of npm, pnpm, yarn or bun");
-    if (args.port !== undefined && (typeof args.port !== "number" || !Number.isInteger(args.port) || args.port < 1 || args.port > 65_535)) throw new Refused("port is a whole number from 1 to 65535");
+    const packageManager = args.packageManager === undefined ? saved!.packageManager : args.packageManager;
+    if (!isPackageManager(packageManager)) throw new Refused("packageManager is one of npm, pnpm, yarn or bun");
     const setup: RepositorySetup = {
-      setupCommand: typeof args.setupCommand === "string" ? args.setupCommand.trim() : "",
+      setupCommand: args.setupCommand === undefined ? (saved?.setupCommand ?? "") : typeof args.setupCommand === "string" ? args.setupCommand.trim() : "",
       runCommand,
-      packageManager: args.packageManager,
-      portMode: typeof args.port === "number" ? { mode: "single", port: args.port } : { mode: "free" },
-      files: strings(args.files, "files"),
-      mocks: strings(args.mocks, "mocks"),
-      warnings: strings(args.warnings, "warnings"),
-      notes: strings(args.notes, "notes"),
+      packageManager,
+      portMode: portModeOf(args.port, saved?.portMode),
+      files: strings(args.files, "files", saved?.files),
+      mocks: strings(args.mocks, "mocks", saved?.mocks),
+      warnings: strings(args.warnings, "warnings", saved?.warnings),
+      notes: strings(args.notes, "notes", saved?.notes),
     };
     const screen = await this.screenOf(binding, undefined);
-    const saved = await this.deps.saveSetup(binding.project, setup, screen.props.instance);
+    const stored = await this.deps.saveSetup(binding.project, setup, screen.props.instance);
     this.activity(binding, SETUP_PROPOSED, "Setup proposed done", { shapeId: screen.id });
-    return { value: { saved: true, files: setup.files, copiedInto: saved.copiedInto } };
+    return { value: { saved: true, files: setup.files, copiedInto: stored.copiedInto } };
   }
 
   private async call(binding: McpBinding, name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
     try {
       if (name === "ask_login") return await this.askLogin(binding, args);
       if (name === "screen_snapshot") return await this.snapshot(binding, args);
+      if (name === "setup_read") return await this.read(binding);
       if (name === "setup_save") return await this.save(binding, args);
       return refusal(`no such Setup tool ${name}`);
     } catch (error) {
@@ -156,13 +171,19 @@ export class SetupTools {
     const definitions: Array<[string, Record<string, unknown>]> = [
       ["ask_login", schema("ask_login", { shapeId: string, message: string })],
       ["screen_snapshot", schema("screen_snapshot", { shapeId: string })],
+      ["setup_read", schema("setup_read", {})],
       [
         "setup_save",
-        schema(
-          "setup_save",
-          { setupCommand: string, runCommand: string, packageManager: { type: "string", enum: ["npm", "pnpm", "yarn", "bun"] }, port: { type: "number" }, files: list, mocks: list, notes: list, warnings: list },
-          ["runCommand", "packageManager", "files", "mocks", "warnings"],
-        ),
+        schema("setup_save", {
+          setupCommand: string,
+          runCommand: string,
+          packageManager: { type: "string", enum: ["npm", "pnpm", "yarn", "bun"] },
+          port: { type: "number" },
+          files: list,
+          mocks: list,
+          notes: list,
+          warnings: list,
+        }),
       ],
     ];
     return definitions.map(([name, inputSchema]) => ({

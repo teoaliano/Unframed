@@ -56,6 +56,7 @@ import type { TLRecord } from "@tldraw/tlschema";
 import { agentSystemPrompt, repositorySystemPrompt, SETUP_SYSTEM_PROMPT, WHITEBOARD_ONLY_TOOLS, type Features, type Kit } from "@unframed/domain";
 import type { Applied, CanvasChange, ChangeLogRow, ChangeOrigin } from "../canvas/rooms.ts";
 import { errorText, logError, logInfo } from "../log.ts";
+import { activity as recordActivity } from "../activity.ts";
 import type { AdapterContext, ProviderAdapter, TurnAttachment } from "./adapter.ts";
 import { scriptedAdapter } from "./adapters/scripted.ts";
 import { AttachmentStore } from "./attachmentStore.ts";
@@ -725,8 +726,10 @@ export class AgentRuntime {
       switch (event.type) {
         case "thread.created":
           this.chatProjects.set(chatId, agent.slug);
+          recordActivity("chat.create", { project: agent.slug, chat: chatId, provider: record(p.modelSelection).provider });
           break;
         case "thread.turn-start-requested":
+          recordActivity("chat.turn.start", { project: agent.slug, chat: chatId, ...(p.steer === true ? { steer: true } : {}) });
           void this.providers.serial(chatId, () => this.startTurn(agent, chatId, p));
           break;
         case "thread.turn-interrupt-requested":
@@ -956,6 +959,7 @@ export class AgentRuntime {
         await activity("info", "context-window.updated", "Context window updated", p);
         return;
       case "turn.started":
+        recordActivity("chat.turn.running", { project: agent.slug, chat: chatId, turnId });
         await this.internal(agent, chatId, { type: "thread.session.set", session: { status: "running", activeTurnId: turnId, lastError: null } });
         return;
       case "turn.completed":
@@ -1069,6 +1073,15 @@ export class AgentRuntime {
     const failed = outcome.state === "failed";
     const interrupted = outcome.state === "interrupted" || outcome.state === "cancelled";
     let sentence: string | undefined;
+    const startedAt = this.activeTurns.get(chatId)?.turnId === turn.turnId ? this.activeTurns.get(chatId)!.startedAt : undefined;
+    recordActivity("chat.turn.end", {
+      project: agent.slug,
+      chat: chatId,
+      turn: turn.turnCount,
+      state: outcome.state,
+      ...(startedAt === undefined ? {} : { ms: Date.now() - startedAt }),
+      ...(failed ? { error: failureSentence({ subtype: outcome.errorSubtype, message: outcome.errorMessage }), ...(outcome.errorSubtype === undefined ? {} : { errorSubtype: outcome.errorSubtype }) } : {}),
+    });
     if (failed) {
       sentence = failureSentence({ subtype: outcome.errorSubtype, message: outcome.errorMessage });
       const current = [...chat.messages].reverse().find((message) => message.role === "assistant" && message.turnId === turn.turnId);

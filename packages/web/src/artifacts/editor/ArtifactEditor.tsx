@@ -75,7 +75,7 @@ import { draftScreenEdits, makeEditableInstruction, NO_SCREEN_DRAFT, tellAgent, 
 import { screenInstructions } from "../ParametersPanel.tsx";
 import { BranchChip } from "../../repositories/BranchChip.tsx";
 import { installEditorDemand } from "../../repositories/demand.ts";
-import { OpenInBrowser } from "../../repositories/ScreenActions.tsx";
+import { OpenInBrowser, KeepScreenPage, ResetScreen } from "../../repositories/ScreenActions.tsx";
 import { ScreenPreview } from "../../repositories/ScreenPreview.tsx";
 import { repositoryState } from "../../repositories/store.ts";
 import { MotionTimeline } from "../timeline/MotionTimeline.tsx";
@@ -933,6 +933,8 @@ export const ArtifactEditor = ({
             <PreviewSizeControl size={size} onChange={setSize} scale={scale} presets={isScreen ? SCREEN_VIEWPORTS : undefined} />
           )}
           {isScreen && <OpenInBrowser owner={doc} shapeId={shapeId} size="icon" />}
+          {isScreen && <ResetScreen owner={doc} shapeId={shapeId} size="icon" />}
+          {isScreen && <KeepScreenPage owner={doc} shapeId={shapeId} size="icon" />}
           {facts.kind === "motion" && hasFile && (
             <RenderButton shapeId={shapeId} />
           )}

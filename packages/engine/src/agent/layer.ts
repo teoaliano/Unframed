@@ -14,6 +14,7 @@ import * as Queue from "effect/Queue";
 import { CanvasRooms } from "../canvas/rooms.ts";
 import type { Route } from "../http/api.ts";
 import { errorText, logInfo } from "../log.ts";
+import { activity } from "../activity.ts";
 import { OpenProjects } from "../openProjects.ts";
 import { ProjectDatabase } from "../projectDatabase.ts";
 import { Config } from "../services.ts";
@@ -250,6 +251,7 @@ export const agentsLayer = Layer.effect(
       status: (project, id) => run(instances.status(project, id)),
       render: () => artifacts.screenRenderer,
       saveSetup: (project, setup, from) => run(instances.saveSetup(project, setup, from)),
+      saved: async (project) => (await run(repositories.read(projectSlug(project))))?.setup ?? null,
     });
     if (repositoriesOn) for (const tool of setupTools.tools()) runtime.registry.register(tool);
 
@@ -261,30 +263,61 @@ export const agentsLayer = Layer.effect(
 
     const now = () => new Date().toISOString();
 
+    const setupLocks = new Map<string, Promise<unknown>>();
+
+    const oneAtATime = <A>(slug: string, work: () => Promise<A>): Promise<A> => {
+      const next = (setupLocks.get(slug) ?? Promise.resolve()).then(work);
+      setupLocks.set(
+        slug,
+        next.catch(() => undefined),
+      );
+      return next;
+    };
+
+    const runningSetup = async (slug: string, chatId: string | null): Promise<string | undefined> => {
+      if (chatId === null) return undefined;
+      const chat = await runtime.chat(slug, chatId);
+      return chat?.latestTurn?.state === "running" ? chatId : undefined;
+    };
+
     const openSetup = (project: string, warning?: string) =>
       Effect.tryPromise({
-        try: async (): Promise<string | null> => {
-          const slug = projectSlug(project);
-          if ((await run(repositories.read(slug))) === undefined) throw unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
-          const provider = await setupProvider();
-          if (provider === undefined) return null;
-          const live = new Set((await run(instances.list(slug))).filter((instance) => instance.state !== "removed").map((instance) => instance.id));
-          const screen = (await run(rooms.read(slug))).find((record) => isScreenShape(record) && live.has(record.props.instance));
-          const chatId = randomUUID();
-          const selected = screen === undefined ? [] : [screen.id as string];
-          await runtime.dispatch({ type: "thread.create", commandId: randomUUID(), projectId: slug, threadId: chatId, modelSelection: { provider, model: "", traits: {} }, tags: selected, createdAt: now() });
-          await runtime.dispatch({ type: "thread.meta.update", commandId: randomUUID(), projectId: slug, threadId: chatId, title: "Setup" });
-          await run(repositories.update(slug, (stored) => (warning === undefined ? { ...stored, status: "setting-up", setupChat: chatId } : { ...stored, setupChat: chatId })));
-          await runtime.dispatch({
-            type: "thread.turn.start",
-            commandId: randomUUID(),
-            projectId: slug,
-            threadId: chatId,
-            message: { messageId: `setup:${randomUUID()}`, text: warning === undefined ? SETUP_FIRST_MESSAGE : fixSetupWarningInstruction(warning), attachments: [], ...(selected.length === 0 ? {} : { context: { selection: selected } }) },
-            createdAt: now(),
-          });
-          return chatId;
-        },
+        try: () =>
+          oneAtATime(projectSlug(project), async (): Promise<string | null> => {
+            const slug = projectSlug(project);
+            const repository = await run(repositories.read(slug));
+            if (repository === undefined) throw unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
+            const text = warning === undefined ? SETUP_FIRST_MESSAGE : fixSetupWarningInstruction(warning);
+            const running = await runningSetup(slug, repository.setupChat);
+            if (running !== undefined) {
+              await runtime.dispatch({ type: "thread.turn.start", commandId: randomUUID(), projectId: slug, threadId: running, message: { messageId: `setup:${randomUUID()}`, text, attachments: [] }, steer: true, createdAt: now() });
+              if (warning === undefined) await run(repositories.update(slug, (stored) => ({ ...stored, status: "setting-up" })));
+              activity("setup.open", { project: slug, mode: warning === undefined ? "full" : "warning", opened: true, chat: running, joined: true });
+              return running;
+            }
+            const provider = await setupProvider();
+            if (provider === undefined) {
+              activity("setup.open", { project: slug, mode: warning === undefined ? "full" : "warning", opened: false, reason: "no agent is ready" });
+              return null;
+            }
+            const live = new Set((await run(instances.list(slug))).filter((instance) => instance.state !== "removed").map((instance) => instance.id));
+            const screen = (await run(rooms.read(slug))).find((record) => isScreenShape(record) && live.has(record.props.instance));
+            const chatId = randomUUID();
+            const selected = screen === undefined ? [] : [screen.id as string];
+            await runtime.dispatch({ type: "thread.create", commandId: randomUUID(), projectId: slug, threadId: chatId, modelSelection: { provider, model: "", traits: {} }, tags: selected, createdAt: now() });
+            await runtime.dispatch({ type: "thread.meta.update", commandId: randomUUID(), projectId: slug, threadId: chatId, title: "Setup" });
+            activity("setup.open", { project: slug, mode: warning === undefined ? "full" : "warning", opened: true, chat: chatId, provider, ...(screen === undefined ? {} : { shape: screen.id }) });
+            await run(repositories.update(slug, (stored) => ({ ...stored, status: warning === undefined ? "setting-up" : stored.setup === null ? stored.status : "ready", setupChat: chatId })));
+            await runtime.dispatch({
+              type: "thread.turn.start",
+              commandId: randomUUID(),
+              projectId: slug,
+              threadId: chatId,
+              message: { messageId: `setup:${randomUUID()}`, text, attachments: [], ...(selected.length === 0 ? {} : { context: { selection: selected } }) },
+              createdAt: now(),
+            });
+            return chatId;
+          }),
         catch: toUnframed,
       });
 
@@ -296,6 +329,7 @@ export const agentsLayer = Layer.effect(
           if (repository === undefined) throw unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
           const chatId = repository.setupChat;
           if (chatId === null) throw unframedError("conflict", NO_SETUP_OPEN);
+          activity("setup.verdict", { project: slug, chat: chatId, accepted });
           if (accepted) {
             const saved = await run(repositories.update(slug, (stored) => ({ ...stored, status: "ready", setupChat: null })));
             await runtime.dispatch({ type: "thread.session.stop", commandId: randomUUID(), projectId: slug, threadId: chatId }).catch(() => undefined);

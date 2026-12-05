@@ -22,7 +22,7 @@ test("a copied generating placeholder pastes as an empty image with no marker; a
   const [placeholder] = await results(generation);
   await expect(shapeOnScreen(page, placeholder!.id)).toBeVisible();
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, placeholder!.id);
   await copySelection(page);
   await page.keyboard.press("ControlOrMeta+v");
@@ -43,7 +43,7 @@ test("a copied generating placeholder pastes as an empty image with no marker; a
   expect((await roomShapes(generation.engine, "default", "image")).find((shape) => shape.id === pasted.id)!.props.assetId).toBeNull();
 
   await expect(shapeOnScreen(page, filled.id).locator("img")).toBeVisible();
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, filled.id);
   await copySelection(page, ["text/html", "image/png"]);
   await page.keyboard.press("ControlOrMeta+v");
@@ -66,7 +66,7 @@ test("a result pasted into another project brings its sidecar and its reference 
   await expect.poll(async () => (await results(generation)).filter((shape) => shape.props.assetId).length).toBe(1);
   const [result] = await results(generation);
   await expect(shapeOnScreen(page, result!.id).locator("img")).toBeVisible();
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, result!.id);
   await copySelection(page, ["text/html", "image/png"]);
 

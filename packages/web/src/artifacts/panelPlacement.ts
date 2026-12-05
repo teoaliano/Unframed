@@ -35,7 +35,8 @@ interface Floating {
 
 const roomOf = (editor: Editor): PanelRoom => {
   const canvas = canvasRoom(editor);
-  return { x: 0, y: TOP_BAR_HEIGHT, w: canvas.w, h: Math.max(0, canvas.h - TOP_BAR_HEIGHT) };
+  const start = canvas.start ?? 0;
+  return { x: start, y: TOP_BAR_HEIGHT, w: Math.max(0, canvas.w - start), h: Math.max(0, canvas.h - TOP_BAR_HEIGHT) };
 };
 
 export const useFloatingPlacement = ({

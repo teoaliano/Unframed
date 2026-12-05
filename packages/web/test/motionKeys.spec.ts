@@ -64,6 +64,7 @@ test("a focused tab, toggle, menu or composer keeps its own keys, and the transp
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
 
+  await editor(page).locator('[data-editor-column="rail"]').locator("header").getByRole("button", { name: "New chat" }).click();
   await composer(page).click();
   await page.keyboard.type(" ljkm");
   await expect(composer(page)).toContainText("ljkm");

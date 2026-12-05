@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectSlug } from "../src/index.ts";
+import { freeProjectSlug, projectSlug } from "../src/index.ts";
 
 describe("project slug", () => {
   it("lowercases and keeps letters and digits", () => {
@@ -38,5 +38,24 @@ describe("project slug", () => {
     expect(projectSlug("")).toBe("");
     expect(projectSlug("   ")).toBe("");
     expect(projectSlug("!!!")).toBe("");
+  });
+});
+
+describe("free project slug", () => {
+  it("keeps the slug when no project holds it", () => {
+    expect(freeProjectSlug("Portfolio", ["moodboard"])).toBe("portfolio");
+  });
+
+  it("adds the first free number when the slug is taken, matching folders whatever their case", () => {
+    expect(freeProjectSlug("portfolio", ["portfolio"])).toBe("portfolio-2");
+    expect(freeProjectSlug("portfolio", ["Portfolio", "portfolio-2"])).toBe("portfolio-3");
+  });
+
+  it("cuts a long slug so the number still fits in 40 characters", () => {
+    const long = "a".repeat(40);
+    const free = freeProjectSlug(long, [long]);
+    expect(free).toBe(`${"a".repeat(38)}-2`);
+    expect(projectSlug(free)).toBe(free);
+    expect(freeProjectSlug(`${"b".repeat(37)} cd`, [`${"b".repeat(37)}-cd`])).toBe(`${"b".repeat(37)}-2`);
   });
 });

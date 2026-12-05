@@ -207,7 +207,7 @@ test("the voice, model and props come back on the next open and after a restart"
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(composer(page)).toHaveCount(0);
     await expect.poll(async () => (await audioShapes(first.engine)).filter((shape) => shape.props.file !== "").length).toBe(1);
-    await page.mouse.click(10, 400);
+    await page.mouse.click(60, 400);
     await clickShape(page, "shape:sample-subject");
     await openComposer(page);
     await chooseAudio(page);

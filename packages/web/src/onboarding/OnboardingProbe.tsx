@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useEditor, useValue } from "tldraw";
 import { useChatClient, useRailUi } from "../agent/store.ts";
+import { useSidebarSection } from "../chrome/sidebar.ts";
 import { useCanvasProject, useEngine } from "../context.ts";
 import { seeStep, useOnboarding } from "./store.ts";
 
@@ -15,7 +16,8 @@ const Watch = ({ state }: { readonly state: NonNullable<ReturnType<typeof useOnb
   const engine = useEngine();
   const editor = useEditor();
   const client = useChatClient(engine, useCanvasProject());
-  const railOpen = useRailUi(client).open;
+  const chatOpen = useRailUi(client).open;
+  const railOpen = useSidebarSection() === "agent" || chatOpen;
   const hasPage = useValue("onboarding page", () => editor.getCurrentPageShapes().some((shape) => shape.type === "page"), [editor]);
   const hasMedia = useValue(
     "onboarding media",

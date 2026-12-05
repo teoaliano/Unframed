@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { openCanvas } from "./canvas.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
-import { chosenControl, createChat, enablePlanMode, engineChat, engineChats, expect, FIXTURES, openRail, promptBox, rail, say, test, userTexts } from "./agent.ts";
+import { chatTitle, chosenControl, createChat, enablePlanMode, engineChat, engineChats, expect, FIXTURES, openChat, promptBox, say, test, userTexts } from "./agent.ts";
 
 const PLAN: string = JSON.parse(await readFile(join(FIXTURES, "plan.json"), "utf8")).turns[0].plan;
 const TITLE = "Landing page from the three stills";
@@ -14,7 +14,7 @@ const planned = async (page: Page, agent: TestEngine): Promise<{ panel: Locator;
   await enablePlanMode(agent);
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { title: "Landing", interactionMode: "plan" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Landing");
   await say(panel, "plan the landing page");
   await expect(panel.locator("[data-role='assistant']").last()).toContainText("Here is the plan.");
   return { panel, chatId };
@@ -67,7 +67,7 @@ test("Implement in a new chat opens a chat titled after the plan and sends the p
   const { panel, chatId } = await planned(page, agent);
   await panel.getByRole("button", { name: "Implementation actions" }).click();
   await page.getByRole("menuitem", { name: "Implement in a new chat" }).click();
-  await expect(rail(page).getByRole("tab", { selected: true })).toContainText(`Implement ${TITLE}`);
+  await expect(chatTitle(panel)).toHaveText(`Implement ${TITLE}`);
   await expect(panel.locator("[data-role='assistant']").last()).toContainText("Built the landing page from the plan.");
   const fresh = (await engineChats(agent)).find((chat) => chat.id !== chatId)!;
   expect(fresh.title).toBe(`Implement ${TITLE}`);
@@ -88,7 +88,7 @@ test("Refine sends the draft as feedback and the chat stays in plan mode", async
 test("plan mode is off unless set: no Build/Plan toggle, Shift+Tab does nothing, and a chat left in plan mode sends in build mode", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const chatId = await createChat(agent, { title: "Old plan", interactionMode: "plan" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Old plan");
   await expect(promptBox(panel)).toBeVisible();
   await panel.getByRole("button", { name: "More composer controls" }).click();
   // Open first: a count of zero holds just as well before the menu has rendered.
@@ -103,7 +103,7 @@ test("plan mode is off unless set: no Build/Plan toggle, Shift+Tab does nothing,
 test("turning plan mode on adds Mode to More composer controls at once, in the chat's own mode", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await createChat(agent, { title: "Old plan", interactionMode: "plan" });
-  const panel = await openRail(page);
+  const panel = await openChat(page, "Old plan");
   await panel.getByRole("button", { name: "More composer controls" }).click();
   // Open first: a count of zero holds just as well before the menu has rendered.
   await expect(page.getByRole("menu").getByText("Access", { exact: true })).toBeVisible();

@@ -27,6 +27,8 @@ export const TLDRAW_OPTIONS: Partial<TldrawOptions> = {
   },
 };
 
+export const SCREENS_TLDRAW_OPTIONS: Partial<TldrawOptions> = { debouncedZoomThreshold: 0 };
+
 /** tldraw's main, page, help and debug menus, its share panel and its media toolbars are hidden. */
 export const TLDRAW_CHROME: TLComponents = {
   MainMenu: null,

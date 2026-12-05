@@ -25,10 +25,11 @@ import {
   TurnDiffInput,
 } from "./agent.ts";
 import { ArtifactFileChanges, ArtifactOpenLive, ArtifactSnapshots, ComponentCopy, ComponentPinsSubscribe, ComponentUpdates, MotionRenderStart, MotionRenderStatus, MotionTimelineRpc, MotionUpload } from "./artifacts.ts";
-import { KitExportFile, KitUsage } from "./kits.ts";
+import { KitDefinition, KitExportFile, KitUsage } from "./kits.ts";
 import { KitSaveToLibrary, KitUpdateInLibrary } from "./library.ts";
 import { LegacyImportMarkSeen, LegacyImportReport, LegacyImportRetry, LegacyImportStatus } from "./legacy.ts";
 import { AgentConnectionsCreate, AgentConnectionsCreateAnswer, AgentConnectionsListAnswer, AgentConnectionsRevoke, AgentConnectionsSetSpendLimit } from "./agentConnections.ts";
+import { ActivityRecord } from "./activity.ts";
 import { SelectionApply, SelectionReport, SelectionSnapshotResult, SelectionSubscribe } from "./selection.ts";
 import { IpadDevicesAnswer, IpadExportProfileAnswer, IpadPairStartAnswer, IpadRevoke, IpadSetAvailability, IpadStatus } from "./ipad.ts";
 import { ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
@@ -41,6 +42,7 @@ import {
   InstancesCreate,
   InstancesDemand,
   InstancesList,
+  InstancesPrestart,
   InstancesRemove,
   InstancesStart,
   InstancesStatus,
@@ -81,6 +83,12 @@ export const AgentConnectionsSetSpendLimitRpc = Rpc.make("agentConnections.setSp
 
 export const AgentConnectionsRevokeRpc = Rpc.make("agentConnections.revoke", {
   payload: AgentConnectionsRevoke,
+  success: Empty,
+  error: UnframedError,
+});
+
+export const ActivityRecordRpc = Rpc.make("activity.record", {
+  payload: ActivityRecord,
   success: Empty,
   error: UnframedError,
 });
@@ -168,8 +176,11 @@ export const ProjectsList = Rpc.make("projects.list", {
   error: UnframedError,
 });
 
+export const StartKit = Schema.Struct({ presetId: Schema.String, revision: Schema.Number, definition: KitDefinition });
+export type StartKit = typeof StartKit.Type;
+
 export const ProjectsCreate = Rpc.make("projects.create", {
-  payload: Schema.Struct({ name: Schema.String }),
+  payload: Schema.Struct({ name: Schema.String, kit: Schema.optionalKey(StartKit) }),
   success: Schema.Struct({ name: Schema.String }),
   error: UnframedError,
 });
@@ -370,6 +381,7 @@ export const UnframedRpcs = RpcGroup.make(
   InstancesStart,
   InstancesStop,
   InstancesDemand,
+  InstancesPrestart,
   InstancesSubscribe,
   InstancesBranches,
   InstancesDiff,
@@ -455,6 +467,7 @@ export const UnframedRpcs = RpcGroup.make(
   AgentConnectionsSetSpendLimitRpc,
   SelectionReportRpc,
   SelectionSubscribeRpc,
+  ActivityRecordRpc,
   SelectionSnapshotResultRpc,
   IpadStatusRpc,
   IpadSetAvailabilityRpc,

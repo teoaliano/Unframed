@@ -46,7 +46,7 @@ test("Reveal shows the right-clicked file, or every selected one, and says when 
   try {
     await choose(page, at.two, reveal(2));
     await expect(toast(page, "Could not show those 2 files: No files for this project yet.")).toBeVisible();
-    await page.mouse.click(10, 400);
+    await page.mouse.click(60, 400);
     await choose(page, at.one, reveal());
     await expect(toast(page, "Could not show that file: No files for this project yet.")).toBeVisible();
   } finally {

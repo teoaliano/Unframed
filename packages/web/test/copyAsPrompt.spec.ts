@@ -7,7 +7,7 @@ test("Copy as prompt places a plain prompt with the answer beside the text resul
   await openCanvas(page, generation.engine);
   const result = await makeTextResult(page, generation);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await page.mouse.click(...(Object.values(await centre(shapeOnScreen(page, result.id).locator(".tl-rich-text"))) as [number, number]), { button: "right" });
   const menu = page.getByTestId("context-menu");
   await expect(menu).toBeVisible();
@@ -23,7 +23,7 @@ test("Copy as prompt places a plain prompt with the answer beside the text resul
   // The text result is unchanged.
   expect(plainText((await roomShapes(generation.engine, "default", "text")).find((shape) => shape.id === result.id))).toBe("a portrait of @100");
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, copy.id);
   await openComposer(page);
   await mediumOption(page, "image").click();
