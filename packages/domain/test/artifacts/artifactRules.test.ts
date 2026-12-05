@@ -127,7 +127,7 @@ describe("the apply-parameters instruction", () => {
     expect(
       applyParametersInstruction({ name: "Look", kind: "page", title: "Landing", values: { letters: { text: "AB", size: 1.2 }, accent: "#5fbf4a", wind: true } }),
     ).toBe(
-      'Update the unframed.dials configuration for "Look" on the page "Landing" with these values:\n\n```json\n{\n  "letters.text": "AB",\n  "letters.size": 1.2,\n  "accent": "#5fbf4a",\n  "wind": true\n}\n```\n\nApply these values as the new defaults in the unframed.dials call. Keep each parameter\'s description.',
+      'Update the unframed.dials configuration for "Look" on the page "Landing" with these values:\n\n```json\n{\n  "letters.text": "AB",\n  "letters.size": 1.2,\n  "accent": "#5fbf4a",\n  "wind": true\n}\n```\n\nApply these values as the new defaults in the unframed.dials call. Keep each parameter\'s description and condition.',
     );
   });
 

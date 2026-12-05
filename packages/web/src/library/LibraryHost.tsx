@@ -1,7 +1,7 @@
 import { UnframedError } from "@unframed/contracts";
 import type { LibraryEntry } from "@unframed/domain";
-import { useEffect } from "react";
-import { TldrawUiButtonIcon, TldrawUiToolbarButton, useEditor, useValue } from "tldraw";
+import { useEffect, useRef } from "react";
+import { useEditor, useValue } from "tldraw";
 import { useCanvasDoc } from "../canvas/doc.ts";
 import { registerSlot } from "../chrome/slots.ts";
 import { useCanvasProject, useEngine, useSettings } from "../context.ts";
@@ -10,20 +10,10 @@ import { AddToLibraryDialog } from "./AddToLibraryDialog.tsx";
 import { useLibraryKit } from "../kits/KitApply.tsx";
 import { insertPreset } from "./insertPreset.ts";
 import { LibraryDialog } from "./LibraryDialog.tsx";
+import { LibraryPanel } from "./LibraryPanel.tsx";
 import { captureSelection, libraryUi } from "./state.ts";
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
-
-const LIBRARY_TOOLTIP = "Ready-made flows and styles";
-
-const LibraryButton = () => {
-  const editor = useEditor();
-  return (
-    <TldrawUiToolbarButton type="tool" title="Library" tooltip={LIBRARY_TOOLTIP} onClick={() => libraryUi(editor).update((state) => ({ ...state, open: true, type: undefined }))}>
-      <TldrawUiButtonIcon icon="library" />
-    </TldrawUiToolbarButton>
-  );
-};
 
 export const LibraryHost = () => {
   const editor = useEditor();
@@ -33,18 +23,21 @@ export const LibraryHost = () => {
   const settings = useSettings();
   const ui = useValue("library", () => libraryUi(editor).get(), [editor]);
   const [applyKit, replaceDialog] = useLibraryKit(doc);
+  const adding = useRef<(entry: LibraryEntry) => void>(() => undefined);
 
   useEffect(() => {
-    const stopButton = registerSlot("libraryButton", LibraryButton);
+    const openFull = () => libraryUi(editor).update((state) => ({ ...state, open: true, type: undefined }));
+    const Panel = () => <LibraryPanel onAdd={(entry) => adding.current(entry)} onOpenFull={openFull} />;
+    const stopPanel = registerSlot("libraryPanel", Panel);
     const stopHandler = registerSlot("addToLibrary", (target) => {
       const captured = captureSelection(target, project);
       if (captured) libraryUi(target).update((state) => ({ ...state, saving: captured }));
     });
     return () => {
-      stopButton();
+      stopPanel();
       stopHandler();
     };
-  }, [project]);
+  }, [editor, project]);
 
   const add = (entry: LibraryEntry) => {
     libraryUi(editor).update((state) => ({ ...state, open: false }));
@@ -54,6 +47,7 @@ export const LibraryHost = () => {
     }
     insertPreset({ editor, engine, project, preset: entry, textModel: settings?.textModel }).catch((error: unknown) => showError(messageOf(error)));
   };
+  adding.current = add;
 
   return (
     <>

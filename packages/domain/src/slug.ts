@@ -11,3 +11,14 @@ export const projectSlug = (name: string): string =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, MAX_SLUG_LENGTH);
+
+export const freeProjectSlug = (name: string, taken: Iterable<string>): string => {
+  const slug = projectSlug(name);
+  const used = new Set([...taken].map(projectSlug));
+  if (!used.has(slug)) return slug;
+  for (let n = 2; ; n++) {
+    const suffix = `-${n}`;
+    const candidate = `${slug.slice(0, MAX_SLUG_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
+    if (!used.has(candidate)) return candidate;
+  }
+};

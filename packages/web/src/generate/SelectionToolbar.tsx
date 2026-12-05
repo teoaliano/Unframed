@@ -3,7 +3,7 @@ import { useFeature } from "../features.ts";
 import { audioLine, composeSelection, labelLevel, readRef, resultLine, toolbarState, type ToolbarState } from "@unframed/domain";
 import { audioDurationOf } from "../canvas/shapes/audio.tsx";
 import { renamingShape } from "../canvas/rename.ts";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useEditor, useValue, type Editor, type TLShapeId } from "tldraw";
 import { GripVertical } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -56,6 +56,8 @@ const selectionOnScreen = (editor: Editor): ScreenBox | undefined => {
   const bottomRight = editor.pageToViewport({ x: bounds.maxX, y: bounds.maxY });
   return { x: topLeft.x, y: topLeft.y, w: bottomRight.x - topLeft.x, h: bottomRight.y - topLeft.y };
 };
+
+const SURFACE = "border border-(--selection-toolbar-border) bg-(--selection-toolbar-surface) shadow-lg shadow-(color:--selection-toolbar-shadow) surface-glass";
 
 const Floating = ({ target, hidden, expanded, framed, pill, children }: { target: ScreenBox | undefined; hidden: boolean; expanded: boolean; framed: boolean; pill: boolean; children: ReactNode }) => {
   const editor = useEditor();
@@ -114,7 +116,7 @@ const Floating = ({ target, hidden, expanded, framed, pill, children }: { target
       ref={root}
       className={cn(
         "pointer-events-auto absolute z-[500] box-border overflow-hidden font-sans text-(--selection-toolbar-foreground) data-[morphing=true]:transition-[left,top,width,height,border-radius,background-color,box-shadow] data-[morphing=true]:duration-200 data-[morphing=true]:ease-out motion-reduce:data-[morphing=true]:transition-none",
-        !expanded ? `${pill ? "rounded-full" : "rounded-xl"} border border-(--selection-toolbar-border) bg-(--selection-toolbar-surface) shadow-lg shadow-(color:--selection-toolbar-shadow) surface-glass` : framed ? `${composerGlassClass} rounded-3xl border border-(--composer-border) shadow-(--shadow-app-floating)` : "rounded-3xl",
+        !expanded ? `${pill ? "rounded-full" : "rounded-xl"} ${SURFACE}` : framed ? `${composerGlassClass} rounded-3xl border border-(--composer-border) shadow-(--shadow-app-floating)` : "rounded-3xl",
       )}
       data-testid="selection-toolbar"
       data-unframed-selection-toolbar=""
@@ -146,6 +148,12 @@ const Floating = ({ target, hidden, expanded, framed, pill, children }: { target
 const rowClass = "flex items-center gap-1.5";
 const barClass = `${rowClass} whitespace-nowrap p-1`;
 const hintClass = "px-1 text-xs text-(--selection-toolbar-hint)";
+
+export const ToolbarSurface = ({ className, ...props }: ComponentProps<"div">) => (
+  <div {...props} className={cn("rounded-xl font-sans text-(--selection-toolbar-foreground)", SURFACE, barClass, className)} />
+);
+
+export const ToolbarHint = ({ className, ...props }: ComponentProps<"span">) => <span {...props} className={cn(hintClass, "tabular-nums", className)} />;
 
 const DragHandle = () => {
   const editor = useEditor();

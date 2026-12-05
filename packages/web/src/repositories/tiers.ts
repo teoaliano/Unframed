@@ -1,9 +1,10 @@
-import { emptyTiers, pictureKeyOf, pictureLevel, reduceTiers, tierOf, type PictureLevel, type ScreenTier, type TierEntry, type TierEvent, type TierState, type ViewScreen } from "@unframed/domain";
+import { emptyTiers, frameChanges, pictureKeyOf, pictureLevel, reduceTiers, tierOf, type PictureLevel, type ScreenTier, type TierEntry, type TierEvent, type TierState, type ViewScreen } from "@unframed/domain";
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { atom, react, unsafe__withoutCapture, type Editor, type TLShapeId } from "tldraw";
 import { setTierCounts } from "../fps/screens.ts";
 import { perProject } from "./perProject.ts";
 import { repositoryState } from "./store.ts";
+import { activityOn, recordActivity } from "../activity.ts";
 
 const NEAR_MARGIN = 0.5;
 
@@ -13,8 +14,11 @@ export const tiersOf = stores.of;
 
 export const dispatchTier = (project: string, event: TierEvent): void => {
   const store = tiersOf(project);
-  const next = reduceTiers(store.get(), event);
-  if (next !== store.get()) store.set(next);
+  const before = store.get();
+  const next = reduceTiers(before, event);
+  if (next === before) return;
+  if (activityOn()) for (const change of frameChanges(before, next)) recordActivity("screen.tier", { project, shape: change.id, from: change.from, to: change.to, event: event.type });
+  store.set(next);
 };
 
 export const tierEntry = (project: string, id: string): TierEntry | undefined => tiersOf(project).get().entries.get(id);

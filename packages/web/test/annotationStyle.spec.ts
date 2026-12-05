@@ -115,7 +115,7 @@ const draw = async (page: Page, from: { x: number; y: number }) => {
   await page.mouse.up();
 };
 
-const STICKIES = [note("shape:sticky", { x: -500, y: 300 }, "b21"), note("shape:other", { x: -200, y: 300 }, "b22", { unframed: { design: { fillColor: "#3e63dd", fontSize: 30 } } })];
+const STICKIES = [note("shape:sticky", { x: -440, y: 300 }, "b21"), note("shape:other", { x: -200, y: 300 }, "b22", { unframed: { design: { fillColor: "#3e63dd", fontSize: 30 } } })];
 
 test("a sticky note's style row comes first in the bar, and the Design panel stays closed", async ({ page, engine }) => {
   await openCanvas(page, engine);
@@ -134,7 +134,7 @@ test("a sticky note's style row comes first in the bar, and the Design panel sta
 
 test("each kind shows its own controls, a mixed selection what it shares, and a group none", async ({ page, engine }) => {
   await openCanvas(page, engine);
-  await put(page, engine, [STICKIES[0]!, rectangle("shape:box", { x: -500, y: 600 }, "b23"), groupRecord("shape:board", "board", { x: 200, y: 600 }, { w: 200, h: 140 })]);
+  await put(page, engine, [STICKIES[0]!, rectangle("shape:box", { x: -440, y: 600 }, "b23"), groupRecord("shape:board", "board", { x: 200, y: 600 }, { w: 200, h: 140 })]);
   await fit(page);
 
   await select(page, "shape:sample-subject");
@@ -204,7 +204,7 @@ test("a colour swatch sets a sticky note's colour as one undo step, and Default 
 
 test("fill None and solid on a rectangle, a stroke swatch, and a typed text colour on a prompt", async ({ page, engine }) => {
   await openCanvas(page, engine);
-  await put(page, engine, [rectangle("shape:box", { x: -500, y: 300 }, "b23")]);
+  await put(page, engine, [rectangle("shape:box", { x: -440, y: 300 }, "b23")]);
   await fit(page);
   await select(page, "shape:box");
 

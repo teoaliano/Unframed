@@ -8,6 +8,7 @@ import type { SelectionApply } from "@unframed/contracts";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { errorText } from "../log.ts";
+import { recordActivity } from "../activity.ts";
 import { exportKit, kitUsage } from "../kits/kitFiles.ts";
 import { kitOf } from "../kits/tokensFile.ts";
 import type { TLRecord } from "@tldraw/tlschema";
@@ -18,7 +19,7 @@ import { clearStoredModels } from "../lastUsed.ts";
 import { Native } from "../native.ts";
 import { Catalogue } from "../openRouter/catalogue.ts";
 import { ElevenLabsError, listAudioModels, listVoices, subscriptionStatus } from "../elevenLabs/client.ts";
-import { ELEVENLABS_NO_KEY, FEATURE_OFF_MESSAGES, REPOSITORY_FOLDER_PROMPT, featureList, GENERATION_PROVIDERS, providerServesMessage } from "@unframed/domain";
+import { ACTIVITY_BATCH_MAX, ELEVENLABS_NO_KEY, FEATURE_OFF_MESSAGES, REPOSITORY_FOLDER_PROMPT, featureList, GENERATION_PROVIDERS, providerServesMessage } from "@unframed/domain";
 import type { Feature } from "@unframed/contracts";
 import { vercelCredits } from "../vercel/client.ts";
 import { providerCatalogues } from "../runs/providers.ts";
@@ -33,6 +34,8 @@ import { screenRecord } from "../screens/firstScreen.ts";
 import { screenStatePayload } from "../screens/screenState.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { InstanceGit } from "../instances/instanceGit.ts";
+import { updateHomeFolders, writeStartKit } from "../homeProjects.ts";
+import { forgetMember, renameMember } from "@unframed/domain";
 import { filePath, revealFiles } from "../reveal.ts";
 import { Config } from "../services.ts";
 import { SettingsStore } from "../settingsStore.ts";
@@ -147,8 +150,10 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "oauth.pending": () => oauth.pending,
       "oauth.cancel": () => lifecycle.cancelConnection,
       "oauth.status": () => oauth.status,
-      "projects.rename": ({ name, to }) => lifecycle.renameProject(name, to),
-      "projects.delete": ({ name, confirmRenders }) => lifecycle.deleteProject(name, confirmRenders === true),
+      "projects.rename": ({ name, to }) =>
+        Effect.tap(lifecycle.renameProject(name, to), (renamed) => updateHomeFolders(preferences, (state) => renameMember(state, projectSlug(name), renamed.name))),
+      "projects.delete": ({ name, confirmRenders }) =>
+        Effect.tap(lifecycle.deleteProject(name, confirmRenders === true), () => updateHomeFolders(preferences, (state) => forgetMember(state, projectSlug(name)))),
       "settings.pickFolder": () =>
         Effect.map(Effect.flatMap(settings.outputDir, native.pickFolder), (path) => ({ path })),
       "projects.list": () => Effect.flatMap(projects.list, (list) => Effect.map(repositories.kinds(list), (kinds) => ({ projects: [...list], kinds }))),
@@ -156,10 +161,12 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "repositories.add": ({ path, name }) =>
         featureOn("repositories", () =>
           Effect.gen(function* () {
-            const added = yield* repositories.add(path, name);
-            const records = yield* rooms.read(added.name);
-            yield* rooms.apply(added.name, { put: [screenRecord(records, added.instance, { x: 0, y: 0 })], remove: [] }, { kind: "server", id: "repositories.add" });
-            yield* Effect.ignore(agents.openSetup(added.name));
+            const { placed, ...added } = yield* repositories.add(path, name);
+            if (placed) {
+              const records = yield* rooms.read(added.name);
+              yield* rooms.apply(added.name, { put: [screenRecord(records, added.instance, { x: 0, y: 0 })], remove: [] }, { kind: "server", id: "repositories.add" });
+            }
+            if (!added.existing) yield* Effect.ignore(agents.openSetup(added.name));
             return { ...added, repository: (yield* repositories.read(added.name)) ?? added.repository };
           }),
         ),
@@ -193,6 +200,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "instances.stop": ({ project, id }) => featureOn("repositories", () => instances.stop(project, id)),
       "instances.demand": ({ project, client, ids, focus }, { client: connection }) =>
         featureOn("repositories", () => Effect.map(instances.demand(project, client, ids, String(connection.id), focus === true), (list) => ({ instances: [...list] }))),
+      "instances.prestart": ({ project, id }) => featureOn("repositories", () => instances.prestart(project, id)),
       "instances.subscribe": ({ project }) =>
         config.features.has("repositories") ? instances.changes(project) : Stream.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES.repositories)),
       "projects.activity": () =>
@@ -204,10 +212,26 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
               return { running: liveRuns + chats.running, needsYou: chats.needsYou };
             }),
         }).pipe(Stream.mapError(asUnframed)),
-      "projects.create": ({ name }) => Effect.map(projects.create(name), (slug) => ({ name: slug })),
+      "projects.create": ({ name, kit }) =>
+        Effect.gen(function* () {
+          const slug = yield* projects.create(name);
+          if (kit !== undefined) yield* writeStartKit(rooms, slug, kit);
+          return { name: slug };
+        }),
       "files.reveal": (input) => revealFiles(input).pipe(Effect.provideContext(context)),
       "files.path": (input) => filePath(input).pipe(Effect.provideContext(context)),
       "files.copy": (input) => Effect.map(media.copy(input.project, input.file, input.from), (file) => ({ file })),
+      "activity.record": ({ window, events }) =>
+        featureOn("activity-log", () =>
+          Effect.sync(() => {
+            for (const event of events.slice(0, ACTIVITY_BATCH_MAX)) {
+              const parsed = Date.parse(event.at);
+              const at = new Date(Number.isNaN(parsed) ? Date.now() : parsed).toISOString();
+              recordActivity("web", event.kind.slice(0, 80), { ...(event.project === undefined ? {} : { project: event.project }), window, ...event.fields }, at);
+            }
+            return {};
+          }),
+        ),
       "selection.report": ({ project, windowId, shapeIds }) =>
         Effect.as(
           Effect.sync(() => selectionHub.report(projectSlug(project), windowId, shapeIds)),
@@ -359,7 +383,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "artifact.sourceTree": ({ project, file }) => artifacts.sourceTree(project, file),
       "artifact.prepareEdit": ({ project, shapeId }) => featureOn("element-editing", () => artifacts.prepareEdit(project, shapeId)),
       "artifact.edit": ({ project, shapeId, baseFile, edits }) => featureOn("element-editing", () => artifacts.edit(project, shapeId, baseFile, [...edits])),
-      "artifact.images": ({ project }) => artifacts.images(project),
+      "artifact.images": ({ project, originalNames }) => artifacts.images(project, originalNames !== false),
       "legacyImport.status": ({ project }) => legacy.status(project),
       "legacyImport.report": ({ project }) => legacy.report(project),
       "legacyImport.markSeen": ({ project }) => legacy.markSeen(project),

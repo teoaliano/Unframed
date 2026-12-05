@@ -1,9 +1,9 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { applyParametersInstruction } from "@unframed/domain";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { connectTab } from "../../engine/test/syncClient.ts";
 import { centre, openCanvas, shapeOnScreen } from "./canvas.ts";
-import { createChat, engineChats, expect, openRail, rail, test, userTexts } from "./agent.ts";
+import { createChat, engineChats, expect, openChat, openedChat, test, userTexts } from "./agent.ts";
 import { dialsPage, filledArtifact, writeBridge } from "./artifacts.ts";
 import { clickShape } from "./generation.ts";
 import { editor } from "./editorHarness.ts";
@@ -18,6 +18,9 @@ const onBoard = async (page: Page, engine: TestEngine, at = { x: -520, y: -40 })
   await filledArtifact(engine, { id: "shape:tuned", kind: "page", ref: "150", at, size: { w: 300, h: 200 }, title: "Tuned", html: dialsPage({ size: [12, 8, 40] }) });
   await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
 };
+
+const railColumn = (page: Page) => editor(page).locator('[data-editor-column="rail"]');
+const chatShown = (scope: Locator, name: string | RegExp) => scope.locator("aside[data-view='chat']").getByRole("heading", { name });
 
 const editorFrame = (page: Page) => editor(page).frameLocator("iframe[data-artifact-frame]");
 
@@ -42,15 +45,14 @@ test("in the editor, Apply sends to the chat its rail shows, even when it is not
   const older = await createChat(agent, { title: "Older", tags: ["shape:tuned"], createdAt: "2026-01-01T00:00:00.000Z" });
   const newer = await createChat(agent, { title: "Newer", tags: ["shape:tuned"], createdAt: "2026-01-02T00:00:00.000Z" });
   await openEditorParameters(page);
-  const railColumn = editor(page).locator('[data-editor-column="rail"]');
-  await railColumn.getByRole("tab", { name: /Older/ }).click();
-  await expect(railColumn.getByRole("tab", { name: /Older/, selected: true })).toBeVisible();
+  await railColumn(page).locator("[data-chat-id]").filter({ hasText: "Older" }).click();
+  await expect(chatShown(railColumn(page), "Older")).toBeVisible();
 
   await editor(page).getByRole("button", { name: "Apply" }).click();
   await expect(editor(page).getByRole("button", { name: "Sent" })).toBeVisible({ timeout: 10_000 });
   expect(await userTexts(agent, older)).toEqual([look({ size: 12 })]);
   expect(await userTexts(agent, newer)).toEqual([]);
-  await expect(railColumn.getByRole("tab", { name: /Older/, selected: true })).toBeVisible();
+  await expect(chatShown(railColumn(page), "Older")).toBeVisible();
 });
 
 test("in the editor with no chat shown, Apply starts the artifact's own chat and shows it", async ({ page, agent }) => {
@@ -61,7 +63,7 @@ test("in the editor with no chat shown, Apply starts the artifact's own chat and
   const [chat] = await engineChats(agent);
   expect(chat?.tags).toEqual(["shape:tuned"]);
   expect(await userTexts(agent, chat!.id)).toEqual([look({ size: 12 })]);
-  await expect(editor(page).locator('[data-editor-column="rail"]').getByRole("tab", { selected: true })).toHaveCount(1);
+  await expect(railColumn(page).locator("aside[data-view='chat']").getByText(/^Update the unframed\.dials configuration/)).toHaveCount(1);
 });
 
 test("on the canvas with the rail open on a chat, Apply sends there and leaves the rail as it is", async ({ page, agent }) => {
@@ -69,15 +71,14 @@ test("on the canvas with the rail open on a chat, Apply sends there and leaves t
   const older = await createChat(agent, { title: "Older", tags: ["shape:tuned"], createdAt: "2026-01-01T00:00:00.000Z" });
   const newer = await createChat(agent, { title: "Newer", tags: ["shape:tuned"], createdAt: "2026-01-02T00:00:00.000Z" });
   await clickShape(page, "shape:tuned");
-  const panel = await openRail(page);
-  await panel.getByRole("tab", { name: /Older/ }).click();
-  await expect(panel.getByRole("tab", { name: /Older/, selected: true })).toBeVisible();
+  await openChat(page, "Older");
+  await expect(chatShown(page.locator("body"), "Older")).toBeVisible();
   await parametersToggle(page).click();
   await canvasPanel(page).getByRole("button", { name: "Apply" }).click();
   await expect(canvasPanel(page).getByRole("button", { name: "Sent" })).toBeVisible({ timeout: 10_000 });
   expect(await userTexts(agent, older)).toEqual([look({ size: 12 })]);
   expect(await userTexts(agent, newer)).toEqual([]);
-  await expect(rail(page).getByRole("tab", { name: /Older/, selected: true })).toBeVisible();
+  await expect(chatShown(page.locator("body"), "Older")).toBeVisible();
 });
 
 test("on the canvas with the rail closed, Apply uses the artifact's own chat and opens the rail on it", async ({ page, agent }) => {
@@ -85,11 +86,11 @@ test("on the canvas with the rail closed, Apply uses the artifact's own chat and
   const own = await createChat(agent, { title: "Own", tags: ["shape:tuned"] });
   await clickShape(page, "shape:tuned");
   await parametersToggle(page).click();
-  await expect(rail(page)).toHaveCount(0);
+  await expect(openedChat(page)).toHaveCount(0);
   await canvasPanel(page).getByRole("button", { name: "Apply" }).click();
   await expect(canvasPanel(page).getByRole("button", { name: "Sent" })).toBeVisible({ timeout: 10_000 });
   expect(await userTexts(agent, own)).toEqual([look({ size: 12 })]);
-  await expect(rail(page).getByRole("tab", { name: /Own/, selected: true })).toBeVisible();
+  await expect(chatShown(page.locator("body"), "Own")).toBeVisible();
 });
 
 test("a double-click on Apply sends once, and Add a parameter waits while it sends", async ({ page, agent }) => {
@@ -138,7 +139,7 @@ test("on the canvas, a sent box leaves the focus to the rail it opened rather th
   await panel.getByRole("textbox", { name: "Add a parameter" }).fill("the title size");
   await page.keyboard.press("Enter");
   await expect(panel.getByRole("textbox", { name: "Add a parameter" })).toHaveCount(0, { timeout: 10_000 });
-  await expect(rail(page)).toBeVisible();
+  await expect(openedChat(page)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Add a parameter" })).not.toBeFocused();
   expect(await engineChats(agent)).toHaveLength(1);
 });

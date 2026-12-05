@@ -213,7 +213,7 @@ describe("driving Instances from canvas demand", () => {
   it("records the port a single-port server binds when it is not the one asked for", async () => {
     const fixed = await freePort();
     const bound = await freePort();
-    const { engine, rpc, project, a } = await twoInstances({ FAKE_DEV_LISTEN_PORT: String(bound) }, async (engine, slug) => setSinglePort(engine, slug, fixed));
+    const { engine, rpc, project, a } = await twoInstances({ FAKE_DEV_LISTEN_PORT: String(bound), UNFRAMED_TEST_INSTANCE_MOVED_SETTLE_MS: "500" }, async (engine, slug) => setSinglePort(engine, slug, fixed));
     const live = await rpc.call("instances.start", { project, id: a });
     expect(live).toMatchObject({ state: "live", upstreamPort: bound, error: null });
     expect(live.log).toContain(`The dev server listened on port ${bound} instead of ${fixed}. Unframed now runs this Repository on port ${bound}.`);

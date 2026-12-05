@@ -15,6 +15,10 @@ export const createInstanceTables = (db: DatabaseSync): void => {
   `);
 };
 
+export const addLastUsedColumn = (db: DatabaseSync): void => {
+  db.exec("ALTER TABLE instances ADD COLUMN last_used_at TEXT");
+};
+
 export interface StoredInstance {
   readonly id: string;
   readonly branch: string;
@@ -62,4 +66,13 @@ export const markInstalled = (db: DatabaseSync, id: string): void => {
 
 export const markRemoved = (db: DatabaseSync, id: string, at: string): void => {
   db.prepare("UPDATE instances SET removed_at = ? WHERE id = ?").run(at, id);
+};
+
+export const markUsed = (db: DatabaseSync, id: string, at: string): void => {
+  db.prepare("UPDATE instances SET last_used_at = ? WHERE id = ?").run(at, id);
+};
+
+export const lastUsedInstance = (db: DatabaseSync): string | undefined => {
+  const row = db.prepare("SELECT id FROM instances WHERE removed_at IS NULL AND last_used_at IS NOT NULL ORDER BY last_used_at DESC, rowid DESC LIMIT 1").get();
+  return row === undefined ? undefined : String(row.id);
 };

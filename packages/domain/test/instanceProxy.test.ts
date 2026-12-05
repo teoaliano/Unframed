@@ -194,6 +194,15 @@ describe("the Screen bridge", () => {
     expect(posted.at(-1)).toEqual({ message: { type: "unframed:screen:paint", href: "http://127.0.0.1:4101/dashboard" }, to: "http://127.0.0.1:8787" });
   });
 
+  it("tells the parent once when the person first uses the page, and not for events a script dispatched", () => {
+    const { posted, listeners } = load("http://127.0.0.1:8787");
+    const used = () => posted.filter((entry) => entry.message.type === "unframed:screen:input");
+    for (const type of ["pointerdown", "keydown", "wheel", "input"]) for (const listener of listeners[type] ?? []) listener({ type, isTrusted: false });
+    expect(used()).toEqual([]);
+    for (const type of ["keydown", "pointerdown"]) for (const listener of listeners[type] ?? []) listener({ type, isTrusted: true });
+    expect(used()).toEqual([{ message: { type: "unframed:screen:input", href: "http://127.0.0.1:4101/dashboard" }, to: "http://127.0.0.1:8787" }]);
+  });
+
   it("carries the edit bridge, which says ready to the loopback parent and answers its hello", () => {
     const { posted, listeners, win } = load("http://127.0.0.1:8787");
     expect(posted.filter((entry) => entry.message.type === "unframed:edit:ready")).toEqual([{ message: { type: "unframed:edit:ready" }, to: "http://127.0.0.1:8787" }]);

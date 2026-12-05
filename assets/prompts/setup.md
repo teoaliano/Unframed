@@ -40,16 +40,22 @@ Take a PNG of a Screen as the canvas shows it: its route of its Instance at its 
 
 - `shapeId`: The Screen.
 
+## setup_read
+
+```text
+Read the setup saved on the Repository: the commands, the port mode, the files, mocks, notes and warnings, or null when nothing is saved yet. Read it before you change a saved setup.
+```
+
 ## setup_save
 
 ```text
-Save what Setup found on the Repository, so every later Instance starts without Setup: the commands, the port mode, your files, mocks, notes and warnings. Your files are copied from your worktree into every other worktree and listed in .git/info/exclude. A tracked file is refused. Call it when the Screen shows real content; the person then confirms with "Looks right".
+Save what Setup found on the Repository, so every later Instance starts without Setup: the commands, the port mode, your files, mocks, notes and warnings. The first save names at least the run command and the package manager; once a setup is saved, name only what changes, and every field you leave out keeps its saved value. A new or changed run command or port must prove itself first: Unframed restarts your Instance with it and saves only when the dev server listens on the port Unframed gives it; otherwise nothing is saved and the answer says why. Your files are copied from your worktree into every other worktree and listed in .git/info/exclude. A tracked file is refused. Call it when the Screen shows real content; the person then confirms with "Looks right".
 ```
 
 - `setupCommand`: The command that installs dependencies, such as pnpm install. Empty when none is needed.
 - `runCommand`: The command that starts the dev server, such as pnpm dev.
 - `packageManager`: npm, pnpm, yarn or bun.
-- `port`: The port the app must use when it cannot run on any other. Omit when it takes any port.
+- `port`: The port the app must use when it cannot run on any other. 0 when it takes any port. Omit to keep the saved port mode; a first save without it takes any port.
 - `files`: Your files, as paths relative to the worktree.
 - `mocks`: What you mocked, a few words each. Empty when nothing is mocked.
 - `notes`: What works differently on the canvas but needs no action, a sentence each, such as an Instance needing two free ports. Shown quietly beside the mocks. Empty when there is nothing to note.
@@ -57,8 +63,8 @@ Save what Setup found on the Repository, so every later Instance starts without 
 
 ## Fix a warning
 
-Sent into a new Setup chat when the person presses Fix with agent on one of Setup's warnings. `<warning>` is the warning's text.
+Sent when the person presses Fix with agent on one of Setup's warnings: into the Setup chat when one is running, or else into a new one. `<warning>` is the warning's text.
 
 ```text
-Fix this warning from Setup: "<warning>". Work out whether you can remove it within your rules, without editing a tracked file. If you can, make the change, check the Screen with screen_snapshot, and call setup_save again with the same setup minus that warning. If you cannot, say in two sentences why and what the person could change in their repository, and leave the setup as it is.
+Fix this warning from Setup: "<warning>". Work out whether you can remove it within your rules, without editing a tracked file. Read the saved setup with setup_read first. If you can, make the change, check the Screen with screen_snapshot, and call setup_save with only the fields you change, such as warnings without this one: the fields you leave out keep their saved values. If it turns out to need nothing from anyone, move it to notes instead. If you cannot, say in two sentences why and what the person could change in their repository, and leave the setup as it is.
 ```

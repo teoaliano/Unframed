@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, pictureKeyOf, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, useValue, type Atom } from "tldraw";
 import { perProject } from "./perProject.ts";
@@ -7,10 +7,12 @@ import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
+import { screenPropsOf } from "./BranchChip.tsx";
 import { installFramesDemand } from "./demand.ts";
-import { ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
+import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
-import { dispatchTier, forgetTiers, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
@@ -21,7 +23,7 @@ interface ScreenSlot {
   readonly interactive: boolean;
   readonly selected: boolean;
   readonly editor: boolean;
-  readonly write: (next: ScreenShapeProps) => boolean;
+  readonly write: (next: ScreenShapeProps) => void;
   readonly edit?: ScreenEditHooks | undefined;
   readonly overlay?: ReactNode;
 }
@@ -29,17 +31,19 @@ interface ScreenSlot {
 interface PoolEntry {
   readonly slots: Atom<ReadonlyArray<{ readonly token: object; readonly slot: ScreenSlot }>>;
   readonly status: Atom<FrameStatus>;
+  readonly resets: Atom<number>;
+  readonly page: Atom<string | undefined>;
   readonly last: { current: ScreenSlot };
 }
 
-const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false };
+const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false, failed: false };
 
 const pools = perProject<ReadonlyMap<string, PoolEntry>>("screen frames", () => new Map());
 
 const poolOf = pools.of;
 
 const entryOf = (project: string, shapeId: string, slot: ScreenSlot): PoolEntry =>
-  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), last: { current: slot } };
+  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), resets: atom(`screen resets ${shapeId}`, 0), page: atom(`screen page ${shapeId}`, undefined), last: { current: slot } };
 
 const register = (project: string, shapeId: string, entry: PoolEntry): void => {
   const pool = poolOf(project);
@@ -54,6 +58,25 @@ export const forgetScreenFrame = (project: string, shapeId: string): void => {
     next.delete(shapeId);
     return next;
   });
+};
+
+export const resetScreen = (project: string, shapeId: string): void => {
+  pools.get(project)?.get().get(shapeId)?.resets.update((count) => count + 1);
+};
+
+export const keepablePage = (project: string, shapeId: string, props: ScreenShapeProps | undefined): string | undefined => {
+  const page = poolOf(project).get().get(shapeId)?.page.get();
+  return props === undefined || page === undefined ? undefined : followNavigation(props, page)?.route;
+};
+
+export const keepScreenPage = (project: string, shapeId: string): void => {
+  const entry = pools.get(project)?.get().get(shapeId);
+  const page = entry?.page.get();
+  if (entry === undefined || page === undefined) return;
+  const slot = activeSlot(entry.slots.get()) ?? entry.last.current;
+  const props = screenPropsOf(slot.owner, shapeId);
+  const next = props === undefined ? undefined : followNavigation(props, page);
+  if (next !== undefined) slot.write(next);
 };
 
 export const pruneScreenFrames = (project: string, shapeIds: ReadonlySet<string>): void => {
@@ -91,6 +114,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   if (slot !== undefined) entry.last.current = slot;
   const shown = slot ?? entry.last.current;
   const wanted = slot?.interactive === true;
+  const resets = useValue("screen resets", () => entry.resets.get(), [entry]);
   const engine = useEngine();
   const tier = useValue("screen frame tier", () => tiersOf(project).get().entries.get(shapeId), [project, shapeId]);
   const parked = tier?.frame === "parked";
@@ -100,9 +124,19 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const sent = useRef<string | undefined>(undefined);
   const finals = useRef(0);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
-  const capture = (snapshot: PageSnapshotMessage | null, final: boolean) => {
+  const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
+    if (tierEntry(project, shapeId)?.used === true) return;
     if (snapshot === null) {
       dispatchTier(project, { type: "captureFailed", id: shapeId });
+      return;
+    }
+    const kept = pictureKeyOf(shown.props);
+    if (restless && kept !== undefined) {
+      if (final) {
+        recordActivity("screen.capture.kept", { project, shape: shapeId, picture: kept, reason: "the page was still moving" });
+        ++finals.current;
+        setLanded({ key: kept });
+      }
       return;
     }
     if (!final && snapshot.html === sent.current) return;
@@ -136,7 +170,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     shapeId,
     props: shown.props,
     interactive: wanted,
-    write: slot?.write ?? (() => false),
+    resets,
     edit: slot?.edit,
     parked,
     onReady: () => dispatchTier(project, { type: "ready", id: shapeId }),
@@ -144,8 +178,19 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     onPost: (next) => {
       post.current = next;
     },
+    onPage: (route) => entry.page.set(route),
+    onUsed: (used) => dispatchTier(project, { type: "used", id: shapeId, used }),
   });
   const interactive = wanted && frame.status.settled;
+  const progress = parked || demoting ? undefined : frameProgress(frame.status);
+  const waiting = progress !== undefined;
+  const [overdue, setOverdue] = useState(false);
+  useEffect(() => {
+    setOverdue(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setOverdue(true), PROGRESS_SHOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   useEffect(() => {
     if (interactive) return;
     const inside = () => {
@@ -174,7 +219,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       document.removeEventListener("focusout", onFocusOut, true);
     };
   }, [interactive]);
-  const watching = tier?.frame === "live" && frame.status.painted;
+  const watching = tier?.frame === "live" && tier.used !== true && frame.status.painted;
   useEffect(() => {
     if (frame.status.painted) post.current?.({ type: "unframed:snapshot:watch", on: watching });
   }, [watching, frame.status.painted]);
@@ -195,7 +240,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   }, [demoting, project, shapeId]);
   useLayoutEffect(() => {
     const current = entry.status.get();
-    if (current.live !== frame.status.live || current.painted !== frame.status.painted || current.settled !== frame.status.settled) entry.status.set(frame.status);
+    if (current.live !== frame.status.live || current.painted !== frame.status.painted || current.settled !== frame.status.settled || current.failed !== frame.status.failed) entry.status.set(frame.status);
   });
   useEffect(
     () => () => {
@@ -209,16 +254,17 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
         self.current = element;
         host(shapeId, element);
       }}
-      className="absolute top-0 left-0 overflow-hidden"
+      className="absolute top-0 left-0 overflow-clip"
       data-screen-of={shapeId}
       data-parked={parked ? "true" : undefined}
       data-painted={frame.status.painted ? "true" : undefined}
-      style={{ visibility: "hidden", transformOrigin: "0 0", pointerEvents: wanted ? "auto" : "none" }}
+      style={{ visibility: "hidden", contentVisibility: parked ? "hidden" : "visible", transformOrigin: "0 0", pointerEvents: wanted ? "auto" : "none" }}
     >
-      <div className="absolute inset-0" inert={!interactive} style={{ opacity: frame.status.painted ? 1 : 0 }}>
+      <div className="absolute inset-0" inert={!interactive} style={{ opacity: frame.status.settled ? 1 : 0 }}>
         {frame.content}
       </div>
       {frame.failure}
+      {progress !== undefined && overdue && <ScreenProgressBadge label={progress} testId="screen-loading" />}
       <ScreenStateNote project={project} shapeId={shapeId} live={frame.status.live} />
       {slot?.overlay}
       {slot?.selected === true && <div className="pointer-events-none absolute inset-0 border-(length:--screen-ring) border-(--selection-stroke)" data-screen-ring="" />}
@@ -242,23 +288,23 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     origin ??= layer.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
     const clip = slot.clip()?.getBoundingClientRect() ?? origin;
-    const w = element.offsetWidth;
-    const h = element.offsetHeight;
-    const scale = rect.width / w;
+    const w = slot.editor ? element.offsetWidth : Math.max(1, Math.round(slot.props.w));
+    const h = slot.editor ? element.offsetHeight : Math.max(1, Math.round(slot.props.h));
+    const scale = { x: rect.width / w, y: rect.height / h };
     const inset = {
-      top: Math.max(0, clip.top - rect.top) / scale,
-      left: Math.max(0, clip.left - rect.left) / scale,
-      bottom: Math.max(0, rect.bottom - clip.bottom) / scale,
-      right: Math.max(0, rect.right - clip.right) / scale,
+      top: Math.max(0, clip.top - rect.top) / scale.y,
+      left: Math.max(0, clip.left - rect.left) / scale.x,
+      bottom: Math.max(0, rect.bottom - clip.bottom) / scale.y,
+      right: Math.max(0, rect.right - clip.right) / scale.x,
     };
     const visible = inset.top + inset.bottom < h && inset.left + inset.right < w;
     const at = { x: rect.left - origin.left, y: rect.top - origin.top };
     writes.push(() => {
       host.style.width = `${w}px`;
       host.style.height = `${h}px`;
-      host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale})`;
+      host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale.x}, ${scale.y})`;
       host.style.clipPath = `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`;
-      host.style.setProperty("--screen-ring", `${1 / scale}px`);
+      host.style.setProperty("--screen-ring", `${1 / scale.x}px`);
       host.style.visibility = visible ? "visible" : "hidden";
     });
   }
@@ -317,7 +363,7 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   }, [project, pool]);
   return (
     <CanvasProjectContext.Provider value={project}>
-      <div ref={layer} className={`pointer-events-none absolute inset-0 overflow-hidden ${editing ? "z-[701]" : ""}`} data-screen-frames={project}>
+      <div ref={layer} className={`pointer-events-none absolute inset-0 overflow-clip ${editing ? "z-[701]" : ""}`} data-screen-frames={project}>
         {entries.map(([shapeId, entry]) => (
           <PooledScreen key={shapeId} project={project} shapeId={shapeId} entry={entry} host={host} />
         ))}
@@ -330,10 +376,25 @@ const ReportAppearance = () => {
   const engine = useEngine();
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
-    const report = () => void engine.call("preferences.set", { key: SCREEN_APPEARANCE_KEY, value: query.matches ? "dark" : "light" }).catch(() => undefined);
-    report();
-    query.addEventListener("change", report);
-    return () => query.removeEventListener("change", report);
+    const report = (trigger: string) => {
+      const value = query.matches ? "dark" : "light";
+      recordActivity("screen.appearance.report", { value, trigger });
+      void engine.call("preferences.set", { key: SCREEN_APPEARANCE_KEY, value }).catch(() => undefined);
+    };
+    const changed = () => report("change");
+    const focused = () => report("focus");
+    const shown = () => {
+      if (document.visibilityState === "visible") report("shown");
+    };
+    report("open");
+    query.addEventListener("change", changed);
+    window.addEventListener("focus", focused);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      query.removeEventListener("change", changed);
+      window.removeEventListener("focus", focused);
+      document.removeEventListener("visibilitychange", shown);
+    };
   }, [engine]);
   return null;
 };

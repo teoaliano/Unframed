@@ -1,4 +1,4 @@
-import { fontFamilyKey, rootSelectors, scopeFontFamilies } from "@unframed/domain";
+import { fontFamilyKey, hasPseudoClass, resolvedSelector, rootSelectors, scopeFontFamilies, selectorSpecificity, splitPseudoElement, splitSelectorList } from "@unframed/domain";
 
 export interface PreparedPageCopy {
   readonly template: HTMLTemplateElement;
@@ -33,6 +33,8 @@ const STILL_CSS = `
 
 const DROPPED = "script, iframe, frame, frameset, object, embed, link, meta, base, style, noscript, title";
 const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "xlink:href", "poster", "data", "background"]);
+const HAS = "data-uf-has";
+const UNRESOLVED = /:host|:scope|&/i;
 const PARTS = /(?<![\w./-])parts\/([0-9a-f]{40}(?:\.[A-Za-z0-9]+)?)/g;
 
 const prepared = new Map<string, Promise<PreparedPageCopy>>();
@@ -196,10 +198,85 @@ const takeShadows = (root: ParentNode, shadows: CSSStyleSheet[]): void => {
   }
 };
 
-const build = async (url: string, partsUrl: string): Promise<PreparedPageCopy> => {
+type Matches = (selector: string) => ReadonlyArray<Element> | undefined;
+
+const matchesIn =
+  (scope: Element | DocumentFragment): Matches =>
+  (selector) => {
+    if (UNRESOLVED.test(selector)) return undefined;
+    try {
+      const found = Array.from(scope.querySelectorAll(selector));
+      if (scope instanceof Element && scope.matches(selector)) found.unshift(scope);
+      return found;
+    } catch {
+      return [];
+    }
+  };
+
+const resolveHas = (list: CSSRuleList, owner: CSSStyleSheet | CSSGroupingRule, matches: Matches, token: () => string): void => {
+  for (let index = list.length - 1; index >= 0; index--) {
+    const rule = list[index]!;
+    if (rule instanceof CSSStyleRule) {
+      if (!hasPseudoClass(rule.selectorText)) continue;
+      const kept: string[] = [];
+      for (const selector of splitSelectorList(rule.selectorText)) {
+        const { origin, pseudo } = splitPseudoElement(selector);
+        const found = hasPseudoClass(origin) ? matches(origin) : undefined;
+        if (found === undefined) {
+          kept.push(selector);
+          continue;
+        }
+        if (found.length === 0) continue;
+        const name = token();
+        for (const element of found) element.setAttribute(HAS, `${element.getAttribute(HAS) ?? ""} ${name}`.trim());
+        kept.push(resolvedSelector(HAS, name, selectorSpecificity(origin)) + pseudo);
+      }
+      if (kept.length === 0) owner.deleteRule(index);
+      else rule.selectorText = kept.join(", ");
+      continue;
+    }
+    if (rule instanceof CSSGroupingRule && !rule.cssText.startsWith("@scope")) resolveHas(rule.cssRules, rule, matches, token);
+  }
+};
+
+const withoutShadows = (scope: ParentNode, run: () => void): void => {
+  const held = Array.from(scope.querySelectorAll("template[data-uf-shadow]"), (template) => [template, template.parentNode!, template.nextSibling] as const);
+  for (const [template] of held) template.remove();
+  try {
+    run();
+  } finally {
+    for (const [template, parent, next] of held.reverse()) parent.insertBefore(template, next);
+  }
+};
+
+const shadowContents = (scope: ParentNode, found: Map<number, DocumentFragment>): void => {
+  for (const template of Array.from(scope.querySelectorAll("template[data-uf-shadow]"))) {
+    const content = (template as HTMLTemplateElement).content;
+    found.set(Number(template.getAttribute("data-uf-shadow")), content);
+    shadowContents(content, found);
+  }
+};
+
+const resolveStaticHas = (page: Element, sheet: CSSStyleSheet, shadows: ReadonlyArray<CSSStyleSheet>): void => {
+  let tokens = 0;
+  const token = () => `h${tokens++}`;
+  withoutShadows(page, () => resolveHas(sheet.cssRules, sheet, matchesIn(page), token));
+  const contents = new Map<number, DocumentFragment>();
+  shadowContents(page, contents);
+  shadows.forEach((shadow, index) => {
+    const content = contents.get(index);
+    if (content !== undefined) withoutShadows(content, () => resolveHas(shadow.cssRules, shadow, matchesIn(content), token));
+  });
+};
+
+const fetchText = async (url: string): Promise<string> => {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`the page copy answered ${response.status}`);
-  const text = (await response.text()).replace(PARTS, (_, name: string) => `${partsUrl}${name}`);
+  return response.text();
+};
+
+const build = (source: string, partsUrl: string): PreparedPageCopy => {
+  const text = source.replace(PARTS, (_, name: string) => `${partsUrl}${name}`);
   const parsed = new DOMParser().parseFromString(text, "text/html");
   let css = "";
   for (const style of Array.from(parsed.head.querySelectorAll("style"))) css += style.textContent ?? "";
@@ -228,15 +305,27 @@ const build = async (url: string, partsUrl: string): Promise<PreparedPageCopy> =
   page.append(body);
   sanitise(page);
   scopeElements(page, families);
+  resolveStaticHas(page, sheet, shadows);
   const template = document.createElement("template");
   template.content.append(template.content.ownerDocument.importNode(page, true));
   return { template, sheet, shadows };
 };
 
-export const preparePageCopy = (url: string, partsUrl: string): Promise<PreparedPageCopy> => {
+export const preparePageCopy = (url: string, partsUrl: string, when: (run: () => void) => void): Promise<PreparedPageCopy> => {
   const known = prepared.get(url);
   if (known !== undefined) return known;
-  const pending = build(url, partsUrl);
+  const pending = fetchText(url).then(
+    (text) =>
+      new Promise<PreparedPageCopy>((resolve, reject) =>
+        when(() => {
+          try {
+            resolve(build(text, partsUrl));
+          } catch (error) {
+            reject(error);
+          }
+        }),
+      ),
+  );
   prepared.set(url, pending);
   pending.catch(() => {
     if (prepared.get(url) === pending) prepared.delete(url);

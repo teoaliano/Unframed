@@ -7,10 +7,12 @@ export interface ScreenBox {
   readonly h: number;
 }
 
-/** The room floating UI has on the canvas: its size above the bottom bar, and the top bar it keeps clear of. */
+/** The room floating UI has on the canvas: its size above the bottom bar, the sidebar on its left, and the top bar it keeps clear of. */
 export interface CanvasRoom {
   readonly w: number;
   readonly h: number;
+  /** Where the canvas's uncovered room starts: right of the sidebar's column and its open panel. */
+  readonly start?: number | undefined;
   readonly card?: ScreenBox | undefined;
   /** tldraw's style panel, when it is showing: it sits above floating UI, so floating UI moves clear of it. */
   readonly panel?: ScreenBox | undefined;
@@ -35,7 +37,8 @@ const MARGIN = 8;
  */
 export const placeFloating = (target: ScreenBox, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom): FloatingPlace => {
   const centre = target.x + target.w / 2;
-  const left = Math.min(Math.max(MARGIN, centre - size.w / 2), Math.max(MARGIN, canvas.w - MARGIN - size.w));
+  const low = (canvas.start ?? 0) + MARGIN;
+  const left = Math.min(Math.max(low, centre - size.w / 2), Math.max(low, canvas.w - MARGIN - size.w));
   // Above the selection, unless the top bar is in the way: then below it, which keeps the labels above the
   // selection visible. Only when neither side is clear does it sit at the band's bottom edge.
   const above = target.y - GAP - size.h;
@@ -57,9 +60,10 @@ export const placeFloating = (target: ScreenBox, size: { readonly w: number; rea
 export const placeBeside = (target: ScreenBox, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom): { readonly left: number; readonly top: number } => {
   const right = target.x + target.w + GAP;
   const leftSide = target.x - GAP - size.w;
-  const wanted = right + size.w <= canvas.w - MARGIN ? right : leftSide >= MARGIN ? leftSide : canvas.w - MARGIN - size.w;
-  const inside = (value: number, room: number) => Math.min(Math.max(MARGIN, value), Math.max(MARGIN, room - MARGIN));
-  return clearOfCard({ left: inside(wanted, canvas.w - size.w), top: inside(target.y, canvas.h - size.h) }, size, canvas);
+  const low = (canvas.start ?? 0) + MARGIN;
+  const wanted = right + size.w <= canvas.w - MARGIN ? right : leftSide >= low ? leftSide : canvas.w - MARGIN - size.w;
+  const inside = (value: number, room: number, from: number) => Math.min(Math.max(from, value), Math.max(from, room - MARGIN));
+  return clearOfCard({ left: inside(wanted, canvas.w - size.w, low), top: inside(target.y, canvas.h - size.h, MARGIN) }, size, canvas);
 };
 
 /** Whether a box at `place` overlaps `box`, with the margin kept between them. */
@@ -102,6 +106,10 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
   const panelRect = doc.querySelector<HTMLElement>("[data-unframed-design-panel]")?.getBoundingClientRect();
   const parametersPanel = container.querySelector<HTMLElement>("[data-unframed-parameters-panel]");
   const parametersRect = parametersPanel?.dataset.shown === "dock" ? new DOMRect(bounds.x + bounds.w - parametersPanel.offsetWidth, bounds.y + parametersPanel.offsetTop, parametersPanel.offsetWidth, parametersPanel.offsetHeight) : parametersPanel?.getBoundingClientRect();
+  const covered = [...doc.querySelectorAll<HTMLElement>("[data-slot='sidebar'], [data-slot='sidebar-panel'][data-state='open']")].reduce(
+    (edge, element) => Math.max(edge, element.getBoundingClientRect().right - bounds.x),
+    0,
+  );
   const left = Math.min(...band.map((rect) => rect.left));
   const right = Math.max(...band.map((rect) => rect.right));
   const top = Math.min(...band.map((rect) => rect.top));
@@ -109,6 +117,7 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
   return {
     w: bounds.w,
     h: bar ? Math.min(bounds.h, bar.top - bounds.y) : bounds.h,
+    start: covered,
     card: band.length > 0 ? { x: left - bounds.x, y: top - bounds.y, w: right - left, h: bottom - top } : undefined,
     panel: panelRect === undefined ? undefined : { x: panelRect.left - bounds.x, y: panelRect.top - bounds.y, w: panelRect.width, h: panelRect.height },
     parameters: parametersRect === undefined ? undefined : { x: parametersRect.left - bounds.x, y: parametersRect.top - bounds.y, w: parametersRect.width, h: parametersRect.height },

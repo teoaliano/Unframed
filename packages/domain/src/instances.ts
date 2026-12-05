@@ -15,7 +15,9 @@ export const uncommittedWork = (branch: string): string =>
 export const exitedBeforeListening = (code: number | null, port: number): string =>
   `The dev server exited${code === null ? "" : ` with code ${code}`} before it listened on port ${port}.`;
 export const movedPort = (expected: number, actual: number): string =>
-  `The dev server listened on port ${actual} instead of ${expected}, so its port cannot be chosen.`;
+  `The dev server listened on port ${actual}, never on port ${expected}, the port Unframed gave it. Make its run command listen on $PORT or the --port flag.`;
+export const portTakenRetry = (port: number): string => `A port the dev server needs was taken, so Unframed starts it again on port ${port}.`;
+export const mentionsTakenPort = (output: string): boolean => /EADDRINUSE|already in use/i.test(output);
 export const serverExited = (code: number | null): string => `The dev server exited${code === null ? "" : ` with code ${code}`}.`;
 export const neverListened = (port: number, seconds: number): string => `The dev server did not listen on port ${port} within ${seconds} seconds.`;
 export const portInUse = (port: number): string =>
@@ -158,3 +160,6 @@ export const setupFilePath = (file: string): string | undefined => {
 export const setupFileOutside = (file: string): string => `${file} is not a path inside the worktree.`;
 export const setupFileTracked = (file: string): string => `${file} is tracked by git. Setup adds new files only: explain to the person why it would need to change it instead.`;
 export const setupFileMissing = (file: string): string => `${file} is not in the worktree.`;
+export const SETUP_RUN_KEPT = "The saved setup is unchanged.";
+export const setupRunRefused = (reason: string): string => `The run command did not start as Unframed runs it: ${reason} ${SETUP_RUN_KEPT}`;
+export const SETUP_FIRST_SAVE_NEEDS = "The first setup_save names at least runCommand and packageManager.";

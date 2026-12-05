@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { PROGRESS_SHOW_AFTER_MS } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
@@ -14,6 +15,70 @@ test("an app that boots for seven seconds, busy on the network, still reaches it
     await expect(frame.locator("#boot")).toHaveText("Booted", { timeout: 30_000 });
     await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("screen-state-failed")).toHaveCount(0);
+  });
+});
+
+const loadingOf = (page: Page, id: string) => page.locator(`[data-screen-of="${id}"] [data-testid=screen-loading]`);
+
+test("a Screen whose page is still loading its modules says Loading the page… over its picture until the page paints", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/modules?key=slow&ms=3000", w: 640, h: 480 } }]);
+    const screen = page.locator("[data-testid=screen]");
+    await clickShape(page, first.id);
+    await expect(loadingOf(page, first.id)).toHaveText("Loading the page…", { timeout: 10_000 });
+    await expect(screen).not.toHaveAttribute("data-painted", "true");
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 15_000 });
+    await expect(loadingOf(page, first.id)).toHaveCount(0);
+  });
+});
+
+test("a Screen holds back Loading the page… for its first moments, so a page that paints at once never flashes it", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, w: 640, h: 480 } }]);
+    await page.evaluate((id) => {
+      new MutationObserver(() => {
+        if ((window as any).__loadingAt === undefined && document.querySelector(`[data-screen-of="${id}"] [data-testid=screen-loading]`) !== null) (window as any).__loadingAt = performance.now();
+      }).observe(document.body, { subtree: true, childList: true });
+    }, first.id);
+    const clickedAt = await page.evaluate(() => performance.now());
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 15_000 });
+    const loadingAt = await page.evaluate(() => (window as any).__loadingAt as number | undefined);
+    if (loadingAt !== undefined) expect(loadingAt - clickedAt).toBeGreaterThanOrEqual(PROGRESS_SHOW_AFTER_MS);
+  });
+});
+
+test("a Screen keeps its picture and says Reaching the saved state… while its steps replay, and shows the page once they are done", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/boot?ms=4000", w: 640, h: 480, ...OPEN_MENU } }]);
+    const screen = page.locator("[data-testid=screen]");
+    const frame = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await clickShape(page, first.id);
+    await expect(loadingOf(page, first.id)).toHaveText("Reaching the saved state…", { timeout: 15_000 });
+    await expect(frame.locator("#boot")).toHaveText("Booting");
+    await expect(screen).not.toHaveAttribute("data-painted", "true");
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 15_000 });
+    await expect(screen).toHaveAttribute("data-painted", "true");
+    await expect(loadingOf(page, first.id)).toHaveCount(0);
+  });
+});
+
+test("a page that reloads itself while it loads goes back to its picture, saying Loading the page…, until the new page paints", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/modules?key=again&ms=4000&reloads=1", w: 640, h: 480 } }]);
+    const screen = page.locator("[data-testid=screen]");
+    const frame = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await clickShape(page, first.id);
+    await expect(frame.locator("#load")).toHaveText("Load 2", { timeout: 15_000 });
+    await expect(screen).not.toHaveAttribute("data-painted", "true");
+    await expect(loadingOf(page, first.id)).toHaveText("Loading the page…");
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 15_000 });
+    await expect(loadingOf(page, first.id)).toHaveCount(0);
+    await expect(frame.locator("#load")).toHaveText("Load 2");
   });
 });
 

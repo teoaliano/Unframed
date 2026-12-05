@@ -50,14 +50,14 @@ test("labels, the dot grid, empty media, the remove control, the transport and a
     await page.mouse.click(...(Object.values(await centre(landing)) as [number, number]));
     await expect(landing.locator("iframe[data-artifact-frame]")).toBeVisible();
     expect(await styleOf(landing.locator("iframe[data-artifact-frame]"), "background-color")).toBe("rgb(255, 255, 255)");
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
 
     expect(await styleOf(transport.getByTestId("video-time"), "color")).toBe(await tokenColor(page, "--video-transport-foreground"));
 
     await page.mouse.click(...(Object.values(await centre(photo.locator(".tl-html-container").first())) as [number, number]));
     await expectSlot(remove, "button");
     expect((await remove.boundingBox())!.width).toBeCloseTo(20, 0);
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
   });
 });
 
@@ -81,7 +81,7 @@ test("the mention menu is the kit's popup with its row look", async ({ page, eng
 test("a group is a dashed frame in the border colour on the group fill, solid highlight when selected; its name field and recipe chip are the kit's", async ({ page, engine }) => {
   await openCanvas(page, engine);
   const recipe = { medium: "image", model: "openai/gpt-image-2", params: {}, runs: 2 };
-  await putRecords(engine, [{ ...groupRecord("shape:character", "character", { x: -400, y: -100 }), meta: { unframed: { recipe } } }]);
+  await putRecords(engine, [{ ...groupRecord("shape:character", "character", { x: -340, y: -100 }), meta: { unframed: { recipe } } }]);
   const group = shapeOnScreen(page, "shape:character");
   const frame = group.getByTestId("group-frame");
   await expect(frame).toBeVisible();
@@ -89,7 +89,7 @@ test("a group is a dashed frame in the border colour on the group fill, solid hi
   await expectSlot(chip, "badge");
 
   await inBothSchemes(page, async () => {
-    await page.mouse.click(5, 400);
+    await page.mouse.click(60, 400);
     expect(await styleOf(frame, "border-top-style")).toBe("dashed");
     expect(await styleOf(frame, "border-top-color")).toBe(await tokenColor(page, "--group-border"));
     expect(await styleOf(frame, "border-top-left-radius")).toBe("14px");

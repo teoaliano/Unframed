@@ -7,7 +7,7 @@ const stored = async (generation: TextGeneration, medium: "image" | "text") =>
   (await (await generation.engine.rpc()).call("preferences.get", { keys: [`lastUsed.${medium}`] })).values[`lastUsed.${medium}`];
 
 const reopen = async (page: Page) => {
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:sample-subject");
   await openComposer(page);
 };

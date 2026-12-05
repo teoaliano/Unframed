@@ -1,18 +1,7 @@
-import { UnframedError } from "@unframed/contracts";
 import { changeLibrary, legacyPresetLine, libraryRange, libraryView, type LibraryControls, type LibraryEntry, type LibrarySort } from "@unframed/domain";
-import { AudioLines, Cable, ChevronLeft, ChevronRight, Group, Image, LayoutGrid, List, Package, Palette, Search, SquarePlay, Trash2, Type, UserRound, Workflow, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, LayoutGrid, List, Search, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert } from "~/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "~/components/ui/alert-dialog";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
@@ -23,14 +12,9 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tip } from "../chrome/ui.tsx";
 import { useEngine } from "../context.ts";
 import { useFeature } from "../features.ts";
-import { showError } from "../toasts.tsx";
-import { builtInPresets } from "./systemPresets.ts";
-import { systemKitPresets } from "./systemKits.ts";
-import { labelHue, type Hue } from "../chrome/hue.ts";
+import { useLibraryEntries } from "./entries.ts";
+import { Chip, usePresetDelete } from "./parts.tsx";
 
-const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
-
-const DELETE_FAILED_MESSAGE = "Could not delete that preset. Is the local server running?";
 const EMPTY_LIBRARY_MESSAGE = "Nothing here yet. Try another category or clear the search.";
 const VIEW_PREFERENCE = "library.view";
 
@@ -43,30 +27,7 @@ const SORTS: ReadonlyArray<{ readonly value: LibrarySort; readonly label: string
   { value: "za", label: "Z–A" },
 ];
 
-const CHIPS: Record<string, { readonly label: string; readonly Icon: LucideIcon; readonly hue: Hue }> = {
-  recipe: { label: "Recipe", Icon: Workflow, hue: "purple" },
-  group: { label: "Group", Icon: Group, hue: "blue" },
-  flow: { label: "Flow", Icon: Cable, hue: "cyan" },
-  image: { label: "Image", Icon: Image, hue: "teal" },
-  video: { label: "Video", Icon: SquarePlay, hue: "orange" },
-  text: { label: "Text", Icon: Type, hue: "cyan" },
-  audio: { label: "Audio", Icon: AudioLines, hue: "yellow" },
-  user: { label: "Custom", Icon: UserRound, hue: "green" },
-  system: { label: "System", Icon: Package, hue: "pink" },
-  kit: { label: "Kit", Icon: Palette, hue: "amber" },
-};
-
 const chipsOf = (preset: LibraryEntry): string[] => [preset.kind, ...(preset.kind === "recipe" && preset.medium ? [preset.medium] : []), preset.source];
-
-const Chip = ({ kind }: { readonly kind: string }) => {
-  const chip = CHIPS[kind]!;
-  return (
-    <Badge variant="label" data-chip={kind} style={labelHue(chip.hue)}>
-      <chip.Icon aria-hidden />
-      {chip.label}
-    </Badge>
-  );
-};
 
 const Chips = ({ preset }: { readonly preset: LibraryEntry }) => (
   <span className="flex flex-wrap items-center gap-1" data-testid="preset-chips">
@@ -197,61 +158,27 @@ export const LibraryDialog = ({
   readonly kitsOnly?: boolean;
 }) => {
   const engine = useEngine();
-  const [presets, setPresets] = useState<ReadonlyArray<LibraryEntry>>([]);
-  const [kits, setKits] = useState<ReadonlyArray<LibraryEntry>>([]);
-  const [readFailure, setReadFailure] = useState<string>();
+  const { entries, loaded, readFailure } = useLibraryEntries();
   const [controls, setControls] = useState<LibraryControls>({ query: "", type: kitsOnly ? "kit" : initialType, source: "any", sort: "newest", page: 1 });
   const [view, setView] = useState<View>("card");
-  const [deleting, setDeleting] = useState<LibraryEntry>();
-  const [confirming, setConfirming] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [askDelete, deleteDialog] = usePresetDelete();
   const search = useRef<HTMLInputElement>(null);
 
-  const load = useCallback(async () => {
-    setKits(await systemKitPresets().catch(() => []));
-    try {
-      const { presets: listed } = await engine.call("library.list");
-      setPresets(listed as unknown as LibraryEntry[]);
-      setReadFailure(undefined);
-    } catch (error) {
-      setPresets([]);
-      setReadFailure(messageOf(error));
-    } finally {
-      setLoaded(true);
-    }
-  }, [engine]);
-
   useEffect(() => {
-    void load();
     let live = true;
     void readView(engine).then((next) => live && setView(next));
     return () => {
       live = false;
     };
-  }, [engine, load]);
+  }, [engine]);
 
   const change = (patch: Partial<LibraryControls>) => setControls((current) => changeLibrary(current, patch));
   const nodesOn = useFeature("nodes");
-  const shown = libraryView([...presets, ...builtInPresets(), ...kits].filter((preset) => nodesOn || preset.kind !== "flow"), controls);
+  const shown = libraryView(entries, controls);
 
   const chooseView = (next: View) => {
     setView(next);
     void engine.call("preferences.set", { key: VIEW_PREFERENCE, value: next }).catch(() => undefined);
-  };
-
-  const askDelete = (preset: LibraryEntry) => {
-    setDeleting(preset);
-    setConfirming(true);
-  };
-
-  const confirmDelete = async (preset: LibraryEntry) => {
-    setConfirming(false);
-    try {
-      await engine.call("library.delete", { id: preset.id });
-    } catch {
-      showError(DELETE_FAILED_MESSAGE);
-    }
-    await load();
   };
 
   const Item = view === "card" ? Card : Row;
@@ -349,24 +276,7 @@ export const LibraryDialog = ({
           </div>
         </DialogPopup>
       </Dialog>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogPopup className="max-w-(--library-dialog-confirm-width)">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete preset?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleting?.kind === "kit"
-                ? `This removes “${deleting.name}” from your library. Projects that use it keep their copy. This can't be undone.`
-                : `This removes “${deleting?.name}” from your library. Shapes already on the canvas are untouched. This can't be undone.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
-            <Button variant="destructive" onClick={() => deleting && void confirmDelete(deleting)}>
-              Delete preset
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+      {deleteDialog}
     </>
   );
 };

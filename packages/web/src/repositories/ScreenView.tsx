@@ -1,5 +1,5 @@
 import type { ScreenCapturePart, ScreenShapeProps } from "@unframed/contracts";
-import { describeStep, fixStateInstruction, followNavigation, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { describeStep, fixStateInstruction, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { pictureKeyOf } from "@unframed/domain";
 import { useValue } from "tldraw";
@@ -11,10 +11,10 @@ import { forgetFrame, hearFrame, reachFrame, unhearFrame } from "../artifacts/st
 import { messageOf, useChatClient, useChats } from "../agent/store.ts";
 import { useEngine } from "../context.ts";
 import { countScreens } from "../fps/screens.ts";
-import { screenPropsOf } from "./BranchChip.tsx";
 import { useAskAgent } from "./askAgent.ts";
 import { noteBridge, repositoryState } from "./store.ts";
 import { ScreenPicture } from "./ScreenPicture.tsx";
+import { recordActivity } from "../activity.ts";
 
 export const SCREEN_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals";
 
@@ -31,10 +31,11 @@ interface StepsResult {
 interface FrameEvents {
   readonly onPainted: () => void;
   readonly onBridge: (bridge: boolean) => void;
-  readonly onReady: (route: string | undefined, state: boolean) => void;
+  readonly onReady: (route: string | undefined, state: boolean, again: boolean) => void;
   readonly onRoute: (route: string, replaying: boolean) => void;
+  readonly onInput: () => void;
   readonly onSteps: (result: StepsResult) => void;
-  readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean) => void;
+  readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => void;
 }
 
 export interface PageSnapshotMessage {
@@ -93,19 +94,21 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
         return;
       }
       if (data.type === "unframed:screen:ready") {
+        const again = ready.current;
         ready.current = true;
         unhearFrame(owner, shapeId);
         handlers.current.onBridge(true);
-        handlers.current.onReady(typeof data.route === "string" ? data.route : undefined, data.state === true);
+        handlers.current.onReady(typeof data.route === "string" ? data.route : undefined, data.state === true, again);
         post({ type: "unframed:dials:hello" });
       } else if (data.type === "unframed:screen:paint") handlers.current.onPainted();
       else if (data.type === "unframed:screen:route" && typeof data.route === "string") handlers.current.onRoute(data.route, data.replaying === true);
+      else if (data.type === "unframed:screen:input") handlers.current.onInput();
       else if (data.type === "unframed:screen:steps")
         handlers.current.onSteps({ ok: data.ok === true, ...(typeof data.step === "number" ? { step: data.step } : {}), ...(typeof data.reason === "string" ? { reason: data.reason } : {}) });
       else if (data.type === "unframed:snapshot") {
-        const posted = data as { snapshot?: unknown; final?: unknown };
+        const posted = data as { snapshot?: unknown; final?: unknown; restless?: unknown };
         const snapshot = typeof posted.snapshot === "object" && posted.snapshot !== null ? (posted.snapshot as PageSnapshotMessage) : null;
-        if (snapshot !== null || posted.final === true) handlers.current.onSnapshot(snapshot, posted.final === true);
+        if (snapshot !== null || posted.final === true) handlers.current.onSnapshot(snapshot, posted.final === true, posted.restless === true);
       } else if (data.type === "unframed:dials") {
         if (nonEmpty(saved.current)) post({ type: "unframed:dials:set", values: saved.current });
         hearFrame(owner, shapeId, data as DialsAnnouncement);
@@ -166,7 +169,19 @@ const useSetupChat = (project: string): SetupChatState | undefined => {
   return chat.status === "running" ? "running" : "idle";
 };
 
-export const ScreenOverlay = ({ project, instance, pictured = false }: { readonly project: string; readonly instance: string; readonly pictured?: boolean }) => {
+export const ScreenProgressBadge = ({ label, testId, overlay }: { readonly label: string; readonly testId: string; readonly overlay?: string }) => (
+  <div
+    className="pointer-events-none absolute top-2 right-2 flex items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm"
+    data-testid={testId}
+    data-overlay={overlay}
+    data-compact="true"
+  >
+    <Spinner size="sm" tone="muted" />
+    <span>{label}</span>
+  </div>
+);
+
+export const ScreenOverlay = ({ project, instance, pictured = false, quiet = false }: { readonly project: string; readonly instance: string; readonly pictured?: boolean; readonly quiet?: boolean }) => {
   const state = repositoryState(project);
   const setupChat = useSetupChat(project);
   const overlay = useValue(
@@ -175,18 +190,8 @@ export const ScreenOverlay = ({ project, instance, pictured = false }: { readonl
     [state, instance, setupChat],
   );
   if (overlay.kind === "none") return null;
-  if (pictured && overlay.kind === "progress")
-    return (
-      <div
-        className="pointer-events-none absolute top-2 right-2 flex items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm"
-        data-testid="screen-overlay"
-        data-overlay={overlay.kind}
-        data-compact="true"
-      >
-        <Spinner size="sm" tone="muted" />
-        <span>{overlay.label}</span>
-      </div>
-    );
+  if (quiet && (overlay.kind === "progress" || overlay.kind === "failed")) return null;
+  if (pictured && overlay.kind === "progress") return <ScreenProgressBadge label={overlay.label} testId="screen-overlay" overlay={overlay.kind} />;
   return (
     <div
       className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-(--artifact-card-surface) p-6 text-center font-sans text-sm text-(--artifact-card-foreground)"
@@ -209,6 +214,7 @@ export interface FrameStatus {
   readonly live: boolean;
   readonly painted: boolean;
   readonly settled: boolean;
+  readonly failed: boolean;
 }
 
 interface ScreenFrameInput {
@@ -217,12 +223,14 @@ interface ScreenFrameInput {
   readonly shapeId: string;
   readonly props: ScreenShapeProps;
   readonly interactive: boolean;
-  readonly write: (next: ScreenShapeProps) => boolean;
+  readonly resets: number;
   readonly edit?: ScreenEditHooks | undefined;
   readonly parked: boolean;
   readonly onReady: () => void;
-  readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean) => void;
+  readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => void;
   readonly onPost: (post: FramePost | undefined) => void;
+  readonly onPage: (route: string | undefined) => void;
+  readonly onUsed: (used: boolean) => void;
 }
 
 export const useScreenBranch = (project: string, props: ScreenShapeProps): string => {
@@ -252,7 +260,9 @@ const FixButton = ({ shapeId, instruction }: { readonly shapeId: string; readonl
   );
 };
 
-export const useScreenFrame = ({ owner, project, shapeId, props, interactive, write, edit, parked, onReady, onSnapshot, onPost }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
+const loadKey = (props: ScreenShapeProps) => JSON.stringify([props.steps ?? [], props.mocks ?? []]);
+
+export const useScreenFrame = ({ owner, project, shapeId, props, interactive, resets, edit, parked, onReady, onSnapshot, onPost, onPage, onUsed }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
   const engine = useEngine();
   const state = repositoryState(project);
   const proxyPort = useValue(
@@ -265,7 +275,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
   );
   const branch = useScreenBranch(project, props);
   const live = proxyPort !== null;
-  const stateKey = JSON.stringify([props.steps ?? [], props.mocks ?? []]);
+  const stateKey = loadKey(props);
   const holdsState = stateKey !== NO_STATE_KEY;
   const shown = useRef<{ readonly route: string; readonly stateKey: string; readonly port: number; readonly reloads: number } | undefined>(undefined);
   const loads = useRef(0);
@@ -276,6 +286,18 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
   useEffect(() => {
     retried.current = false;
   }, [props.route, stateKey]);
+  const use = useRef<{ ready: boolean; used: boolean }>({ ready: false, used: false });
+  const reporting = useRef({ onPage, onUsed });
+  reporting.current = { onPage, onUsed };
+  const markUsed = () => {
+    if (use.current.used) return;
+    use.current.used = true;
+    reporting.current.onUsed(true);
+  };
+  const navigated = (route: string) => {
+    markUsed();
+    reporting.current.onPage(route);
+  };
   const [failure, setFailure] = useState<{ readonly step: number; readonly reason: string } | undefined>(undefined);
   const [painted, setPainted] = useState<string | undefined>(undefined);
   const stepsPending = useRef(false);
@@ -298,26 +320,35 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
       if (token !== null) countScreens("replays");
       frameState.current = { applied: false, route: undefined };
       stepsPending.current = false;
+      recordActivity("screen.frame.load", { project, shape: shapeId, route: props.route, port: proxyPort, state: token !== null, reloads });
       setLoad({ url: screenUrl(proxyPort, token === null ? props.route : stateRoute(props.route, token), previewHostFor(window.location.hostname)), n: seq, token: token !== null });
     };
     if (!holdsState) begin(null);
     else engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [] }).then(({ token }) => begin(token), () => begin(null));
   }, [live, proxyPort, props.route, stateKey, reloads]);
-  const follow = (route: string) => {
-    const current = screenPropsOf(owner, shapeId);
-    if (current === undefined) return;
-    const next = followNavigation(current, route);
-    if (next === undefined || shown.current === undefined) return;
-    const before = shown.current;
-    shown.current = { ...before, route: next.route, stateKey: NO_STATE_KEY };
-    if (!write(next)) {
-      shown.current = before;
-      return;
-    }
+  const loadN = load?.n;
+  useEffect(() => {
+    use.current = { ready: false, used: false };
+    reporting.current.onPage(undefined);
+    reporting.current.onUsed(false);
+  }, [loadN]);
+  useEffect(
+    () => () => {
+      reporting.current.onPage(undefined);
+    },
+    [],
+  );
+  const seenResets = useRef(resets);
+  useEffect(() => {
+    if (resets === seenResets.current) return;
+    seenResets.current = resets;
+    retried.current = false;
     setFailure(undefined);
-  };
+    setReloads((count) => count + 1);
+  }, [resets]);
   const events: FrameEvents = {
     onPainted: () => {
+      if (painted !== load?.url) recordActivity("screen.frame.paint", { project, shape: shapeId, load: load?.n });
       setPainted(load?.url);
       if (!stepsPending.current) setSettledLoad(load?.n);
       onReady();
@@ -326,8 +357,11 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
     onBridge: (bridged) => {
       noteBridge(project, shapeId, bridged);
     },
-    onReady: (route, applied) => {
+    onReady: (route, applied, again) => {
+      recordActivity("screen.frame.ready", { project, shape: shapeId, route, applied });
       const frame = frameState.current;
+      const first = !use.current.ready;
+      use.current.ready = true;
       if (applied) {
         frameState.current = { applied: true, route };
         stepsPending.current = true;
@@ -335,13 +369,18 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
       }
       if (route === undefined) return;
       if (holdsState && load?.token === true && frame.applied && route === frame.route) setReloads((count) => count + 1);
-      else if (route !== props.route) follow(route);
+      else if (again && route === (frame.route ?? props.route)) {
+        setPainted(undefined);
+        reporting.current.onPage(route);
+      } else if (!first && route !== props.route) navigated(route);
     },
     onRoute: (route, replaying) => {
       frameState.current = { ...frameState.current, route };
-      if (!replaying) follow(route);
+      if (!replaying) navigated(route);
     },
+    onInput: markUsed,
     onSteps: (result) => {
+      recordActivity("screen.frame.steps", { project, shape: shapeId, ok: result.ok, step: result.step, reason: result.reason, retried: result.ok ? undefined : retried.current });
       stepsPending.current = false;
       if (result.ok) {
         setSettledLoad(load?.n);
@@ -386,7 +425,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, wr
       <FixButton shapeId={shapeId} instruction={instruction} />
     </div>
   );
-  return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled } };
+  return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled, failed: live && failure !== undefined } };
 };
 
 export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: string; readonly shapeId: string; readonly live: boolean }) => {

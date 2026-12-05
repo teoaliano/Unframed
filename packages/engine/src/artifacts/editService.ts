@@ -180,7 +180,7 @@ export const artifactEditService = (deps: EditServiceDeps) => {
     return { file: written.file, summary: result.summary };
   },
 
-  images: async (project: string): Promise<{ images: ArtifactImage[] }> => {
+  images: async (project: string, originalNames: boolean): Promise<{ images: ArtifactImage[] }> => {
     const dir = await folderOf(deps, project);
     const names = await readdir(dir).catch(() => [] as string[]);
     const images = await Promise.all(
@@ -189,12 +189,14 @@ export const artifactEditService = (deps: EditServiceDeps) => {
         .map(async (file) => {
           const info = await stat(join(dir, file));
           if (!info.isFile()) return undefined;
-          const fileName = await readFile(join(dir, sidecarFileName(file)), "utf8")
-            .then((text) => {
-              const original = (JSON.parse(text) as { fileName?: unknown }).fileName;
-              return typeof original === "string" && original !== "" ? original : file;
-            })
-            .catch(() => file);
+          const fileName = originalNames
+            ? await readFile(join(dir, sidecarFileName(file)), "utf8")
+                .then((text) => {
+                  const original = (JSON.parse(text) as { fileName?: unknown }).fileName;
+                  return typeof original === "string" && original !== "" ? original : file;
+                })
+                .catch(() => file)
+            : file;
           return { file, fileName, at: info.mtimeMs };
         }),
     );

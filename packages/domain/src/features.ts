@@ -17,4 +17,5 @@ export const FEATURE_OFF_MESSAGES: Record<Feature, string> = {
   nodes: "Nodes are not available in this build.",
   "element-editing": "Element editing is not available in this build.",
   repositories: "Repositories are not available in this build.",
+  "activity-log": "The activity log is not available in this build.",
 };

@@ -91,6 +91,8 @@ describe("the agent in a Repository", () => {
     const placed = screens.find((record) => record.id === `shape:${forked!.result.screen}`);
     expect(placed).toMatchObject({ props: { instance: forked!.result.instance.id, route: "/", w: 1280, h: 800, title: "explore-a" }, meta: { ref: expect.any(String) } });
     expect(placed.x).toBeGreaterThan(agent.screen.x);
+    expect(new Set(screens.map((record) => record.index)).size).toBe(3);
+    expect(placed.index > agent.screen.index).toBe(true);
 
     await agent.script("remove", {
       when: "^remove",

@@ -29,6 +29,7 @@ export interface CommittedChange {
   readonly created: ReadonlyArray<string>;
   /** The put ids whose ref this change set or changed. */
   readonly refChanged: ReadonlyArray<string>;
+  readonly orderChanged: ReadonlyArray<string>;
   /** The records as this change left them, by id. */
   readonly records: ReadonlyMap<string, TLRecord>;
 }
@@ -72,6 +73,7 @@ export class LoggedStorage implements TLSyncStorage<TLRecord> {
       const removed = new Set<string>();
       const created = new Set<string>();
       const refChanged = new Set<string>();
+      const orderChanged = new Set<string>();
       const records = new Map<string, TLRecord>();
       const tracked: Txn = {
         get: (id) => txn.get(id),
@@ -80,6 +82,7 @@ export class LoggedStorage implements TLSyncStorage<TLRecord> {
           if (!put.has(id) && before === undefined) created.add(id);
           const ref = readRef(record);
           if (ref !== undefined && (before === undefined || readRef(before) !== ref)) refChanged.add(id);
+          if (record.typeName === "shape" && (before?.typeName !== "shape" || before.index !== record.index || before.parentId !== record.parentId)) orderChanged.add(id);
           records.set(id, record);
           put.add(id);
           removed.delete(id);
@@ -105,6 +108,7 @@ export class LoggedStorage implements TLSyncStorage<TLRecord> {
       if (put.size > 0 || removed.size > 0) {
         committed = { clock: txn.getClock(), origin, at: new Date().toISOString(), put: [...put], removed: [...removed], created: [...created].filter((id) => put.has(id)),
           refChanged: [...refChanged].filter((id) => put.has(id)),
+          orderChanged: [...orderChanged].filter((id) => put.has(id)),
           records,
         };
         this.insert.run(

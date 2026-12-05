@@ -16,6 +16,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import { CanvasRooms, type ChangeOrigin } from "../canvas/rooms.ts";
 import { errorText, logError, logInfo } from "../log.ts";
+import { activity } from "../activity.ts";
 import { TLDOCUMENT_ID } from "@tldraw/tlschema";
 import { MediaStore } from "../media/mediaStore.ts";
 import { OpenProjects } from "../openProjects.ts";
@@ -71,7 +72,7 @@ export class Artifacts extends Context.Service<
     readonly sourceTree: (project: string, file: string) => Effect.Effect<{ ready: boolean; elements: SourceTreeElement[]; offTokens: OffTokenFound[] }, UnframedError>;
     readonly prepareEdit: (project: string, shapeId: string) => Effect.Effect<{ file: string }, UnframedError>;
     readonly edit: (project: string, shapeId: string, baseFile: string, edits: SourceEdit[]) => Effect.Effect<{ file: string; summary: string[] }, UnframedError>;
-    readonly images: (project: string) => Effect.Effect<{ images: ArtifactImage[] }, UnframedError>;
+    readonly images: (project: string, originalNames: boolean) => Effect.Effect<{ images: ArtifactImage[] }, UnframedError>;
     readonly findChrome: () => Promise<string | undefined>;
     readonly chrome: HeadlessChrome;
     readonly screenRenderer: ScreenRenderer | undefined;
@@ -150,7 +151,10 @@ export const artifactsLayer = Layer.effect(
       Stream.runForEach(preferences.subscribe([SCREEN_APPEARANCE_KEY]), ({ value }) =>
         Effect.sync(() => {
           const next = screenAppearanceOf(value);
-          if (shownAppearance !== null && next !== shownAppearance) screens.appearanceChanged();
+          if (shownAppearance !== null && next !== shownAppearance) {
+            activity("screen.appearance", { from: shownAppearance ?? "unset", to: next ?? "unset" });
+            screens.appearanceChanged();
+          }
           shownAppearance = next;
         }),
       ),
@@ -416,7 +420,7 @@ export const artifactsLayer = Layer.effect(
       sourceTree: (project, file) => fromEdits(() => edits.sourceTree(project, file)),
       prepareEdit: (project, shapeId) => fromEdits(() => edits.prepareEdit(project, shapeId)),
       edit: (project, shapeId, baseFile, list) => fromEdits(() => edits.edit(project, shapeId, baseFile, list)),
-      images: (project) => fromEdits(() => edits.images(project)),
+      images: (project, originalNames) => fromEdits(() => edits.images(project, originalNames)),
       findChrome: chrome,
       chrome: headless,
     });

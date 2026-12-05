@@ -1,7 +1,7 @@
 import type { ScreenMock, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { openSetupWarnings, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabel, tierOf } from "@unframed/domain";
 import { useEffect, useRef, useState } from "react";
-import { BaseBoxShapeUtil, HTMLContainer, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
+import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
 import { useCanvasProject } from "../../context.ts";
 import { useFeature } from "../../features.ts";
@@ -58,12 +58,13 @@ const PageCopy = ({ editor, project, shapeId, pictureKey, w, h }: { readonly edi
     let unmount: (() => void) | undefined;
     let cancelBuild: (() => void) | undefined;
     setBuilt(false);
-    preparePageCopy(pictureUrl(project, pictureKey, "html"), picturePartsUrl(project)).then(
+    const rank = () => tierEntry(project, shapeId)?.distance ?? Number.POSITIVE_INFINITY;
+    preparePageCopy(pictureUrl(project, pictureKey, "html"), picturePartsUrl(project), (run) => void schedulePageBuild(editor, rank, run)).then(
       (copy) => {
         if (cancelled) return;
         cancelBuild = schedulePageBuild(
           editor,
-          () => tierEntry(project, shapeId)?.distance ?? Number.POSITIVE_INFINITY,
+          rank,
           () => {
             if (cancelled) return;
             unmount = mountPageCopy(element, copy, { w, h });
@@ -82,7 +83,14 @@ const PageCopy = ({ editor, project, shapeId, pictureKey, w, h }: { readonly edi
       unmount?.();
     };
   }, [editor, project, shapeId, pictureKey, w, h]);
-  return <div ref={host} className={`pointer-events-none absolute inset-0 overflow-hidden ${built ? "bg-(--canvas-artifact-page)" : ""}`} data-testid="screen-page-copy" data-built={built ? "true" : undefined} />;
+  return (
+    <div
+      ref={host}
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${built ? "bg-(--canvas-artifact-page)" : ""}`}
+      data-testid="screen-page-copy"
+      data-built={built ? "true" : undefined}
+    />
+  );
 };
 
 const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
@@ -98,20 +106,34 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
   const selected = useValue("screen selected", () => editor.getSelectedShapeIds().includes(shape.id), [editor, shape.id]);
   const ready = useValue("screen interactive", () => isInteractive(editor, shape.id) && editor.getCameraState() === "idle", [editor, shape.id]);
   const [settled, setSettled] = useState(false);
+  const stopped = useRef(0);
+  useEffect(() => {
+    if (!selected) return;
+    let moving = editor.getCameraState() === "moving";
+    return react("screen camera stopped", () => {
+      const now = editor.getCameraState() === "moving";
+      if (moving && !now) stopped.current = performance.now();
+      moving = now;
+    });
+  }, [editor, selected]);
   useEffect(() => {
     setSettled(false);
     if (!ready) return;
-    const timer = setTimeout(() => setSettled(true), editor.options.doubleClickDurationMs);
+    const wait = editor.options.doubleClickDurationMs - (performance.now() - stopped.current);
+    if (wait <= 0) {
+      setSettled(true);
+      return;
+    }
+    const timer = setTimeout(() => setSettled(true), wait);
     return () => clearTimeout(timer);
   }, [ready, editor]);
   const element = useRef<HTMLDivElement>(null);
   const canvas = useRef<Element | null>(null);
   const write = (next: ScreenShapeProps) => {
     const current = editor.getShape(shape.id);
-    if (current?.type !== "screen" || !editor.getSelectedShapeIds().includes(shape.id)) return false;
-    editor.markHistoryStoppingPoint("screen navigation");
+    if (current?.type !== "screen") return;
+    editor.markHistoryStoppingPoint("keep this page");
     editor.store.put([{ ...current, props: next } as TLShape]);
-    return true;
   };
   const status = useScreenSlot(project, shape.id, {
     element,
@@ -141,7 +163,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     shownKey.current = key;
     dispatchTier(project, { type: "picture", id: shape.id });
   }, [key, project, shape.id]);
-  const revealed = tier === "live" && status.painted;
+  const revealed = tier === "live" && status.settled;
   const showPage = repositories && key !== undefined && level === "page" && (entry?.page === "loading" || entry?.page === "built");
   const size = level === "tiny" ? "tiny" : level === "small" ? "small" : !repositories || entry?.page === "missing" ? "full" : "small";
   const branch = useScreenBranch(project, props);
@@ -164,7 +186,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       <div ref={element} className="absolute inset-0 overflow-hidden" style={{ contain: "strict" }} data-screen-slot="">
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
-        <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} />
+        <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
       </div>
     </HTMLContainer>
   );

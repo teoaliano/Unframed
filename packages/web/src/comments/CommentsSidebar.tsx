@@ -9,6 +9,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/in
 import { Menu, MenuCheckboxItem, MenuGroup, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { CommentsEmpty, SidebarRow, useNow } from "./parts.tsx";
 import type { CommentsUi } from "./state.ts";
+import { useContainerFlag } from "../canvas/containerFlag.ts";
 
 export const CommentsSidebar = ({ ui }: { readonly ui: CommentsUi }) => {
   const editor = ui.editor;
@@ -19,6 +20,7 @@ export const CommentsSidebar = ({ ui }: { readonly ui: CommentsUi }) => {
   const now = useNow();
   const ref = useRef<HTMLDivElement>(null);
   usePassThroughWheelEvents(ref);
+  useContainerFlag(editor, "data-comments-sidebar", true);
   const shown = visibleThreads(threads, filter, seen);
   const setFilter = (patch: Partial<CommentFilter>) => ui.filter.set({ ...ui.filter.get(), ...patch });
 
@@ -37,7 +39,6 @@ export const CommentsSidebar = ({ ui }: { readonly ui: CommentsUi }) => {
   return (
     <div
       ref={ref}
-      data-comments-sidebar=""
       role="region"
       aria-label="Comments"
       className="pointer-events-auto absolute top-9 right-0 bottom-0 z-[calc(var(--tl-layer-watermark)_-_1)] box-border flex w-80 flex-col border-l border-(--comment-sidebar-border) bg-(--comment-sidebar-surface) font-sans text-(--comment-sidebar-foreground)"

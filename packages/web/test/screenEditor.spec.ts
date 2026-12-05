@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { centre, shapeOnScreen } from "./canvas.ts";
 import { expect, test } from "./fixtures.ts";
-import { clickShape } from "./generation.ts";
+import { clickShape, settled } from "./generation.ts";
 import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 
@@ -129,14 +129,27 @@ test("a Screen's editor header has its chrome and none of a page's own actions, 
   });
 });
 
-test("navigating in the live app moves the Screen and its tab title follows; deleting the Screen closes its editor", async ({ page }) => {
+test("navigating in the live app leaves the Screen and its tab title on its saved route until Keep this page in the header saves it; deleting the Screen closes its editor", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const first = await onRoute(page, engine, project, "/app");
     await openFromToolbar(page, first.id);
+    const keep = centreColumn(page).getByRole("button", { name: "Keep this page", exact: true });
+    await expect(app(page).getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
+    await expect(keep).toBeDisabled();
     await app(page).getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(app(page).locator("#where")).toHaveText("/app/about");
+    await expect(keep).toBeEnabled();
+    await page.waitForTimeout(500);
+    expect((await screenShapes(engine, project))[0].props.route).toBe("/app");
+    await expect(editorTab(page)).toHaveText(`${first.props.title} · /app`);
+    await expect(preview(page)).toHaveAttribute("data-route", "/app");
+
+    await keep.click();
     await expect.poll(async () => (await screenShapes(engine, project))[0].props.route).toBe("/app/about");
     await expect(editorTab(page)).toHaveText(`${first.props.title} · /app/about`);
     await expect(preview(page)).toHaveAttribute("data-route", "/app/about");
+    await expect(app(page).locator("#where")).toHaveText("/app/about");
+    await expect(keep).toBeDisabled();
 
     const [shape] = await screenShapes(engine, project);
     const rpc = await engine.rpc();
@@ -157,5 +170,22 @@ test("a Screen's editor shows Parameters alone: no Design or Layers tabs, no Edi
     await expect(centreColumn(page).getByRole("group", { name: "Mode" })).toHaveCount(0);
     await app(page).getByRole("button", { name: "Menu" }).dispatchEvent("click");
     await expect(app(page).getByRole("menu")).toBeVisible();
+  });
+});
+
+test("a Screen wider than the editor's largest viewport lays its page out at the editor's own size, undistorted", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 5000, h: 800 } }]);
+    await expect(page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`)).toHaveCSS("width", "5000px");
+    await page.keyboard.press("Shift+1");
+    await settled(page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`));
+    await openFromToolbar(page, first.id);
+    await expect(preview(page)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const box = (await preview(page).boundingBox())!;
+    const frame = page.frames().find((each) => each.url().includes("/app"))!;
+    const size = await frame.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+    expect(size.w).toBeLessThan(5000);
+    expect(Math.abs(size.w / size.h - box.width / box.height)).toBeLessThan(0.02);
   });
 });

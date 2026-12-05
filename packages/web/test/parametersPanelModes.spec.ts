@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { openCanvas, settledRecord, shapeOnScreen } from "./canvas.ts";
-import { expect, test } from "./agent.ts";
+import { expect, openRail, sidebarPanel, test } from "./agent.ts";
 import { clickShape } from "./generation.ts";
 import { dialsPage, filledArtifact, writeBridge } from "./artifacts.ts";
 
@@ -267,18 +267,18 @@ test("the floating panel stays on screen when the canvas shrinks", async ({ page
 });
 
 for (const width of [1280, 1440]) {
-  test(`at ${width} px the agent rail and the docked drawer open together, the same shape on both sides`, async ({ page, agent }) => {
+  test(`at ${width} px the Agent panel and the docked drawer open together, the same shape on both sides`, async ({ page, agent }) => {
     await page.setViewportSize({ width, height: 900 });
     await onBoard(page, agent);
     await openPanel(page);
     await panel(page).getByRole("button", { name: "Dock parameters to the right" }).click();
     await expect(panel(page)).toHaveAttribute("data-shown", "dock");
-    await page.locator("[data-unframed-toolbar]").getByRole("button", { name: "Agent", exact: true }).click();
-    const rail = page.locator("[data-slot='docked-rail'][data-state='open']");
-    await expect(rail).toBeVisible();
+    await openRail(page);
+    const rail = sidebarPanel(page);
     await rail.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
     const railBox = (await rail.boundingBox())!;
     const drawer = await boxOf(page);
+    await expect(panel(page)).toBeVisible();
     expect(Math.round(drawer.width)).toBe(Math.round(railBox.width));
     expect(Math.round(drawer.y)).toBe(Math.round(railBox.y));
     expect(Math.round(drawer.y + drawer.height)).toBe(Math.round(railBox.y + railBox.height));

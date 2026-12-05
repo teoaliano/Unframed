@@ -18,6 +18,7 @@ import { SettingsStore } from "../settingsStore.ts";
 import { deviceOfRequest } from "../ipad/deviceSockets.ts";
 import { Presence } from "../ipad/presence.ts";
 import type { ChangeOrigin, CommittedChange } from "./loggedStorage.ts";
+import { orderCollisions } from "./order.ts";
 import { CanvasRoom, InvalidChange, SYNC_ERROR_CLOSE, type Applied, type CanvasChange, type ChangeLogRow } from "./room.ts";
 
 export type { Applied, CanvasChange, ChangeLogRow, ChangeOrigin, CommittedChange };
@@ -132,6 +133,15 @@ export const canvasRoomsLayer = Layer.effect(
       room.apply({ put, remove: [] }, { kind: "system", id: "repair" });
     };
 
+    const repairOrder = (room: CanvasRoom, changed?: ReadonlyArray<string>) => {
+      try {
+        const put = orderCollisions(room.read(), changed);
+        if (put.length > 0) room.apply({ put, remove: [] }, { kind: "system", id: "repair" });
+      } catch (error) {
+        logError(`canvas ${room.project}: could not repair the shape order: ${errorText(error)}`);
+      }
+    };
+
     const onCommit = (room: CanvasRoom, change: CommittedChange) => {
       if (change.origin.kind === "system") return;
       queueMicrotask(() => {
@@ -141,6 +151,7 @@ export const canvasRoomsLayer = Layer.effect(
         } catch (error) {
           logError(`canvas ${room.project}: could not repair refs: ${errorText(error)}`);
         }
+        if (change.orderChanged.length > 0) repairOrder(room, change.orderChanged);
         for (const hook of hooks) {
           try {
             hook(room.project, change, access(room));
@@ -180,6 +191,7 @@ export const canvasRoomsLayer = Layer.effect(
           catch: (error) => unframedError("internal", `Could not open the canvas: ${errorText(error)}`),
         });
         if (created) {
+          room.engineCall(() => repairOrder(room));
           forget.set(
             room,
             yield* openProjects.register(slug, "canvas room", Effect.sync(() => closeRoom(room, 1012, "project closed"))),

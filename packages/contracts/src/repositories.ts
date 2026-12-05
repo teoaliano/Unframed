@@ -71,7 +71,7 @@ export const RepositoriesPickFolder = Rpc.make("repositories.pickFolder", {
 
 export const RepositoriesAdd = Rpc.make("repositories.add", {
   payload: Schema.Struct({ path: Schema.String, name: Schema.optionalKey(Schema.String) }),
-  success: Schema.Struct({ name: Schema.String, repository: Repository, uncommitted: Schema.Boolean, instance: Instance }),
+  success: Schema.Struct({ name: Schema.String, repository: Repository, uncommitted: Schema.Boolean, instance: Instance, existing: Schema.Boolean }),
   error: UnframedError,
 });
 
@@ -104,6 +104,12 @@ export const InstancesStop = Rpc.make("instances.stop", { payload: InstanceRef, 
 export const InstancesDemand = Rpc.make("instances.demand", {
   payload: Schema.Struct({ project: Schema.String, client: Schema.String, ids: Schema.Array(Schema.String), focus: Schema.optionalKey(Schema.Boolean) }),
   success: Schema.Struct({ instances: Schema.Array(Instance) }),
+  error: UnframedError,
+});
+
+export const InstancesPrestart = Rpc.make("instances.prestart", {
+  payload: Schema.Struct({ project: Schema.String, id: Schema.optionalKey(Schema.String) }),
+  success: Schema.Struct({ instance: Schema.NullOr(Schema.String) }),
   error: UnframedError,
 });
 

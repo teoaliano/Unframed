@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { openKitDialog } from "./kitPanel.ts";
 import { centre, openCanvas, roomRecords, toast } from "./canvas.ts";
 import { openLibrary, presetItem, shownNames } from "./library.ts";
 import { dropFiles, putRecords } from "./media.ts";
@@ -46,7 +47,7 @@ const DESIGN_MD = [
 
 test("Import takes a DESIGN.md: the summary names what it skips, then Import writes tokens and guidance as one undo step", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   await kitDialog(page).getByRole("button", { name: "Import" }).click();
   const importing = page.getByRole("dialog", { name: "Import" });
   await dropFiles(page, await centre(importing.getByTestId("import-drop")), [{ name: "DESIGN.md", mime: "text/markdown", bytes: Buffer.from(DESIGN_MD) }]);
@@ -78,7 +79,7 @@ test("Import takes a DESIGN.md: the summary names what it skips, then Import wri
 test("a DESIGN.md imported into a kit with modes writes to its default mode and adds no mode", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine, { format: 1, name: "Brand", modes: ["light", "dark"], tokens: [{ path: "color/primary", type: "color", values: { light: "#000000", dark: "#ffffff" } }] });
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   await kitDialog(page).getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Import…" }).click();
   const importing = page.getByRole("dialog", { name: "Import" });
@@ -93,7 +94,7 @@ test("a DESIGN.md imported into a kit with modes writes to its default mode and 
 test("the Guidance section edits the guidance as text, saves it as one undo step, and Cancel keeps it", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine, { format: 1, name: "Brand", modes: ["default"], tokens: [] });
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const guidance = kitDialog(page).getByTestId("kit-guidance");
   await expect(guidance).toContainText("No guidance yet.");
 
@@ -138,7 +139,7 @@ test("ten kits ship in the library: the Kits filter lists them as System, and Ap
   expect(kit.tokens).toContainEqual({ path: "color/primary", type: "color", value: "#533afd" });
   expect(kit.guidance).toContain("var(--color-primary)");
 
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   await expect(kitDialog(page)).toContainText("From “Stripe” in your library.");
   await kitDialog(page).getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("menuitem", { name: "Update in library" })).toHaveCount(0);
