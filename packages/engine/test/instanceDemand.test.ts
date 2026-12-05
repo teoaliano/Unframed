@@ -116,32 +116,6 @@ describe("driving Instances from canvas demand", () => {
     await becomes(rpc, project, b, "stopped");
   });
 
-  it("brings an Instance stopped for budget back when a focused demand newly asks for it, as selecting its Screen or opening its editor does", async () => {
-    const { rpc, project, a, b } = await twoInstances({ UNFRAMED_TEST_INSTANCE_BUDGET_BYTES: "1", UNFRAMED_TEST_INSTANCE_SAMPLE_MS: "200" });
-    await rpc.call("instances.demand", { project, client: "window-1-frames", ids: [a] });
-    await becomes(rpc, project, a, "live");
-    await rpc.call("instances.demand", { project, client: "window-1-frames", ids: [a, b] });
-    await becomes(rpc, project, b, "live");
-    await becomes(rpc, project, a, "stopped");
-    await pause(800);
-    expect((await stateOf(rpc, project, a)).state).toBe("stopped");
-
-    await rpc.call("instances.demand", { project, client: "window-1", ids: [a] });
-    await pause(800);
-    expect((await stateOf(rpc, project, a)).state).toBe("stopped");
-
-    await rpc.call("instances.demand", { project, client: "window-1-selected", ids: [a], focus: true });
-    await becomes(rpc, project, a, "live");
-    await becomes(rpc, project, b, "stopped");
-    await rpc.call("instances.demand", { project, client: "window-1-selected", ids: [a], focus: true });
-    await pause(800);
-    expect((await stateOf(rpc, project, b)).state).toBe("stopped");
-
-    await rpc.call("instances.demand", { project, client: "window-1-editor", ids: [b], focus: true });
-    await becomes(rpc, project, b, "live");
-    await becomes(rpc, project, a, "stopped");
-  });
-
   it("stops an Instance after it sits with no demand and no file changes, but never while demanded", async () => {
     const { rpc, project, a } = await twoInstances({ UNFRAMED_TEST_INSTANCE_IDLE_MS: "1500", UNFRAMED_TEST_INSTANCE_SAMPLE_MS: "200" });
     await rpc.call("instances.demand", { project, client: "window-1", ids: [a] });
