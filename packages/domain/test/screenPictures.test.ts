@@ -116,4 +116,20 @@ describe("the recent page copies", () => {
     ]);
     expect(recent.get("c")).toBeUndefined();
   });
+
+  it("hands back each value it lets go of, whether evicted, replaced, deleted or cleared", () => {
+    const dropped: string[] = [];
+    const recent = new RecentMap<string, number>(2, (value, key) => dropped.push(`${key}=${value}`));
+    recent.set("a", 1).set("b", 2).set("c", 3);
+    expect(dropped).toEqual(["a=1"]);
+    recent.set("b", 2);
+    expect(dropped).toEqual(["a=1"]);
+    recent.set("b", 4);
+    expect(dropped).toEqual(["a=1", "b=2"]);
+    expect(recent.delete("c")).toBe(true);
+    expect(recent.delete("c")).toBe(false);
+    recent.clear();
+    expect(dropped).toEqual(["a=1", "b=2", "c=3", "b=4"]);
+    expect(recent.size).toBe(0);
+  });
 });

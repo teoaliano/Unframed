@@ -119,10 +119,12 @@ export const captureFits = (html: string, parts: ReadonlyArray<{ readonly url: s
 
 export class RecentMap<K, V> extends Map<K, V> {
   readonly limit: number;
+  private readonly dropped: ((value: V, key: K) => void) | undefined;
 
-  constructor(limit: number) {
+  constructor(limit: number, dropped?: (value: V, key: K) => void) {
     super();
     this.limit = limit;
+    this.dropped = dropped;
   }
 
   override get(key: K): V | undefined {
@@ -135,12 +137,27 @@ export class RecentMap<K, V> extends Map<K, V> {
   }
 
   override set(key: K, value: V): this {
+    const before = super.get(key);
+    const had = super.has(key);
     super.delete(key);
     super.set(key, value);
+    if (had && before !== value) this.dropped?.(before as V, key);
     for (const oldest of this.keys()) {
       if (this.size <= this.limit) break;
       this.delete(oldest);
     }
     return this;
+  }
+
+  override delete(key: K): boolean {
+    if (!super.has(key)) return false;
+    const value = super.get(key) as V;
+    super.delete(key);
+    this.dropped?.(value, key);
+    return true;
+  }
+
+  override clear(): void {
+    for (const key of [...this.keys()]) this.delete(key);
   }
 }

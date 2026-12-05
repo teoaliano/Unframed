@@ -392,6 +392,36 @@ test("a page copy that declares a font the canvas uses leaves the canvas's fonts
   });
 });
 
+test("a page copy's fonts leave the document once the copy is neither prepared nor shown", async ({ page }) => {
+  test.setTimeout(180_000);
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a]);
+    const pageWith = (name: string) =>
+      `<!doctype html><html><head><style>@font-face { font-family: "${name}"; src: url(data:font/woff2;base64,AAAA); } p { font-family: "${name}"; }</style></head><body><p>${name}</p></body></html>`;
+    const rpc = await engine.rpc();
+    const scopedFaces = () => page.evaluate(() => [...document.fonts].filter((face) => /^["']?uf-[0-9a-z]+["']?$/.test(face.family)).length);
+    try {
+      const capture = async (name: string) => {
+        const { key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html: pageWith(name), parts: [] })) as { key: string | null };
+        await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
+        return key!;
+      };
+      await capture("Face 0");
+      await zoomOn(page, screenOf(page, a), /^page$/, -60);
+      const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
+      await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+      for (let index = 1; index <= 52; index++) {
+        await capture(`Face ${index}`);
+        await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+      }
+      await expect.poll(scopedFaces, { timeout: 10_000 }).toBe(48);
+    } finally {
+      await rpc.close();
+    }
+  });
+});
+
 test("a page copy keeps the custom properties its page registers, so transforms that use them still place elements", async ({ page }) => {
   await page.addInitScript(() => {
     const attach = Element.prototype.attachShadow;
