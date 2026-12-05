@@ -117,6 +117,7 @@ export const artifactsLayer = Layer.effect(
     });
     const instances = yield* Instances;
     const git = makeGit(yield* LoginShell);
+    const statusOf = (project: string, id: string) => Effect.orElseSucceed(instances.status(project, id), () => undefined);
     const preferences = yield* PreferencesStore;
     const appearance = () => run(Effect.map(preferences.get([SCREEN_APPEARANCE_KEY]), (values) => screenAppearanceOf(values[SCREEN_APPEARANCE_KEY])));
     const screenRenderer: ScreenRenderer | undefined =
@@ -132,13 +133,11 @@ export const artifactsLayer = Layer.effect(
       framer: frameRenderer,
       pictures: new PictureStore((project) => media.folder(project)),
       read: (project) => run(rooms.read(project)),
-      instance: (project, id) => run(Effect.orElseSucceed(instances.status(project, id), () => undefined)),
+      instance: (project, id) => run(statusOf(project, id)),
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
       revision: (project, id) =>
         run(
-          Effect.flatMap(Effect.orElseSucceed(instances.status(project, id), () => undefined), (instance) =>
-            instance === undefined ? Effect.succeed(undefined) : worktreeRevision(git, instance.worktree),
-          ),
+          Effect.flatMap(statusOf(project, id), (instance) => (instance === undefined ? Effect.succeed(undefined) : worktreeRevision(git, instance.worktree))),
         ),
       setPicture: async (project, shapeId, key) => {
         await run(
