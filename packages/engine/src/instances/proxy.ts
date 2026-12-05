@@ -117,13 +117,9 @@ export interface CrossSiteStore {
 
 export const savedCrossSite = async (worktree: string, gitCommonDir: string): Promise<CrossSiteStore> => {
   const path = join(worktree, CROSS_SITE_COOKIES_FILE);
-  const text = await readFile(path, "utf8").catch(() => undefined);
-  let names: ReadonlyArray<string> = [];
-  try {
-    names = text === undefined ? [] : crossSiteCookieNames(JSON.parse(text));
-  } catch {
-    names = [];
-  }
+  const names: ReadonlyArray<string> = await readFile(path, "utf8")
+    .then((text) => crossSiteCookieNames(JSON.parse(text)))
+    .catch(() => []);
   let writing: Promise<void> = Promise.resolve();
   const save = (next: ReadonlySet<string>) => {
     const text = `${JSON.stringify([...next].sort())}\n`;
