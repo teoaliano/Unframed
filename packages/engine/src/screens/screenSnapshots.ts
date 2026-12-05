@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
 import { framePart, type FramePart, partExtension, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenSnapshotName, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
@@ -237,7 +238,6 @@ export class ScreenSnapshots {
   private readonly liveStates = new Map<string, boolean>();
   private readonly revisions = new Map<string, string>();
   private readonly revisionReads = new Map<string, RevisionRead>();
-  private revisionCount = 0;
   private readonly latestCaptures = new Map<string, number>();
   private readonly liveTickets = new Map<string, number>();
   private readonly livePictures = new Map<string, { readonly key: string; readonly signature: string }>();
@@ -323,11 +323,7 @@ export class ScreenSnapshots {
   }
 
   private revisionOf(project: string, id: string): string {
-    return this.revisions.get(`${project}/${id}`) ?? this.unknownRevision();
-  }
-
-  private unknownRevision(): string {
-    return `unknown-${process.pid}-${Date.now()}-${++this.revisionCount}`;
+    return this.revisions.get(`${project}/${id}`) ?? randomUUID();
   }
 
   private refreshRevision(project: string, id: string): Promise<void> {
@@ -345,7 +341,7 @@ export class ScreenSnapshots {
         return undefined;
       })
       .then((revision) => {
-        this.revisions.set(key, revision ?? this.unknownRevision());
+        this.revisions.set(key, revision ?? randomUUID());
         if (this.revisionReads.get(key) === read) this.revisionReads.delete(key);
       });
     this.revisionReads.set(key, read);
