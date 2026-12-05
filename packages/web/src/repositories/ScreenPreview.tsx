@@ -14,7 +14,7 @@ export const ScreenPreview = ({ shapeId, props, edit, overlay }: { readonly shap
   const write = (next: ScreenShapeProps) => doc.update(shapeId, { ...next, steps: undefined, mocks: undefined, state: undefined }, "keep this page");
   const status = useScreenSlot(project, shapeId, {
     element,
-    clip: () => element.current?.parentElement ?? null,
+    clip: () => element.current?.parentElement?.getBoundingClientRect() ?? null,
     owner: doc,
     props,
     interactive: true,

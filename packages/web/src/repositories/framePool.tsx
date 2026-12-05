@@ -1,13 +1,14 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { atom, useValue, type Atom } from "tldraw";
+import { atom, computed, useValue, type Atom } from "tldraw";
+import { perProject } from "./perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
-import { installFramesDemand } from "./demand.ts";
+import { installFramesDemand, sameIds } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
@@ -15,7 +16,7 @@ import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
-  readonly clip: () => Element | null;
+  readonly clip: () => DOMRect | null;
   readonly upright?: () => boolean;
   readonly owner: StoreOwner;
   readonly props: ScreenShapeProps;
@@ -37,16 +38,9 @@ interface PoolEntry {
 
 const NOT_LOADED: FrameStatus = { live: false, painted: false, settled: false, failed: false };
 
-const pools = new Map<string, Atom<ReadonlyMap<string, PoolEntry>>>();
+const pools = perProject<ReadonlyMap<string, PoolEntry>>("screen frames", () => new Map());
 
-const poolOf = (project: string): Atom<ReadonlyMap<string, PoolEntry>> => {
-  let pool = pools.get(project);
-  if (pool === undefined) {
-    pool = atom(`screen frames ${project}`, new Map());
-    pools.set(project, pool);
-  }
-  return pool;
-};
+const poolOf = pools.of;
 
 const entryOf = (project: string, shapeId: string, slot: ScreenSlot): PoolEntry =>
   poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), resets: atom(`screen resets ${shapeId}`, 0), page: atom(`screen page ${shapeId}`, undefined), last: { current: slot } };
@@ -293,7 +287,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     }
     origin ??= layer.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
-    const clip = slot.clip()?.getBoundingClientRect() ?? origin;
+    const clip = slot.clip() ?? origin;
     const w = slot.editor ? element.offsetWidth : Math.max(1, Math.round(slot.props.w));
     const h = slot.editor ? element.offsetHeight : Math.max(1, Math.round(slot.props.h));
     const scale = { x: rect.width / w, y: rect.height / h };
@@ -326,8 +320,9 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   const engine = useEngine();
   const pool = poolOf(project);
   const tiers = tiersOf(project);
-  const framed = useValue("screen frames", () => framedIds(pool, tiers).join(" "), [pool, tiers]);
-  const entries = framed === "" ? [] : framed.split(" ").flatMap((shapeId) => {
+  const framedList = useMemo(() => computed("screen frames", () => framedIds(pool, tiers), { isEqual: sameIds }), [pool, tiers]);
+  const framed = useValue(framedList);
+  const entries = framed.flatMap((shapeId) => {
     const entry = pool.get().get(shapeId);
     return entry === undefined ? [] : [[shapeId, entry] as const];
   });
@@ -360,9 +355,9 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   );
   useEffect(() => watchTierVisibility(project), [project]);
   useEffect(() => {
-    pools.set(project, pool);
+    const drop = pools.keep(project, pool);
     return () => {
-      if (pools.get(project) === pool) pools.delete(project);
+      drop();
       forgetTiers(project);
     };
   }, [project, pool]);
