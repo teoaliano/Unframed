@@ -4,6 +4,7 @@ export interface PreparedPageCopy {
   readonly template: HTMLTemplateElement;
   readonly sheet: CSSStyleSheet;
   readonly shadows: ReadonlyArray<CSSStyleSheet>;
+  readonly fonts: ReadonlyArray<string>;
 }
 
 export interface PageCopySize {
@@ -41,7 +42,6 @@ const PREPARED_LIMIT = 48;
 
 const roots = new WeakMap<HTMLElement, ShadowRoot>();
 const fontRules = new Map<string, { readonly rule: CSSRule; holders: number }>();
-const copyFonts = new WeakMap<PreparedPageCopy, ReadonlyArray<string>>();
 let fontSheet: CSSStyleSheet | undefined;
 let baseSheet: CSSStyleSheet | undefined;
 let stillSheet: CSSStyleSheet | undefined;
@@ -55,7 +55,7 @@ const constructed = (text: string): CSSStyleSheet => {
 };
 
 const holdFonts = (copy: PreparedPageCopy): void => {
-  for (const text of copyFonts.get(copy) ?? []) {
+  for (const text of copy.fonts) {
     const held = fontRules.get(text);
     if (held !== undefined) {
       held.holders++;
@@ -75,7 +75,7 @@ const holdFonts = (copy: PreparedPageCopy): void => {
 };
 
 const releaseFonts = (copy: PreparedPageCopy): void => {
-  for (const text of copyFonts.get(copy) ?? []) {
+  for (const text of copy.fonts) {
     const held = fontRules.get(text);
     if (held === undefined || --held.holders > 0) continue;
     fontRules.delete(text);
@@ -333,8 +333,7 @@ const build = (source: string, partsUrl: string): PreparedPageCopy => {
   resolveStaticHas(page, sheet, shadows);
   const template = document.createElement("template");
   template.content.append(template.content.ownerDocument.importNode(page, true));
-  const copy = { template, sheet, shadows };
-  copyFonts.set(copy, [...fonts]);
+  const copy: PreparedPageCopy = { template, sheet, shadows, fonts: [...fonts] };
   holdFonts(copy);
   return copy;
 };
