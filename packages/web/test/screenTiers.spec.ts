@@ -277,6 +277,32 @@ test("selecting a pictured Screen whose dev server is stopped keeps its picture 
   });
 });
 
+test("selecting a Screen whose dev server was stopped for the memory budget starts it again", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_INSTANCE_BUDGET_BYTES: "1", UNFRAMED_TEST_INSTANCE_SAMPLE_MS: "200" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const rpc = await engine.rpc();
+    try {
+      const made = await rpc.call("instances.create", { project, branch: "try/budget" });
+      await putShapes(engine, project, [{ ...first, id: "shape:budget-b", index: "a9", x: first.x + first.props.w + 80, props: { ...first.props, instance: made.id, title: made.branch } }]);
+      await page.mouse.click(5, 300);
+      await page.keyboard.press("Shift+1");
+      const state = async (id: string) => (await rpc.call("instances.status", { project, id })).state;
+      await clickShape(page, first.id);
+      await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+      await clickShape(page, "shape:budget-b");
+      await expect(screenOf(page, "shape:budget-b")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+      await expect.poll(() => state(first.props.instance), { timeout: 30_000 }).toBe("stopped");
+      await page.waitForTimeout(1000);
+      expect(await state(first.props.instance)).toBe("stopped");
+      await clickShape(page, first.id);
+      await expect.poll(() => state(first.props.instance), { timeout: 30_000 }).toBe("live");
+      await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    } finally {
+      await rpc.close();
+    }
+  });
+});
+
 test("a Screen large on screen shows a static copy of its page in a closed shadow root, and a small one an image", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);

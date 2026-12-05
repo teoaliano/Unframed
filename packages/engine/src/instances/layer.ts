@@ -99,7 +99,7 @@ export class Instances extends Context.Service<
     readonly status: (project: string, id: string) => Effect.Effect<Instance, UnframedError>;
     readonly start: (project: string, id: string) => Effect.Effect<Instance, UnframedError>;
     readonly stop: (project: string, id: string) => Effect.Effect<Instance, UnframedError>;
-    readonly demand: (project: string, client: string, ids: ReadonlyArray<string>, connection?: string) => Effect.Effect<ReadonlyArray<Instance>, UnframedError>;
+    readonly demand: (project: string, client: string, ids: ReadonlyArray<string>, connection?: string, focus?: boolean) => Effect.Effect<ReadonlyArray<Instance>, UnframedError>;
     readonly release: (connection: string) => Effect.Effect<void>;
     readonly branches: (project: string) => Effect.Effect<{ readonly branches: ReadonlyArray<string>; readonly current: string }, UnframedError>;
     readonly saveSetup: (project: string, setup: RepositorySetup, from: string) => Effect.Effect<{ readonly copiedInto: ReadonlyArray<string> }, UnframedError>;
@@ -769,15 +769,16 @@ export const instancesLayer = Layer.effect(
     const setDemand = (slug: string, key: string, ids: ReadonlyArray<string>) => {
       const before = demandedIn(slug);
       const clients = demands.get(slug) ?? new Map<string, ReadonlySet<string>>();
+      const asked = clients.get(key);
       const wanted = [...new Set(ids)].filter((id) => lives.has(keyOf(slug, id)));
       if (wanted.length === 0) clients.delete(key);
       else clients.set(key, new Set(wanted));
       if (clients.size === 0) demands.delete(slug);
       else demands.set(slug, clients);
-      return { before, wanted };
+      return { before, wanted, fresh: new Set(wanted.filter((id) => asked?.has(id) !== true)) };
     };
 
-    const settleDemand = (slug: string, before: ReadonlySet<string>, wanted: ReadonlyArray<string>) => {
+    const settleDemand = (slug: string, before: ReadonlySet<string>, wanted: ReadonlyArray<string>, focused: ReadonlySet<string> = new Set()) => {
       const after = demandedIn(slug);
       const now = Date.now();
       for (const id of before) {
@@ -787,22 +788,22 @@ export const instancesLayer = Layer.effect(
         live.lastDemandedAt = now;
       }
       for (const id of [...wanted].reverse()) {
-        if (before.has(id)) continue;
+        if (before.has(id) && !focused.has(id)) continue;
         const live = lives.get(keyOf(slug, id))!;
         live.demandOrder = ++demandCounter;
         live.suppressed = false;
-        live.retry = true;
+        if (!before.has(id)) live.retry = true;
       }
       for (const id of after) lives.get(keyOf(slug, id))!.lastDemandedAt = now;
       kick();
       return after;
     };
 
-    const demand = (project: string, client: string, ids: ReadonlyArray<string>, connection?: string) =>
+    const demand = (project: string, client: string, ids: ReadonlyArray<string>, connection?: string, focus = false) =>
       Effect.gen(function* () {
         const { slug } = yield* repositoryOf(project);
-        const { before, wanted } = setDemand(slug, clientKey(connection, client), ids);
-        const after = settleDemand(slug, before, wanted);
+        const { before, wanted, fresh } = setDemand(slug, clientKey(connection, client), ids);
+        const after = settleDemand(slug, before, wanted, focus ? fresh : undefined);
         return [...after].map((id) => view(lives.get(keyOf(slug, id))!));
       });
 

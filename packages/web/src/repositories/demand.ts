@@ -13,14 +13,14 @@ const NONE: ReadonlyArray<string> = [];
 
 const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
 
-const installDemand = (engine: EngineConnection, project: string, client: string, wanted: () => ReadonlyArray<string>): (() => void) => {
+const installDemand = (engine: EngineConnection, project: string, client: string, wanted: () => ReadonlyArray<string>, focus = false): (() => void) => {
   const state = repositoryState(project);
   let sent = NONE;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const send = (ids: ReadonlyArray<string>) => {
     if (!state.repository.get()) return;
     sent = ids;
-    void engine.call("instances.demand", { project, client, ids: [...ids] }).catch(() => undefined);
+    void engine.call("instances.demand", { project, client, ids: [...ids], focus }).catch(() => undefined);
   };
   const stop = react("send screen demand", () => {
     const ids = state.repository.get() ? wanted() : NONE;
@@ -55,14 +55,28 @@ export const installScreenDemand = (editor: Editor, engine: EngineConnection, pr
     }
     return [...ids].sort();
   });
-  return installDemand(engine, project, WINDOW_CLIENT, () => wanted.get());
+  const selected = computed("selected instance", () => {
+    const ids = editor.getSelectedShapeIds();
+    const only = ids.length === 1 ? editor.getShape(ids[0]!) : undefined;
+    return only?.type === "screen" ? [(only.props as ScreenShapeProps).instance] : NONE;
+  });
+  const stops = [installDemand(engine, project, WINDOW_CLIENT, () => wanted.get()), installDemand(engine, project, `${WINDOW_CLIENT}-selected`, () => selected.get(), true)];
+  return () => {
+    for (const stop of stops) stop();
+  };
 };
 
 export const installFramesDemand = (engine: EngineConnection, project: string, instances: () => ReadonlyArray<string>): (() => void) =>
   installDemand(engine, project, `${WINDOW_CLIENT}-frames`, () => [...new Set(instances())].sort());
 
 export const installEditorDemand = (engine: EngineConnection, project: string, instance: () => string | undefined): (() => void) =>
-  installDemand(engine, project, `${WINDOW_CLIENT}-editor`, () => {
-    const id = instance();
-    return id === undefined ? NONE : [id];
-  });
+  installDemand(
+    engine,
+    project,
+    `${WINDOW_CLIENT}-editor`,
+    () => {
+      const id = instance();
+      return id === undefined ? NONE : [id];
+    },
+    true,
+  );
