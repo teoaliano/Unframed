@@ -237,7 +237,7 @@ describe("the page copy in the Screen bridge", () => {
     for (const listener of listeners.message ?? []) listener({ source: win.parent, origin: "http://127.0.0.1:8787", data: { type: "unframed:snapshot:take" } });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(posted.filter((entry) => entry.message.type === "unframed:snapshot")).toEqual([
-      { message: { type: "unframed:snapshot", href: "http://127.0.0.1:4101/", final: true, snapshot: { html: "<p>", w: 1, h: 2, parts: [] } }, to: "http://127.0.0.1:8787" },
+      { message: { type: "unframed:snapshot", href: "http://127.0.0.1:4101/", final: true, snapshot: { html: "<p>", w: 1, h: 2, parts: [] }, restless: false }, to: "http://127.0.0.1:8787" },
     ]);
   });
 });

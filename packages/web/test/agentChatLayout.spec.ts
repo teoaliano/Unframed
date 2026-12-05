@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { openCanvas, shapeOnScreen } from "./canvas.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
-import { agentChromeButton, expect, promptBox, rail, rpcOf, say, tabs, test } from "./agent.ts";
+import { agentChromeButton, chatTitle, expect, openChat, openedChat, openNewChat, promptBox, rpcOf, say, sidebarPanel, tabs, test } from "./agent.ts";
 import { dialsPage, filledArtifact, writeBridge } from "./artifacts.ts";
 import { clickShape } from "./generation.ts";
 import { openSettings, showSection } from "./settings.ts";
@@ -10,9 +10,19 @@ const setLayout = async (engine: TestEngine, value: "panel" | "composer" | "wind
   await (await rpcOf(engine)).call("preferences.set", { key: "agent.chatLayout", value });
 };
 
-const conversation = (page: Page): Locator => rail(page).getByTestId("agent-conversation");
+const conversation = (page: Page): Locator => page.getByTestId("agent-conversation");
 
-const floatingComposer = (page: Page): Locator => rail(page).getByTestId("agent-floating-composer");
+const floatingComposer = (page: Page): Locator => page.getByTestId("agent-floating-composer");
+
+/** Opens a new chat in the floating composer, its conversation folded so the composer rests alone. */
+const foldedComposer = async (page: Page): Promise<Locator> => {
+  await openNewChat(page);
+  const composer = floatingComposer(page);
+  await expect(composer).toBeVisible();
+  await composer.getByRole("button", { name: "Hide conversation" }).click();
+  await expect(conversation(page)).toHaveAttribute("data-state", "closed");
+  return composer;
+};
 
 const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
 
@@ -26,12 +36,18 @@ const hitAt = (page: Page, x: number, y: number) =>
     { x, y },
   );
 
-/** The floating composer's column spans the bottom toolbar, kept 8 px inside the window's sides. */
+/**
+ * The floating composer's column is centred on the bottom toolbar, as wide as the toolbar or 640 px, whichever is wider,
+ * kept 8 px clear of the sidebar and of the window's right side.
+ */
 const expectToolbarSpan = async (page: Page, locator: Locator) => {
   const toolbar = await boxOf(page.getByTestId("bottom-toolbar"));
+  const sidebar = await boxOf(page.getByTestId("sidebar"));
   const width = page.viewportSize()!.width;
-  const left = Math.max(8, toolbar.x);
-  const right = Math.min(width - 8, toolbar.x + toolbar.width);
+  const centre = toolbar.x + toolbar.width / 2;
+  const half = Math.max(toolbar.width, 640) / 2;
+  const left = Math.max(sidebar.x + sidebar.width + 8, centre - half);
+  const right = Math.min(width - 8, centre + half);
   const box = await boxOf(locator);
   expect(Math.abs(box.x - left)).toBeLessThanOrEqual(2);
   expect(Math.abs(box.x + box.width - right)).toBeLessThanOrEqual(2);
@@ -67,7 +83,7 @@ test("Agent chat layout sits in Settings → Agents: Side panel by default, thre
   await expect(select).toHaveText("Side panel");
   await select.click();
   await expect(page.getByRole("option")).toHaveCount(3);
-  await expect(page.getByRole("option", { name: /Side panel/ })).toContainText("Docked to the left edge");
+  await expect(page.getByRole("option", { name: /Side panel/ })).toContainText("In the sidebar, over the list of chats");
   await expect(page.getByRole("option", { name: /Floating composer/ })).toContainText("Composer at the bottom center, conversation opens above it");
   await expect(page.getByRole("option", { name: /Floating window/ })).toContainText("A movable, resizable window, like Parameters");
   await page.getByRole("option", { name: /Floating window/ }).click();
@@ -76,8 +92,8 @@ test("Agent chat layout sits in Settings → Agents: Side panel by default, thre
 
   await page.reload();
   await openCanvas(page, agent);
-  await agentChromeButton(page).click();
-  await expect(rail(page)).toHaveAttribute("data-layout", "window");
+  await openNewChat(page);
+  await expect(openedChat(page)).toHaveAttribute("data-layout", "window");
   const reopened = await openSettings(page);
   await showSection(reopened, "Agents");
   await expect(reopened.getByRole("combobox", { name: "Agent chat layout" })).toHaveText("Floating window");
@@ -86,55 +102,52 @@ test("Agent chat layout sits in Settings → Agents: Side panel by default, thre
 test("an unknown saved layout reads as the side panel", async ({ page, agent }) => {
   await (await rpcOf(agent)).call("preferences.set", { key: "agent.chatLayout", value: "sidebar" });
   await openCanvas(page, agent);
-  await agentChromeButton(page).click();
-  await expect(rail(page)).toHaveAttribute("data-layout", "rail");
-  await expect(rail(page)).toHaveAttribute("data-slot", "docked-rail");
+  const chat = await openNewChat(page);
+  await expect(chat).toHaveAttribute("data-layout", "panel");
+  await expect(sidebarPanel(page).locator("aside[aria-label='Agent'][data-view='chat']")).toBeVisible();
 });
 
-test("changing the layout moves the same chat between the side panel, the floating composer and the floating window, keeping the conversation, the tab and the draft", async ({ page, agent }) => {
+test("changing the layout moves the same chat between the side panel, the floating composer and the floating window, keeping the conversation, its name and the draft", async ({ page, agent }) => {
   await openCanvas(page, agent);
-  await agentChromeButton(page).click();
-  const panel = rail(page);
-  await expect(panel).toHaveAttribute("data-state", "open");
-  await say(panel, "what is on the board?");
-  await expect(panel.locator("[data-role='assistant']")).toContainText("Three shapes: motion m1");
-  await expect(tabs(page)).toHaveText(["What is on the board"]);
-  const box = promptBox(panel);
+  const first = await openNewChat(page);
+  await say(first, "what is on the board?");
+  await expect(first.locator("[data-role='assistant']")).toContainText("Three shapes: motion m1");
+  await expect(chatTitle(first)).toHaveText("What is on the board");
+  const box = promptBox(openedChat(page));
   await box.click();
   await box.pressSequentially("keep this draft");
-  // The same elements throughout: nothing in the chat is mounted again.
-  await page.evaluate(() => {
-    const scope = window as unknown as Record<string, unknown>;
-    scope.chatPrompt = document.querySelector("aside[aria-label='Agent'] .ProseMirror");
-    scope.chatTranscript = document.querySelector("aside[aria-label='Agent'] [data-testid='transcript']");
-  });
+  const remember = () =>
+    page.evaluate(() => {
+      const scope = window as unknown as Record<string, unknown>;
+      scope.chatPrompt = document.querySelector("aside[aria-label='Agent'][data-view='chat'] .ProseMirror");
+      scope.chatTranscript = document.querySelector("aside[aria-label='Agent'][data-view='chat'] [data-testid='transcript']");
+    });
   const same = () =>
     page.evaluate(() => {
       const scope = window as unknown as Record<string, unknown>;
       return (
-        scope.chatPrompt === document.querySelector("aside[aria-label='Agent'] .ProseMirror") &&
-        scope.chatTranscript === document.querySelector("aside[aria-label='Agent'] [data-testid='transcript']")
+        scope.chatPrompt === document.querySelector("aside[aria-label='Agent'][data-view='chat'] .ProseMirror") &&
+        scope.chatTranscript === document.querySelector("aside[aria-label='Agent'][data-view='chat'] [data-testid='transcript']")
       );
     });
 
-  for (const [layout, shown] of [
-    ["composer", "composer"],
-    ["window", "window"],
-    ["panel", "rail"],
-    ["window", "window"],
-    ["composer", "composer"],
-  ] as const) {
+  let previous = "panel";
+  for (const layout of ["composer", "window", "panel", "window", "composer"] as const) {
     await setLayout(agent, layout);
-    await expect(panel).toHaveAttribute("data-layout", shown);
-    await expect(panel.locator("[data-role='assistant']")).toContainText("Three shapes: motion m1");
-    await expect(panel.locator("[data-role='assistant']")).toBeVisible();
-    await expect(tabs(page)).toHaveText(["What is on the board"]);
-    await expect(tabs(page).first()).toHaveAttribute("aria-selected", "true");
-    await expect(box).toHaveText("keep this draft");
-    expect(await same()).toBe(true);
+    const chat = openedChat(page);
+    await expect(chat).toHaveAttribute("data-layout", layout);
+    await expect(chat).toHaveCount(1);
+    await expect(chat.locator("[data-role='assistant']")).toContainText("Three shapes: motion m1");
+    await expect(chat.locator("[data-role='assistant']")).toBeVisible();
+    await expect(chatTitle(chat)).toHaveText("What is on the board");
+    await expect(promptBox(chat)).toHaveText("keep this draft");
+    // Between the two floating layouts nothing in the chat is mounted again.
+    if (previous !== "panel" && layout !== "panel") expect(await same()).toBe(true);
+    await remember();
+    previous = layout;
     // The side panel and the window keep the two-row tray, the model named on its picker; the floating composer shows its logo alone.
-    const picker = panel.getByTestId("model-picker");
-    if (shown === "composer") {
+    const picker = chat.getByTestId("model-picker");
+    if (layout === "composer") {
       await expect(picker).toHaveText("");
       await expect(picker).toHaveAccessibleName("Model: Scripted");
     } else {
@@ -144,55 +157,57 @@ test("changing the layout moves the same chat between the side panel, the floati
   }
 });
 
-test("the floating composer sits above the bottom toolbar, its conversation opens over the canvas from the Agent button or the composer, Escape closes it, and closed it leaves the canvas usable", async ({ page, agent }) => {
+test("the floating composer shows nothing until a chat is chosen, then sits above the bottom toolbar with its conversation open over the canvas; Hide, the composer's toggle and Escape fold it, Close ends it, and folded it leaves the canvas usable", async ({ page, agent }) => {
   await setLayout(agent, "composer");
   await openCanvas(page, agent);
+  await expect(floatingComposer(page)).toHaveCount(0);
+  await expect(conversation(page)).toHaveCount(0);
+
+  await openNewChat(page);
   const composer = floatingComposer(page);
   await expect(composer).toBeVisible();
-  await expect(conversation(page)).toHaveAttribute("data-state", "closed");
-  await expect(conversation(page)).toBeHidden();
-  await expect(rail(page)).not.toHaveAttribute("data-slot", "docked-rail");
+  await expect(sidebarPanel(page)).toHaveAttribute("data-state", "closed");
+  await expect(conversation(page)).toHaveAttribute("data-state", "open");
+  await expect(conversation(page)).toBeVisible();
 
   const toolbar = await boxOf(page.getByTestId("bottom-toolbar"));
   const shell = await boxOf(composer);
   expect(shell.y + shell.height).toBeLessThanOrEqual(toolbar.y - 8);
   await expectToolbarSpan(page, composer);
-  // The canvas stays where it was: nothing docked, the toolbar and the zoom controls in place.
-  expect((await page.locator(".tlui-navigation-panel").boundingBox())!.x).toBe(0);
-
-  // Closed, the conversation's place belongs to the canvas.
-  const viewport = page.viewportSize()!;
-  expect(await hitAt(page, viewport.width / 2, viewport.height / 3)).toEqual({ canvas: true, chat: false });
-  expect(await hitAt(page, viewport.width / 2, shell.y - 20)).toEqual({ canvas: true, chat: false });
-
-  // Typing into the composer, then opening the conversation from it, keeps the draft and the keys going to it.
-  const box = promptBox(composer);
-  await box.click();
-  await box.pressSequentially("draft");
-  await composer.getByRole("button", { name: "Show conversation" }).click();
-  await expect(conversation(page)).toHaveAttribute("data-state", "open");
-  await expect(conversation(page)).toBeVisible();
-  await expect(agentChromeButton(page)).toHaveAttribute("data-isactive", "true");
-  await page.keyboard.type(" more");
-  await expect(box).toHaveText("draft more");
   await expectToolbarSpan(page, conversation(page));
   const open = await boxOf(conversation(page));
   expect(open.y).toBeGreaterThanOrEqual(36);
-  expect(open.y + open.height).toBeLessThanOrEqual((await boxOf(composer)).y);
+  expect(open.y + open.height).toBeLessThanOrEqual(shell.y);
+  const viewport = page.viewportSize()!;
   expect(await hitAt(page, viewport.width / 2, viewport.height / 3)).toEqual({ canvas: false, chat: true });
 
-  // Escape from the composer closes the conversation and leaves the composer.
+  // Folded, the conversation's place belongs to the canvas, and the draft stays.
+  const box = promptBox(composer);
+  await box.click();
+  await box.pressSequentially("draft");
+  await composer.getByRole("button", { name: "Hide conversation" }).click();
+  await expect(conversation(page)).toHaveAttribute("data-state", "closed");
+  await expect(conversation(page)).toBeHidden();
+  expect(await hitAt(page, viewport.width / 2, viewport.height / 3)).toEqual({ canvas: true, chat: false });
+  expect(await hitAt(page, viewport.width / 2, shell.y - 20)).toEqual({ canvas: true, chat: false });
+
+  // Shown again from the composer, the keys keep going to the draft.
+  await composer.getByRole("button", { name: "Show conversation" }).click();
+  await expect(conversation(page)).toHaveAttribute("data-state", "open");
+  await page.keyboard.type(" more");
+  await expect(box).toHaveText("draft more");
+
+  // Escape from the composer folds the conversation and leaves the composer.
   await box.click();
   await page.keyboard.press("Escape");
   await expect(conversation(page)).toHaveAttribute("data-state", "closed");
-  await expect(conversation(page)).toBeHidden();
   await expect(composer).toBeVisible();
   await expect(box).toHaveText("draft more");
-  expect(await hitAt(page, viewport.width / 2, viewport.height / 3)).toEqual({ canvas: true, chat: false });
 
-  // The Agent button toggles the conversation, never the composer.
-  await agentChromeButton(page).click();
-  await expect(conversation(page)).toHaveAttribute("data-state", "open");
+  await composer.getByRole("button", { name: "Show conversation" }).click();
+  await box.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
   await say(composer, "what is on the board?");
   await expect(conversation(page).locator("[data-role='assistant']")).toContainText("Three shapes: motion m1");
   // Escape from inside the conversation too, and the next key still reaches the composer.
@@ -201,32 +216,35 @@ test("the floating composer sits above the bottom toolbar, its conversation open
   await expect(conversation(page)).toHaveAttribute("data-state", "closed");
   await page.keyboard.type("next");
   await expect(box).toHaveText("next");
-  await agentChromeButton(page).click();
-  await expect(conversation(page)).toHaveAttribute("data-state", "open");
-  await conversation(page).getByRole("button", { name: "Close" }).click();
-  await expect(conversation(page)).toHaveAttribute("data-state", "closed");
+
+  // The header's Hide conversation folds it too.
   await composer.getByRole("button", { name: "Show conversation" }).click();
   await expect(conversation(page)).toHaveAttribute("data-state", "open");
-  await composer.getByRole("button", { name: "Hide conversation" }).click();
+  await conversation(page).getByRole("button", { name: "Hide conversation" }).click();
   await expect(conversation(page)).toHaveAttribute("data-state", "closed");
   await expect(composer).toBeVisible();
 
-  // With the conversation closed, a drag on the canvas where it was draws on the canvas.
+  // With the conversation folded, a drag on the canvas where it was draws on the canvas.
   const before = await page.locator(".tl-shape").count();
   await page.keyboard.press("Escape");
-  await page.locator(".tl-canvas").click({ position: { x: 10, y: 200 } });
+  await page.locator(".tl-canvas").click({ position: { x: 300, y: 200 } });
   await page.keyboard.press("r");
   await drag(page, { x: viewport.width / 2 - 60, y: viewport.height / 3 - 40 }, 120, 80);
   await expect.poll(() => page.locator(".tl-shape").count()).toBe(before + 1);
+
+  // Close ends the chat: the composer goes away.
+  await composer.getByRole("button", { name: "Show conversation" }).click();
+  await conversation(page).getByRole("button", { name: "Close" }).click();
+  await expect(floatingComposer(page)).toHaveCount(0);
 });
 
 test("on a narrow window the floating composer stays, and its conversation fits between the top bar and the composer", async ({ page, agent }) => {
   await page.setViewportSize({ width: 900, height: 640 });
   await setLayout(agent, "composer");
   await openCanvas(page, agent);
+  await openNewChat(page);
   const composer = floatingComposer(page);
   await expect(composer).toBeVisible();
-  await agentChromeButton(page).click();
   await expect(conversation(page)).toHaveAttribute("data-state", "open");
   const open = await boxOf(conversation(page));
   const shell = await boxOf(composer);
@@ -253,8 +271,7 @@ test("at 1024 px the floating composer is one row about the bottom toolbar's hei
   await page.setViewportSize({ width: 1024, height: 768 });
   await setLayout(agent, "composer");
   await openCanvas(page, agent);
-  const composer = floatingComposer(page);
-  await expect(composer).toBeVisible();
+  const composer = await foldedComposer(page);
   await expectToolbarSpan(page, composer);
   const toolbar = await boxOf(page.getByTestId("bottom-toolbar"));
   const shell = await boxOf(composer);
@@ -390,29 +407,26 @@ test("at 1024 px the floating composer is one row about the bottom toolbar's hei
   expect((await boxOf(conversation(page))).y + (await boxOf(conversation(page))).height).toBeLessThanOrEqual((await boxOf(composer)).y);
 });
 
-test("on a narrow window the floating window is the left Sheet, as the side panel is", async ({ page, agent }) => {
+test("on a narrow window the floating window layout opens chats in the Agent panel, as the side panel does", async ({ page, agent }) => {
   await page.setViewportSize({ width: 1000, height: 700 });
   await setLayout(agent, "window");
   await openCanvas(page, agent);
-  await agentChromeButton(page).click();
-  const sheet = page.locator("[data-slot='sheet-popup']");
-  await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole("complementary", { name: "Agent" })).toBeVisible();
-  await expect(sheet.getByRole("complementary", { name: "Agent" })).not.toHaveAttribute("data-layout");
+  const chat = await openNewChat(page);
+  await expect(chat).toHaveAttribute("data-layout", "panel");
+  await expect(sidebarPanel(page).locator("aside[aria-label='Agent'][data-view='chat']")).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Back to chats" })).toBeVisible();
 });
 
-test("the floating window opens from the Agent button below the top bar, moves by its header, resizes from its edges within limits, stays on screen, and comes back where it was left", async ({ page, agent }) => {
+test("a chosen chat opens in the floating window below the top bar, which moves by its header, resizes from its edges within limits, stays on screen, and comes back where it was left", async ({ page, agent }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setLayout(agent, "window");
   await openCanvas(page, agent);
-  await agentChromeButton(page).click();
-  const chat = rail(page);
+  const chat = await openNewChat(page);
   await expect(chat).toHaveAttribute("data-layout", "window");
   await expect(chat).toHaveAttribute("data-state", "open");
-  await expect(chat).not.toHaveAttribute("data-slot", "docked-rail");
-  await expect(agentChromeButton(page)).toHaveAttribute("data-isactive", "true");
-  // Nothing docked: the canvas keeps its bottom row.
-  expect((await page.locator(".tlui-navigation-panel").boundingBox())!.x).toBe(0);
+  await expect(sidebarPanel(page)).toHaveAttribute("data-state", "closed");
+  await say(chat, "what is on the board?");
+  await expect(chatTitle(chat)).toHaveText("What is on the board");
   const settled = () => chat.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   await settled();
   const first = await boxOf(chat);
@@ -431,10 +445,10 @@ test("the floating window opens from the Agent button below the top bar, moves b
   await expect.poll(async () => Math.round((await boxOf(chat)).x)).toBe(Math.round(first.x) + 300);
   expect(Math.round((await boxOf(chat)).y)).toBe(Math.round(first.y) + 120);
 
-  // Dragged off the screen, it stays 8 px inside it and below the top bar.
+  // Dragged off the screen, it stays 8 px clear of the sidebar's column and below the top bar.
   const moved = await boxOf(chat.locator("header").first());
   await drag(page, { x: moved.x + 120, y: moved.y + moved.height / 2 }, -3000, -3000);
-  await expect.poll(async () => Math.round((await boxOf(chat)).x)).toBe(8);
+  await expect.poll(async () => Math.round((await boxOf(chat)).x)).toBe(48 + 8);
   expect(Math.round((await boxOf(chat)).y)).toBe(36 + 8);
 
   // The bottom-right corner resizes it; it never shrinks under its minimum.
@@ -455,24 +469,29 @@ test("the floating window opens from the Agent button below the top bar, moves b
     .poll(async () => (await (await rpcOf(agent)).call("preferences.get", { keys: ["agent.chatWindow"] })).values["agent.chatWindow"])
     .toEqual({ mode: "float", x: Math.round(kept.x), y: Math.round(kept.y), w: 500, h: 560 });
 
-  // Escape from inside closes it; the Agent button brings it back where it was.
+  // Escape from inside closes it; choosing the chat again brings it back where it was.
   await promptBox(chat).click();
   await page.keyboard.press("Escape");
   await expect(chat).toHaveCount(0);
-  await expect(agentChromeButton(page)).not.toHaveAttribute("data-isactive", "true");
-  await agentChromeButton(page).click();
+  await openChat(page, "What is on the board");
   await settled();
-  expect(await boxOf(rail(page))).toEqual(kept);
-  // The Agent button closes it too.
+  expect(await boxOf(chat)).toEqual(kept);
+  // The Agent icon brings the list back, the open chat highlighted, and the window stays.
   await agentChromeButton(page).click();
-  await expect(rail(page)).toHaveCount(0);
+  await expect(sidebarPanel(page)).toHaveAttribute("data-state", "open");
+  await expect(tabs(page).and(page.locator("[aria-current='true']"))).toContainText("What is on the board");
+  await expect(chat).toBeVisible();
+  await agentChromeButton(page).click();
+  // Close closes it too.
+  await chat.getByRole("button", { name: "Close" }).click();
+  await expect(chat).toHaveCount(0);
 
   await page.reload();
   await openCanvas(page, agent);
-  await agentChromeButton(page).click();
-  await expect(rail(page)).toHaveAttribute("data-state", "open");
-  await rail(page).evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
-  expect(await boxOf(rail(page))).toEqual(kept);
+  await openChat(page, "What is on the board");
+  await expect(chat).toHaveAttribute("data-state", "open");
+  await settled();
+  expect(await boxOf(chat)).toEqual(kept);
 });
 
 test("the floating window and a floating Parameters panel sit on the canvas together, each moving on its own", async ({ page, agent }) => {
@@ -484,8 +503,7 @@ test("the floating window and a floating Parameters panel sit on the canvas toge
   await filledArtifact(agent, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: dialsPage({ size: [10, 0, 100, 1], accent: "#a78bfa" }) });
   await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
 
-  await agentChromeButton(page).click();
-  const chat = rail(page);
+  const chat = await openNewChat(page);
   await expect(chat).toHaveAttribute("data-state", "open");
   await clickShape(page, "shape:tuned");
   await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
@@ -513,73 +531,46 @@ test("the floating window and a floating Parameters panel sit on the canvas toge
 });
 
 /** How far the transcript is from its end, in pixels. */
-const fromEnd = (page: Page) => rail(page).getByTestId("transcript").evaluate((element) => Math.round(element.scrollHeight - element.clientHeight - element.scrollTop));
+const fromEnd = (page: Page) => openedChat(page).getByTestId("transcript").evaluate((element) => Math.round(element.scrollHeight - element.clientHeight - element.scrollTop));
 
 const formatted = async (page: Page, scope: Locator) => {
   await say(scope, "show me formatting");
-  await expect(rail(page).locator("[data-role='assistant']").last()).toContainText("Nothing else on the canvas was touched.");
+  await expect(openedChat(page).locator("[data-role='assistant']").last()).toContainText("Nothing else on the canvas was touched.");
 };
 
 test("the floating window reopens at the end of its transcript", async ({ page, agent }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   await setLayout(agent, "window");
   await openCanvas(page, agent);
-  await agentChromeButton(page).click();
-  await formatted(page, rail(page));
+  await formatted(page, await openNewChat(page));
   await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
-  await agentChromeButton(page).click();
-  await expect(rail(page)).toHaveCount(0);
-  await agentChromeButton(page).click();
-  await expect(rail(page)).toHaveAttribute("data-state", "open");
+  await openedChat(page).getByRole("button", { name: "Close" }).click();
+  await expect(openedChat(page)).toHaveCount(0);
+  await openChat(page, "Markdown formatting");
+  await expect(openedChat(page)).toHaveAttribute("data-state", "open");
   await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
 });
 
 test("a chat at the end of its transcript stays there when the window gets shorter, and stays put when scrolled up", async ({ page, agent }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   await openCanvas(page, agent);
-  await agentChromeButton(page).click();
-  await formatted(page, rail(page));
+  await formatted(page, await openNewChat(page));
   await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 1440, height: 560 });
   await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
 
-  await rail(page).getByTestId("transcript").evaluate((element) => element.scrollTo({ top: 0 }));
-  await expect.poll(() => rail(page).getByTestId("transcript").evaluate((element) => element.scrollTop)).toBe(0);
+  await openedChat(page).getByTestId("transcript").evaluate((element) => element.scrollTo({ top: 0 }));
+  await expect.poll(() => openedChat(page).getByTestId("transcript").evaluate((element) => element.scrollTop)).toBe(0);
   await page.setViewportSize({ width: 1440, height: 500 });
   await page.waitForTimeout(200);
-  expect(await rail(page).getByTestId("transcript").evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await openedChat(page).getByTestId("transcript").evaluate((element) => element.scrollTop)).toBe(0);
 });
-
-for (const layout of ["composer", "window"] as const) {
-  test(`a ${layout === "composer" ? "floating composer's conversation" : "floating window"} too short for its transcript hides the tabs, and shows them again with room`, async ({ page, agent }) => {
-    await page.setViewportSize({ width: 1440, height: 800 });
-    await setLayout(agent, layout);
-    await openCanvas(page, agent);
-    await agentChromeButton(page).click();
-    await formatted(page, layout === "composer" ? floatingComposer(page) : rail(page));
-    await expect(tabs(page)).toHaveText(["Markdown formatting"]);
-    await expect(rail(page)).not.toHaveAttribute("data-short");
-    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
-    const tall = await boxOf(rail(page));
-
-    await page.setViewportSize({ width: 1440, height: 380 });
-    await expect(rail(page)).toHaveAttribute("data-short", "");
-    await expect(tabs(page)).toBeHidden();
-    expect((await boxOf(rail(page).getByTestId("transcript"))).height).toBeGreaterThanOrEqual(100);
-    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
-    await expect(rail(page).getByRole("button", { name: "Search chats" })).toBeVisible();
-
-    await page.setViewportSize({ width: 1440, height: 800 });
-    await expect(rail(page)).not.toHaveAttribute("data-short");
-    await expect(tabs(page)).toBeVisible();
-    await expect.poll(async () => boxOf(rail(page))).toEqual(tall);
-  });
-}
 
 test("the floating composer shortens its placeholder when the full one would not fit", async ({ page, agent }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   await setLayout(agent, "composer");
   await openCanvas(page, agent);
+  await foldedComposer(page);
   const empty = floatingComposer(page).locator("[data-agent-prompt] p.is-editor-empty");
   await expect(empty).toHaveAttribute("data-placeholder", "Ask, or say what should change… @ to mention, / for commands");
   await page.setViewportSize({ width: 420, height: 800 });
@@ -593,6 +584,7 @@ test("a floating composer draft scrolled past its first lines fades at the top, 
   await page.setViewportSize({ width: 1440, height: 900 });
   await setLayout(agent, "composer");
   await openCanvas(page, agent);
+  await openNewChat(page);
   const box = promptBox(floatingComposer(page));
   await box.click();
   for (let line = 1; line <= 20; line++) {

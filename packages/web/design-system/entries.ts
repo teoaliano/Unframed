@@ -23,7 +23,7 @@ const RECIPES: ReadonlyArray<Omit<Entry, "group">> = [
   { id: "hue", title: "Label hues", module: "/src/chrome/hue.ts", summary: "The tints for provider tokens, library chips and role badges." },
   { id: "shape-looks", title: "Shape looks", module: "/src/canvas/shapes/looks.ts", summary: "Shape labels, media cards and artifact cards on the canvas." },
   { id: "comments", title: "Comments", module: "/src/comments/parts.tsx", summary: "Comment pins, hover preview, composer, thread card and panel rows, built from the kit, the composer surface and the message actions." },
-  { id: "chat-tabs", title: "Chat tabs", module: "/src/agent/rail/TabStrip.tsx", summary: "The agent rail's chat tabs: t3code's panel tab look, status marks, More menu. Shown at the rail's 380 px." },
+  { id: "chat-list", title: "Chat list", module: "/src/agent/rail/ChatList.tsx", summary: "The Agent panel's chats: active first, then by day; status marks, row menu, the selection filter." },
 ];
 
 const title = (file: string) =>

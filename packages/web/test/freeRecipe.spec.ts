@@ -14,7 +14,7 @@ test("Regenerate on a Free output reopens with Runs at 1 and sends that run's ow
   await expect(shapeOnScreen(page, "shape:list")).toBeVisible();
   await clearOfDesignPanel(page);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:list");
   await clickShape(page, "shape:style", ["Shift"]);
   await clickShape(page, "shape:subject", ["Shift"]);
@@ -25,7 +25,7 @@ test("Regenerate on a Free output reopens with Runs at 1 and sends that run's ow
   const first = (await imageResults(generation)).find((shape) => shape.meta.unframed.result.runIndex === 1)!;
   const sent = generation.requests.find((request) => request.body.prompt === "image 1 alone")!;
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   // One zoom step out, so the results clear the Design panel.
   await page.keyboard.press("-");
   await settled(shapeOnScreen(page, first.id));

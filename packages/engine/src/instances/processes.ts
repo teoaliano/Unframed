@@ -1,8 +1,9 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
 import { isAlive, killGroup, spawnReaper, type Reaper } from "../lifeline.ts";
+import { atLowPriority } from "../lowPriority.ts";
 
 const unix = process.platform !== "win32";
 const REAPER_GRACE_MS = 2_000;
@@ -44,7 +45,9 @@ export const spawnTracked = (input: {
   readonly pidFile: string;
   readonly onOutput: (chunk: string) => void;
 }): Tracked => {
-  const child = spawn(input.command, { cwd: input.cwd, env: input.env, shell: true, detached: unix, stdio: ["ignore", "pipe", "pipe"] });
+  const options = { cwd: input.cwd, env: input.env, detached: unix, stdio: ["ignore", "pipe", "pipe"] } satisfies SpawnOptions;
+  const shell = atLowPriority("/bin/sh", ["-c", input.command]);
+  const child = unix ? spawn(shell.file, shell.args, options) : spawn(input.command, { ...options, shell: true });
   let reaper: Reaper | undefined;
   const pid = child.pid;
   if (pid !== undefined) {

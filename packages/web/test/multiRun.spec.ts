@@ -9,7 +9,7 @@ const sidecarOf = async (generation: TextGeneration, shape: AnyRecord) =>
   JSON.parse((await generation.engine.request(`/api/file/default/${shape.meta.unframed.result.sidecar}`)).text);
 
 const openOnSubject = async (page: Page) => {
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   await clickShape(page, "shape:sample-subject");
   await openComposer(page);
 };
@@ -68,7 +68,7 @@ test("selecting every member of a batch shows its image count and total", async 
   await expect.poll(async () => (await imageResults(generation)).filter((shape) => shape.props.assetId && !shape.meta.unframed.run).length).toBe(3);
   const results = await imageResults(generation);
 
-  await page.mouse.click(10, 400);
+  await page.mouse.click(60, 400);
   // One zoom step out, so the whole row is on screen.
   await page.keyboard.press("-");
   await expect(shapeOnScreen(page, results[2]!.id)).toBeVisible();

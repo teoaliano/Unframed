@@ -1,5 +1,5 @@
 import { UnframedError, type ProjectKind } from "@unframed/contracts";
-import { projectSlug } from "@unframed/domain";
+import { projectSlug, repositoryAlreadyAdded, repositoryNameTaken, repositoryProjectName } from "@unframed/domain";
 import { Check, FileText, FolderGit2, FolderSearch, Link, Plus, Wrench } from "lucide-react";
 import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { useValue } from "tldraw";
@@ -21,7 +21,7 @@ import { useIsDevice } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
 import { refreshRepository, repositoryState } from "../repositories/store.ts";
 import { reportState, useReportState } from "../legacy/reportState.ts";
-import { OPEN_PROJECT_LIST, PROJECT_ACTION, type ProjectActionDetail } from "./tabEvents.ts";
+import { announceProjectsChanged, OPEN_PROJECT_LIST, PROJECT_ACTION, type ProjectActionDetail } from "./tabEvents.ts";
 import { useActiveProject } from "../project/activation.ts";
 import { showError, showNotice } from "../toasts.tsx";
 import { copyLink } from "./copyLink.ts";
@@ -225,7 +225,10 @@ export const ProjectMenu = () => {
       const { path } = await engine.call("repositories.pickFolder");
       if (path === "") return;
       const added = await engine.call("repositories.add", { path });
-      if (added.uncommitted) showNotice("Uncommitted changes in your checkout are not carried into Instances.", "info");
+      const folderName = repositoryProjectName(added.repository.root);
+      if (added.existing) showNotice(repositoryAlreadyAdded(added.name), "info");
+      else if (added.name !== folderName) showNotice(repositoryNameTaken(added.name, folderName), "info");
+      if (added.uncommitted && !added.existing) showNotice("Uncommitted changes in your checkout are not carried into Instances.", "info");
       await activation.activate(added.name);
     } catch (error) {
       showError(messageOf(error));
@@ -269,7 +272,8 @@ export const ProjectMenu = () => {
       setProjects((current) => [...current.map((project) => (project === from ? renamed.name : project))].sort());
       setKinds(({ [from]: kind, ...rest }) => (kind === undefined ? rest : { ...rest, [renamed.name]: kind }));
       activation.renameTab(from, renamed.name);
-      if (from === active) await activation.activate(renamed.name);
+      announceProjectsChanged();
+      if (from === active) await activation.activate(renamed.name, { reveal: false });
     } catch (error) {
       return messageOf(error);
     }
@@ -283,6 +287,7 @@ export const ProjectMenu = () => {
   const deleted = async (project: string) => {
     setDeleting(undefined);
     setProjects((current) => current.filter((each) => each !== project));
+    announceProjectsChanged();
     // The deleted project's tab leaves the strip; an active one gives way to its neighbour (spec 17).
     if (project === active) await activation.closeTab(project);
     else activation.forgetTab(project);
@@ -290,7 +295,10 @@ export const ProjectMenu = () => {
     // The last project in the folder is gone: a new default replaces it, as spec 10 says.
     if (left !== undefined && left.length === 0 && activation.tabState().order.length === 0) {
       const created = await engine.call("projects.create", { name: "default" }).catch(() => undefined);
-      if (created !== undefined) await activation.activate(created.name);
+      if (created !== undefined) {
+        announceProjectsChanged();
+        await activation.activate(created.name, { reveal: false });
+      }
     }
   };
 

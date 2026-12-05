@@ -47,7 +47,7 @@ test("Tell the agent continues the newest idle chat tagged with the artifact and
   await tellButton(page).click();
 
   await expect(rail(page).getByText("p · Lead text", { exact: true })).toBeVisible();
-  await expect(rail(page).getByRole("tab", { name: "Earlier work" })).toHaveAttribute("aria-selected", "true");
+  await expect(rail(page).locator("aside[data-view='chat']").getByRole("heading", { name: "Earlier work" })).toBeVisible();
   await expect.poll(async () => (await engineChats(agent)).length).toBe(1);
 });
 

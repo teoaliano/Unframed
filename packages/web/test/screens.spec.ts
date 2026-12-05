@@ -172,6 +172,40 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
   });
 });
 
+test("Fix with agent on a second warning while Setup is still working on the first goes into the same Setup chat", async ({ page }) => {
+  const PORTS = "Each Instance needs two free ports.";
+  const KEYS = "Generations stay off until a key is set.";
+  const scripts = await scriptFolder({
+    setup: { when: "^Set up this Repository", turns: [{ text: "Looking." }] },
+    fix: {
+      when: "^Fix this warning from Setup",
+      turns: [{ question: { questions: [{ id: "go", header: "Go", question: "Go on?", options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], multiSelect: false }] }, text: "Looked at both." }],
+    },
+  });
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
+    saveSetup(engine, project, { warnings: [PORTS, KEYS] });
+    await page.reload();
+    await clickShape(page, (await screenShapes(engine, project))[0].id);
+    const notes = page.getByTestId("screen-setup-notes");
+    await expect(notes).toHaveAttribute("aria-label", "2 Setup warnings");
+    const fix = async (warning: string) => {
+      if ((await page.getByTestId("setup-warning").count()) === 0) await notes.click();
+      await page.getByTestId("setup-warning").filter({ hasText: warning }).getByRole("button", { name: "Fix with agent" }).click();
+    };
+    await fix(PORTS);
+    await expect.poll(async () => (await engineChats(engine, project)).filter((chat) => chat.title === "Setup").length, { timeout: 10_000 }).toBe(2);
+    await fix(KEYS);
+    const rpc = await engine.rpc();
+    const { repository } = await rpc.call("repositories.read", { project });
+    await rpc.close();
+    await expect
+      .poll(async () => (await engineChat(engine, repository!.setupChat!, project)).messages.filter((message) => message.role === "user").map((message) => message.text), { timeout: 10_000 })
+      .toEqual([fixSetupWarningInstruction(PORTS), fixSetupWarningInstruction(KEYS)]);
+    expect((await engineChats(engine, project)).filter((chat) => chat.title === "Setup")).toHaveLength(2);
+    expect(repository?.status).toBe("ready");
+  });
+});
+
 test("a Repository whose folder moved says so on its Screens, and Locate Repository… finds it again", async ({ page }) => {
   const root = await makeRepo("My App");
   const moved = `${root}-moved`;
@@ -376,7 +410,8 @@ test("the Parameters panel, floating or docked, never covers the Screen's toolba
       toolbar.evaluate((bar) =>
         [...bar.querySelectorAll("button")].every((button) => {
           const box = button.getBoundingClientRect();
-          return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return button.contains(hit) || (button.disabled && bar.contains(hit));
         }),
       );
     await expect.poll(uncovered).toBe(true);
@@ -530,4 +565,157 @@ test("a Screen with no run command yet shows Setup waiting for an answer, then t
     },
     noRunScript,
   );
+});
+
+test("a selected Screen's page stays on its frame when the page scrolls something into view while the Screen runs past the canvas's edge", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const id = await firstScreenId(engine, project);
+    const screen = page.locator("[data-testid=screen]");
+    await clickShape(page, id);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const slot = screen.locator("[data-screen-slot]");
+    const frame = page.locator(`[data-screen-of="${id}"] iframe[data-screen-frame]`);
+    const placed = async () => {
+      const [want, got] = [await slot.boundingBox(), await frame.boundingBox()];
+      return want !== null && got !== null && Math.abs(want.x - got.x) < 1 && Math.abs(want.y - got.y) < 1;
+    };
+
+    const box = (await screen.boundingBox())!;
+    await page.mouse.move(box.x - 20, box.y - 20);
+    await page.mouse.wheel(-Math.round(box.width * 0.6), -Math.round(box.height * 0.6));
+    await expect.poll(async () => (await slot.boundingBox())!.x).toBeGreaterThan(box.x + box.width * 0.5);
+    await expect.poll(placed).toBe(true);
+
+    const app = page.frames().find((each) => each.url().startsWith("http://127.0.0.1:"))!;
+    await app.evaluate(() => document.querySelector("h1")!.scrollIntoView({ block: "center", inline: "center" }));
+    await page.waitForTimeout(200);
+    expect(await placed()).toBe(true);
+    const scrolled = await page.locator(`[data-screen-frames="${project}"]`).evaluate((layer) => {
+      const found: string[] = [];
+      for (let at: Element | null = layer; at !== null; at = at.parentElement) if (at.scrollLeft !== 0 || at.scrollTop !== 0) found.push(at.tagName);
+      return found;
+    });
+    expect(scrolled).toEqual([]);
+  });
+});
+
+test("a clicked Screen takes input once the click's hold ends, without a second wait on top of it", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const id = await firstScreenId(engine, project);
+    await clickShape(page, id);
+    await expect(page.locator(`[data-screen-of="${id}"] iframe[data-screen-frame][data-interactive=true]`)).toHaveCount(1, { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(`[data-screen-of="${id}"] iframe[data-screen-frame][data-interactive=true]`)).toHaveCount(0);
+    await page.waitForTimeout(1000);
+    await page.evaluate((id) => {
+      const timing = { up: 0, interactive: 0 };
+      (window as any).__timing = timing;
+      window.addEventListener("pointerup", () => (timing.up = performance.now()), { capture: true, once: true });
+      new MutationObserver((_, observer) => {
+        if (document.querySelector(`[data-screen-of="${id}"] iframe[data-screen-frame][data-interactive=true]`) === null) return;
+        timing.interactive = performance.now();
+        observer.disconnect();
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-interactive"] });
+    }, id);
+    await clickShape(page, id);
+    await expect.poll(() => page.evaluate(() => (window as any).__timing.interactive), { timeout: 10_000 }).toBeGreaterThan(0);
+    const { up, interactive } = await page.evaluate(() => (window as any).__timing);
+    expect(interactive - up).toBeGreaterThanOrEqual(500);
+    expect(interactive - up).toBeLessThan(900);
+  });
+});
+
+test("a parked Screen's page stops drawing until it is picked again, and comes back where it left off instead of reloading", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const second = { ...first, id: "shape:busy-second", index: "a2V", y: first.y + first.props.h + 200 };
+    await putShapes(engine, project, [
+      { ...first, props: { ...first.props, route: "/busy?n=0" } },
+      { ...second, props: { ...first.props, route: "/busy?n=1" } },
+    ]);
+    await expect(page.locator("[data-testid=screen]")).toHaveCount(2);
+    await page.mouse.click(60, 300);
+    await page.keyboard.press("Shift+1");
+    await page.waitForTimeout(800);
+    const ticks = () => page.frames().find((frame) => frame.url().includes("/busy?n=0"))!.evaluate(() => Number(document.getElementById("tick")!.textContent));
+    await clickShape(page, first.id);
+    await expect(page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect.poll(ticks).toBeGreaterThan(30);
+    await clickShape(page, second.id);
+    await expect(page.locator(`[data-screen-of="${first.id}"][data-parked=true]`)).toHaveCount(1, { timeout: 30_000 });
+    const parkedAt = await ticks();
+    await page.waitForTimeout(1000);
+    expect(await ticks()).toBe(parkedAt);
+    await clickShape(page, first.id);
+    await expect.poll(ticks).toBeGreaterThan(parkedAt);
+    expect(await ticks()).toBeLessThan(parkedAt + 600);
+  });
+});
+
+test("the window in use sets the appearance Screens are pictured in: one opened later in another appearance does not keep it once the first is focused again", async ({ page, browser }) => {
+  await withRepository(page, {}, async (engine) => {
+    const appearance = async () => {
+      const rpc = await engine.rpc();
+      try {
+        return (await rpc.call("preferences.get", { keys: ["screens.appearance"] })).values["screens.appearance"];
+      } finally {
+        await rpc.close();
+      }
+    };
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect.poll(appearance).toBe("dark");
+    const other = await browser.newPage({ colorScheme: "light" });
+    await other.goto(engine.origin);
+    await expect(other.locator(".tl-canvas").first()).toBeVisible({ timeout: 20_000 });
+    await expect.poll(appearance).toBe("light");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(appearance).toBe("dark");
+    await other.close();
+  });
+});
+
+test("opening a Repository starts only its last used Instance, and resting the pointer on another Screen starts that one before any click", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const screen = page.locator("[data-testid=screen]");
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    saveSetup(engine, project, {});
+    const rpc = await engine.rpc();
+    try {
+      const state = async (id: string) => (await rpc.call("instances.status", { project, id })).state;
+      const demanded = async () => (await rpc.call("instances.demand", { project, client: "probe", ids: [] })).instances.map((instance) => instance.id);
+      const [first] = await screenShapes(engine, project);
+      const used = first.props.instance as string;
+      const other = await rpc.call("instances.create", { project, branch: "try/hover" });
+      await expect.poll(() => state(other.id), { timeout: 30_000 }).toBe("stopped");
+      await putShapes(engine, project, [{ ...first, id: "shape:second", x: first.x + first.props.w + 80, props: { ...first.props, instance: other.id, title: other.branch } }]);
+      await rpc.call("instances.stop", { project, id: used });
+
+      await page.addInitScript(() => {
+        const seen: string[] = [];
+        (window as unknown as { __overlays: string[] }).__overlays = seen;
+        new MutationObserver(() => {
+          for (const overlay of document.querySelectorAll("[data-testid=screen-overlay]")) seen.push(overlay.getAttribute("data-overlay") ?? "");
+        }).observe(document, { subtree: true, childList: true });
+      });
+      await page.reload();
+      await expect(screen).toHaveCount(2);
+      await expect.poll(() => state(used), { timeout: 30_000 }).toBe("live");
+      await page.waitForTimeout(1000);
+      expect(await state(other.id)).toBe("stopped");
+      expect(await demanded()).toEqual([]);
+
+      const box = (await page.locator('[data-shape-id="shape:second"]').boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await expect.poll(() => state(other.id), { timeout: 30_000 }).toBe("live");
+      expect(await demanded()).toEqual([]);
+      await expect(page.locator("iframe[data-screen-frame]")).toHaveCount(0);
+      expect(await page.evaluate(() => (window as unknown as { __overlays: string[] }).__overlays)).toEqual([]);
+
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(page.locator('[data-shape-id="shape:second"] [data-testid=screen]')).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    } finally {
+      await rpc.close();
+    }
+  });
 });

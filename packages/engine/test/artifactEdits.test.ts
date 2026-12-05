@@ -270,6 +270,21 @@ describe("artifact.sourceTree and artifact.prepareEdit (spec 18)", () => {
       ]);
     });
 
+    it("lists the same files by their stored names, without reading their sidecars, when the original names are not asked for", async () => {
+      await rpc.call("projects.create", { name: "plain-names" });
+      const dir = join(engine.dataDir, "output", "plain-names");
+      await writeFile(join(dir, "10-old.png"), "x");
+      await writeFile(join(dir, "10-old.json"), JSON.stringify({ source: "upload", fileName: "Red Fox.PNG" }));
+      await writeFile(join(dir, "20-new.jpg"), "x");
+      await utimes(join(dir, "10-old.png"), new Date(1_000_000), new Date(1_000_000));
+      await utimes(join(dir, "20-new.jpg"), new Date(3_000_000), new Date(3_000_000));
+      const answer = await rpc.call("artifact.images", { project: "plain-names", originalNames: false });
+      expect(answer.images).toEqual([
+        { file: "20-new.jpg", fileName: "20-new.jpg", at: 3_000_000 },
+        { file: "10-old.png", fileName: "10-old.png", at: 1_000_000 },
+      ]);
+    });
+
     it("refuses a project that does not exist", async () => {
       await expect(rpc.call("artifact.images", { project: "nowhere" })).rejects.toMatchObject({
         code: "not_found",

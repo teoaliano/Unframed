@@ -17,6 +17,7 @@ const listTools = (token: string) => ({
 const NODES_OFF = { code: "unavailable", message: "Nodes are not available in this build." };
 const EDITING_OFF = { code: "unavailable", message: "Element editing is not available in this build." };
 const REPOSITORIES_OFF = { code: "unavailable", message: "Repositories are not available in this build." };
+const ACTIVITY_OFF = { code: "unavailable", message: "The activity log is not available in this build." };
 
 const toolsOf = async (features: string | undefined) => {
   const agent = await startAgentEngine({ env: { UNFRAMED_FEATURES: features } });
@@ -33,7 +34,7 @@ describe("UNFRAMED_FEATURES", () => {
   it.each([
     [undefined, []],
     ["element-editing,teleport", ["element-editing"]],
-    ["all", ["nodes", "element-editing", "repositories"]],
+    ["all", ["nodes", "element-editing", "repositories", "activity-log"]],
   ])("with UNFRAMED_FEATURES=%j, server.health reports %j", async (value, features) => {
     const engine = await startEngine({ env: { UNFRAMED_FEATURES: value } });
     expect((await (await engine.rpc()).call("server.health")).features).toEqual(features);
@@ -89,6 +90,17 @@ describe("UNFRAMED_FEATURES", () => {
     expect(chat.messages.some((message) => message.text === "Nothing pointed at.")).toBe(true);
   });
 
+  it("with the activity log off, refuses activity.record and writes no activity file while RPCs and chats run", async () => {
+    const agent = await startAgentEngine({ env: { UNFRAMED_FEATURES: undefined } });
+    await expect(agent.rpc.call("activity.record", { window: "w", events: [{ at: new Date().toISOString(), kind: "ui.action", fields: { name: "Reset" } }] })).rejects.toMatchObject(ACTIVITY_OFF);
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "what is on the board?");
+    await agent.settled(chatId, 1);
+    await agent.rpc.call("preferences.set", { key: "theme", value: "dark" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(existsSync(join(agent.engine.dataDir, "logs", "activity.jsonl"))).toBe(false);
+  });
+
   it("with repositories off, refuses every Repository RPC and never opens the picker", async () => {
     const engine = await startEngine({ env: { UNFRAMED_FEATURES: undefined, UNFRAMED_TEST_PICK_FOLDER: "/Users/someone/app" } });
     const rpc = await engine.rpc();
@@ -102,6 +114,8 @@ describe("UNFRAMED_FEATURES", () => {
     await expect(rpc.call("instances.start", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.stop", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.demand", { project: "app", client: "window-1", ids: [instance.id] })).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("instances.prestart", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("instances.prestart", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.branches", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.diff", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.patch", instance)).rejects.toMatchObject(REPOSITORIES_OFF);

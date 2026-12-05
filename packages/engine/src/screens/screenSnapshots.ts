@@ -5,6 +5,7 @@ import type { Page } from "puppeteer-core";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
 import { stubSnapshotPng } from "../artifacts/snapshots.ts";
 import { errorText, logError, logInfo } from "../log.ts";
+import { activity } from "../activity.ts";
 import type { ScreenStatePayload } from "../instances/stateTokens.ts";
 import { isScreenShape, type ScreenShape } from "./firstScreen.ts";
 import { pictureKey, type PictureRasters, type PictureStore } from "./pictureStore.ts";
@@ -284,11 +285,18 @@ export class ScreenSnapshots {
       const key = pictureKey(html, copy.w, copy.h);
       if (!(await this.deps.pictures.has(project, key))) {
         const rasterizer = this.deps.rasterizer;
-        if (rasterizer === undefined) return null;
-        if ((await this.deps.pictures.putHtml(project, html, copy.w, copy.h)) !== key) return null;
+        if (rasterizer === undefined) {
+          activity("screen.capture", { project, shape: shapeId, stored: false, reason: "no rasterizer" });
+          return null;
+        }
+        if ((await this.deps.pictures.putHtml(project, html, copy.w, copy.h)) !== key) {
+          activity("screen.capture", { project, shape: shapeId, stored: false, reason: "the page copy changed while it was stored" });
+          return null;
+        }
         await this.deps.pictures.draw(project, key, async () => {
           const rasters = await rasterizer({ html, w: copy.w, h: copy.h, part: (name) => this.deps.pictures.read(project, `parts/${name}`) }).catch((error: unknown) => {
             logError(`rasters of ${shapeId} in ${project}: ${errorText(error)}`);
+            activity("screen.capture", { project, shape: shapeId, stored: false, reason: "the rasters failed", error: errorText(error) });
             return undefined;
           });
           if (rasters === undefined) logError(`${project}: could not draw the rasters of ${key}`);
@@ -297,8 +305,10 @@ export class ScreenSnapshots {
       }
       if (this.latestCaptures.get(of) !== ticket) return key;
       const latest = (await this.deps.read(project)).find((record) => record.id === shapeId);
-      if (isScreenShape(latest)) this.livePictures.set(of, { key, signature: this.signatureOf(project, latest, await this.appearance()) });
+      const appearance = await this.appearance();
+      if (isScreenShape(latest)) this.livePictures.set(of, { key, signature: this.signatureOf(project, latest, appearance) });
       await this.deps.setPicture(project, shapeId, key);
+      activity("screen.capture", { project, shape: shapeId, stored: true, picture: key, w: copy.w, h: copy.h, appearance: appearance ?? "unknown" });
       logInfo(`${project}: stored a live picture of ${shapeId}`);
       return key;
     } finally {
@@ -434,7 +444,8 @@ export class ScreenSnapshots {
     const ticket = this.liveTickets.get(of);
     const shape = (await this.deps.read(project)).find((record) => record.id === shapeId);
     if (!isScreenShape(shape) || this.latestCaptures.has(of)) return;
-    const signature = this.signatureOf(project, shape, await this.appearance());
+    const appearance = await this.appearance();
+    const signature = this.signatureOf(project, shape, appearance);
     const live = this.livePictures.get(of);
     if (live !== undefined && live.key === shape.props.picture && live.signature === signature) return;
     const known = await this.deps.pictures.keyFor(project, signature);
@@ -456,11 +467,13 @@ export class ScreenSnapshots {
       dials: shape.props.dials,
       steps: payload?.steps.length,
     });
+    if (captured === undefined) activity("screen.picture", { project, shape: shapeId, ok: false, route: shape.props.route, reason: "the renderer drew nothing" });
     if (captured === undefined || this.projects.get(project) !== state) return;
     const html = captured.snapshot === undefined ? undefined : await this.storeCopy(project, captured.snapshot);
     const key = await this.deps.pictures.putPicture(project, { html, w: captured.snapshot?.w ?? shape.props.w, h: captured.snapshot?.h ?? shape.props.h, png: captured.png, w384: captured.w384, w128: captured.w128 });
     if (key === undefined) return;
     await this.deps.pictures.remember(project, signature, key);
+    activity("screen.picture", { project, shape: shapeId, ok: true, picture: key, route: shape.props.route, appearance: appearance ?? "unknown" });
     logInfo(`${project}: captured a picture of ${shapeId}`);
     if (this.liveTickets.get(of) === ticket) await this.deps.setPicture(project, shapeId, key);
   }

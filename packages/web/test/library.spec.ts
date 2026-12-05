@@ -9,9 +9,6 @@ const toggle = (page: Page, group: string, name: string) => libraryDialog(page).
 
 test("the Library dialog: both rows of controls, the system presets, and the empty message", async ({ page, engine }) => {
   await openCanvas(page, engine);
-  const button = page.getByRole("button", { name: "Library" });
-  await button.hover();
-  await expect(page.getByText("Ready-made flows and styles")).toBeVisible();
   const dialog = await openLibrary(page);
   await expect(dialog.getByRole("heading", { name: "Library" })).toBeVisible();
   const search = dialog.getByRole("textbox", { name: "Search presets" });

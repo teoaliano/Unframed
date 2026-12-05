@@ -14,7 +14,7 @@ const putBusyScreens = async (page: Page, engine: Parameters<Parameters<typeof w
     { ...first, x: -2000, y: -2000 },
     ...ids.map((id, index) => ({ ...first, id, index: `a${index + 5}`, x: (index % 3) * 440, y: Math.floor(index / 3) * 340, props: { ...first.props, route: route(index), w: 390, h: 300 } })),
   ]);
-  await page.mouse.click(5, 300);
+  await page.mouse.click(60, 300);
   await page.keyboard.press("Shift+1");
   for (const id of ids) await expect(screenOf(page, id)).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 60_000 });
 };
@@ -104,6 +104,22 @@ test("leaving a live Screen keeps its frame in view until the picture of what it
     const after = seen.at(-1)!.picture!;
     expect(after).not.toBe(before);
     expect(await pageCopyText(page, project, after)).toContain("Typed before leaving");
+  });
+});
+
+test("a live Screen whose page never stops moving keeps its picture when it is let go, so the canvas doesn't swap in a frozen moment of it", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a], () => "/restless");
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    const before = (await screenOf(page, a).getAttribute("data-picture"))!;
+    await clickShape(page, a);
+    await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.waitForTimeout(2500);
+    await page.keyboard.press("Escape");
+    await expect(screenOf(page, a)).toHaveAttribute("data-tier", "parked", { timeout: 10_000 });
+    await page.waitForTimeout(1500);
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", before);
   });
 });
 
@@ -276,6 +292,62 @@ test("a Screen large on screen shows a static copy of its page in a closed shado
     await zoomOn(page, screenOf(page, a), /^(tiny|small)$/, 60);
     await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveCount(0);
     await expect(screenOf(page, a).locator("img[data-testid=screen-snapshot]")).toHaveAttribute("src", /\.w(128|384)\.png$/);
+  });
+});
+
+test("while the canvas zooms, a page copy stays on screen and the canvas's zoom variable holds still until the camera stops", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    await putBusyScreens(page, engine, project);
+    const [a] = IDS as [string];
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
+    await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    await copy.evaluate((element) => ((element as HTMLElement & { __same?: boolean }).__same = true));
+    const variable = () => page.evaluate(() => Number(getComputedStyle(document.querySelector(".tl-container")!).getPropertyValue("--tl-zoom")));
+    const before = await variable();
+    const box = (await screenOf(page, a).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const seen = page.evaluate(
+      (id) =>
+        new Promise<{ scales: number; variables: number; shown: boolean }>((resolve) => {
+          const layer = document.querySelector(".tl-html-layer") as HTMLElement;
+          const container = document.querySelector(".tl-container")!;
+          const scale = () => /scale\(([\d.]+)\)/.exec(layer.style.transform)?.[1];
+          const start = scale();
+          const scales = new Set<string>();
+          const variables = new Set<string>();
+          let shown = true;
+          const look = () => {
+            const now = scale();
+            if (now !== start && now !== undefined) {
+              scales.add(now);
+              variables.add(getComputedStyle(container).getPropertyValue("--tl-zoom"));
+              const element = document.querySelector(`[data-shape-id="${id}"] [data-testid=screen-page-copy]`) as (HTMLElement & { __same?: boolean }) | null;
+              const style = element === null ? undefined : getComputedStyle(element);
+              shown &&= element?.__same === true && style?.contentVisibility === "visible" && style.visibility === "visible" && style.backgroundColor !== "rgba(0, 0, 0, 0)";
+              if (scales.size >= 4) {
+                resolve({ scales: scales.size, variables: variables.size, shown });
+                return;
+              }
+            }
+            requestAnimationFrame(look);
+          };
+          look();
+        }),
+      a,
+    );
+    await page.keyboard.down("Control");
+    for (let step = 0; step < 10; step++) {
+      await page.mouse.wheel(0, -2);
+      await page.waitForTimeout(16);
+    }
+    await page.keyboard.up("Control");
+    expect(await seen).toEqual({ scales: 4, variables: 1, shown: true });
+    const settled = await page.evaluate(() => Number(/scale\(([\d.]+)\)/.exec((document.querySelector(".tl-html-layer") as HTMLElement).style.transform)?.[1]));
+    await expect.poll(variable).toBeCloseTo(settled, 3);
+    expect(settled).not.toBeCloseTo(before, 3);
+    expect(await copy.evaluate((element) => (element as HTMLElement & { __same?: boolean }).__same)).toBe(true);
+    await expect(copy).toHaveAttribute("data-built", "true");
   });
 });
 
@@ -479,6 +551,63 @@ test("a page copy registers no custom property in the canvas document, and its i
   });
 });
 
+test("a page copy resolves :has() once when it is built, so its sheets hold none and the same elements keep their styles", async ({ page }) => {
+  await page.addInitScript(() => {
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) {
+      const root = attach.call(this, init);
+      (this as any).__copyRoot = root;
+      return root;
+    };
+  });
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a]);
+    const html = [
+      "<!doctype html><html><head><style>",
+      ":is(.wrap:has([data-x]) *):is(input) { padding-left: 7px }",
+      ".wrap input { padding-left: 2px }",
+      '.card:has(> img)::after { content: "x" }',
+      "@media screen { .gone:has(video), .card:has(> img) { outline: 3px solid rgb(1, 2, 3) } }",
+      "</style></head><body>",
+      '<div class="wrap"><span data-x></span><input id="marked"></div>',
+      '<div class="wrap"><input id="plain"></div>',
+      '<div class="card" id="pictured"><img alt=""></div>',
+      '<div class="card" id="bare"><p>No picture</p></div>',
+      '<div id="host"><template shadowrootmode="open"><style>.box:has(b) { color: rgb(4, 5, 6) }</style><div class="box" id="inside"><b>Bold</b></div></template></div>',
+      "</body></html>",
+    ].join("");
+    const rpc = await engine.rpc();
+    let key: string | null;
+    try {
+      ({ key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null });
+    } finally {
+      await rpc.close();
+    }
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
+    await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    expect(
+      await copy.evaluate((element) => {
+        const root = (element as any).__copyRoot as ShadowRoot;
+        const style = (id: string, pseudo?: string) => getComputedStyle(root.getElementById(id)!, pseudo);
+        const inner = root.getElementById("host")!.shadowRoot!;
+        const sheets = [...root.adoptedStyleSheets, ...inner.adoptedStyleSheets].flatMap((sheet) => Array.from(sheet.cssRules, (rule) => rule.cssText)).join("\n");
+        return {
+          marked: style("marked").paddingLeft,
+          plain: style("plain").paddingLeft,
+          pictured: style("pictured", "::after").content,
+          bare: style("bare", "::after").content,
+          outlined: style("pictured").outlineColor,
+          inside: getComputedStyle(inner.getElementById("inside")!).color,
+          has: sheets.includes(":has("),
+        };
+      }),
+    ).toEqual({ marked: "7px", plain: "2px", pictured: '"x"', bare: "none", outlined: "rgb(1, 2, 3)", inside: "rgb(4, 5, 6)", has: false });
+  });
+});
+
 test("one Screen is live and three stay parked at most: a fifth selection drops the oldest frame", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project, MORE);
@@ -526,7 +655,7 @@ test("a Screen's editor tab makes it live and holds it while open, and parked fr
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("artifact-editor")).toHaveCount(0);
     await expect(screenOf(page, c)).toHaveAttribute("data-painted", "true");
-    await page.mouse.click(5, 300);
+    await page.mouse.click(60, 300);
     await expect(screenOf(page, c)).toHaveAttribute("data-tier", "parked");
     expect([await marked(page, a), await marked(page, b), await marked(page, c)]).toEqual([a, b, c]);
     await clickShape(page, a);

@@ -57,6 +57,9 @@ test("a motion with a file opens its timeline under the frame, and a page has no
   const centreColumn = await boxOf(column(page, "centre"));
   expect(Math.abs(strip.x - centreColumn.x)).toBeLessThanOrEqual(1);
   expect(strip.width).toBeCloseTo(centreColumn.width, 0);
+  expect(strip.y).toBeCloseTo(centreColumn.y + centreColumn.height, 0);
+  expect(await timeline(page).evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("1px");
+  expect(await timeline(page).evaluate((element) => getComputedStyle(element).borderTopLeftRadius)).toBe("0px");
   await expect(region(page).frameLocator("iframe[data-artifact-frame]").locator("hyperframes-player")).not.toHaveAttribute("controls", "");
 });
 

@@ -9,5 +9,5 @@ Update the unframed.dials configuration for "<name>" on the <kind> "<title>" wit
 <values>
 ```
 
-Apply these values as the new defaults in the unframed.dials call. Keep each parameter's description.
+Apply these values as the new defaults in the unframed.dials call. Keep each parameter's description and condition.
 ````

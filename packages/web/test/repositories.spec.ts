@@ -69,3 +69,24 @@ test("Add Repository… says once that uncommitted changes stay behind", async (
     await expect(page.locator("[data-slot='toast-title']")).toHaveText(["Uncommitted changes in your checkout are not carried into Instances."]);
   });
 });
+
+test("Add Repository… names the project after the folder with the next free number when that name is taken, and opens it again for the same folder", async ({ page }) => {
+  const root = await makeRepo("portfolio");
+  await withPicker(root, async (engine) => {
+    await (await engine.rpc()).call("projects.create", { name: "portfolio" });
+    await openCanvas(page, engine, "default");
+    await page.getByRole("button", { name: "All projects" }).click();
+    await page.getByRole("menuitem", { name: "Add Repository…" }).click();
+    await expect(page.locator("[role=tab][data-active='true']")).toHaveText("portfolio-2");
+    await expect(page.locator("[data-slot='toast-title']")).toHaveText(["Added as “portfolio-2”: a project named “portfolio” already exists."]);
+
+    await page.getByRole("button", { name: "All projects" }).click();
+    await page.getByRole("menuitem", { name: "Add Repository…" }).click();
+    await expect(page.locator("[role=tab][data-active='true']")).toHaveText("portfolio-2");
+    await expect(page.locator("[data-slot='toast-title']", { hasText: "That folder is already the Repository “portfolio-2”." })).toHaveCount(1);
+    expect(await (await engine.rpc()).call("projects.list")).toEqual({
+      projects: ["default", "portfolio", "portfolio-2"],
+      kinds: { default: "whiteboard", portfolio: "whiteboard", "portfolio-2": "repository" },
+    });
+  });
+});

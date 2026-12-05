@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import type { EngineConnection } from "../../rpc/engine.ts";
+import type { EngineConnection } from "../rpc/engine.ts";
 
-export const RAIL_PREFS_KEY = "agent.rail";
-export const RAIL_WIDTH_VAR = "--agent-rail-width";
+/** The preference keeps the agent rail's old key, so a width set before the sidebar carries over. */
+export const SIDEBAR_PREFS_KEY = "agent.rail";
 
 const readWidth = (value: unknown): number | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
@@ -12,15 +12,15 @@ const readWidth = (value: unknown): number | undefined => {
 
 let known: number | undefined;
 
-export const useRailWidth = (engine: EngineConnection) => {
+export const useSidebarWidth = (engine: EngineConnection) => {
   const [width, setWidth] = useState<number | undefined>(known);
   useEffect(() => {
     if (known !== undefined) return;
     let live = true;
     engine
-      .call("preferences.get", { keys: [RAIL_PREFS_KEY] })
+      .call("preferences.get", { keys: [SIDEBAR_PREFS_KEY] })
       .then(({ values }) => {
-        const read = readWidth(values[RAIL_PREFS_KEY]);
+        const read = readWidth(values[SIDEBAR_PREFS_KEY]);
         if (read === undefined) return;
         known ??= read;
         if (live) setWidth(known);
@@ -34,7 +34,7 @@ export const useRailWidth = (engine: EngineConnection) => {
     (next: number) => {
       known = next;
       setWidth(next);
-      engine.call("preferences.set", { key: RAIL_PREFS_KEY, value: { w: next } }).catch(() => undefined);
+      engine.call("preferences.set", { key: SIDEBAR_PREFS_KEY, value: { w: next } }).catch(() => undefined);
     },
     [engine],
   );

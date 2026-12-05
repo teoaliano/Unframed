@@ -45,7 +45,7 @@ test("a motion with 60 tweens over 6 clips plays for 4 s and drags a bar for 2 s
   await page.keyboard.press("Shift+1");
   await page.waitForTimeout(500);
 
-  await page.mouse.click(4, 400);
+  await page.mouse.click(60, 400);
   const at = await centre(shapeOnScreen(page, SHAPE));
   await page.mouse.dblclick(at.x, at.y);
   await expect(page.getByRole("region", { name: "Editing Many" })).toBeVisible({ timeout: 20_000 });

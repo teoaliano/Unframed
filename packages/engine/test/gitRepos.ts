@@ -34,6 +34,18 @@ if (process.env.FAKE_DEV_LINGER_MS && !process.env.FAKE_DEV_DETACHED) {
 const flag = args.indexOf("--port");
 const port = Number(process.env.FAKE_DEV_LISTEN_PORT || (flag >= 0 ? args[flag + 1] : process.env.PORT) || 3000);
 const host = process.env.FAKE_DEV_HOST || "127.0.0.1";
+if (process.env.FAKE_DEV_TAKEN_TIMES) {
+  const fs = require("node:fs");
+  const count = Number(fs.existsSync(".fake-taken") ? fs.readFileSync(".fake-taken", "utf8") : "0");
+  if (count < Number(process.env.FAKE_DEV_TAKEN_TIMES)) {
+    fs.writeFileSync(".fake-taken", String(count + 1));
+    console.error("Error: listen EADDRINUSE: address already in use 127.0.0.1:" + (port + 1));
+    process.exit(1);
+  }
+}
+if (process.env.FAKE_DEV_COMPANION) {
+  http.createServer((req, res) => res.end("companion")).listen(port + 1, "127.0.0.1", () => console.log("  Companion server  →  http://localhost:" + (port + 1)));
+}
 const APP_PAGE = [
   "<!doctype html><html><head><title>Fake app</title></head><body>",
   "<h1>Fake app</h1>",
@@ -113,6 +125,25 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end("<!doctype html><html><head><title>Flaky</title></head><body><p id=\\"load\\">Load " + hits[key] + "</p><div id=\\"menu\\" role=\\"menu\\" hidden><div role=\\"menuitem\\">Settings</div></div>" + (ready ? "<button onclick=\\"document.getElementById('menu').hidden = false\\">Open menu</button>" : "") + "</body></html>");
   }
+  if (url.pathname === "/__fake/slow.js") {
+    return setTimeout(() => {
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+      res.end("document.documentElement.dataset.module = 'loaded';\\n");
+    }, Number(url.searchParams.get("ms") || 1000));
+  }
+  if (url.pathname === "/modules") {
+    const key = url.searchParams.get("key") || "";
+    hits[key] = (hits[key] || 0) + 1;
+    const ms = Number(url.searchParams.get("ms") || 2000);
+    const reload = hits[key] <= Number(url.searchParams.get("reloads") || 0);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end([
+      "<!doctype html><html><head><title>Modules</title><script type=\\"module\\" src=\\"/__fake/slow.js?ms=" + (hits[key] === 1 && reload ? 0 : ms) + "&n=" + hits[key] + "\\"></script></head>",
+      "<body><p id=\\"load\\">Load " + hits[key] + "</p><div id=\\"menu\\" role=\\"menu\\" hidden><div role=\\"menuitem\\">Settings</div></div><button onclick=\\"document.getElementById('menu').hidden = false\\">Open menu</button>",
+      reload ? "<script>addEventListener('load', function () { setTimeout(function () { location.reload(); }, 300); });</script>" : "",
+      "</body></html>",
+    ].join(""));
+  }
   if (url.pathname === "/boot") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([
@@ -124,6 +155,24 @@ const server = http.createServer((req, res) => {
       "  document.getElementById('boot').textContent = 'Booted'; document.body.appendChild(button);",
       "};",
       "tick();",
+      "</script></body></html>",
+    ].join(""));
+  }
+  if (url.pathname === "/mpa" || url.pathname === "/mpa/other") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Pages</title></head><body><p id=\\"where\\">" + url.pathname + "</p><a href=\\"/mpa/other\\">Other</a> <a href=\\"/mpa\\">Home</a></body></html>");
+  }
+  if (url.pathname === "/restless") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Restless</title></head><body style=\\"margin: 0\\"><p id=\\"bar\\">Moving</p><div id=\\"dot\\" style=\\"position: absolute; left: 0; top: 40px; width: 20px; height: 20px; background: #f00\\"></div><script>var x = 0; setInterval(function () { x = (x + 7) % 600; document.getElementById('dot').style.left = x + 'px'; }, 30);</script></body></html>");
+  }
+  if (url.pathname === "/lazy-sheet") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end([
+      "<!doctype html><html><head><title>Lazy sheet</title></head><body style=\\"margin: 0\\"><button id=\\"open\\">Open sheet</button>",
+      "<div id=\\"sheet\\" style=\\"visibility: hidden; position: absolute; left: 0; top: 40px; width: 100px; height: 100px; overflow: auto\\"><div style=\\"position: relative; height: 1000px\\"><img id=\\"scrolled\\" alt=\\"\\" loading=\\"lazy\\" src=\\"/logo.png?lazy-scrolled\\" width=\\"10\\" height=\\"10\\" style=\\"position: absolute; top: 600px\\"></div></div>",
+      "<img id=\\"below\\" alt=\\"\\" loading=\\"lazy\\" src=\\"/logo.png?lazy-below\\" width=\\"10\\" height=\\"10\\" style=\\"position: absolute; left: 0; top: 900px\\"><script>",
+      "document.getElementById('open').onclick = function () { var sheet = document.getElementById('sheet'); Promise.all([document.getElementById('scrolled').decode(), document.getElementById('below').decode()]).then(function () { sheet.className = 'on'; sheet.style.visibility = 'visible'; }); };",
       "</script></body></html>",
     ].join(""));
   }

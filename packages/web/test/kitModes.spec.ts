@@ -4,6 +4,7 @@ import { centre, openCanvas, roomRecords, shapeOnScreen } from "./canvas.ts";
 import { expect, test } from "./agent.ts";
 import { clickShape } from "./generation.ts";
 import { filledArtifact } from "./artifacts.ts";
+import { openKitDialog } from "./kitPanel.ts";
 import { putRecords } from "./media.ts";
 
 const kit: Kit = {
@@ -63,7 +64,7 @@ test("with two modes every colour field shows its whole hex value, and the Kit d
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCanvas(page, agent);
   await writeKit(agent, kit);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = page.getByRole("dialog", { name: "Kit" });
   const fields = dialog.locator('td[data-mode] input[aria-label]');
   await expect(fields).toHaveCount(2);

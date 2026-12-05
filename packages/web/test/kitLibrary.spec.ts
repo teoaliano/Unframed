@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { openKitDialog } from "./kitPanel.ts";
 import { openCanvas, roomRecords, toast } from "./canvas.ts";
 import { libraryDialog, openLibrary, presetItem, writePresets } from "./library.ts";
 import { putRecords } from "./media.ts";
@@ -87,7 +88,7 @@ test("Apply on a project with no kit copies the kit in, linked to its preset, as
 test("Apply on a project with another kit asks first, then replaces it and keeps the project's own tokens", async ({ page, engine }) => {
   const project = await openCanvas(page, engine);
   await seedKit(engine, mine);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   await expect(page.getByRole("dialog", { name: "Kit" }).getByRole("textbox", { name: "Kit name" })).toHaveValue("Mine");
   await page.keyboard.press("Escape");
   await writePresets(engine, [
@@ -121,7 +122,7 @@ test("Apply on a project with another kit asks first, then replaces it and keeps
 test("From library in the empty Kit dialog opens the Library on the Kits filter", async ({ page, engine }) => {
   await openCanvas(page, engine);
   await writePresets(engine, [libraryKit("kit-brand", "Brand")]);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const kit = page.getByRole("dialog", { name: "Kit" });
   await kit.getByRole("button", { name: "From library" }).click();
 
@@ -182,7 +183,7 @@ const newerLibraryKit = libraryKit("kit-brand", "Brand", {
 
 const openSeededKit = async (page: Page, engine: TestEngine, kit: { name: string }) => {
   await seedKit(engine, kit);
-  await page.getByRole("button", { name: "Kit", exact: true }).click();
+  await openKitDialog(page);
   const dialog = page.getByRole("dialog", { name: "Kit" });
   await expect(dialog.getByRole("textbox", { name: "Kit name" })).toHaveValue(kit.name);
   return dialog;

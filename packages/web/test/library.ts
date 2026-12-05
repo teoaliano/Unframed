@@ -37,9 +37,23 @@ export const userPreset = (id: string, name: string, options: { savedAt?: string
 
 export const libraryDialog = (page: Page): Locator => page.getByTestId("library");
 
-/** Opens the Library from its button and waits for the list to be read. */
+export const libraryPanel = (page: Page): Locator => page.getByTestId("sidebar-panel").getByTestId("library-panel");
+
+/** Opens the Library panel from the sidebar's icon and waits for its rows to be read. */
+export const openLibraryPanel = async (page: Page): Promise<Locator> => {
+  const panel = libraryPanel(page);
+  if (!(await panel.isVisible())) await page.getByTestId("sidebar").getByRole("button", { name: "Library" }).click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("panel-preset").first()).toBeVisible();
+  return panel;
+};
+
+export const panelItem = (page: Page, name: string): Locator => libraryPanel(page).getByTestId("panel-preset").filter({ has: page.getByTestId("preset-name").getByText(name, { exact: true }) });
+
+/** Opens the full Library dialog from the panel and waits for the list to be read. */
 export const openLibrary = async (page: Page): Promise<Locator> => {
-  await page.getByRole("button", { name: "Library" }).click();
+  const panel = await openLibraryPanel(page);
+  await panel.getByRole("button", { name: "Open full library" }).click();
   const dialog = libraryDialog(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("preset").first()).toBeVisible();
