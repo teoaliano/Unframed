@@ -4,11 +4,14 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import type { TLRecord } from "@tldraw/tlschema";
 import type { Instance } from "@unframed/contracts";
 import { FRAME_PART_TYPE, framePartUrl } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { stubSnapshotPng } from "../src/artifacts/snapshots.ts";
+import type { PictureStore } from "../src/screens/pictureStore.ts";
 import { decodePng } from "../src/screens/pngScale.ts";
+import { ScreenSnapshots } from "../src/screens/screenSnapshots.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
 import { makeRepo, repoEngineEnv } from "./gitRepos.ts";
 import { startEngine, type TestEngine } from "./harness.ts";
@@ -316,6 +319,56 @@ describe("Screen pictures", () => {
 });
 
 if (chrome === undefined) console.log("  Screen picture tests with Chrome skipped: no Chrome, Chromium, Edge or Brave on this machine");
+
+describe("Screen pictures while the worktree revision is still being read", () => {
+  it("keeps a live capture taken while the revision is read, instead of drawing the Screen again once it is known", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const remembered = new Map<string, string>();
+    const reads: Array<(revision: string) => void> = [];
+    let renders = 0;
+    let picture: string | undefined;
+    const screen = { typeName: "shape", type: "screen", id: "shape:live", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
+    const pictures = {
+      has: async () => true,
+      putPart: async () => "part",
+      putHtml: async () => undefined,
+      draw: async () => undefined,
+      keyFor: async (_project: string, signature: string) => remembered.get(signature),
+      remember: async (_project: string, signature: string, key: string) => void remembered.set(signature, key),
+      putPicture: async () => "f".repeat(40),
+      read: async () => undefined,
+    } as unknown as PictureStore;
+    const screens = new ScreenSnapshots({
+      renderer: async () => {
+        renders += 1;
+        return rasters;
+      },
+      rasterizer: async () => rasters,
+      framer: undefined,
+      pictures,
+      read: async () => [{ ...screen, props: { ...screen.props, picture } }] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      setPicture: async (_project, _shape, key) => {
+        picture = key;
+      },
+      revision: () => new Promise<string>((resolve) => reads.push(resolve)),
+    });
+    screens.opened("project", []);
+    screens.touched("project", "instance-1");
+    const captured = screens.capture("project", screen.id, { w: 1280, h: 800, html: "<p>Live</p>", parts: [] });
+    await eventually(async () => reads.length, (count) => count >= 1);
+    screens.touched("project", "instance-1");
+    reads[0]!("revision-1");
+    await eventually(async () => reads.length, (count) => count >= 2);
+    reads[1]!("revision-2");
+    const key = await captured;
+    expect(picture).toBe(key);
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    expect(renders).toBe(0);
+    expect(picture).toBe(key);
+  });
+});
 
 describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () => {
   it("captures a page as HTML with its parts resolved and three rasters of the right widths", { timeout: 120_000 }, async () => {

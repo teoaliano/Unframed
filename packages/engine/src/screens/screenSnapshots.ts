@@ -303,6 +303,7 @@ export class ScreenSnapshots {
           return rasters;
         });
       }
+      await this.revisionReady(project, shape.props.instance);
       if (this.latestCaptures.get(of) !== ticket) return key;
       const latest = (await this.deps.read(project)).find((record) => record.id === shapeId);
       const appearance = await this.appearance();
@@ -341,11 +342,14 @@ export class ScreenSnapshots {
     return pending;
   }
 
-  private revisionReady(project: string, id: string): Promise<void> {
+  private async revisionReady(project: string, id: string): Promise<void> {
     const key = `${project}/${id}`;
-    const pending = this.pendingRevisions.get(key);
-    if (pending !== undefined) return pending;
-    return this.revisions.has(key) ? Promise.resolve() : this.refreshRevision(project, id);
+    for (;;) {
+      const pending = this.pendingRevisions.get(key);
+      if (pending !== undefined) await pending;
+      else if (this.revisions.has(key)) return;
+      else await this.refreshRevision(project, id);
+    }
   }
 
   private appearance(): Promise<ScreenAppearance | undefined> {
