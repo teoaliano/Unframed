@@ -16,7 +16,7 @@ import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
-  readonly clip: () => Pick<Element, "getBoundingClientRect"> | null;
+  readonly clip: () => DOMRect | null;
   readonly upright?: () => boolean;
   readonly owner: StoreOwner;
   readonly props: ScreenShapeProps;
@@ -287,7 +287,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     }
     origin ??= layer.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
-    const clip = slot.clip()?.getBoundingClientRect() ?? origin;
+    const clip = slot.clip() ?? origin;
     const w = slot.editor ? element.offsetWidth : Math.max(1, Math.round(slot.props.w));
     const h = slot.editor ? element.offsetHeight : Math.max(1, Math.round(slot.props.h));
     const scale = { x: rect.width / w, y: rect.height / h };
