@@ -356,9 +356,10 @@ describe("Screen pictures while the worktree revision is still being read", () =
     });
     screens.opened("project", []);
     screens.touched("project", "instance-1");
-    const captured = screens.capture("project", screen.id, { w: 1280, h: 800, html: "<p>Live</p>", parts: [] });
     await eventually(async () => reads.length, (count) => count >= 1);
     screens.touched("project", "instance-1");
+    const captured = screens.capture("project", screen.id, { w: 1280, h: 800, html: "<p>Live</p>", parts: [] });
+    await new Promise((resolve) => setTimeout(resolve, 100));
     reads[0]!("revision-1");
     await eventually(async () => reads.length, (count) => count >= 2);
     reads[1]!("revision-2");
@@ -367,6 +368,35 @@ describe("Screen pictures while the worktree revision is still being read", () =
     await new Promise((resolve) => setTimeout(resolve, 1600));
     expect(renders).toBe(0);
     expect(picture).toBe(key);
+  });
+
+  it("finishes a live capture while the worktree keeps changing faster than its revision is read", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const screen = { typeName: "shape", type: "screen", id: "shape:busy", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
+    const pictures = { has: async () => true, keyFor: async () => undefined, remember: async () => undefined } as unknown as PictureStore;
+    let reads = 0;
+    const screens = new ScreenSnapshots({
+      renderer: undefined,
+      rasterizer: async () => rasters,
+      framer: undefined,
+      pictures,
+      read: async () => [screen] as unknown as TLRecord[],
+      instance: async () => undefined,
+      stateToken: async () => "token",
+      setPicture: async () => undefined,
+      revision: () => new Promise<string>((resolve) => setTimeout(() => resolve(`revision-${++reads}`), 50)),
+    });
+    screens.touched("project", "instance-1");
+    const touches = setInterval(() => screens.touched("project", "instance-1"), 30);
+    try {
+      const finished = await Promise.race([
+        screens.capture("project", screen.id, { w: 1280, h: 800, html: "<p>Busy</p>", parts: [] }).then(() => "finished"),
+        new Promise((resolve) => setTimeout(() => resolve("still waiting"), 2000)),
+      ]);
+      expect(finished).toBe("finished");
+    } finally {
+      clearInterval(touches);
+    }
   });
 });
 

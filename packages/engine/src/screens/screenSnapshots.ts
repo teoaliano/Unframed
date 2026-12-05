@@ -226,12 +226,17 @@ interface ProjectScreens {
 
 export class ScreenCaptureRefused extends Error {}
 
+interface RevisionRead {
+  waiting: boolean;
+  done: Promise<void>;
+}
+
 export class ScreenSnapshots {
   private readonly deps: ScreenSnapshotDeps;
   private readonly projects = new Map<string, ProjectScreens>();
   private readonly liveStates = new Map<string, boolean>();
   private readonly revisions = new Map<string, string>();
-  private readonly pendingRevisions = new Map<string, Promise<void>>();
+  private readonly revisionReads = new Map<string, RevisionRead>();
   private revisionCount = 0;
   private readonly latestCaptures = new Map<string, number>();
   private readonly liveTickets = new Map<string, number>();
@@ -327,29 +332,30 @@ export class ScreenSnapshots {
 
   private refreshRevision(project: string, id: string): Promise<void> {
     const key = `${project}/${id}`;
-    const pending: Promise<void> = this.deps
-      .revision(project, id)
+    const earlier = this.revisionReads.get(key);
+    if (earlier?.waiting === true) return earlier.done;
+    const read: RevisionRead = { waiting: true, done: Promise.resolve() };
+    read.done = (earlier?.done ?? Promise.resolve())
+      .then(() => {
+        read.waiting = false;
+        return this.deps.revision(project, id);
+      })
       .catch((error: unknown) => {
         logError(`revision of ${id} in ${project}: ${errorText(error)}`);
         return undefined;
       })
       .then((revision) => {
-        if (this.pendingRevisions.get(key) !== pending) return;
-        this.pendingRevisions.delete(key);
         this.revisions.set(key, revision ?? this.unknownRevision());
+        if (this.revisionReads.get(key) === read) this.revisionReads.delete(key);
       });
-    this.pendingRevisions.set(key, pending);
-    return pending;
+    this.revisionReads.set(key, read);
+    return read.done;
   }
 
   private async revisionReady(project: string, id: string): Promise<void> {
-    const key = `${project}/${id}`;
-    for (;;) {
-      const pending = this.pendingRevisions.get(key);
-      if (pending !== undefined) await pending;
-      else if (this.revisions.has(key)) return;
-      else await this.refreshRevision(project, id);
-    }
+    const read = this.revisionReads.get(`${project}/${id}`);
+    if (read !== undefined) await read.done;
+    else if (!this.revisions.has(`${project}/${id}`)) await this.refreshRevision(project, id);
   }
 
   private appearance(): Promise<ScreenAppearance | undefined> {
