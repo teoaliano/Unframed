@@ -1,6 +1,5 @@
-import { readdir, readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
-import type { Instance, ScreenCapturePart, ScreenSnapshot } from "@unframed/contracts";
+import { randomUUID } from "node:crypto";
+import type { Instance, ScreenCapturePart } from "@unframed/contracts";
 import { framePart, type FramePart, partExtension, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenSnapshotName, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
@@ -13,8 +12,6 @@ import { isScreenShape, type ScreenShape } from "./firstScreen.ts";
 import { pictureKey, type PictureRasters, type PictureStore } from "./pictureStore.ts";
 import { scalePngs } from "./pngScale.ts";
 import { screenStatePayload } from "./screenState.ts";
-
-export const SCREEN_SNAPSHOT_FOLDER = join(".cache", "screens");
 
 const DEBOUNCE_MS = 1000;
 const SETTLE_MS = 500;
@@ -99,6 +96,8 @@ const rastersOf = async (page: Page): Promise<PictureRasters> => {
   const [w384, w128] = await scalePngs(png, [384, 128]);
   return { png, w384: w384!, w128: w128! };
 };
+
+const fitSize = (sent: number, own: number): number => (sent > 0 && sent < own ? sent : own);
 
 const viewportOf = (w: number, h: number) => ({ width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)), deviceScaleFactor: 2 });
 
@@ -208,21 +207,16 @@ export const chromeFrameRenderer =
       }
     });
 
-interface LegacySignature {
-  readonly w: number;
-  readonly h: number;
-}
-
 interface ScreenSnapshotDeps {
   readonly renderer: ScreenRenderer | undefined;
   readonly rasterizer: ScreenRasterizer | undefined;
   readonly framer: FrameRenderer | undefined;
   readonly pictures: PictureStore;
-  readonly folder: (project: string) => Promise<string | undefined>;
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
   readonly instance: (project: string, id: string) => Promise<Instance | undefined>;
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
+  readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
 }
 
@@ -233,12 +227,17 @@ interface ProjectScreens {
 
 export class ScreenCaptureRefused extends Error {}
 
+interface RevisionRead {
+  waiting: boolean;
+  done: Promise<void>;
+}
+
 export class ScreenSnapshots {
   private readonly deps: ScreenSnapshotDeps;
   private readonly projects = new Map<string, ProjectScreens>();
   private readonly liveStates = new Map<string, boolean>();
-  private readonly revisions = new Map<string, number>();
-  private readonly firstRevision = Date.now();
+  private readonly revisions = new Map<string, string>();
+  private readonly revisionReads = new Map<string, RevisionRead>();
   private readonly latestCaptures = new Map<string, number>();
   private readonly liveTickets = new Map<string, number>();
   private readonly livePictures = new Map<string, { readonly key: string; readonly signature: string }>();
@@ -275,30 +274,13 @@ export class ScreenSnapshots {
   }
 
   touched(project: string, id: string): void {
-    const key = `${project}/${id}`;
-    this.revisions.set(key, this.revisionOf(project, id) + 1);
-    this.reconsider(project, id);
+    void this.refreshRevision(project, id).then(() => this.reconsider(project, id));
   }
 
-  async list(project: string): Promise<ScreenSnapshot[]> {
-    const folder = await this.deps.folder(project);
-    if (folder === undefined) return [];
-    const dir = join(folder, SCREEN_SNAPSHOT_FOLDER);
-    const names = await readdir(dir).catch(() => [] as string[]);
-    const found: ScreenSnapshot[] = [];
-    for (const name of names) {
-      if (!name.endsWith(".png")) continue;
-      const bare = name.slice(0, -".png".length);
-      const signature = await readFile(join(dir, `${bare}.json`), "utf8").then((text) => JSON.parse(text) as LegacySignature, () => undefined);
-      const info = await stat(join(dir, name)).catch(() => undefined);
-      if (signature !== undefined && info?.isFile()) found.push({ shape: `shape:${bare}`, w: signature.w, h: signature.h, at: Math.floor(info.mtimeMs) });
-    }
-    return found.sort((a, b) => a.at - b.at);
-  }
-
-  async capture(project: string, shapeId: string, copy: PageCopy): Promise<string | null> {
+  async capture(project: string, shapeId: string, sent: PageCopy): Promise<string | null> {
     const shape = (await this.deps.read(project)).find((record) => record.id === shapeId);
     if (!isScreenShape(shape)) throw new ScreenCaptureRefused(`There is no Screen ${shapeId} on this canvas.`);
+    const copy = { ...sent, w: fitSize(sent.w, shape.props.w), h: fitSize(sent.h, shape.props.h) };
     const of = `${project}/${shapeId}`;
     const ticket = ++this.captureCount;
     this.latestCaptures.set(of, ticket);
@@ -326,6 +308,7 @@ export class ScreenSnapshots {
           return rasters;
         });
       }
+      await this.revisionReady(project, shape.props.instance);
       if (this.latestCaptures.get(of) !== ticket) return key;
       const latest = (await this.deps.read(project)).find((record) => record.id === shapeId);
       const appearance = await this.appearance();
@@ -339,8 +322,36 @@ export class ScreenSnapshots {
     }
   }
 
-  private revisionOf(project: string, id: string): number {
-    return this.revisions.get(`${project}/${id}`) ?? this.firstRevision;
+  private revisionOf(project: string, id: string): string {
+    return this.revisions.get(`${project}/${id}`) ?? randomUUID();
+  }
+
+  private refreshRevision(project: string, id: string): Promise<void> {
+    const key = `${project}/${id}`;
+    const earlier = this.revisionReads.get(key);
+    if (earlier?.waiting === true) return earlier.done;
+    const read: RevisionRead = { waiting: true, done: Promise.resolve() };
+    read.done = (earlier?.done ?? Promise.resolve())
+      .then(() => {
+        read.waiting = false;
+        return this.deps.revision(project, id);
+      })
+      .catch((error: unknown) => {
+        logError(`revision of ${id} in ${project}: ${errorText(error)}`);
+        return undefined;
+      })
+      .then((revision) => {
+        this.revisions.set(key, revision ?? randomUUID());
+        if (this.revisionReads.get(key) === read) this.revisionReads.delete(key);
+      });
+    this.revisionReads.set(key, read);
+    return read.done;
+  }
+
+  private async revisionReady(project: string, id: string): Promise<void> {
+    const read = this.revisionReads.get(`${project}/${id}`);
+    if (read !== undefined) await read.done;
+    else if (!this.revisions.has(`${project}/${id}`)) await this.refreshRevision(project, id);
   }
 
   private appearance(): Promise<ScreenAppearance | undefined> {
@@ -423,7 +434,10 @@ export class ScreenSnapshots {
       clearTimeout(state.timers.get(record.id));
       const timer = setTimeout(() => {
         state.timers.delete(record.id);
-        this.queue = this.queue.then(() => this.render(project, state, record.id)).catch((error: unknown) => logError(`picture of ${record.id} in ${project}: ${errorText(error)}`));
+        this.queue = this.queue
+          .then(() => this.revisionReady(project, record.props.instance))
+          .then(() => this.render(project, state, record.id))
+          .catch((error: unknown) => logError(`picture of ${record.id} in ${project}: ${errorText(error)}`));
       }, DEBOUNCE_MS);
       timer.unref();
       state.timers.set(record.id, timer);

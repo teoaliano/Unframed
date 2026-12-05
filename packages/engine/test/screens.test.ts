@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Instance } from "@unframed/contracts";
@@ -52,8 +51,6 @@ const pictureOf = (rpc: TestRpcClient, project: string, id: string, unlike?: str
     (picture) => picture !== undefined && picture !== unlike,
   ) as Promise<string>;
 
-const snapshotFile = (engine: TestEngine, project: string, shapeId: string) => join(engine.dataDir, "output", project, ".cache", "screens", `${shapeId.replace(/^shape:/, "")}.png`);
-
 describe("Screens", () => {
   it("places a first Screen at / for the first Instance when a Repository is added", async () => {
     const { rpc, project, instance } = await addRepository();
@@ -62,7 +59,7 @@ describe("Screens", () => {
     expect(screen).toMatchObject({ type: "screen", x: 0, y: 0, props: { instance: instance.id, route: "/", w: 1280, h: 800, title: instance.branch } });
   });
 
-  it("pictures a Screen through its Instance's proxy once the Instance is live, writes no legacy snapshot, and pictures it again when the route changes", async () => {
+  it("pictures a Screen through its Instance's proxy once the Instance is live, and pictures it again when the route changes", async () => {
     const { engine, rpc, project, instance } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     const [screen] = await screensOf(rpc, project);
     await becomes(rpc, project, instance.id, "stopped");
@@ -74,21 +71,17 @@ describe("Screens", () => {
     const served = await engine.request(`/api/pictures/${project}/${first}.w384.png`);
     expect(served.status).toBe(200);
     expect(served.headers["content-type"]).toBe("image/png");
-    expect(existsSync(snapshotFile(engine, project, screen.id))).toBe(false);
 
     const placed = (await screensOf(rpc, project)).find((record) => record.id === screen.id);
     await rpc.call("testCanvas.apply", { project, change: { put: [{ ...placed, props: { ...placed.props, route: "/settings", dials: { accent: "#ff0000" } } }], remove: [] }, origin: { kind: "server", id: "test" } });
     const second = await pictureOf(rpc, project, screen.id, first);
     expect(pictured(await readFile(pictureFile(engine, project, `${second}.png`)))).toMatchObject({ url: `http://127.0.0.1:${live.proxyPort}/settings`, dials: { accent: "#ff0000" } });
-    expect(existsSync(snapshotFile(engine, project, screen.id))).toBe(false);
   });
 
-  it("does not snapshot a Screen whose Instance never runs", async () => {
-    const { engine, rpc, project, instance } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
-    const [screen] = await screensOf(rpc, project);
+  it("does not picture a Screen whose Instance never runs", async () => {
+    const { rpc, project, instance } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     await becomes(rpc, project, instance.id, "stopped");
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    expect(existsSync(snapshotFile(engine, project, screen.id))).toBe(false);
     expect((await screensOf(rpc, project))[0].props.picture).toBeUndefined();
   });
 

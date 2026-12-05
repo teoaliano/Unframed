@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
-import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ScreenSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
+import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
 import { UnframedError, unframedError } from "@unframed/contracts";
 import { projectSlug, SCREEN_APPEARANCE_KEY, screenAppearanceOf, shapeKind } from "@unframed/domain";
 import { PreferencesStore } from "../preferencesStore.ts";
@@ -37,6 +37,9 @@ import { watchFolder } from "./folderWatch.ts";
 import { chromeSnapshotRenderer, Snapshots, stubSnapshotRenderer, type SnapshotRenderer } from "./snapshots.ts";
 import { SettingsStore } from "../settingsStore.ts";
 import { Instances } from "../instances/layer.ts";
+import { LoginShell } from "../loginShell.ts";
+import { makeGit } from "../repositories/git.ts";
+import { worktreeRevision } from "../screens/worktreeRevision.ts";
 import { chromeFrameRenderer, chromeScreenRasterizer, chromeScreenRenderer, ScreenCaptureRefused, ScreenSnapshots, stubFrameRenderer, stubScreenRasterizer, stubScreenRenderer, type FrameRenderer, type PageCopy, type ScreenRasterizer, type ScreenRenderer } from "../screens/screenSnapshots.ts";
 import { PictureStore } from "../screens/pictureStore.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
@@ -61,7 +64,6 @@ export class Artifacts extends Context.Service<
     }) => Effect.Effect<{ id: string; status: "queued"; placeholder: string }, UnframedError>;
     readonly renderStatus: (project: string, id: string) => Effect.Effect<RenderStatus, UnframedError>;
     readonly snapshots: (project: string) => Stream.Stream<ArtifactSnapshot, UnframedError>;
-    readonly screenSnapshots: (project: string) => Stream.Stream<ScreenSnapshot, UnframedError>;
     readonly screenCapture: (project: string, shapeId: string, copy: PageCopy) => Effect.Effect<{ key: string | null }, UnframedError>;
     readonly fileChanges: (project: string) => Stream.Stream<ArtifactFileChange, UnframedError>;
     readonly timeline: (project: string, file: string) => Effect.Effect<MotionTimelineReading, UnframedError>;
@@ -114,6 +116,8 @@ export const artifactsLayer = Layer.effect(
       publish: (project, snapshot) => void run(PubSub.publish(written, { project, snapshot })),
     });
     const instances = yield* Instances;
+    const git = makeGit(yield* LoginShell);
+    const statusOf = (project: string, id: string) => Effect.orElseSucceed(instances.status(project, id), () => undefined);
     const preferences = yield* PreferencesStore;
     const appearance = () => run(Effect.map(preferences.get([SCREEN_APPEARANCE_KEY]), (values) => screenAppearanceOf(values[SCREEN_APPEARANCE_KEY])));
     const screenRenderer: ScreenRenderer | undefined =
@@ -128,10 +132,13 @@ export const artifactsLayer = Layer.effect(
       rasterizer: screenRasterizer,
       framer: frameRenderer,
       pictures: new PictureStore((project) => media.folder(project)),
-      folder: (project) => media.folder(project),
       read: (project) => run(rooms.read(project)),
-      instance: (project, id) => run(Effect.orElseSucceed(instances.status(project, id), () => undefined)),
+      instance: (project, id) => run(statusOf(project, id)),
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
+      revision: (project, id) =>
+        run(
+          Effect.flatMap(statusOf(project, id), (instance) => (instance === undefined ? Effect.succeed(undefined) : worktreeRevision(git, instance.worktree))),
+        ),
       setPicture: async (project, shapeId, key) => {
         await run(
           rooms.applyWhen(
@@ -340,11 +347,6 @@ export const artifactsLayer = Layer.effect(
               ),
             );
           }),
-        ),
-      screenSnapshots: (project) =>
-        Stream.concat(
-          Stream.unwrap(Effect.map(Effect.promise(() => screens.list(projectSlug(project))), (known) => Stream.fromIterable(known))),
-          Stream.never,
         ),
       screenCapture: (project, shapeId, copy) =>
         Effect.map(

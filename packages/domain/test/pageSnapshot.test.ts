@@ -11,6 +11,7 @@ import {
   renameSelectors,
   rewriteCssUrls,
   rootSelectors,
+  scopedFamilyName,
   scopeFontFamilies,
   screenBridgeSource,
   snapshotPage,
@@ -306,7 +307,25 @@ describe("font families in a page copy", () => {
     expect(scopeFontFamilies("Arial, sans-serif", scoped)).toBe("Arial, sans-serif");
   });
 
-  it("leaves values that only contain a family name inside a function or string alone", () => {
-    for (const value of ["var(--brand, Brand Sans)", "0 0 1px rgba(0, 0, 0, 0.5), 0 2px red", '"Brand Sans, more"', "url(Brand Sans)"]) expect(scopeFontFamilies(value, scoped)).toBe(value);
+  it("leaves values that only contain a family name inside another function or a string alone", () => {
+    for (const value of ["0 0 1px rgba(0, 0, 0, 0.5), 0 2px red", '"Brand Sans, more"', "url(Brand Sans)", "var(--brand)", "var(--brand, Arial) Brand Sans"]) expect(scopeFontFamilies(value, scoped)).toBe(value);
+  });
+
+  it("names a scoped family by the family and its faces, so the same font in another copy reuses one name", () => {
+    const faces = [' src: url("http://127.0.0.1/parts/a.woff2"); font-weight: 400;', ' src: url("http://127.0.0.1/parts/b.woff2"); font-weight: 700;'];
+    const name = scopedFamilyName("brand sans", faces);
+    expect(name).toMatch(/^uf-[0-9a-z]+$/);
+    expect(scopedFamilyName("brand sans", [...faces])).toBe(name);
+    expect(scopedFamilyName("brand serif", faces)).not.toBe(name);
+    expect(scopedFamilyName("brand sans", faces.slice(0, 1))).not.toBe(name);
+    expect(scopedFamilyName("brand sans", [faces[0]!.replace("a.woff2", "c.woff2"), faces[1]!])).not.toBe(name);
+    expect(scopedFamilyName("brand sans", [faces[0]! + faces[1]!])).not.toBe(name);
+  });
+
+  it("renames the families the copy declares inside a var() fallback, at any depth", () => {
+    expect(scopeFontFamilies("var(--brand, Brand Sans)", scoped)).toBe('var(--brand, "uf1-1")');
+    expect(scopeFontFamilies('var(--brand, "Brand Sans", serif), -apple-system', scoped)).toBe('var(--brand, "uf1-1", serif), "uf1-0"');
+    expect(scopeFontFamilies("var(--a, var(--b, Brand Sans))", scoped)).toBe('var(--a, var(--b, "uf1-1"))');
+    expect(scopeFontFamilies(' VAR( --brand ,"Brand Sans") ', scoped)).toBe(' VAR( --brand ,"uf1-1") ');
   });
 });
