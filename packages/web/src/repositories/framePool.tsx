@@ -14,7 +14,7 @@ import { dispatchTier, forgetTiers, tiersOf, watchTierVisibility } from "./tiers
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
-  readonly clip: () => Element | null;
+  readonly clip: () => Pick<Element, "getBoundingClientRect"> | null;
   readonly upright?: () => boolean;
   readonly owner: StoreOwner;
   readonly props: ScreenShapeProps;

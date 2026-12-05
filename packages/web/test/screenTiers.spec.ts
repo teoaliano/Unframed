@@ -303,6 +303,26 @@ test("selecting a Screen whose dev server was stopped for the memory budget star
   });
 });
 
+test("a live Screen inside a group is clipped to the group, as its card is", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const group = { id: "shape:clip-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 600, h: 400, name: "clip", color: "black" }, meta: {} };
+    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 100, y: 100, props: { ...first.props, w: 640, h: 400 } }]);
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    await clickShape(page, first.id);
+    await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const host = page.locator(`[data-screen-of="${first.id}"]`);
+    await expect(host).toHaveCSS("visibility", "visible");
+    await expect
+      .poll(async () => {
+        const inset = /inset\(([-\d.]+)px ([-\d.]+)px ([-\d.]+)px ([-\d.]+)px\)/.exec(await host.evaluate((element: HTMLElement) => element.style.clipPath));
+        return inset !== null && [0, 140, 100, 0].every((expected, side) => Math.abs(Number(inset[side + 1]) - expected) <= 2);
+      })
+      .toBe(true);
+  });
+});
+
 test("a Screen large on screen shows a static copy of its page in a closed shadow root, and a small one an image", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);
