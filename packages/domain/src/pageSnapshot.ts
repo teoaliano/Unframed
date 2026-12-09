@@ -751,7 +751,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
 
 const FAMILY_WORDS = /^-?[A-Za-z_\u0080-￿][\w\-\u0080-￿]*(?:\s+-?[A-Za-z_\u0080-￿][\w\-\u0080-￿]*)*$/;
 
-type CssMark = { readonly kind: "quote" | "open" | "close" | "comma"; readonly at: number; readonly end: number; readonly depth: number };
+type CssMark = { readonly kind: "quote" | "close" | "comma"; readonly at: number; readonly end: number; readonly depth: number };
 
 function* cssMarks(value: string, from = 0): Generator<CssMark> {
   let depth = 0;
@@ -764,7 +764,7 @@ function* cssMarks(value: string, from = 0): Generator<CssMark> {
       if (end >= value.length) return;
       yield { kind: "quote", at, end: end + 1, depth };
       at = end;
-    } else if (char === "(") yield { kind: "open", at, end: at + 1, depth: ++depth };
+    } else if (char === "(") depth++;
     else if (char === ")") {
       depth = Math.max(0, depth - 1);
       yield { kind: "close", at, end: at + 1, depth };
