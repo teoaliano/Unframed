@@ -1,4 +1,4 @@
-import { readdir, readFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
 import {
@@ -30,7 +30,7 @@ import { refusal, type McpBinding, type McpTool, type ToolAnswer } from "../agen
 import type { Applied, CanvasChange, ChangeOrigin } from "../canvas/rooms.ts";
 import type { InstanceTools } from "../instances/instanceTools.ts";
 import type { InstancePatch } from "../instances/instancePatch.ts";
-import { listFiles } from "../instances/mockFiles.ts";
+import { listFiles, listMockFiles, MAX_MOCK_BYTES } from "../instances/mockFiles.ts";
 import { NotLive } from "../instances/liveInstance.ts";
 import type { ScreenStatePayload } from "../instances/stateTokens.ts";
 import { errorText } from "../log.ts";
@@ -182,10 +182,9 @@ export class AnalysisTools {
 
   private async mocksRead(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {
     const { instance } = await this.target(binding.project, args);
-    const folder = join(instance.worktree, MOCKS_FOLDER);
-    const names = (await readdir(folder).catch(() => [] as string[])).filter(isMockFileName).sort();
-    const files = [];
-    for (const name of names) files.push(mockFileSummary(name, await readFile(join(folder, name), "utf8").catch(() => "")));
+    const files = (await listMockFiles(instance.worktree)).map((file) =>
+      file.loaded ? mockFileSummary(file.name, file.source) : { file: file.name, loaded: false, reason: `${Math.ceil(file.bytes / 1000)} KB is over the ${MAX_MOCK_BYTES / 1000} KB a mock file may be, so it is not loaded and answers nothing.` },
+    );
     const modulesFolder = join(instance.worktree, MOCK_MODULES_FOLDER);
     const modules = (await listFiles(modulesFolder, modulesFolder)).sort();
     const requests = [...(await this.deps.mockLog(binding.project, instance.id))].reverse().slice(0, LOG_ANSWER);
