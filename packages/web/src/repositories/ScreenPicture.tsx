@@ -1,8 +1,6 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { pictureKeyOf, pictureUrl } from "@unframed/domain";
 import { useState } from "react";
-import { useValue } from "tldraw";
-import { repositoryState, screenSnapshotUrl } from "./store.ts";
 
 export type PictureSize = "tiny" | "small" | "full";
 
@@ -23,9 +21,8 @@ export const ScreenPicture = ({
   readonly branch: string;
   readonly size: PictureSize;
 }) => {
-  const legacy = useValue("screen snapshot", () => repositoryState(project).snapshots.get().get(shapeId), [project, shapeId]);
   const key = pictureKeyOf(props);
-  const src = key !== undefined ? pictureUrl(project, key, size === "tiny" ? "w128" : size === "small" ? "w384" : "full") : legacy !== undefined ? screenSnapshotUrl(project, legacy) : undefined;
+  const src = key !== undefined ? pictureUrl(project, key, size === "tiny" ? "w128" : size === "small" ? "w384" : "full") : undefined;
   const slot = `${project}\n${shapeId}\n${size}`;
   const [drawn, setDrawn] = useState<string | undefined>(undefined);
   const before = drawnPictures.get(slot);
@@ -43,7 +40,7 @@ export const ScreenPicture = ({
       <img
         className={IMAGE}
         data-testid="screen-snapshot"
-        data-picture-size={key === undefined ? undefined : size}
+        data-picture-size={size}
         src={src}
         alt=""
         draggable={false}

@@ -1,4 +1,4 @@
-import type { Instance, Repository, ScreenSnapshot } from "@unframed/contracts";
+import type { Instance, Repository } from "@unframed/contracts";
 import { atom, type Atom, useValue } from "tldraw";
 import type { EngineConnection } from "../rpc/engine.ts";
 
@@ -6,7 +6,6 @@ export interface RepositoryState {
   readonly repository: Atom<Repository | null | undefined>;
   readonly instances: Atom<ReadonlyMap<string, Instance>>;
   readonly loaded: Atom<boolean>;
-  readonly snapshots: Atom<ReadonlyMap<string, ScreenSnapshot>>;
   readonly bridges: Atom<ReadonlyMap<string, boolean>>;
 }
 
@@ -19,7 +18,6 @@ export const repositoryState = (project: string): RepositoryState => {
       repository: atom(`repository ${project}`, undefined),
       instances: atom(`instances ${project}`, new Map()),
       loaded: atom(`instances loaded ${project}`, false),
-      snapshots: atom(`screen snapshots ${project}`, new Map()),
       bridges: atom(`screen bridges ${project}`, new Map()),
     };
     states.set(project, found);
@@ -58,18 +56,6 @@ export const refreshRepository = async (engine: EngineConnection, project: strin
   const { repository } = await engine.call("repositories.read", { project });
   repositoryState(project).repository.set(repository);
 };
-
-export const watchScreenSnapshots = (engine: EngineConnection, project: string): (() => void) => {
-  const store = repositoryState(project).snapshots;
-  return engine.subscribe("screens.snapshots", { project }, (snapshot) => {
-    const known = store.get().get(snapshot.shape);
-    if (known && known.at >= snapshot.at) return;
-    store.set(new Map(store.get()).set(snapshot.shape, snapshot));
-  });
-};
-
-export const screenSnapshotUrl = (project: string, snapshot: ScreenSnapshot): string =>
-  `/api/file/${encodeURIComponent(project)}/${encodeURIComponent(snapshot.shape.replace(/^shape:/, ""))}.png?screen=1&v=${snapshot.at}`;
 
 export const noteBridge = (project: string, shapeId: string, bridge: boolean): void => {
   const { bridges } = repositoryState(project);

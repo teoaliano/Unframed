@@ -44,7 +44,7 @@ export const pictureContentType = (name: string): string => {
 
 export interface ScreenSignatureInput {
   readonly instance: string;
-  readonly revision: number;
+  readonly revision: string;
   readonly route: string;
   readonly steps?: ReadonlyArray<unknown> | undefined;
   readonly mocks?: ReadonlyArray<unknown> | undefined;
@@ -85,3 +85,79 @@ export const resolvePictureParts = (html: string, names: ReadonlyArray<string | 
     const name = names[Number(index)];
     return name === undefined ? "data:," : `parts/${name}`;
   });
+
+export const CAPTURE_MAX_BYTES = 48 * 1_048_576;
+
+const CAPTURE_OVERHEAD_BYTES = 1024;
+const PART_OVERHEAD_BYTES = 64;
+
+const jsonBytes = (text: string): number => {
+  let bytes = 2;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code === 0x22 || code === 0x5c || code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d) bytes += 2;
+    else if (code < 0x20) bytes += 6;
+    else if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length && (text.charCodeAt(index + 1) & 0xfc00) === 0xdc00) {
+      bytes += 4;
+      index += 1;
+    } else if (code >= 0xd800 && code <= 0xdfff) bytes += 6;
+    else bytes += 3;
+  }
+  return bytes;
+};
+
+export const captureFits = (html: string, parts: ReadonlyArray<{ readonly url: string; readonly type: string; readonly data: string | null }>, budget: number = CAPTURE_MAX_BYTES): boolean => {
+  let least = CAPTURE_OVERHEAD_BYTES + html.length;
+  for (const part of parts) least += PART_OVERHEAD_BYTES + part.url.length + part.type.length + (part.data?.length ?? 0);
+  if (least > budget) return false;
+  let bytes = CAPTURE_OVERHEAD_BYTES + jsonBytes(html);
+  for (const part of parts) bytes += PART_OVERHEAD_BYTES + jsonBytes(part.url) + jsonBytes(part.type) + (part.data === null ? 4 : part.data.length + 2);
+  return bytes <= budget;
+};
+
+export class RecentMap<K, V> extends Map<K, V> {
+  readonly limit: number;
+  private readonly dropped: ((value: V, key: K) => void) | undefined;
+
+  constructor(limit: number, dropped?: (value: V, key: K) => void) {
+    super();
+    this.limit = limit;
+    this.dropped = dropped;
+  }
+
+  override get(key: K): V | undefined {
+    const value = super.get(key);
+    if (value !== undefined) {
+      super.delete(key);
+      super.set(key, value);
+    }
+    return value;
+  }
+
+  override set(key: K, value: V): this {
+    const before = super.get(key);
+    const had = super.has(key);
+    super.delete(key);
+    super.set(key, value);
+    if (had && before !== value) this.dropped?.(before as V, key);
+    for (const oldest of this.keys()) {
+      if (this.size <= this.limit) break;
+      this.delete(oldest);
+    }
+    return this;
+  }
+
+  override delete(key: K): boolean {
+    if (!super.has(key)) return false;
+    const value = super.get(key) as V;
+    super.delete(key);
+    this.dropped?.(value, key);
+    return true;
+  }
+
+  override clear(): void {
+    for (const key of [...this.keys()]) this.delete(key);
+  }
+}

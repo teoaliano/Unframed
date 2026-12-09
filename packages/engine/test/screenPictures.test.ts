@@ -4,11 +4,14 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import type { TLRecord } from "@tldraw/tlschema";
 import type { Instance } from "@unframed/contracts";
 import { FRAME_PART_TYPE, framePartUrl } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { stubSnapshotPng } from "../src/artifacts/snapshots.ts";
+import type { PictureStore } from "../src/screens/pictureStore.ts";
 import { decodePng } from "../src/screens/pngScale.ts";
+import { ScreenSnapshots } from "../src/screens/screenSnapshots.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
 import { makeRepo, repoEngineEnv } from "./gitRepos.ts";
 import { startEngine, type TestEngine } from "./harness.ts";
@@ -194,7 +197,6 @@ describe("Screen pictures", () => {
     const first = await pictureOf(rpc, project, screen.id);
     expect(first).toMatch(KEY);
     expect(await readFile(join(store(engine, project), `${first}.html`), "utf8")).toContain(`<p>http://127.0.0.1:${live.proxyPort}/</p>`);
-    expect(existsSync(join(engine.dataDir, "output", project, ".cache", "screens"))).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 2500));
     const counted = captures(engine);
     expect(counted).toBeGreaterThanOrEqual(1);
@@ -214,11 +216,29 @@ describe("Screen pictures", () => {
     expect((await screenOf(rpc, project, screen.id)).props.picture).toBe(first);
   });
 
+  it("keeps a Screen's picture key across an engine restart with no capture, and captures again once a file in the worktree changes", { timeout: 120_000 }, async () => {
+    const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    await goLive(rpc, project, instance);
+    const first = await pictureOf(rpc, project, screen.id);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect((await engine.stop()).code).toBe(0);
+
+    const next = await startEngine({ dataDir: engine.dataDir, env: await repoEngineEnv({ UNFRAMED_TEST_CANVAS: "1", UNFRAMED_TEST_RENDERER: "ok" }) });
+    const again = await next.rpc();
+    const live = await goLive(again, project, instance);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    expect(captures(next)).toBe(0);
+    expect((await screenOf(again, project, screen.id)).props.picture).toBe(first);
+
+    await writeFile(join(live.worktree, "src-change.txt"), "changed\n");
+    await eventually(async () => captures(next), (count) => count >= 1);
+  });
+
   it("gives the same page at another size its own key and rasters", async () => {
     const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     const html = "<!doctype html><html><head></head><body><p>Same page</p></body></html>";
-    const short = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html, parts: [] });
-    const tall = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 1200, html, parts: [] });
+    const short = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 600, html, parts: [] });
+    const tall = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html, parts: [] });
     expect(tall.key).toMatch(KEY);
     expect(tall.key).not.toBe(short.key);
     expect((await screenOf(rpc, project, screen.id)).props.picture).toBe(tall.key);
@@ -226,6 +246,15 @@ describe("Screen pictures", () => {
     await drawn(engine, project, tall.key!);
     const dir = store(engine, project);
     expect((await readFile(join(dir, `${tall.key}.png`))).equals(await readFile(join(dir, `${short.key}.png`)))).toBe(false);
+  });
+
+  it("renders a live copy no larger than its Screen, whatever size the frame reports", async () => {
+    const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    const html = "<!doctype html><html><head></head><body><p>Huge</p></body></html>";
+    const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 100_000, h: 100_000, html, parts: [] });
+    expect(key).toBe(hash(`1280x800\n${html}`));
+    expect(await drawn(engine, project, key!)).toEqual([200, 200, 200]);
+    expect((await readFile(join(store(engine, project), `${key}.png`))).equals(stubSnapshotPng({ html: key, w: 1280, h: 800, variant: "full" }))).toBe(true);
   });
 
   it("keeps the picture of the latest live copy when an earlier one finishes after it", async () => {
@@ -290,6 +319,86 @@ describe("Screen pictures", () => {
 });
 
 if (chrome === undefined) console.log("  Screen picture tests with Chrome skipped: no Chrome, Chromium, Edge or Brave on this machine");
+
+describe("Screen pictures while the worktree revision is still being read", () => {
+  it("keeps a live capture taken while the revision is read, instead of drawing the Screen again once it is known", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const remembered = new Map<string, string>();
+    const reads: Array<(revision: string) => void> = [];
+    let renders = 0;
+    let picture: string | undefined;
+    const screen = { typeName: "shape", type: "screen", id: "shape:live", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
+    const pictures = {
+      has: async () => true,
+      putPart: async () => "part",
+      putHtml: async () => undefined,
+      draw: async () => undefined,
+      keyFor: async (_project: string, signature: string) => remembered.get(signature),
+      remember: async (_project: string, signature: string, key: string) => void remembered.set(signature, key),
+      putPicture: async () => "f".repeat(40),
+      read: async () => undefined,
+    } as unknown as PictureStore;
+    const screens = new ScreenSnapshots({
+      renderer: async () => {
+        renders += 1;
+        return rasters;
+      },
+      rasterizer: async () => rasters,
+      framer: undefined,
+      pictures,
+      read: async () => [{ ...screen, props: { ...screen.props, picture } }] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      setPicture: async (_project, _shape, key) => {
+        picture = key;
+      },
+      revision: () => new Promise<string>((resolve) => reads.push(resolve)),
+    });
+    screens.opened("project", []);
+    screens.touched("project", "instance-1");
+    await eventually(async () => reads.length, (count) => count >= 1);
+    screens.touched("project", "instance-1");
+    const captured = screens.capture("project", screen.id, { w: 1280, h: 800, html: "<p>Live</p>", parts: [] });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    reads[0]!("revision-1");
+    await eventually(async () => reads.length, (count) => count >= 2);
+    reads[1]!("revision-2");
+    const key = await captured;
+    expect(picture).toBe(key);
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    expect(renders).toBe(0);
+    expect(picture).toBe(key);
+  });
+
+  it("finishes a live capture while the worktree keeps changing faster than its revision is read", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const screen = { typeName: "shape", type: "screen", id: "shape:busy", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
+    const pictures = { has: async () => true, keyFor: async () => undefined, remember: async () => undefined } as unknown as PictureStore;
+    let reads = 0;
+    const screens = new ScreenSnapshots({
+      renderer: undefined,
+      rasterizer: async () => rasters,
+      framer: undefined,
+      pictures,
+      read: async () => [screen] as unknown as TLRecord[],
+      instance: async () => undefined,
+      stateToken: async () => "token",
+      setPicture: async () => undefined,
+      revision: () => new Promise<string>((resolve) => setTimeout(() => resolve(`revision-${++reads}`), 50)),
+    });
+    screens.touched("project", "instance-1");
+    const touches = setInterval(() => screens.touched("project", "instance-1"), 30);
+    try {
+      const finished = await Promise.race([
+        screens.capture("project", screen.id, { w: 1280, h: 800, html: "<p>Busy</p>", parts: [] }).then(() => "finished"),
+        new Promise((resolve) => setTimeout(() => resolve("still waiting"), 2000)),
+      ]);
+      expect(finished).toBe("finished");
+    } finally {
+      clearInterval(touches);
+    }
+  });
+});
 
 describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () => {
   it("captures a page as HTML with its parts resolved and three rasters of the right widths", { timeout: 120_000 }, async () => {
@@ -402,6 +511,7 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
 
   it("rasterises a copy in the appearance the canvas reports, whatever the computer's own appearance", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, screen } = await addRepository();
+    await put(rpc, project, [{ ...screen, props: { ...screen.props, w: 390, h: 844 } }]);
     const page = (label: string) => `<!doctype html><html><head><style>body { margin: 0; background: rgb(255, 255, 255); } @media (prefers-color-scheme: dark) { body { background: rgb(0, 0, 0); } }</style></head><body><p>${label}</p></body></html>`;
     const background = async (label: string) => {
       const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 390, h: 844, html: page(label), parts: [] });
@@ -416,6 +526,7 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
 
   it("rasterises a live copy from screens.capture with its parts served from the store", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, screen } = await addRepository();
+    await put(rpc, project, [{ ...screen, props: { ...screen.props, w: 390, h: 844 } }]);
     const html = '<!doctype html><html><head><style>body { margin: 0; background: rgb(0, 128, 0); }</style></head><body><img src="uf-part:0" width="64" height="64"></body></html>';
     const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 390, h: 844, html, parts: [{ url: "http://x/logo.png", type: "image/png", data: LOGO.toString("base64") }] });
     expect(key).toMatch(KEY);

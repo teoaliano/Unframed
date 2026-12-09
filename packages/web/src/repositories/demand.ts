@@ -39,15 +39,13 @@ const installDemand = (engine: EngineConnection, project: string, client: string
 };
 
 export const installScreenDemand = (editor: Editor, engine: EngineConnection, project: string): (() => void) => {
-  const state = repositoryState(project);
   const wanted = computed("demanded instances", () => {
-    const snapshots = state.snapshots.get();
     const { entries } = tiersOf(project).get();
     const ids = new Set<string>();
     for (const shape of editor.getCurrentPageShapes()) {
       if (shape.type !== "screen") continue;
       const props = shape.props as ScreenShapeProps;
-      if (entries.get(shape.id)?.near === true && pictureKeyOf(props) === undefined && !snapshots.has(shape.id)) ids.add(props.instance);
+      if (entries.get(shape.id)?.near === true && pictureKeyOf(props) === undefined) ids.add(props.instance);
     }
     return [...ids].sort().join(" ");
   });
