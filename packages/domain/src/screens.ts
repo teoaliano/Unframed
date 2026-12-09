@@ -145,8 +145,3 @@ export const forkBranchName = (branch: string, taken: ReadonlyArray<string>): st
     if (!used.has(candidate) && candidate !== branch) return candidate;
   }
 };
-
-export const screenSnapshotName = (shapeId: string): string | undefined => {
-  const bare = shapeId.replace(/^shape:/, "");
-  return /^[A-Za-z0-9_-]{1,128}$/.test(bare) ? `${bare}.png` : undefined;
-};

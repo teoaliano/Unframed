@@ -400,6 +400,35 @@ describe("Screen pictures while the worktree revision is still being read", () =
   });
 });
 
+describe("Screens queued for a picture", () => {
+  it("draws a picture of a Screen whose shape id is not a plain name", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const screen = { typeName: "shape", type: "screen", id: "shape:imported/screen.1 ü", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
+    const pictures = {
+      has: async () => false,
+      keyFor: async () => undefined,
+      remember: async () => undefined,
+      putPicture: async () => "f".repeat(40),
+    } as unknown as PictureStore;
+    const set: Array<[string, string]> = [];
+    const screens = new ScreenSnapshots({
+      renderer: async () => rasters,
+      rasterizer: undefined,
+      framer: undefined,
+      pictures,
+      read: async () => [screen] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      setPicture: async (_project, shape, key) => void set.push([shape, key]),
+      revision: async () => "revision-1",
+    });
+    screens.opened("project", [screen as unknown as TLRecord]);
+    await eventually(async () => set.length, (count) => count >= 1, 5000);
+    expect(set).toEqual([[screen.id, "f".repeat(40)]]);
+    screens.forget("project");
+  });
+});
+
 describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () => {
   it("captures a page as HTML with its parts resolved and three rasters of the right widths", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, instance, screen } = await addRepository();
