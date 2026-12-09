@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
@@ -91,6 +91,20 @@ describe("mock files", () => {
 
     const written = await agent.rpc.call("instances.patch", { project: agent.project, id: agent.instance.id });
     expect(written.patch).toBe("");
+  });
+
+  it("list one that cannot be read as not loaded and still answer the others in mocks_read", { timeout: 60_000 }, async () => {
+    const { agent } = await liveAgent();
+    await write(agent, ".unframed/mocks/todos.mock.js", TODOS);
+    await write(agent, ".unframed/mocks/locked.mock.js", TODOS);
+    await chmod(join(agent.instance.worktree, ".unframed/mocks/locked.mock.js"), 0o000);
+    const [read] = toolResults(await stateTurn(agent, [{ name: "mocks_read", input: {} }]), "mocks_read");
+    await chmod(join(agent.instance.worktree, ".unframed/mocks/locked.mock.js"), 0o644);
+    expect(read!.status).toBe("completed");
+    expect(read!.result.files).toEqual([
+      { file: "locked.mock.js", loaded: false, reason: expect.stringContaining("could not be read") },
+      expect.objectContaining({ file: "todos.mock.js", handlers: [{ method: "GET", pattern: "/api/todos" }, { method: "POST", pattern: "/api/todos" }] }),
+    ]);
   });
 
   it("take request log entries from the page's own origin and refuse another site's", { timeout: 60_000 }, async () => {

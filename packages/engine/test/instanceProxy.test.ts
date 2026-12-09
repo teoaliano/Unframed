@@ -1,7 +1,8 @@
-import { writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { git, makeRepo, repoEngineEnv } from "./gitRepos.ts";
@@ -127,7 +128,7 @@ describe("serving a live Instance through its proxy", () => {
     expect(info.cookie).toBe("session=signed-in");
   });
 
-  it("keeps the cookies the app set SameSite=None on a form_post from another site after the proxy restarts, in a file git does not see", async () => {
+  it("keeps the cookies the app set SameSite=None on a form_post from another site after the proxy restarts, in a file git does not see", { timeout: 30_000 }, async () => {
     const { rpc, project, id, live, proxy } = await liveInstance();
     const started = await rawRequest(proxy, "/oauth/start", { headers: at(proxy) });
     expect(started.headers["set-cookie"]).toEqual(["state=abc; Path=/; HttpOnly; SameSite=None; Secure"]);
@@ -146,6 +147,42 @@ describe("serving a live Instance through its proxy", () => {
     expect(again.state).toBe("live");
     expect(await callback(again.proxyPort!)).toBe("state=abc");
     expect(git(live.worktree, "status", "--porcelain")).toBe("");
+    const gitDir = git(live.worktree, "rev-parse", "--absolute-git-dir").trim();
+    expect(JSON.parse(await readFile(join(gitDir, "unframed-cross-site-cookies.json"), "utf8"))).toEqual(["state"]);
+    expect(existsSync(join(live.worktree, ".unframed/cross-site-cookies.json"))).toBe(false);
+    const commonDir = join(live.worktree, git(live.worktree, "rev-parse", "--git-common-dir").trim());
+    expect(await readFile(join(commonDir, "info", "exclude"), "utf8").catch(() => "")).not.toContain("cross-site-cookies");
+  });
+
+  it("moves the cookie names saved in the worktree by an earlier version into the worktree's git directory", { timeout: 30_000 }, async () => {
+    const { rpc, project, id, live } = await liveInstance();
+    await rpc.call("instances.stop", { project, id });
+    await mkdir(join(live.worktree, ".unframed"), { recursive: true });
+    await writeFile(join(live.worktree, ".unframed/cross-site-cookies.json"), '["state"]\n');
+    const again = await rpc.call("instances.start", { project, id });
+    expect(again.state).toBe("live");
+    const callback = await rawRequest(again.proxyPort!, "/__fake/info", {
+      method: "POST",
+      body: "code=1",
+      headers: { ...at(again.proxyPort!), origin: "https://login.example", "sec-fetch-site": "cross-site", cookie: "session=signed-in; state=abc", "content-type": "application/x-www-form-urlencoded" },
+    });
+    expect(callback.json().cookie).toBe("state=abc");
+    const gitDir = git(live.worktree, "rev-parse", "--absolute-git-dir").trim();
+    expect(JSON.parse(await readFile(join(gitDir, "unframed-cross-site-cookies.json"), "utf8"))).toEqual(["state"]);
+    expect(existsSync(join(live.worktree, ".unframed/cross-site-cookies.json"))).toBe(false);
+  });
+
+  it("leaves the cookie names saved by an earlier version in place when it cannot read them", { timeout: 30_000 }, async () => {
+    const { rpc, project, id, live } = await liveInstance();
+    await rpc.call("instances.stop", { project, id });
+    const earlier = join(live.worktree, ".unframed/cross-site-cookies.json");
+    await mkdir(dirname(earlier), { recursive: true });
+    await writeFile(earlier, '["state"]\n');
+    await chmod(earlier, 0o000);
+    const again = await rpc.call("instances.start", { project, id });
+    await chmod(earlier, 0o644);
+    expect(again.state).toBe("live");
+    expect(JSON.parse(await readFile(earlier, "utf8"))).toEqual(["state"]);
   });
 
   it("forwards WebSocket upgrades on every path with the query, Origin and Host both rewritten to the proxy on localhost", async () => {

@@ -10,6 +10,7 @@ import { ROUTER_APP } from "./routerApp.ts";
 import { outsideLink } from "./outsideCalls.ts";
 import { makeTempDir } from "./harness.ts";
 import { startRepositoryAgent, stateTurn, type RepositoryAgent } from "./repositoryAgent.ts";
+import { excludeFromGit } from "../src/repositories/git.ts";
 
 const write = async (agent: RepositoryAgent, path: string, content: string) => {
   const full = join(agent.instance.worktree, path);
@@ -215,5 +216,17 @@ describe("the take-home patch", () => {
     expect(refused).toBe("That branch's worktree was removed.");
     const [agentRefused] = toolResults(await stateTurn(agent, [{ name: "instance_patch", input: { id: agent.instance.id } }]), "instance_patch");
     expect(agentRefused).toMatchObject({ status: "failed", result: { error: refused } });
+  });
+});
+
+describe("info/exclude", () => {
+  it("keeps every line when several writers add to it at once", async () => {
+    const gitCommonDir = join(await makeTempDir("unframed-exclude-"), ".git");
+    await mkdir(join(gitCommonDir, "info"), { recursive: true });
+    await writeFile(join(gitCommonDir, "info", "exclude"), "# person's own line\n");
+    const files = Array.from({ length: 8 }, (_, index) => `.unframed/file-${index}.json`);
+    await Promise.all(files.map((file) => excludeFromGit(gitCommonDir, [file])));
+    const lines = (await readFile(join(gitCommonDir, "info", "exclude"), "utf8")).trim().split("\n");
+    expect(new Set(lines)).toEqual(new Set(["# person's own line", ...files.map((file) => `/${file}`)]));
   });
 });
