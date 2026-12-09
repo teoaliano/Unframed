@@ -336,4 +336,9 @@ describe("font families in a page copy", () => {
     expect(scopeFontShorthand("var(--font, italic 16px var(--family, Brand Sans, serif))", scoped)).toBe('var(--font, italic 16px var(--family, "uf1-1", serif))');
     expect(scopeFontShorthand("var(--size) Arial, sans-serif", scoped)).toBe("var(--size) Arial, sans-serif");
   });
+
+  it("reads quotes, escapes and brackets in a font shorthand the same way as in a family list", () => {
+    expect(scopeFontShorthand("16px Icon\\' 'Brand Sans'", scoped)).toBe('16px Icon\\\' "uf1-1"');
+    expect(scopeFontShorthand("16px 'Brand Sans', \"Brand Sans, more\"", scoped)).toBe('16px "uf1-1", "Brand Sans, more"');
+  });
 });
