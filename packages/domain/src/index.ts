@@ -159,3 +159,4 @@ export * from "./repoAnalysis/index.ts";
 export * from "./activity.ts";
 export * from "./canvasGesture.ts";
 export * from "./homeFolders.ts";
+export * from "./sameIds.ts";

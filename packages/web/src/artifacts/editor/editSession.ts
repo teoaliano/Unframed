@@ -8,6 +8,7 @@ import {
   fieldOwner,
   framePatchesOf,
   releaseDials as releaseHeldDials,
+  sameIds,
   addScreenOverride,
   screenOverrideOf,
   screenSourceTree,
@@ -158,8 +159,6 @@ const liveNodeOf = (nodes: readonly LiveNode[], id: string): LiveNode | undefine
   }
   return undefined;
 };
-
-const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
 
 const conflictSentence = (kind: EditorKind, reason: unknown): string =>
   reason === "agent" ? "The agent rewrote this. Your last change wasn't saved." : `This ${kind} changed somewhere else. Your last change wasn't saved.`;

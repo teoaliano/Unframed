@@ -2,7 +2,7 @@ import { emptyTiers, frameChanges, pictureKeyOf, pictureLevel, reduceTiers, tier
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { atom, react, unsafe__withoutCapture, type Editor, type TLShapeId } from "tldraw";
 import { setTierCounts } from "../fps/screens.ts";
-import { perProject } from "./perProject.ts";
+import { perProject } from "../project/perProject.ts";
 import { repositoryState } from "./store.ts";
 import { activityOn, recordActivity } from "../activity.ts";
 

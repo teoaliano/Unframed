@@ -1,3 +1,4 @@
+import { sameIds } from "@unframed/domain";
 import { createContext, useContext } from "react";
 import { computed, TLDOCUMENT_ID, TLINSTANCE_ID, type Computed, type Editor, type TLRecord, type TLShape, type TLShapeId, type TLStore } from "tldraw";
 import { DocHistory } from "./docHistory.ts";
@@ -94,8 +95,7 @@ export class CanvasDoc {
   select(ids: ReadonlyArray<string>): void {
     const state = this.pageState();
     if (state === undefined || this.editor) return;
-    const same = state.selectedShapeIds.length === ids.length && state.selectedShapeIds.every((id, index) => id === ids[index]);
-    if (!same) this.store.put([{ ...state, selectedShapeIds: [...ids] as TLShapeId[] }]);
+    if (!sameIds(state.selectedShapeIds, ids)) this.store.put([{ ...state, selectedShapeIds: [...ids] as TLShapeId[] }]);
   }
 
   update(id: string, props: Readonly<Record<string, unknown>>, label?: string): void {

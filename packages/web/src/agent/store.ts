@@ -1,7 +1,7 @@
 import type { ElementChip } from "@unframed/contracts";
 import { rememberDrafts, takeDrafts } from "../project/tabMemory.ts";
 import { UnframedError, type ChatAttachment, type ChatSummary, type ClientChatCommand, type ProviderStatuses, type ShellStreamItem, type ThreadStreamItem } from "@unframed/contracts";
-import { AGENT_DEFAULTS_KEY, agentDefaultsOf, chatLayoutOf, projectChat, readStoredDrafts, sendShortcutOf, storedDraftsValue, type AgentDefaults, type Chat, type ChatEvent, type ChatLayout, type ChatMessage, type SendShortcut } from "@unframed/domain";
+import { AGENT_DEFAULTS_KEY, agentDefaultsOf, chatLayoutOf, projectChat, readStoredDrafts, sameIds, sendShortcutOf, storedDraftsValue, type AgentDefaults, type Chat, type ChatEvent, type ChatLayout, type ChatMessage, type SendShortcut } from "@unframed/domain";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { EngineConnection } from "../rpc/engine.ts";
 
@@ -52,8 +52,6 @@ export interface ChatDraft {
 }
 
 export const EMPTY_DRAFT: ChatDraft = { text: "", mentions: [], attachments: [] };
-
-const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) => a.length === b.length && a.every((id, index) => b[index] === id);
 
 export const sameDraft = (a: ChatDraft, b: ChatDraft): boolean =>
   a.text === b.text &&

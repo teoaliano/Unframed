@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { pictureKeyOf } from "@unframed/domain";
+import { pictureKeyOf, sameIds } from "@unframed/domain";
 import { computed, react, type Editor } from "tldraw";
 import type { EngineConnection } from "../rpc/engine.ts";
 import { repositoryState } from "./store.ts";
@@ -10,8 +10,6 @@ const SEND_AFTER_MS = 250;
 const RESEND_EVERY_MS = 10_000;
 
 const NONE: ReadonlyArray<string> = [];
-
-export const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
 
 const installDemand = (engine: EngineConnection, project: string, client: string, wanted: () => ReadonlyArray<string>): (() => void) => {
   const state = repositoryState(project);
