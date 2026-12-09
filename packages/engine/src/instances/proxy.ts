@@ -116,22 +116,35 @@ export interface CrossSiteStore {
   readonly save: (names: ReadonlySet<string>) => void;
 }
 
-const readCrossSite = (path: string): Promise<ReadonlyArray<string> | undefined> =>
-  readFile(path, "utf8")
-    .then((text) => crossSiteCookieNames(JSON.parse(text)))
-    .catch(() => undefined);
+type ReadCrossSite = { readonly kind: "read"; readonly names: ReadonlyArray<string> } | { readonly kind: "corrupt" | "missing" | "unreadable" };
+
+const readCrossSite = (path: string): Promise<ReadCrossSite> =>
+  readFile(path, "utf8").then(
+    (text): ReadCrossSite => {
+      try {
+        return { kind: "read", names: crossSiteCookieNames(JSON.parse(text)) };
+      } catch {
+        return { kind: "corrupt" };
+      }
+    },
+    (error: NodeJS.ErrnoException): ReadCrossSite => ({ kind: error.code === "ENOENT" ? "missing" : "unreadable" }),
+  );
 
 const cookieNamesText = (names: Iterable<string>) => `${JSON.stringify([...names].sort())}\n`;
 
+const movedCrossSite = async (path: string, earlier: string): Promise<ReadonlyArray<string>> => {
+  const found = await readCrossSite(earlier);
+  if (found.kind === "unreadable" || found.kind === "missing") return [];
+  const names = found.kind === "read" ? found.names : [];
+  const moved = names.length === 0 || (await writeFile(path, cookieNamesText(names)).then(() => true, () => false));
+  if (moved) await rm(earlier, { force: true }).catch(() => undefined);
+  return names;
+};
+
 export const savedCrossSite = async (worktree: string): Promise<CrossSiteStore> => {
   const path = join(await worktreeGitDir(worktree), CROSS_SITE_COOKIES_FILE);
-  const earlier = join(worktree, WORKTREE_CROSS_SITE_COOKIES_FILE);
-  let names = await readCrossSite(path);
-  if (names === undefined) {
-    names = (await readCrossSite(earlier)) ?? [];
-    const moved = names.length === 0 || (await writeFile(path, cookieNamesText(names)).then(() => true, () => false));
-    if (moved) await rm(earlier, { force: true }).catch(() => undefined);
-  }
+  const current = await readCrossSite(path);
+  const names = current.kind === "read" ? current.names : await movedCrossSite(path, join(worktree, WORKTREE_CROSS_SITE_COOKIES_FILE));
   let writing: Promise<void> = Promise.resolve();
   const save = (next: ReadonlySet<string>) => {
     const text = cookieNamesText(next);

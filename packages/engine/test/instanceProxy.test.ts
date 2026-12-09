@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { git, makeRepo, repoEngineEnv } from "./gitRepos.ts";
@@ -170,6 +170,19 @@ describe("serving a live Instance through its proxy", () => {
     const gitDir = git(live.worktree, "rev-parse", "--absolute-git-dir").trim();
     expect(JSON.parse(await readFile(join(gitDir, "unframed-cross-site-cookies.json"), "utf8"))).toEqual(["state"]);
     expect(existsSync(join(live.worktree, ".unframed/cross-site-cookies.json"))).toBe(false);
+  });
+
+  it("leaves the cookie names saved by an earlier version in place when it cannot read them", { timeout: 30_000 }, async () => {
+    const { rpc, project, id, live } = await liveInstance();
+    await rpc.call("instances.stop", { project, id });
+    const earlier = join(live.worktree, ".unframed/cross-site-cookies.json");
+    await mkdir(dirname(earlier), { recursive: true });
+    await writeFile(earlier, '["state"]\n');
+    await chmod(earlier, 0o000);
+    const again = await rpc.call("instances.start", { project, id });
+    await chmod(earlier, 0o644);
+    expect(again.state).toBe("live");
+    expect(JSON.parse(await readFile(earlier, "utf8"))).toEqual(["state"]);
   });
 
   it("forwards WebSocket upgrades on every path with the query, Origin and Host both rewritten to the proxy on localhost", async () => {
