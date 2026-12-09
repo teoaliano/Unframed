@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, useValue, type Atom } from "tldraw";
 import { captureFits } from "@unframed/domain";
@@ -9,7 +9,7 @@ import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
-import { installFramesDemand, sameIds } from "./demand.ts";
+import { installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";

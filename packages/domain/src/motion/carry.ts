@@ -1,5 +1,6 @@
 import type { Clip, ElementInfo, Tween, TweenRef } from "./types.ts";
 import type { Owner } from "./owners.ts";
+import { sameIds } from "../sameIds.ts";
 
 export type Carry = { readonly tweens: TweenRef[]; readonly dials: string[][] } | { readonly refused: string };
 
@@ -34,7 +35,7 @@ export function carryOf(model: CarryModel, clip: Clip, options: CarryOptions = {
 
   const dials = unique(carried.flatMap((tween) => [dialPath(tween.start), dialPath(tween.duration)]).filter(isPath));
   for (const path of dials) {
-    const elsewhere = outside.some((tween) => [dialPath(tween.start), dialPath(tween.duration)].some((p) => p !== null && same(p, path)));
+    const elsewhere = outside.some((tween) => [dialPath(tween.start), dialPath(tween.duration)].some((p) => p !== null && sameIds(p, path)));
     if (elsewhere) return { refused: `This clip can't move: the parameter ${path.join(" › ")} also times a tween outside it.` };
   }
 
@@ -58,9 +59,8 @@ export function carryFor(model: CarryModel, clipHfId: string, options: CarryOpti
 }
 
 const isPath = (path: string[] | null): path is string[] => path !== null;
-const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((step, i) => step === b[i]);
 const unique = (paths: (string[] | null)[]): string[][] => {
   const kept: string[][] = [];
-  for (const path of paths) if (path && !kept.some((other) => same(other, path))) kept.push(path);
+  for (const path of paths) if (path && !kept.some((other) => sameIds(other, path))) kept.push(path);
   return kept;
 };
