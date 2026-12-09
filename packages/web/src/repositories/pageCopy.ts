@@ -1,4 +1,4 @@
-import { fontFamilyKey, hasPseudoClass, RecentMap, resolvedSelector, rootSelectors, scopedFamilyName, scopeFontFamilies, selectorSpecificity, splitPseudoElement, splitSelectorList } from "@unframed/domain";
+import { fontFamilyKey, hasPseudoClass, RecentMap, resolvedSelector, rootSelectors, scopedFamilyName, scopeFontFamilies, scopeFontShorthand, selectorSpecificity, splitPseudoElement, splitSelectorList } from "@unframed/domain";
 
 export interface PreparedPageCopy {
   readonly template: HTMLTemplateElement;
@@ -146,6 +146,10 @@ const scopeDeclarations = (style: CSSStyleDeclaration, families: Families): void
     const scoped = scopeFontFamilies(value, families);
     if (scoped !== value) style.setProperty(name, scoped, style.getPropertyPriority(name));
   }
+  const font = style.getPropertyValue("font");
+  if (style.getPropertyValue("font-family") !== "" || !/var\(/i.test(font)) return;
+  const scoped = scopeFontShorthand(font, families);
+  if (scoped !== font) style.setProperty("font", scoped, style.getPropertyPriority("font"));
 };
 
 const adapt = (list: CSSRuleList, owner: CSSStyleSheet | CSSGroupingRule, selectors: boolean, families: Families, registered: Registered[], fonts: Set<string>): void => {

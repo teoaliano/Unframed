@@ -823,3 +823,25 @@ export const scopeFontFamilies = (value: string, scoped: ReadonlyMap<string, str
   flush(value.length);
   return out;
 };
+
+const scopeShorthandPart = (value: string, scoped: ReadonlyMap<string, string>): string =>
+  scopeFontFamilies(value, scoped).replace(/(["'])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, (quoted) => {
+    const key = fontFamilyKey(quoted);
+    const to = key === undefined ? undefined : scoped.get(key);
+    return to === undefined ? quoted : `"${to}"`;
+  });
+
+export const scopeFontShorthand = (value: string, scoped: ReadonlyMap<string, string>): string => {
+  if (scoped.size === 0) return value;
+  const head = /var\(\s*--[\w-]+\s*,/gi;
+  let out = "";
+  let at = 0;
+  for (let found = head.exec(value); found !== null; found = head.exec(value)) {
+    const close = closingParen(value, found.index + 3);
+    if (close === undefined) break;
+    out += `${scopeShorthandPart(value.slice(at, found.index), scoped)}${found[0]}${scopeFontShorthand(scopeFontFamilies(value.slice(head.lastIndex, close), scoped), scoped)})`;
+    at = close + 1;
+    head.lastIndex = at;
+  }
+  return out + scopeShorthandPart(value.slice(at), scoped);
+};
