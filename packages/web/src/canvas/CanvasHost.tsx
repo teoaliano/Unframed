@@ -47,7 +47,7 @@ import { installScreenDemand } from "../repositories/demand.ts";
 import { installPrestart } from "../repositories/prestart.ts";
 import { installScreenTiers } from "../repositories/tiers.ts";
 import { isDeviceClient } from "../deviceMode.ts";
-import { watchRepository, watchScreenSnapshots } from "../repositories/store.ts";
+import { watchRepository } from "../repositories/store.ts";
 import { NodeShapeUtil } from "../nodes/NodeShapeUtil.tsx";
 import { WireShapeUtil } from "../nodes/WireShapeUtil.tsx";
 import { installNodeSideEffects } from "../nodes/sideEffects.ts";
@@ -140,7 +140,7 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
   }, [settings]);
 
   useEffect(() => {
-    const stops = [watchSnapshots(engine, project), watchFileChanges(engine, project), watchComponentPins(engine, project), watchScreenSnapshots(engine, project)];
+    const stops = [watchSnapshots(engine, project), watchFileChanges(engine, project), watchComponentPins(engine, project)];
     return () => {
       for (const stop of stops) stop();
     };

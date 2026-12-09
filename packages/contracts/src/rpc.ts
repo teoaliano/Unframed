@@ -58,7 +58,6 @@ import {
   RepositoriesConfirmLogin,
   RepositoriesSetupVerdict,
   ScreensCapture,
-  ScreensSnapshots,
   ScreensStateToken,
 } from "./repositories.ts";
 
@@ -395,7 +394,6 @@ export const UnframedRpcs = RpcGroup.make(
   RepositoriesConfirmLogin,
   RepositoriesSetupVerdict,
   ScreensCapture,
-  ScreensSnapshots,
   ScreensStateToken,
   SettingsRemoveKey,
   OAuthStart,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PICTURE_KEY, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, screenSignature } from "../src/index.ts";
+import { CAPTURE_MAX_BYTES, captureFits, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
@@ -45,22 +45,22 @@ describe("picture names", () => {
 });
 
 describe("screenSignature", () => {
-  const base = { instance: "a1b2c3d4", revision: 3, route: "/app", w: 1280, h: 800 };
+  const base = { instance: "a1b2c3d4", revision: "3", route: "/app", w: 1280, h: 800 };
 
   it("gives two Screens with the same state the same signature, whatever the key order", () => {
     const one = screenSignature({ ...base, steps: [{ action: "click", target: { role: "button", name: "Menu" } }], dials: { b: 1, a: { y: 2, x: 1 } } });
-    const two = screenSignature({ dials: { a: { x: 1, y: 2 }, b: 1 }, steps: [{ target: { name: "Menu", role: "button" }, action: "click" }], h: 800.2, w: 1279.6, route: "/app", revision: 3, instance: "a1b2c3d4" });
+    const two = screenSignature({ dials: { a: { x: 1, y: 2 }, b: 1 }, steps: [{ target: { name: "Menu", role: "button" }, action: "click" }], h: 800.2, w: 1279.6, route: "/app", revision: "3", instance: "a1b2c3d4" });
     expect(one).toBe(two);
   });
 
   it("reads missing steps and mocks as none and missing dials as null", () => {
     expect(screenSignature(base)).toBe(screenSignature({ ...base, steps: [], mocks: [], dials: null }));
-    expect(JSON.parse(screenSignature(base))).toEqual({ dials: null, h: 800, instance: "a1b2c3d4", mocks: [], revision: 3, route: "/app", steps: [], w: 1280 });
+    expect(JSON.parse(screenSignature(base))).toEqual({ dials: null, h: 800, instance: "a1b2c3d4", mocks: [], revision: "3", route: "/app", steps: [], w: 1280 });
   });
 
   it("changes with the revision, the route, the size and the state", () => {
     const signature = screenSignature(base);
-    expect(screenSignature({ ...base, revision: 4 })).not.toBe(signature);
+    expect(screenSignature({ ...base, revision: "4" })).not.toBe(signature);
     expect(screenSignature({ ...base, route: "/settings" })).not.toBe(signature);
     expect(screenSignature({ ...base, w: 390 })).not.toBe(signature);
     expect(screenSignature({ ...base, mocks: [{ url: "/api/items", fail: true }] })).not.toBe(signature);
@@ -72,5 +72,64 @@ describe("resolvePictureParts", () => {
   it("points numbered parts at the stored parts and empties the ones that were not stored", () => {
     const html = '<img src="uf-part:0"><style>a { background: url(uf-part:1) } b { background: url("uf-part:12") }</style>';
     expect(resolvePictureParts(html, [`${KEY}.png`, undefined])).toBe(`<img src="parts/${KEY}.png"><style>a { background: url(data:,) } b { background: url("data:,") }</style>`);
+  });
+});
+
+describe("the size of a live capture", () => {
+  const sentBytes = (html: string, parts: ReadonlyArray<{ url: string; type: string; data: string | null }>) => new TextEncoder().encode(JSON.stringify({ html, parts })).length;
+
+  it("keeps the budget well under the engine's frame limit, with room for the most parts a page sends", () => {
+    expect(CAPTURE_MAX_BYTES).toBeLessThanOrEqual(MAX_REQUEST_BYTES * 0.8);
+    const most = [{ url: "http://127.0.0.1/hero.png", type: "image/png", data: "A".repeat(Math.ceil(SNAPSHOT_TOTAL_MAX_BYTES / 3) * 4) }];
+    expect(captureFits("<p>page</p>".repeat(100_000), most)).toBe(true);
+  });
+
+  it("counts the bytes the capture takes on the wire, escapes and multi-byte text included", () => {
+    const html = 'quote " slash \\ newline \n tab \t bell \u0007 é 漢 😀 lone \ud800 end';
+    const parts = [{ url: "http://127.0.0.1/ä.png", type: "image/png", data: "QUJD" }, { url: "http://127.0.0.1/gone.png", type: "image/png", data: null }];
+    let budget = 0;
+    while (!captureFits(html, parts, budget)) budget += 1;
+    expect(captureFits(html, parts, budget - 1)).toBe(false);
+    expect(budget).toBeGreaterThanOrEqual(sentBytes(html, parts));
+    expect(budget - sentBytes(html, parts)).toBeLessThan(2048);
+  });
+
+  it("refuses a capture over the budget, from its HTML or from its parts", () => {
+    expect(captureFits("x".repeat(CAPTURE_MAX_BYTES), [])).toBe(false);
+    expect(captureFits("\u0001".repeat(CAPTURE_MAX_BYTES / 5), [])).toBe(false);
+    expect(captureFits("<p>small</p>", [{ url: "http://127.0.0.1/a.png", type: "image/png", data: "A".repeat(CAPTURE_MAX_BYTES) }])).toBe(false);
+    expect(captureFits("<p>small</p>", [])).toBe(true);
+  });
+});
+
+describe("the recent page copies", () => {
+  it("keeps at most its limit, dropping the one used longest ago", () => {
+    const recent = new RecentMap<string, number>(2);
+    recent.set("a", 1).set("b", 2);
+    expect(recent.get("a")).toBe(1);
+    recent.set("c", 3);
+    expect([...recent.keys()]).toEqual(["a", "c"]);
+    recent.set("a", 4).set("d", 5);
+    expect([...recent.entries()]).toEqual([
+      ["a", 4],
+      ["d", 5],
+    ]);
+    expect(recent.get("c")).toBeUndefined();
+  });
+
+  it("hands back each value it lets go of, whether evicted, replaced, deleted or cleared", () => {
+    const dropped: string[] = [];
+    const recent = new RecentMap<string, number>(2, (value, key) => dropped.push(`${key}=${value}`));
+    recent.set("a", 1).set("b", 2).set("c", 3);
+    expect(dropped).toEqual(["a=1"]);
+    recent.set("b", 2);
+    expect(dropped).toEqual(["a=1"]);
+    recent.set("b", 4);
+    expect(dropped).toEqual(["a=1", "b=2"]);
+    expect(recent.delete("c")).toBe(true);
+    expect(recent.delete("c")).toBe(false);
+    recent.clear();
+    expect(dropped).toEqual(["a=1", "b=2", "c=3", "b=4"]);
+    expect(recent.size).toBe(0);
   });
 });
