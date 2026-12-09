@@ -183,7 +183,16 @@ export class AnalysisTools {
   private async mocksRead(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {
     const { instance } = await this.target(binding.project, args);
     const files = (await listMockFiles(instance.worktree)).map((file) =>
-      file.loaded ? mockFileSummary(file.name, file.source) : { file: file.name, loaded: false, reason: `${Math.ceil(file.bytes / 1000)} KB is over the ${MAX_MOCK_BYTES / 1000} KB a mock file may be, so it is not loaded and answers nothing.` },
+      file.loaded
+        ? mockFileSummary(file.name, file.source)
+        : {
+            file: file.name,
+            loaded: false,
+            reason:
+              file.reason === "size"
+                ? `${Math.ceil(file.bytes / 1000)} KB is over the ${MAX_MOCK_BYTES / 1000} KB a mock file may be, so it is not loaded and answers nothing.`
+                : `It could not be read (${errorText(file.error)}), so it is not loaded and answers nothing.`,
+          },
     );
     const modulesFolder = join(instance.worktree, MOCK_MODULES_FOLDER);
     const modules = (await listFiles(modulesFolder, modulesFolder)).sort();

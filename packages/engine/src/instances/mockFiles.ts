@@ -33,7 +33,10 @@ export const listFiles = async (root: string, folder: string): Promise<string[]>
   return found;
 };
 
-export type ListedMockFile = (MockSourceFile & { readonly loaded: true }) | { readonly name: string; readonly loaded: false; readonly bytes: number };
+export type ListedMockFile =
+  | (MockSourceFile & { readonly loaded: true })
+  | { readonly name: string; readonly loaded: false; readonly reason: "size"; readonly bytes: number }
+  | { readonly name: string; readonly loaded: false; readonly reason: "unreadable"; readonly error: unknown };
 
 export const listMockFiles = async (worktree: string): Promise<ReadonlyArray<ListedMockFile>> => {
   const folder = join(worktree, MOCKS_FOLDER);
@@ -43,8 +46,14 @@ export const listMockFiles = async (worktree: string): Promise<ReadonlyArray<Lis
     const path = join(folder, name);
     const info = await stat(path).catch(() => undefined);
     if (info === undefined || !info.isFile()) continue;
-    if (info.size > MAX_MOCK_BYTES) listed.push({ name, loaded: false, bytes: info.size });
-    else listed.push({ name, loaded: true, source: await readFile(path, "utf8") });
+    if (info.size > MAX_MOCK_BYTES) listed.push({ name, loaded: false, reason: "size", bytes: info.size });
+    else
+      listed.push(
+        await readFile(path, "utf8").then(
+          (source): ListedMockFile => ({ name, loaded: true, source }),
+          (error: unknown): ListedMockFile => ({ name, loaded: false, reason: "unreadable", error }),
+        ),
+      );
   }
   return listed;
 };
@@ -83,7 +92,12 @@ export const mockFilesOf = (worktree: string): MockFiles => {
       if (before !== undefined && now !== before && listeners.size > 0) announce();
     }));
 
-  const files = async (): Promise<ReadonlyArray<MockSourceFile>> => (await listMockFiles(worktree)).flatMap((file) => (file.loaded ? [{ name: file.name, source: file.source }] : []));
+  const files = async (): Promise<ReadonlyArray<MockSourceFile>> =>
+    (await listMockFiles(worktree)).flatMap((file) => {
+      if (file.loaded) return [{ name: file.name, source: file.source }];
+      if (file.reason === "unreadable") throw file.error;
+      return [];
+    });
 
   const listModules = (): Promise<ReadonlySet<string>> => {
     modules ??= listFiles(modulesFolder, modulesFolder).then((found) => new Set(found));
