@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
-import { framePart, type FramePart, partExtension, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenSnapshotName, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
+import { framePart, type FramePart, partExtension, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
@@ -430,7 +430,7 @@ export class ScreenSnapshots {
     const state = this.projects.get(project);
     if (state === undefined) return;
     for (const record of records) {
-      if (!isScreenShape(record) || screenSnapshotName(record.id) === undefined) continue;
+      if (!isScreenShape(record)) continue;
       clearTimeout(state.timers.get(record.id));
       const timer = setTimeout(() => {
         state.timers.delete(record.id);

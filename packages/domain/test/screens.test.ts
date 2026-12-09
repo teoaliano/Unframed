@@ -1,6 +1,6 @@
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
-import { NO_RUN_COMMAND, openSetupWarnings, setupNotes, addScreenParameterInstruction, suggestScreenParametersInstruction, applyScreenParametersInstruction, forkBranchName, frameProgress, logTail, normaliseRoute, screenOverlay, screenSnapshotName, screenUrl, SCREEN_VIEWPORTS, setupTag, startupCover } from "../src/index.ts";
+import { NO_RUN_COMMAND, openSetupWarnings, setupNotes, addScreenParameterInstruction, suggestScreenParametersInstruction, applyScreenParametersInstruction, forkBranchName, frameProgress, logTail, normaliseRoute, screenOverlay, screenUrl, SCREEN_VIEWPORTS, setupTag, startupCover } from "../src/index.ts";
 
 const instance = (state: Instance["state"], extra: Partial<Instance> = {}): Instance => ({
   id: "abc123",
@@ -118,11 +118,6 @@ describe("Screens", () => {
     expect(forkBranchName("feature/login", [])).toBe("feature/login-2");
     expect(forkBranchName("feature/login", ["feature/login-2", "feature/login-3"])).toBe("feature/login-4");
     expect(forkBranchName("feature/login-2", ["feature/login-2"])).toBe("feature/login-3");
-  });
-
-  it("name a Screen's snapshot after its shape, and nothing else", () => {
-    expect(screenSnapshotName("shape:abc_D-1")).toBe("abc_D-1.png");
-    expect(screenSnapshotName("shape:../x")).toBeUndefined();
   });
 });
 

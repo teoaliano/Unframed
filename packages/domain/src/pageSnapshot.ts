@@ -751,85 +751,89 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
 
 const FAMILY_WORDS = /^-?[A-Za-z_\u0080-￿][\w\-\u0080-￿]*(?:\s+-?[A-Za-z_\u0080-￿][\w\-\u0080-￿]*)*$/;
 
+type CssMark = { readonly kind: "quote" | "close" | "comma"; readonly at: number; readonly end: number; readonly depth: number };
+
+function* cssMarks(value: string, from = 0): Generator<CssMark> {
+  let depth = 0;
+  for (let at = from; at < value.length; at++) {
+    const char = value[at]!;
+    if (char === "\\") at++;
+    else if (char === '"' || char === "'") {
+      let end = at + 1;
+      while (end < value.length && value[end] !== char) end += value[end] === "\\" ? 2 : 1;
+      if (end >= value.length) return;
+      yield { kind: "quote", at, end: end + 1, depth };
+      at = end;
+    } else if (char === "(") depth++;
+    else if (char === ")") {
+      depth = Math.max(0, depth - 1);
+      yield { kind: "close", at, end: at + 1, depth };
+    } else if (char === ",") yield { kind: "comma", at, end: at + 1, depth };
+  }
+}
+
 export const fontFamilyKey = (item: string): string | undefined => {
   const text = item.trim();
-  const quoted = /^(["'])((?:\\[\s\S]|(?!\1)[^\\])*)\1$/.exec(text);
-  if (quoted !== null) return quoted[2]!.replace(/\\([\s\S])/g, "$1").toLowerCase();
+  const first = cssMarks(text).next().value;
+  if (first?.kind === "quote" && first.at === 0 && first.end === text.length) return text.slice(1, -1).replace(/\\([\s\S])/g, "$1").toLowerCase();
   return FAMILY_WORDS.test(text) ? text.split(/\s+/).join(" ").toLowerCase() : undefined;
 };
 
 export const scopedFamilyName = (key: string, faces: ReadonlyArray<string>): string => `uf-${stableHash(JSON.stringify([key, ...faces]))}`;
 
 const closingParen = (value: string, open: number): number | undefined => {
-  let depth = 0;
-  let quote: string | undefined;
-  for (let at = open; at < value.length; at++) {
-    const char = value[at]!;
-    if (char === "\\") at++;
-    else if (quote !== undefined) {
-      if (char === quote) quote = undefined;
-    } else if (char === '"' || char === "'") quote = char;
-    else if (char === "(") depth++;
-    else if (char === ")" && --depth === 0) return at;
-  }
+  for (const mark of cssMarks(value, open)) if (mark.kind === "close" && mark.depth === 0) return mark.at;
   return undefined;
+};
+
+const scopedFamily = (item: string, scoped: ReadonlyMap<string, string>): string | undefined => {
+  const key = fontFamilyKey(item);
+  return key === undefined ? undefined : scoped.get(key);
 };
 
 const scopeVarFallback = (item: string, scoped: ReadonlyMap<string, string>): string | undefined => {
   const head = /^(\s*var\(\s*--[\w-]+\s*,)/i.exec(item);
   if (head === null) return undefined;
-  const open = item.indexOf("(");
-  const close = closingParen(item, open);
+  const close = closingParen(item, item.indexOf("("));
   if (close === undefined || item.slice(close + 1).trim() !== "") return undefined;
   return `${head[1]}${scopeFontFamilies(item.slice(head[1]!.length, close), scoped)}${item.slice(close)}`;
+};
+
+const scopeFamilyItem = (item: string, scoped: ReadonlyMap<string, string>): string => {
+  const fallback = scopeVarFallback(item, scoped);
+  if (fallback !== undefined) return fallback;
+  const to = scopedFamily(item, scoped);
+  if (to === undefined) return item;
+  const lead = item.length - item.trimStart().length;
+  const trail = item.length - item.trimEnd().length;
+  return `${item.slice(0, lead)}"${to}"${item.slice(item.length - trail)}`;
 };
 
 export const scopeFontFamilies = (value: string, scoped: ReadonlyMap<string, string>): string => {
   if (scoped.size === 0) return value;
   let out = "";
   let start = 0;
-  let depth = 0;
-  let quote: string | undefined;
-  const flush = (end: number) => {
-    const item = value.slice(start, end);
-    const fallback = scopeVarFallback(item, scoped);
-    if (fallback !== undefined) {
-      out += fallback;
-      return;
-    }
-    const key = fontFamilyKey(item);
-    const to = key === undefined ? undefined : scoped.get(key);
-    if (to === undefined) out += item;
-    else {
-      const lead = item.length - item.trimStart().length;
-      const trail = item.length - item.trimEnd().length;
-      out += `${item.slice(0, lead)}"${to}"${item.slice(item.length - trail)}`;
-    }
-  };
-  for (let at = 0; at < value.length; at++) {
-    const char = value[at]!;
-    if (char === "\\") at++;
-    else if (quote !== undefined) {
-      if (char === quote) quote = undefined;
-    } else if (char === '"' || char === "'") quote = char;
-    else if (char === "(") depth++;
-    else if (char === ")") depth = Math.max(0, depth - 1);
-    else if (char === "," && depth === 0) {
-      flush(at);
-      out += ",";
-      start = at + 1;
-    }
+  for (const mark of cssMarks(value)) {
+    if (mark.kind !== "comma" || mark.depth !== 0) continue;
+    out += `${scopeFamilyItem(value.slice(start, mark.at), scoped)},`;
+    start = mark.end;
   }
-  flush(value.length);
-  return out;
+  return out + scopeFamilyItem(value.slice(start), scoped);
 };
 
-const scopeShorthandPart = (value: string, scoped: ReadonlyMap<string, string>): string =>
-  scopeFontFamilies(value, scoped).replace(/(["'])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, (quoted) => {
-    const key = fontFamilyKey(quoted);
-    const to = key === undefined ? undefined : scoped.get(key);
-    return to === undefined ? quoted : `"${to}"`;
-  });
+const scopeShorthandPart = (value: string, scoped: ReadonlyMap<string, string>): string => {
+  const families = scopeFontFamilies(value, scoped);
+  let out = "";
+  let start = 0;
+  for (const mark of cssMarks(families)) {
+    if (mark.kind !== "quote") continue;
+    const to = scopedFamily(families.slice(mark.at, mark.end), scoped);
+    if (to === undefined) continue;
+    out += `${families.slice(start, mark.at)}"${to}"`;
+    start = mark.end;
+  }
+  return out + families.slice(start);
+};
 
 export const scopeFontShorthand = (value: string, scoped: ReadonlyMap<string, string>): string => {
   if (scoped.size === 0) return value;
