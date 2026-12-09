@@ -398,23 +398,85 @@ test("a page copy that declares a font the canvas uses leaves the canvas's fonts
       ":root { --brand: \"Brand Sans\", serif; } h1 { font-family: -apple-system, sans-serif; } p { font-family: var(--brand); }",
       "</style></head><body><h1>System</h1><p>Brand</p><span style=\"font-family: 'Inline Face'\">Inline</span></body></html>",
     ].join("");
-    const rpc = await engine.rpc();
-    let key: string | null;
-    try {
-      ({ key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null });
-    } finally {
-      await rpc.close();
-    }
+    const capture = async (html: string) => {
+      const rpc = await engine.rpc();
+      try {
+        return ((await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null }).key;
+      } finally {
+        await rpc.close();
+      }
+    };
+    const key = await capture(html);
     expect(key).toMatch(/^[a-f0-9]{40}$/);
     await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
     await zoomOn(page, screenOf(page, a), /^page$/, -60);
     await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
     const faces = () => page.evaluate(() => [...document.fonts].map((face) => ({ family: face.family.replace(/^["']|["']$/g, ""), status: face.status })));
-    await expect.poll(async () => (await faces()).filter((face) => /^uf\d+-\d+$/.test(face.family) && face.status !== "unloaded").length, { timeout: 10_000 }).toBe(3);
+    const scoped = async () => (await faces()).filter((face) => /^uf-[0-9a-z]+$/.test(face.family) && face.status !== "unloaded").length;
+    await expect.poll(scoped, { timeout: 10_000 }).toBe(3);
     const families = (await faces()).map((face) => face.family.toLowerCase());
     expect(families).not.toContain("-apple-system");
     expect(families).not.toContain("brand sans");
     expect(families).not.toContain("inline face");
+
+    const next = await capture(html.replace("</style>", `@font-face { font-family: "Other Face"; src: ${font}; }</style>`).replace("</body>", "<em style=\"font-family: 'Other Face'\">Other</em></body>"));
+    expect(next).not.toBe(key);
+    await expect(screenOf(page, a)).toHaveAttribute("data-picture", next!);
+    await expect.poll(scoped, { timeout: 10_000 }).toBe(4);
+  });
+});
+
+test("a page copy draws a font that a font shorthand names through a var() fallback", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a]);
+    const html = [
+      "<!doctype html><html><head><style>",
+      '@font-face { font-family: "Brand Hand"; src: url(data:font/woff2;base64,AAAA); }',
+      "h2 { font: italic 700 28px/1.2 var(--missing, 'Brand Hand', cursive); }",
+      "</style></head><body><h2>Shorthand</h2></body></html>",
+    ].join("");
+    const rpc = await engine.rpc();
+    try {
+      const { key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [] })) as { key: string | null };
+      await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
+    } finally {
+      await rpc.close();
+    }
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    const used = () => page.evaluate(() => [...document.fonts].filter((face) => /^["']?uf-[0-9a-z]+["']?$/.test(face.family) && face.status !== "unloaded").length);
+    await expect.poll(used, { timeout: 10_000 }).toBe(1);
+  });
+});
+
+test("a page copy's fonts leave the document once the copy is neither prepared nor shown", async ({ page }) => {
+  test.setTimeout(180_000);
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a]);
+    const pageWith = (name: string) =>
+      `<!doctype html><html><head><style>@font-face { font-family: "${name}"; src: url(data:font/woff2;base64,AAAA); } p { font-family: "${name}"; }</style></head><body><p>${name}</p></body></html>`;
+    const rpc = await engine.rpc();
+    const scopedFaces = () => page.evaluate(() => [...document.fonts].filter((face) => /^["']?uf-[0-9a-z]+["']?$/.test(face.family)).length);
+    try {
+      const capture = async (name: string) => {
+        const { key } = (await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html: pageWith(name), parts: [] })) as { key: string | null };
+        await expect(screenOf(page, a)).toHaveAttribute("data-picture", key!);
+        return key!;
+      };
+      await capture("Face 0");
+      await zoomOn(page, screenOf(page, a), /^page$/, -60);
+      const copy = screenOf(page, a).locator("[data-testid=screen-page-copy]");
+      await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+      for (let index = 1; index <= 52; index++) {
+        await capture(`Face ${index}`);
+        await expect(copy).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+      }
+      await expect.poll(scopedFaces, { timeout: 10_000 }).toBe(48);
+    } finally {
+      await rpc.close();
+    }
   });
 });
 

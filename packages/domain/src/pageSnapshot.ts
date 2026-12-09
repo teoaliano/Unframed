@@ -1,3 +1,5 @@
+import { stableHash } from "./stableHash.ts";
+
 export interface PageSnapshot {
   readonly html: string;
   readonly w: number;
@@ -756,6 +758,32 @@ export const fontFamilyKey = (item: string): string | undefined => {
   return FAMILY_WORDS.test(text) ? text.split(/\s+/).join(" ").toLowerCase() : undefined;
 };
 
+export const scopedFamilyName = (key: string, faces: ReadonlyArray<string>): string => `uf-${stableHash(JSON.stringify([key, ...faces]))}`;
+
+const closingParen = (value: string, open: number): number | undefined => {
+  let depth = 0;
+  let quote: string | undefined;
+  for (let at = open; at < value.length; at++) {
+    const char = value[at]!;
+    if (char === "\\") at++;
+    else if (quote !== undefined) {
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === "(") depth++;
+    else if (char === ")" && --depth === 0) return at;
+  }
+  return undefined;
+};
+
+const scopeVarFallback = (item: string, scoped: ReadonlyMap<string, string>): string | undefined => {
+  const head = /^(\s*var\(\s*--[\w-]+\s*,)/i.exec(item);
+  if (head === null) return undefined;
+  const open = item.indexOf("(");
+  const close = closingParen(item, open);
+  if (close === undefined || item.slice(close + 1).trim() !== "") return undefined;
+  return `${head[1]}${scopeFontFamilies(item.slice(head[1]!.length, close), scoped)}${item.slice(close)}`;
+};
+
 export const scopeFontFamilies = (value: string, scoped: ReadonlyMap<string, string>): string => {
   if (scoped.size === 0) return value;
   let out = "";
@@ -764,6 +792,11 @@ export const scopeFontFamilies = (value: string, scoped: ReadonlyMap<string, str
   let quote: string | undefined;
   const flush = (end: number) => {
     const item = value.slice(start, end);
+    const fallback = scopeVarFallback(item, scoped);
+    if (fallback !== undefined) {
+      out += fallback;
+      return;
+    }
     const key = fontFamilyKey(item);
     const to = key === undefined ? undefined : scoped.get(key);
     if (to === undefined) out += item;
@@ -789,4 +822,26 @@ export const scopeFontFamilies = (value: string, scoped: ReadonlyMap<string, str
   }
   flush(value.length);
   return out;
+};
+
+const scopeShorthandPart = (value: string, scoped: ReadonlyMap<string, string>): string =>
+  scopeFontFamilies(value, scoped).replace(/(["'])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, (quoted) => {
+    const key = fontFamilyKey(quoted);
+    const to = key === undefined ? undefined : scoped.get(key);
+    return to === undefined ? quoted : `"${to}"`;
+  });
+
+export const scopeFontShorthand = (value: string, scoped: ReadonlyMap<string, string>): string => {
+  if (scoped.size === 0) return value;
+  const head = /var\(\s*--[\w-]+\s*,/gi;
+  let out = "";
+  let at = 0;
+  for (let found = head.exec(value); found !== null; found = head.exec(value)) {
+    const close = closingParen(value, found.index + 3);
+    if (close === undefined) break;
+    out += `${scopeShorthandPart(value.slice(at, found.index), scoped)}${found[0]}${scopeFontShorthand(scopeFontFamilies(value.slice(head.lastIndex, close), scoped), scoped)})`;
+    at = close + 1;
+    head.lastIndex = at;
+  }
+  return out + scopeShorthandPart(value.slice(at), scoped);
 };
