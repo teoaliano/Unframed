@@ -190,6 +190,7 @@ interface Found {
   readonly start: number;
   readonly end: number;
   readonly path: string | undefined;
+  readonly index: boolean;
   readonly line: number;
   readonly entry: string | undefined;
 }
@@ -218,7 +219,7 @@ const objectRoutes = (files: SourceFiles, path: string, source: string): Found[]
       .filter((entry) => entry.key !== "children")
       .map((entry) => `${entry.key}: ${entry.value}`)
       .join("\n");
-    found.push({ start: open, end: close, path: match[1], line: lineAt(source, match.index), entry: componentOf(files, path, source, own) });
+    found.push({ start: open, end: close, path: match[1], index: match[1] === undefined, line: lineAt(source, match.index), entry: componentOf(files, path, source, own) });
   }
   return found;
 };
@@ -253,7 +254,7 @@ const jsxRoutes = (files: SourceFiles, path: string, source: string): Found[] =>
     const tag = source.slice(match.index, end + 1);
     const routePathAttr = /\bpath\s*=\s*(?:["']([^"']*)["']|\{\s*['"`]([^'"`]*)['"`]\s*\})/.exec(tag);
     const selfClosing = source[end - 1] === "/";
-    const route: Found = { start: match.index, end: selfClosing ? end : source.length, path: routePathAttr?.[1] ?? routePathAttr?.[2], line: lineAt(source, match.index), entry: componentOf(files, path, source, tag) };
+    const route: Found = { start: match.index, end: selfClosing ? end : source.length, path: routePathAttr?.[1] ?? routePathAttr?.[2], index: /\sindex(?=[\s/>]|=\{\s*true\s*\})/.test(tag), line: lineAt(source, match.index), entry: componentOf(files, path, source, tag) };
     found.push(route);
     if (!selfClosing) stack.push(found.length - 1);
     pattern.lastIndex = end + 1;
@@ -268,6 +269,10 @@ const nestedRoutes = (path: string, found: ReadonlyArray<Found>): CodeRoute[] =>
   for (const route of sorted) {
     const parent = sorted.filter((other) => other !== route && other.start <= route.start && other.end >= route.end && !(other.start === route.start && other.end === route.end)).sort((a, b) => b.start - a.start)[0];
     const parentPath = parent === undefined ? undefined : pathOf.get(parent);
+    if (route.path === undefined && !route.index) {
+      pathOf.set(route, parentPath);
+      continue;
+    }
     const full = route.path === undefined ? (parentPath ?? "/") : joinRoute(parentPath, route.path);
     pathOf.set(route, full ?? parentPath);
     if (full === undefined) continue;

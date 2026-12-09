@@ -61,10 +61,10 @@ export const analyseWorktree = (git: Git, input: { readonly worktree: string; re
       const files = await sourceFiles(input.worktree, [...new Set(listed)].sort());
       const previous = await readAnalysis(input.worktree);
       const analysis = analyseRepository(files, previous);
+      await excludeFromGit(input.gitCommonDir, Object.values(ANALYSIS_FILES));
       await writeJson(join(input.worktree, ANALYSIS_FILES.codeMap), analysis.codeMap);
       await writeJson(join(input.worktree, ANALYSIS_FILES.designSystem), analysis.designSystem);
       await writeJson(join(input.worktree, ANALYSIS_FILES.states), analysis.states);
-      await excludeFromGit(input.gitCommonDir, Object.values(ANALYSIS_FILES));
       return { analysis, files: files.size };
     });
   });

@@ -11,6 +11,7 @@ import {
   mockRuntimeSource,
   restorePrefix,
   restoreRoute,
+  screenBridgeSource,
   switchesOf,
   SWITCH_PARAM,
   takeUnframedParams,
@@ -197,5 +198,53 @@ describe("the runtime in a page its mock files do not answer", () => {
     const socket = new win.WebSocket("ws://localhost:4100/live");
     expect(socket).toBeInstanceOf(Socket);
     expect(socket).toBeInstanceOf(win.WebSocket);
+  });
+});
+
+describe("requests a Screen's own mocks answer", () => {
+  it("are in the request log with the mock that answered them, from fetch and from XHR", async () => {
+    const real: string[] = [];
+    class Xhr extends EventTarget {
+      responseType = "";
+      open() {}
+      setRequestHeader() {}
+      send() {
+        real.push("xhr");
+      }
+    }
+    const location = { origin: PAGE, href: `${PAGE}/items`, search: "", pathname: "/items", hash: "", host: "localhost:4100", protocol: "http:", ancestorOrigins: [] };
+    const win: any = {
+      location,
+      document: { currentScript: null, readyState: "loading", referrer: "", head: { appendChild: () => undefined }, createElement: () => ({ src: "" }), addEventListener: () => undefined, querySelector: () => null },
+      console: { error: () => undefined },
+      setTimeout,
+      URL,
+      Response,
+      EventTarget,
+      ProgressEvent: Event,
+      XMLHttpRequest: Xhr,
+      fetch: async (url: string) => {
+        real.push(String(url));
+        return new Response("real");
+      },
+      addEventListener: () => undefined,
+      requestAnimationFrame: () => undefined,
+      __unframedScreenState: { steps: [], mocks: [{ method: "GET", url: "/api/items", status: 200, body: "[]", headers: {} }, { url: "/api/save", fail: true }] },
+    };
+    win.parent = win;
+    new Function("window", "console", mockRuntimeSource([]))(win, win.console);
+    new Function("window", screenBridgeSource())(win);
+
+    expect(await (await win.fetch("/api/items")).text()).toBe("[]");
+    const xhr = new win.XMLHttpRequest();
+    xhr.open("POST", "/api/save");
+    xhr.send();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(real).toEqual([]);
+    expect(win.__unframedMockFiles.log().map(({ method, url, status, mock }: any) => ({ method, url, status, mock }))).toEqual([
+      { method: "GET", url: "/api/items", status: 200, mock: "Screen state: GET /api/items" },
+      { method: "POST", url: "/api/save", status: null, mock: "Screen state: ANY /api/save" },
+    ]);
   });
 });

@@ -4,7 +4,7 @@ import net from "node:net";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { makeRepo, repoEngineEnv } from "./gitRepos.ts";
+import { git, makeRepo, repoEngineEnv } from "./gitRepos.ts";
 import { rawRequest, startEngine } from "./harness.ts";
 
 const TAG = '<script src="/__unframed/bridge.js"></script>';
@@ -125,6 +125,27 @@ describe("serving a live Instance through its proxy", () => {
     expect(login.headers["set-cookie"]).toEqual(["session=signed-in; Path=/; HttpOnly; SameSite=None; Secure"]);
     const info = (await rawRequest(proxy, "/__fake/info", { headers: { ...at(proxy), cookie: "session=signed-in" } })).json();
     expect(info.cookie).toBe("session=signed-in");
+  });
+
+  it("keeps the cookies the app set SameSite=None on a form_post from another site after the proxy restarts, in a file git does not see", async () => {
+    const { rpc, project, id, live, proxy } = await liveInstance();
+    const started = await rawRequest(proxy, "/oauth/start", { headers: at(proxy) });
+    expect(started.headers["set-cookie"]).toEqual(["state=abc; Path=/; HttpOnly; SameSite=None; Secure"]);
+    const callback = async (port: number) =>
+      (
+        await rawRequest(port, "/__fake/info", {
+          method: "POST",
+          body: "code=1",
+          headers: { ...at(port), origin: "https://login.example", "sec-fetch-site": "cross-site", cookie: "session=signed-in; state=abc", "content-type": "application/x-www-form-urlencoded" },
+        })
+      ).json().cookie;
+    expect(await callback(proxy)).toBe("state=abc");
+
+    await rpc.call("instances.stop", { project, id });
+    const again = await rpc.call("instances.start", { project, id });
+    expect(again.state).toBe("live");
+    expect(await callback(again.proxyPort!)).toBe("state=abc");
+    expect(git(live.worktree, "status", "--porcelain")).toBe("");
   });
 
   it("forwards WebSocket upgrades on every path with the query, Origin and Host both rewritten to the proxy on localhost", async () => {
