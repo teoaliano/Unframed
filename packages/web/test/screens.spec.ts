@@ -6,7 +6,7 @@ import { openCanvas } from "./canvas.ts";
 import { firstScreenId, putShapes, saveSetup, screenShapes, withRepository } from "./screenHarness.ts";
 import { clickShape } from "./generation.ts";
 import { expect, startHostedEngine, test } from "./fixtures.ts";
-import { engineChat, engineChats, FIXTURES, openRail, scriptFolder, tabs } from "./agent.ts";
+import { engineChat, engineChats, FIXTURES, openRail, promptBox, scriptFolder, tabs } from "./agent.ts";
 import { applyScreenParametersInstruction, fixSetupWarningInstruction, NO_BRIDGE, setupRejection, suggestScreenParametersInstruction } from "@unframed/domain";
 
 test("a new Repository's first Screen gets its picture, goes live through the proxy at / when selected, keeps its picture until first paint, and parks when let go", async ({ page }) => {
@@ -511,6 +511,21 @@ test("Setup proposes done in its chat: Not yet sends the person's note back, and
     const { repository } = await rpc.call("repositories.read", { project });
     await rpc.close();
     expect(repository).toMatchObject({ status: "ready", setupChat: null });
+  });
+});
+
+test("Setup's Not yet moves focus into its reply box, so typing lands there and not in the composer", async ({ page }) => {
+  const scripts = await scriptFolder({ setup: { when: "^Set up this Repository", turns: [{ text: "The Screen shows the app. Check it, please.", tools: [SAVE] }] } });
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async () => {
+    const panel = await openRail(page);
+    await tabs(page).filter({ hasText: "Setup" }).click();
+    const card = panel.getByTestId("setup-card");
+    await expect(card).toHaveAttribute("data-kind", "proposed", { timeout: 30_000 });
+    await promptBox(panel).click();
+    await card.getByRole("button", { name: "Not yet" }).click();
+    await page.keyboard.type("The header is missing.");
+    await expect(card.getByRole("textbox", { name: "What is still wrong" })).toHaveValue("The header is missing.");
+    await expect(promptBox(panel)).toHaveText("");
   });
 });
 

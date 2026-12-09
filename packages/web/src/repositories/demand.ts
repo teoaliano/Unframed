@@ -9,32 +9,36 @@ const WINDOW_CLIENT = `window-${Math.random().toString(36).slice(2, 10)}`;
 const SEND_AFTER_MS = 250;
 const RESEND_EVERY_MS = 10_000;
 
-const installDemand = (engine: EngineConnection, project: string, client: string, wanted: () => string): (() => void) => {
+const NONE: ReadonlyArray<string> = [];
+
+export const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
+
+const installDemand = (engine: EngineConnection, project: string, client: string, wanted: () => ReadonlyArray<string>): (() => void) => {
   const state = repositoryState(project);
-  let sent = "";
+  let sent = NONE;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const send = (key: string) => {
+  const send = (ids: ReadonlyArray<string>) => {
     if (!state.repository.get()) return;
-    sent = key;
-    void engine.call("instances.demand", { project, client, ids: key === "" ? [] : key.split(" ") }).catch(() => undefined);
+    sent = ids;
+    void engine.call("instances.demand", { project, client, ids: [...ids] }).catch(() => undefined);
   };
   const stop = react("send screen demand", () => {
-    const key = state.repository.get() ? wanted() : "";
+    const ids = state.repository.get() ? wanted() : NONE;
     clearTimeout(timer);
-    if (key === sent) return;
-    timer = setTimeout(() => send(key), SEND_AFTER_MS);
+    if (sameIds(ids, sent)) return;
+    timer = setTimeout(() => send(ids), SEND_AFTER_MS);
   });
   const heartbeat = setInterval(() => {
-    if (sent !== "") send(sent);
+    if (sent.length > 0) send(sent);
   }, RESEND_EVERY_MS);
-  const onHide = () => send("");
+  const onHide = () => send(NONE);
   window.addEventListener("pagehide", onHide);
   return () => {
     stop();
     clearTimeout(timer);
     clearInterval(heartbeat);
     window.removeEventListener("pagehide", onHide);
-    if (sent !== "") send("");
+    if (sent.length > 0) send(NONE);
   };
 };
 
@@ -47,13 +51,16 @@ export const installScreenDemand = (editor: Editor, engine: EngineConnection, pr
       const props = shape.props as ScreenShapeProps;
       if (entries.get(shape.id)?.near === true && pictureKeyOf(props) === undefined) ids.add(props.instance);
     }
-    return [...ids].sort().join(" ");
-  });
+    return [...ids].sort();
+  }, { isEqual: sameIds });
   return installDemand(engine, project, WINDOW_CLIENT, () => wanted.get());
 };
 
 export const installFramesDemand = (engine: EngineConnection, project: string, instances: () => ReadonlyArray<string>): (() => void) =>
-  installDemand(engine, project, `${WINDOW_CLIENT}-frames`, () => [...new Set(instances())].sort().join(" "));
+  installDemand(engine, project, `${WINDOW_CLIENT}-frames`, () => [...new Set(instances())].sort());
 
 export const installEditorDemand = (engine: EngineConnection, project: string, instance: () => string | undefined): (() => void) =>
-  installDemand(engine, project, `${WINDOW_CLIENT}-editor`, () => instance() ?? "");
+  installDemand(engine, project, `${WINDOW_CLIENT}-editor`, () => {
+    const id = instance();
+    return id === undefined ? NONE : [id];
+  });

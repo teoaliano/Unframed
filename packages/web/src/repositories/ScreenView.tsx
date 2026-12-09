@@ -441,10 +441,5 @@ export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: 
 
 export const ScreenPlaceholder = ({ project, shapeId, props, painted }: { readonly project: string; readonly shapeId: string; readonly props: ScreenShapeProps; readonly painted: boolean }) => {
   const branch = useScreenBranch(project, props);
-  return (
-    <>
-      {!painted && <ScreenPicture project={project} shapeId={shapeId} props={props} branch={branch} size="full" />}
-      <ScreenOverlay project={project} instance={props.instance} />
-    </>
-  );
+  return painted ? null : <ScreenPicture project={project} shapeId={shapeId} props={props} branch={branch} size="full" />;
 };
