@@ -91,10 +91,11 @@ test("opening a pictured Screen whose dev server is stopped keeps its picture in
     const at = await centre(shapeOnScreen(page, id));
     await page.mouse.dblclick(at.x, at.y);
     await expect(editor(page)).toBeVisible();
-    const overlay = preview(page).getByTestId("screen-overlay");
+    const overlay = editor(page).getByTestId("artifact-preview").getByTestId("screen-overlay");
     await expect(overlay).toHaveAttribute("data-overlay", "progress", { timeout: 10_000 });
     await expect(overlay).toHaveAttribute("data-compact", "true");
     await expect(overlay).toHaveText("Starting the dev server…");
+    expect(await overlay.evaluate((badge) => badge.getBoundingClientRect().height === (badge as HTMLElement).offsetHeight)).toBe(true);
     await expect(preview(page).locator("img[data-testid=screen-snapshot]")).toBeVisible();
     await expect(preview(page)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
   });

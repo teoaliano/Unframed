@@ -1,7 +1,6 @@
 import type { ScreenCapturePart, ScreenShapeProps } from "@unframed/contracts";
 import { describeStep, fixStateInstruction, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { pictureKeyOf } from "@unframed/domain";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -442,10 +441,5 @@ export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: 
 
 export const ScreenPlaceholder = ({ project, shapeId, props, painted }: { readonly project: string; readonly shapeId: string; readonly props: ScreenShapeProps; readonly painted: boolean }) => {
   const branch = useScreenBranch(project, props);
-  return (
-    <>
-      {!painted && <ScreenPicture project={project} shapeId={shapeId} props={props} branch={branch} size="full" />}
-      <ScreenOverlay project={project} instance={props.instance} pictured={pictureKeyOf(props) !== undefined} />
-    </>
-  );
+  return painted ? null : <ScreenPicture project={project} shapeId={shapeId} props={props} branch={branch} size="full" />;
 };

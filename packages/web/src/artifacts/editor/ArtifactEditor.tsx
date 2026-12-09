@@ -12,6 +12,7 @@ import {
   isArtifactKind,
   mergeDialValues,
   normaliseDials,
+  pictureKeyOf,
   previewScale,
   type ArtifactKind,
   type ChipElement,
@@ -77,6 +78,7 @@ import { BranchChip } from "../../repositories/BranchChip.tsx";
 import { installEditorDemand } from "../../repositories/demand.ts";
 import { OpenInBrowser, KeepScreenPage, ResetScreen } from "../../repositories/ScreenActions.tsx";
 import { ScreenPreview } from "../../repositories/ScreenPreview.tsx";
+import { ScreenOverlay } from "../../repositories/ScreenView.tsx";
 import { repositoryState } from "../../repositories/store.ts";
 import { MotionTimeline } from "../timeline/MotionTimeline.tsx";
 import { MotionTransport, type TransportZone } from "../timeline/transport.ts";
@@ -1011,6 +1013,7 @@ export const ArtifactEditor = ({
             <div
               data-testid="artifact-preview"
               className={cn(
+                "relative",
                 viewport === undefined
                   ? "size-full"
                   : "box-content shrink-0 overflow-hidden border",
@@ -1066,6 +1069,7 @@ export const ArtifactEditor = ({
                 )}
                 {screen === undefined && editOverlay}
               </div>
+              {screen !== undefined && <ScreenOverlay project={project} instance={screen.instance} pictured={pictureKeyOf(screen) !== undefined} />}
             </div>
           )}
         </div>
