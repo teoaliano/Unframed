@@ -69,6 +69,38 @@ test("a Screen opens in the editor from its toolbar and by double-click, live th
   });
 });
 
+test("opening a pictured Screen whose dev server is stopped keeps its picture in the editor and marks the start in a corner", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok", FAKE_DEV_LISTEN_DELAY_MS: "3000" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const id = "shape:editor-pictured";
+    await putShapes(engine, project, [
+      { ...first, x: -2000, y: -2000 },
+      { ...first, id, index: "a5", x: 0, y: 0, props: { ...first.props, route: "/busy?n=0", w: 390, h: 300 } },
+    ]);
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    const card = page.locator(`[data-shape-id="${id}"] [data-testid=screen]`);
+    await expect(card).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 60_000 });
+    const rpc = await engine.rpc();
+    try {
+      await rpc.call("instances.stop", { project, id: first.props.instance });
+      await expect.poll(async () => (await rpc.call("instances.status", { project, id: first.props.instance })).state, { timeout: 30_000 }).toBe("stopped");
+    } finally {
+      await rpc.close();
+    }
+    const at = await centre(shapeOnScreen(page, id));
+    await page.mouse.dblclick(at.x, at.y);
+    await expect(editor(page)).toBeVisible();
+    const overlay = editor(page).getByTestId("artifact-preview").getByTestId("screen-overlay");
+    await expect(overlay).toHaveAttribute("data-overlay", "progress", { timeout: 10_000 });
+    await expect(overlay).toHaveAttribute("data-compact", "true");
+    await expect(overlay).toHaveText("Starting the dev server…");
+    expect(await overlay.evaluate((badge) => badge.getBoundingClientRect().height === (badge as HTMLElement).offsetHeight)).toBe(true);
+    await expect(preview(page).locator("img[data-testid=screen-snapshot]")).toBeVisible();
+    await expect(preview(page)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+  });
+});
+
 test("a Screen's editor header has its chrome and none of a page's own actions, and its preview size is the Screen's viewport", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const first = await onRoute(page, engine, project, "/app");

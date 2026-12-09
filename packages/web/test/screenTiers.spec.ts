@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
@@ -177,6 +178,19 @@ test("a duplicated Screen shows the original's picture at once", async ({ page }
   });
 });
 
+test("a duplicated Screen lands the Screens' gap to the right of the original", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await clickShape(page, first.id);
+    await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.keyboard.press("ControlOrMeta+d");
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    const copy = (await screenShapes(engine, project)).find((shape) => shape.id !== first.id)!;
+    expect(copy.x).toBe(first.x + first.props.w + SCREEN_GAP);
+    expect(copy.y).toBe(first.y);
+  });
+});
+
 test("switching back to a board shows every visible Screen's picture in its first frame", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);
@@ -276,6 +290,26 @@ test("selecting a pictured Screen whose dev server is stopped keeps its picture 
     const badge = (await overlay.boundingBox())!;
     expect(badge.width * badge.height).toBeLessThan((box.width * box.height) / 10);
     await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+  });
+});
+
+test("a live Screen inside a group is clipped to the group, as its card is", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const group = { id: "shape:clip-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 600, h: 400, name: "clip", color: "black" }, meta: {} };
+    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 100, y: 100, props: { ...first.props, w: 640, h: 400 } }]);
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    await clickShape(page, first.id);
+    await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const host = page.locator(`[data-screen-of="${first.id}"]`);
+    await expect(host).toHaveCSS("visibility", "visible");
+    await expect
+      .poll(async () => {
+        const inset = /inset\(([-\d.]+)px ([-\d.]+)px ([-\d.]+)px ([-\d.]+)px\)/.exec(await host.evaluate((element: HTMLElement) => element.style.clipPath));
+        return inset !== null && [0, 140, 100, 0].every((expected, side) => Math.abs(Number(inset[side + 1]) - expected) <= 2);
+      })
+      .toBe(true);
   });
 });
 
