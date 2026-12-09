@@ -1,17 +1,9 @@
 import type { ArtifactSnapshot } from "@unframed/contracts";
 import { atom, type Atom } from "tldraw";
+import { perProject } from "../project/perProject.ts";
 import type { EngineConnection } from "../rpc/engine.ts";
 
-const stores = new Map<string, Atom<ReadonlyMap<string, ArtifactSnapshot>>>();
-
-export const snapshotsOf = (project: string): Atom<ReadonlyMap<string, ArtifactSnapshot>> => {
-  let found = stores.get(project);
-  if (!found) {
-    found = atom(`snapshots ${project}`, new Map());
-    stores.set(project, found);
-  }
-  return found;
-};
+export const snapshotsOf = perProject<ReadonlyMap<string, ArtifactSnapshot>>("snapshots", () => new Map()).of;
 
 export const watchSnapshots = (engine: EngineConnection, project: string): (() => void) => {
   const store = snapshotsOf(project);

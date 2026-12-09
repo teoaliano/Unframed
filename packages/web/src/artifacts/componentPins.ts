@@ -1,17 +1,8 @@
 import type { ComponentPin } from "@unframed/contracts";
-import { atom, type Atom } from "tldraw";
+import { perProject } from "../project/perProject.ts";
 import type { EngineConnection } from "../rpc/engine.ts";
 
-const stores = new Map<string, Atom<ReadonlyMap<string, ReadonlyArray<ComponentPin>>>>();
-
-export const pinsOf = (project: string): Atom<ReadonlyMap<string, ReadonlyArray<ComponentPin>>> => {
-  let found = stores.get(project);
-  if (!found) {
-    found = atom(`component pins ${project}`, new Map());
-    stores.set(project, found);
-  }
-  return found;
-};
+export const pinsOf = perProject<ReadonlyMap<string, ReadonlyArray<ComponentPin>>>("component pins", () => new Map()).of;
 
 export const watchComponentPins = (engine: EngineConnection, project: string): (() => void) => {
   const store = pinsOf(project);

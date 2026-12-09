@@ -3,7 +3,7 @@ import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, useValue, type Atom } from "tldraw";
 import { captureFits } from "@unframed/domain";
-import { perProject } from "./perProject.ts";
+import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
