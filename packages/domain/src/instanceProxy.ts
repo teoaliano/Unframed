@@ -75,8 +75,6 @@ const nonceOf = (policy: string): string | undefined => {
 
 const SAME_SITE_NONE = /;\s*samesite\s*=\s*none\s*(?=;|$)/i;
 
-export const CROSS_SITE_COOKIES_FILE = "unframed-cross-site-cookies.json";
-
 export const WORKTREE_CROSS_SITE_COOKIES_FILE = ".unframed/cross-site-cookies.json";
 
 export const crossSiteCookieNames = (value: unknown): ReadonlyArray<string> =>

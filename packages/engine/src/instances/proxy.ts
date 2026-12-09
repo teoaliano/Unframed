@@ -8,7 +8,6 @@ import { pipeline, Transform, type Readable } from "node:stream";
 import zlib from "node:zlib";
 import {
   BRIDGE_PATH,
-  CROSS_SITE_COOKIES_FILE,
   WORKTREE_CROSS_SITE_COOKIES_FILE,
   crossSiteCookieNames,
   bridgeTag,
@@ -142,7 +141,7 @@ const movedCrossSite = async (path: string, earlier: string): Promise<ReadonlyAr
 };
 
 export const savedCrossSite = async (worktree: string): Promise<CrossSiteStore> => {
-  const path = join(await worktreeGitDir(worktree), CROSS_SITE_COOKIES_FILE);
+  const path = join(await worktreeGitDir(worktree), "unframed-cross-site-cookies.json");
   const current = await readCrossSite(path);
   const names = current.kind === "read" ? current.names : await movedCrossSite(path, join(worktree, WORKTREE_CROSS_SITE_COOKIES_FILE));
   let writing: Promise<void> = Promise.resolve();
