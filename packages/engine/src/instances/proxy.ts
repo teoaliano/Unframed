@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { pipeline, Transform, type Readable } from "node:stream";
 import zlib from "node:zlib";
 import {
   BRIDGE_PATH,
   CROSS_SITE_COOKIES_FILE,
+  WORKTREE_CROSS_SITE_COOKIES_FILE,
   crossSiteCookieNames,
   bridgeTag,
   htmlInjector,
@@ -29,7 +30,7 @@ import {
   type FrozenState,
 } from "@unframed/domain";
 import { listenBothLoopbacks } from "../listen.ts";
-import { excludeFromGit } from "../repositories/git.ts";
+import { worktreeGitDir } from "../repositories/git.ts";
 import { listeningHost } from "./processes.ts";
 import type { MockFiles } from "./mockFiles.ts";
 import type { StateTokens } from "./stateTokens.ts";
@@ -115,21 +116,26 @@ export interface CrossSiteStore {
   readonly save: (names: ReadonlySet<string>) => void;
 }
 
-export const savedCrossSite = async (worktree: string, gitCommonDir: string): Promise<CrossSiteStore> => {
-  const path = join(worktree, CROSS_SITE_COOKIES_FILE);
-  const names: ReadonlyArray<string> = await readFile(path, "utf8")
+const readCrossSite = (path: string): Promise<ReadonlyArray<string> | undefined> =>
+  readFile(path, "utf8")
     .then((text) => crossSiteCookieNames(JSON.parse(text)))
-    .catch(() => []);
+    .catch(() => undefined);
+
+const cookieNamesText = (names: Iterable<string>) => `${JSON.stringify([...names].sort())}\n`;
+
+export const savedCrossSite = async (worktree: string): Promise<CrossSiteStore> => {
+  const path = join(await worktreeGitDir(worktree), CROSS_SITE_COOKIES_FILE);
+  const earlier = join(worktree, WORKTREE_CROSS_SITE_COOKIES_FILE);
+  let names = await readCrossSite(path);
+  if (names === undefined) {
+    names = (await readCrossSite(earlier)) ?? [];
+    const moved = names.length === 0 || (await writeFile(path, cookieNamesText(names)).then(() => true, () => false));
+    if (moved) await rm(earlier, { force: true }).catch(() => undefined);
+  }
   let writing: Promise<void> = Promise.resolve();
   const save = (next: ReadonlySet<string>) => {
-    const text = `${JSON.stringify([...next].sort())}\n`;
-    writing = writing
-      .then(async () => {
-        await excludeFromGit(gitCommonDir, [CROSS_SITE_COOKIES_FILE]);
-        await mkdir(dirname(path), { recursive: true });
-        await writeFile(path, text);
-      })
-      .catch(() => undefined);
+    const text = cookieNamesText(next);
+    writing = writing.then(() => writeFile(path, text)).catch(() => undefined);
   };
   return { names, save };
 };

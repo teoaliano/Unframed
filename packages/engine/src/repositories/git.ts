@@ -1,6 +1,6 @@
 import { unframedError } from "@unframed/contracts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { mergeExclude } from "@unframed/domain";
 import * as Effect from "effect/Effect";
 import { runCommand, type Spawned, type SpawnSetup } from "../loginShell.ts";
@@ -19,6 +19,14 @@ export const makeGit =
 export const gitOutput = (ran: Spawned): string | undefined => (ran.kind === "exited" && ran.code === 0 ? ran.output : undefined);
 
 export const gitStdout = (ran: Spawned): string | undefined => (ran.kind === "exited" && ran.code === 0 ? (ran.stdout ?? ran.output) : undefined);
+
+export const worktreeGitDir = async (worktree: string): Promise<string> => {
+  const dotGit = join(worktree, ".git");
+  const pointer = await readFile(dotGit, "utf8")
+    .then((text) => /^gitdir:\s*(.+?)\s*$/m.exec(text)?.[1])
+    .catch(() => undefined);
+  return pointer === undefined ? dotGit : resolve(worktree, pointer);
+};
 
 const excludeWrites = new Map<string, Promise<void>>();
 
