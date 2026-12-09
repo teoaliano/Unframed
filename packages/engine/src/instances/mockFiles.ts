@@ -33,7 +33,7 @@ export const listFiles = async (root: string, folder: string): Promise<string[]>
   return found;
 };
 
-export type ListedMockFile =
+type ListedMockFile =
   | (MockSourceFile & { readonly loaded: true })
   | { readonly name: string; readonly loaded: false; readonly reason: "size"; readonly bytes: number }
   | { readonly name: string; readonly loaded: false; readonly reason: "unreadable"; readonly error: unknown };
