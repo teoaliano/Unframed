@@ -476,7 +476,7 @@ export const instancesLayer = Layer.effect(
                     states: live.tokens,
                     mocks: live.mocks,
                     frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
-                    crossSite: await savedCrossSite(live.stored.worktree, context.repository.gitCommonDir),
+                    crossSite: await savedCrossSite(live.stored.worktree),
                   }),
                 catch: (error) => proxyFailed(errorText(error)),
               }),
