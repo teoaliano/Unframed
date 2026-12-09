@@ -4,7 +4,7 @@ import { isMockFileName, MOCK_MODULES_FOLDER, mockFilesSource, mockLogKept, mock
 
 const CHANGE_DEBOUNCE_MS = 120;
 const RECHECK_MS = 1000;
-const MAX_MOCK_BYTES = 512_000;
+export const MAX_MOCK_BYTES = 512_000;
 
 export interface MockFiles {
   readonly files: () => Promise<ReadonlyArray<MockSourceFile>>;
@@ -31,6 +31,22 @@ export const listFiles = async (root: string, folder: string): Promise<string[]>
     else if (entry.isFile()) found.push(relative(root, path).split(sep).join("/"));
   }
   return found;
+};
+
+export type ListedMockFile = (MockSourceFile & { readonly loaded: true }) | { readonly name: string; readonly loaded: false; readonly bytes: number };
+
+export const listMockFiles = async (worktree: string): Promise<ReadonlyArray<ListedMockFile>> => {
+  const folder = join(worktree, MOCKS_FOLDER);
+  const names = (await readdir(folder).catch(() => [] as string[])).filter(isMockFileName).sort();
+  const listed: ListedMockFile[] = [];
+  for (const name of names) {
+    const path = join(folder, name);
+    const info = await stat(path).catch(() => undefined);
+    if (info === undefined || !info.isFile()) continue;
+    if (info.size > MAX_MOCK_BYTES) listed.push({ name, loaded: false, bytes: info.size });
+    else listed.push({ name, loaded: true, source: await readFile(path, "utf8") });
+  }
+  return listed;
 };
 
 export const mockFilesOf = (worktree: string): MockFiles => {
@@ -67,17 +83,7 @@ export const mockFilesOf = (worktree: string): MockFiles => {
       if (before !== undefined && now !== before && listeners.size > 0) announce();
     }));
 
-  const files = async (): Promise<ReadonlyArray<MockSourceFile>> => {
-    const names = (await readdir(folder).catch(() => [] as string[])).filter(isMockFileName).sort();
-    const read: MockSourceFile[] = [];
-    for (const name of names) {
-      const path = join(folder, name);
-      const info = await stat(path).catch(() => undefined);
-      if (info === undefined || !info.isFile() || info.size > MAX_MOCK_BYTES) continue;
-      read.push({ name, source: await readFile(path, "utf8") });
-    }
-    return read;
-  };
+  const files = async (): Promise<ReadonlyArray<MockSourceFile>> => (await listMockFiles(worktree)).flatMap((file) => (file.loaded ? [{ name: file.name, source: file.source }] : []));
 
   const listModules = (): Promise<ReadonlySet<string>> => {
     modules ??= listFiles(modulesFolder, modulesFolder).then((found) => new Set(found));

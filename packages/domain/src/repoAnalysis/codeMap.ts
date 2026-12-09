@@ -1,5 +1,5 @@
-import type { CodeDialog, CodeFlag, CodeMap, SourceFiles } from "./types.ts";
-import { discoverRoutes } from "./routes.ts";
+import type { CodeDialog, CodeFlag, CodeMap, CodeRoute, SourceFiles } from "./types.ts";
+import { discoverRoutes, routeOf } from "./routes.ts";
 import { lineAt, sortedPaths } from "./text.ts";
 
 const CODE = /\.(?:tsx|jsx|ts|js|mjs|vue|svelte)$/;
@@ -56,22 +56,40 @@ export const codeMapOf = (files: SourceFiles): CodeMap => {
   return { version: 1, stack, routes, dialogs: findDialogs(files), flags: findFlags(files), features: [], notes: "" };
 };
 
+const ANALYSED_SOURCES: ReadonlySet<string> = new Set(["files", "config"]);
+
+const declaredRoute = (route: Partial<CodeRoute>): CodeRoute | undefined => {
+  if (typeof route.path !== "string" || !route.path.startsWith("/") || ANALYSED_SOURCES.has(String(route.source))) return undefined;
+  const drafted = routeOf({ path: route.path, file: typeof route.file === "string" ? route.file : "", line: typeof route.line === "number" ? route.line : 1, source: "agent" });
+  return {
+    ...drafted,
+    ...(typeof route.name === "string" ? { name: route.name } : {}),
+    ...(typeof route.group === "string" ? { group: route.group } : {}),
+    ...(Array.isArray(route.layouts) ? { layouts: route.layouts } : {}),
+    ...(typeof route.entry === "string" ? { entry: route.entry } : {}),
+    ...(typeof route.example === "string" ? { example: route.example } : {}),
+  };
+};
+
 export const mergeCodeMap = (previous: CodeMap | undefined, next: CodeMap): CodeMap => {
   if (previous === undefined) return next;
   const before = new Map(previous.routes.map((route) => [route.path, route] as const));
+  const found = new Set(next.routes.map((route) => route.path));
+  const declared = previous.routes.filter((route) => !found.has(route.path)).flatMap((route) => declaredRoute(route) ?? []);
+  const merged = next.routes.map((route) => {
+    const kept = before.get(route.path);
+    if (kept === undefined) return route;
+    return {
+      ...route,
+      ...(kept.example === undefined ? {} : { example: kept.example }),
+      ...(kept.name !== route.name ? { name: kept.name } : {}),
+      ...(kept.group !== route.group ? { group: kept.group } : {}),
+    };
+  });
   return {
     ...next,
     features: previous.features,
     notes: previous.notes,
-    routes: next.routes.map((route) => {
-      const kept = before.get(route.path);
-      if (kept === undefined) return route;
-      return {
-        ...route,
-        ...(kept.example === undefined ? {} : { example: kept.example }),
-        ...(kept.name !== route.name ? { name: kept.name } : {}),
-        ...(kept.group !== route.group ? { group: kept.group } : {}),
-      };
-    }),
+    routes: [...merged, ...declared].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
   };
 };

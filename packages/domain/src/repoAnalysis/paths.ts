@@ -1,3 +1,9 @@
+export const ANALYSIS_FILES = {
+  codeMap: ".unframed/analysis/code-map.json",
+  designSystem: ".unframed/analysis/design-system.json",
+  states: ".unframed/analysis/states.json",
+} as const;
+
 export const ANALYSIS_MAX_FILE_BYTES = 256_000;
 export const ANALYSIS_MAX_FILES = 5000;
 

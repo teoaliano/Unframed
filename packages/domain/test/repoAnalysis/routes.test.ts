@@ -167,6 +167,28 @@ describe("routes from router config", () => {
     expect(discoverRoutes(files).routes.find((route) => route.path === "/dashboard")!.entry).toBe("src/Dashboard.tsx");
   });
 
+  it("adds no route for a layout <Route> with no path, and still reads its children", () => {
+    const app = [
+      "export function App() {",
+      "  return (",
+      "    <Routes>",
+      "      <Route element={<Layout />}>",
+      '        <Route path="dashboard" element={<Dashboard />} />',
+      "        <Route element={<Settings />}>",
+      '          <Route path="settings/profile" element={<Profile />} />',
+      "        </Route>",
+      "      </Route>",
+      "    </Routes>",
+      "  );",
+      "}",
+    ].join("\n");
+    const files = tree({ "package.json": pkg({ "react-router-dom": "6" }), "src/App.tsx": app });
+    expect(paths(files)).toEqual(["/dashboard", "/settings/profile"]);
+
+    const indexed = app.replace('<Route path="dashboard"', "<Route index element={<Home />} />\n        <Route path=\"dashboard\"");
+    expect(paths(tree({ "package.json": pkg({ "react-router-dom": "6" }), "src/App.tsx": indexed }))).toEqual(["/", "/dashboard", "/settings/profile"]);
+  });
+
   it("falls back to one route at the entry of an app with no router", () => {
     const files = tree({ "package.json": pkg({ react: "19" }, { vite: "6", tailwindcss: "4" }), "src/main.tsx": "", "src/App.tsx": "", "src/Card.module.css": ".a{}" });
     const { routes, stack } = discoverRoutes(files);

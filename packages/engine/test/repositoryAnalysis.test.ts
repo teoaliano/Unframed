@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
@@ -48,6 +49,18 @@ describe("repository analysis", () => {
     expect(new Set(posts!.result.cases.map((found: any) => found.kind))).toEqual(new Set(["loading", "error", "empty"]));
     expect(posts!.result.cases.find((found: any) => found.kind === "empty")).toMatchObject({ file: "src/pages/Posts.tsx", line: 7, reads: expect.stringContaining("data.length") });
     expect(post!.result).toMatchObject({ route: "/posts/:id", prepared: [] });
+  });
+
+  it("excludes the analysis files from git before it writes them, so none is ever left untracked", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {}, ROUTER_APP);
+    const exclude = join(agent.root, ".git/info/exclude");
+    await appendFile(exclude, "");
+    await chmod(exclude, 0o444);
+    const [analysed] = toolResults(await stateTurn(agent, [{ name: "repo_analyse", input: {} }]), "repo_analyse");
+    await chmod(exclude, 0o644);
+    expect(analysed).toMatchObject({ status: "failed" });
+    expect(existsSync(join(agent.instance.worktree, ".unframed/analysis"))).toBe(false);
+    expect(git(agent.instance.worktree, "status", "--porcelain")).not.toContain(".unframed");
   });
 
   it("keeps what the agent added to the Code map when it runs again, and places Screens for routes in labelled groups", { timeout: 90_000 }, async () => {
@@ -156,9 +169,10 @@ describe.skipIf(chrome === undefined)("states of a route", () => {
 });
 
 describe("the take-home patch", () => {
-  it("holds committed, staged, unstaged and new files against the base, leaves Unframed's and ignored files out, and applies on the base", { timeout: 90_000 }, async () => {
+  it("holds committed, staged, unstaged and new files against the base, leaves Unframed's and ignored files out, and applies on the base whatever the person's diff prefix settings", { timeout: 90_000 }, async () => {
     const agent = await startRepositoryAgent();
     const worktree = agent.instance.worktree;
+    git(worktree, "config", "diff.noprefix", "true");
     await writeFile(join(worktree, "committed.txt"), "committed\n");
     git(worktree, "add", "committed.txt");
     git(worktree, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "work");
@@ -180,5 +194,26 @@ describe("the take-home patch", () => {
     git(agent.root, "worktree", "add", "--detach", clone, patch.base);
     execFileSync("git", ["apply", "--binary", "-"], { cwd: clone, input: patch.patch });
     for (const file of ["committed.txt", "staged.txt", "src/pages/index.html", "new.bin"]) expect(await readFile(join(clone, file))).toEqual(await readFile(join(worktree, file)));
+  });
+
+  it("is the same for the agent as for the app, and both refuse a removed Instance alike", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent();
+    const worktree = agent.instance.worktree;
+    await writeFile(join(worktree, "src/pages/index.html"), "<h1>Hello again</h1>\n");
+    await writeFile(join(worktree, "added.txt"), "added\n");
+
+    const app = await agent.rpc.call("instances.patch", { project: agent.project, id: agent.instance.id });
+    const [answered] = toolResults(await stateTurn(agent, [{ name: "instance_patch", input: { id: agent.instance.id } }]), "instance_patch");
+    expect(answered).toMatchObject({ status: "completed", result: { base: app.base, files: app.files, patch: app.patch, truncated: false } });
+    expect(app.files.map((file: any) => file.path)).toEqual(["added.txt", "src/pages/index.html"]);
+
+    await agent.rpc.call("instances.remove", { project: agent.project, id: agent.instance.id, force: true });
+    const refused = await agent.rpc.call("instances.patch", { project: agent.project, id: agent.instance.id }).then(
+      () => undefined,
+      (error: Error) => error.message,
+    );
+    expect(refused).toBe("That branch's worktree was removed.");
+    const [agentRefused] = toolResults(await stateTurn(agent, [{ name: "instance_patch", input: { id: agent.instance.id } }]), "instance_patch");
+    expect(agentRefused).toMatchObject({ status: "failed", result: { error: refused } });
   });
 });

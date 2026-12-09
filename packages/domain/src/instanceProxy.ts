@@ -75,6 +75,20 @@ const nonceOf = (policy: string): string | undefined => {
 
 const SAME_SITE_NONE = /;\s*samesite\s*=\s*none\s*(?=;|$)/i;
 
+export const CROSS_SITE_COOKIES_FILE = ".unframed/cross-site-cookies.json";
+
+export const crossSiteCookieNames = (value: unknown): ReadonlyArray<string> =>
+  Array.isArray(value) ? [...new Set(value.filter((name): name is string => typeof name === "string" && name !== ""))].sort() : [];
+
+export const nextCrossSite = (current: ReadonlySet<string>, seen: ReadonlyMap<string, boolean>): ReadonlySet<string> | undefined => {
+  const next = new Set(current);
+  for (const [name, none] of seen) {
+    if (none) next.add(name);
+    else next.delete(name);
+  }
+  return next.size === current.size && [...next].every((name) => current.has(name)) ? undefined : next;
+};
+
 export const crossSiteCookie = (cookie: string): string => `${cookie.replace(/;\s*(?:samesite(?:=[^;]*)?|secure)\s*(?=;|$)/gi, "")}; SameSite=None; Secure`;
 
 export const proxiedResponseHeaders = (

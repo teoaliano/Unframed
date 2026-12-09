@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   BRIDGE_PATH,
   bridgeTag,
+  crossSiteCookieNames,
+  nextCrossSite,
   htmlInjector,
   proxiedResponseHeaders,
   rewriteLocation,
@@ -68,6 +70,16 @@ describe("upstream request headers", () => {
     expect(answered.crossSite).toEqual(new Map([["state", true], ["s", false]]));
     const posted = { ...base, cookie: "s=1; state=abc", "sec-fetch-site": "cross-site", origin: "null" };
     expect(upstreamRequestHeaders(posted, { path: "/callback", upgrade: false, method: "POST", crossSite: new Set(["state"]) }).cookie).toBe("state=abc");
+  });
+
+  it("records which cookies the app set SameSite=None as a change only when the set changes, and reads a saved set back", () => {
+    const held = new Set(["state"]);
+    expect(nextCrossSite(held, new Map([["state", true]]))).toBeUndefined();
+    expect(nextCrossSite(held, new Map([["s", false]]))).toBeUndefined();
+    expect(nextCrossSite(held, new Map([["nonce", true]]))).toEqual(new Set(["state", "nonce"]));
+    expect(nextCrossSite(held, new Map([["state", false]]))).toEqual(new Set());
+    expect(crossSiteCookieNames(["state", "nonce", "state", 3, ""])).toEqual(["nonce", "state"]);
+    expect(crossSiteCookieNames({ state: true })).toEqual([]);
   });
 
   it("asks for an unencoded body when the request accepts HTML", () => {
@@ -219,6 +231,20 @@ describe("the Screen bridge", () => {
     doc.cookie = "theme=dark; Path=/; SameSite=Lax";
     expect(written).toEqual(["theme=dark; Path=/; SameSite=None; Secure"]);
     expect(doc.cookie).toBe("theme=dark; Path=/; SameSite=None; Secure");
+  });
+
+  it("marks a cookie the page's script sets through the Cookie Store API SameSite=None, whatever it asked for", async () => {
+    const set: unknown[] = [];
+    class FakeCookieStore {
+      async set(...args: unknown[]) {
+        set.push(args);
+      }
+    }
+    const { win } = load("http://127.0.0.1:8787", { CookieStore: FakeCookieStore });
+    const store = new win.CookieStore();
+    await store.set("theme", "dark");
+    await store.set({ name: "sid", value: "1", path: "/", sameSite: "lax", expires: 1 });
+    expect(set).toEqual([[{ name: "theme", value: "dark", sameSite: "none" }], [{ name: "sid", value: "1", path: "/", sameSite: "none", expires: 1 }]]);
   });
 
   it("tells nothing to a parent that is not on this machine", () => {

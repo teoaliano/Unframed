@@ -1,22 +1,18 @@
 import { UnframedError, unframedError, type GitAction, type GitActionResult, type InstanceDiff } from "@unframed/contracts";
 import {
   COMMIT_SYSTEM_PROMPT,
-  INSTANCE_REMOVED,
   NO_GITHUB_TOKEN,
   NO_REMOTE,
-  NOT_A_REPOSITORY_PROJECT,
   NOTHING_TO_COMMIT,
   NOTHING_TO_PUSH,
   PR_SYSTEM_PROMPT,
   commitFailed,
   commitMessageOf,
   commitPrompt,
-  excludedPathspecs,
   githubRefused,
   githubRepository,
   limitPatch,
   notGithub,
-  parseNumstat,
   projectSlug,
   pullRequestOf,
   pullRequestPrompt,
@@ -34,8 +30,7 @@ import { ProjectDatabase } from "../projectDatabase.ts";
 import { gitFailure, gitOutput, gitStdout, makeGit } from "../repositories/git.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { Instances } from "./layer.ts";
-import { instancePatch, mergeBaseOf, withTemporaryIndex, type InstancePatch } from "./instancePatch.ts";
-import { readInstances } from "./tables.ts";
+import { instancePatch, mergeBaseOf, resolveInstanceTarget, stagedDiff, type InstancePatch, type InstanceTarget } from "./instancePatch.ts";
 
 export class InstanceGit extends Context.Service<
   InstanceGit,
@@ -45,16 +40,6 @@ export class InstanceGit extends Context.Service<
     readonly patch: (project: string, id: string) => Effect.Effect<InstancePatch, UnframedError>;
   }
 >()("unframed/engine/InstanceGit") {}
-
-export interface InstanceTarget {
-  readonly slug: string;
-  readonly worktree: string;
-  readonly branch: string;
-  readonly baseRef: string;
-  readonly baseCommit: string;
-  readonly pathspec: ReadonlyArray<string>;
-  readonly baseBranch: string;
-}
 
 export const instanceGitLayer = Layer.effect(
   InstanceGit,
@@ -67,50 +52,17 @@ export const instanceGitLayer = Layer.effect(
     const agents = yield* Agents;
     const git = makeGit(loginShell);
 
-    const target = (project: string, id: string) =>
-      Effect.gen(function* () {
-        const slug = projectSlug(project);
-        const repository = yield* repositories.read(slug);
-        if (repository === undefined) return yield* unframedError("bad_request", NOT_A_REPOSITORY_PROJECT);
-        const instance = yield* instances.status(slug, id);
-        if (instance.state === "removed") return yield* unframedError("conflict", INSTANCE_REMOVED);
-        const stored = (yield* database.peek(slug, readInstances))?.find((candidate) => candidate.id === id);
-        return {
-          slug,
-          worktree: instance.worktree,
-          branch: instance.branch,
-          baseRef: instance.baseRef,
-          baseCommit: stored?.baseCommit ?? instance.baseRef,
-          pathspec: ["--", ".", ...excludedPathspecs(repository.setup?.files ?? [])],
-          baseBranch: repository.baseBranch,
-        } satisfies InstanceTarget;
-      });
+    const target = (project: string, id: string) => resolveInstanceTarget({ repositories, instances, database }, project, id);
 
     const diff = (project: string, id: string) =>
       Effect.gen(function* () {
         const at = yield* target(project, id);
         const base = yield* mergeBaseOf(git, at);
-        return yield* withTemporaryIndex(git, at.worktree, (env) =>
-          Effect.gen(function* () {
-            const added = yield* git(at.worktree, ["add", "-A", ...at.pathspec], env);
-            if (gitOutput(added) === undefined) return yield* gitFailure("Could not read the Instance's changes", added);
-            const numstat = yield* git(at.worktree, ["diff", "--cached", "--no-renames", "--numstat", "-z", base, ...at.pathspec], env);
-            const patch = yield* git(at.worktree, ["diff", "--cached", "--no-renames", "--no-color", "--no-ext-diff", base, ...at.pathspec], env);
-            const numstatText = gitStdout(numstat);
-            const patchText = gitStdout(patch);
-            if (numstatText === undefined) return yield* gitFailure("Could not diff the Instance", numstat);
-            if (patchText === undefined) return yield* gitFailure("Could not diff the Instance", patch);
-            return { base, baseRef: at.baseRef, files: parseNumstat(numstatText), ...limitPatch(patchText) } satisfies InstanceDiff;
-          }),
-        );
+        const staged = yield* stagedDiff(git, { worktree: at.worktree, base, pathspec: at.pathspec, binary: false, failure: "Could not diff the Instance" });
+        return { base, baseRef: at.baseRef, files: staged.files, ...limitPatch(staged.patch) } satisfies InstanceDiff;
       });
 
-    const patch = (project: string, id: string) =>
-      Effect.gen(function* () {
-        const at = yield* target(project, id);
-        const repository = yield* repositories.read(at.slug);
-        return yield* instancePatch(git, { worktree: at.worktree, baseRef: at.baseRef, baseCommit: at.baseCommit, setupFiles: repository?.setup?.files ?? [] });
-      });
+    const patch = (project: string, id: string) => Effect.flatMap(target(project, id), (at) => instancePatch(git, at));
 
     const refused = (message: string) => unframedError("bad_request", message);
 

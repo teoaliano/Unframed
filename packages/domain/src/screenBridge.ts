@@ -133,6 +133,15 @@ export function screenBridge(
     };
     const headersOf = (mock: any): Record<string, string> => mock.headers || {};
     const bodyOf = (mock: any): string => (typeof mock.body === "string" ? mock.body : "");
+    const logged = (method: string, url: string, mock: any) => {
+      const runtime = win.__unframedMockFiles;
+      if (!runtime || typeof runtime.note !== "function") return;
+      try {
+        runtime.note(method || "GET", url, mock.fail ? null : mock.status || 200, `Screen state: ${mock.method || "ANY"} ${mock.url}`);
+      } catch {
+        return;
+      }
+    };
     const realFetch = win.fetch;
     if (typeof realFetch === "function") {
       win.fetch = function (input: any, init?: any) {
@@ -141,6 +150,7 @@ export function screenBridge(
         const method = (init && init.method) || (request && request.method) || "GET";
         const mock = find(method, url);
         if (!mock) return realFetch.apply(this, arguments as any);
+        logged(method, url, mock);
         return sleep(mock.delay || 0).then(() => {
           if (mock.fail) throw new TypeError("Failed to fetch");
           const status = mock.status || 200;
@@ -161,6 +171,7 @@ export function screenBridge(
         const request = this.__unframedRequest;
         const mock = request ? find(request.method, request.url) : undefined;
         if (!mock) return send.apply(this, arguments as any);
+        logged(request.method, request.url, mock);
         const xhr = this;
         const define = (name: string, value: unknown) => Object.defineProperty(xhr, name, { configurable: true, get: () => value });
         const fire = (type: string) => xhr.dispatchEvent(new win.ProgressEvent(type));
@@ -710,11 +721,22 @@ const patchDocumentCookie = (win: any, rewrite: (cookie: string) => string): voi
   });
 };
 
+const patchCookieStore = (win: any): void => {
+  const proto = win.CookieStore?.prototype;
+  const native = proto?.set;
+  if (typeof native !== "function") return;
+  proto.set = function (this: unknown, name: unknown, value?: unknown) {
+    const options = name !== null && typeof name === "object" ? { ...name } : { name: String(name), value: String(value) };
+    return native.call(this, { ...options, sameSite: "none" });
+  };
+};
+
 export const screenBridgeSource = (): string =>
   [
     `(${readableCanvases.toString()})(window);`,
     `(${nearLazyLoads.toString()})(window, ${LAZY_LOAD_MARGIN_PX});`,
     `(${patchDocumentCookie.toString()})(window, ${crossSiteCookie.toString()});`,
+    `(${patchCookieStore.toString()})(window);`,
     ...dialsBridgeSource().split("\n").slice(1, -1),
     `(${snapshotBridge.toString()})(window, ${JSON.stringify({ settle: SNAPSHOT_SETTLE_MS, gap: SNAPSHOT_GAP_MS, partMax: SNAPSHOT_PART_MAX_BYTES, totalMax: SNAPSHOT_TOTAL_MAX_BYTES, canvasMs: CANVAS_RETRY_MS, canvasFrames: CANVAS_RETRY_FRAMES, restless: SNAPSHOT_RESTLESS_MS } satisfies SnapshotConfig)}, ${snapshotPage.toString()}, { units: ${inlineViewportUnits.toString()}, urls: ${rewriteCssUrls.toString()}, selectors: ${renameSelectors.toString()}, standIns: ${JSON.stringify(STAND_INS)}, blank: ${blankPixels.toString()}, canvas: ${readCanvas.toString()} });`,
     `(${screenBridge.toString()})(window, ${JSON.stringify({ param: STATE_PARAM, stepTimeout: STEP_TIMEOUT_MS, quietIdle: QUIET_IDLE_MS, quietCap: QUIET_CAP_MS } satisfies BridgeConfig)}, ${matchMock.toString()}, ${cutParam.toString()}, ${quietWatch.toString()}, ${stepExpired.toString()});`,
