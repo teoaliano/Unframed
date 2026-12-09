@@ -30,17 +30,15 @@ export const worktreeGitDir = async (worktree: string): Promise<string> => {
 
 const excludeWrites = new Map<string, Promise<void>>();
 
-const addToExclude = async (exclude: string, files: ReadonlyArray<string>) => {
-  const existing = await readFile(exclude, "utf8").catch(() => "");
-  const merged = mergeExclude(existing, files.map((file) => `/${file}`));
-  if (merged === existing) return;
-  await mkdir(dirname(exclude), { recursive: true });
-  await writeFile(exclude, merged);
-};
-
 export const excludeFromGit = (gitCommonDir: string, files: ReadonlyArray<string>): Promise<void> => {
   const exclude = resolve(gitCommonDir, "info", "exclude");
-  const written = (excludeWrites.get(exclude) ?? Promise.resolve()).then(() => addToExclude(exclude, files));
+  const written = (excludeWrites.get(exclude) ?? Promise.resolve()).then(async () => {
+    const existing = await readFile(exclude, "utf8").catch(() => "");
+    const merged = mergeExclude(existing, files.map((file) => `/${file}`));
+    if (merged === existing) return;
+    await mkdir(dirname(exclude), { recursive: true });
+    await writeFile(exclude, merged);
+  });
   const settled = written.catch(() => undefined);
   excludeWrites.set(exclude, settled);
   void settled.then(() => {
