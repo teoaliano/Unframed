@@ -337,3 +337,4 @@ These are also tracked in the GitHub issue "Native app: deferred past the first 
 - Each Tailscale certificate publishes the machine's name in public Certificate Transparency logs.
 - Things the first device run should confirm: the error codes when Tailscale is off, whether WKWebView sockets stay on HTTP/1.1, and whether iOS shows a local network prompt.
 - Before any external release, App Review will want an in-app report action for AI content and consent before data goes to third-party AI.
+- Research notes behind these decisions live in `docs/native-app/research/`: how iPad access works on `main`, reaching the machine over Tailscale from iOS, TestFlight and App Store review, and running the tldraw canvas in the app under Unframed's licence. They cite `main` as of `e27d63a1` and are not kept up to date.

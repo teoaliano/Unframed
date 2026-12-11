@@ -7,7 +7,7 @@ Run this on a real iPhone and a real iPad, both signed in to the same tailnet as
 The engine runs on a Linux machine with Tailscale. The Mac only builds the iPhone and iPad app.
 
 1. On the Linux machine, install Node 24, git and Tailscale, sign Tailscale in, and run `sudo tailscale set --operator=$USER` once.
-2. Install the engine from the branch: `curl -fsSL https://raw.githubusercontent.com/teoaliano/Unframed/<branch>/scripts/linux/install.sh | sh -s -- --ref <branch>`. Run the same line again to pick up new commits.
+2. Install the engine from the branch: `curl -fsSL https://raw.githubusercontent.com/teoaliano/Unframed/feat/native-app/scripts/linux/install.sh | sh -s -- --ref feat/native-app`. Run the same line again to pick up new commits. Use another branch name in both places to install that branch.
 3. Run `unframed setup`, then `unframed status`: the address should be the machine's `ts.net` name.
 4. Install Tailscale on the iPhone or iPad and sign it in to the same tailnet.
 5. On the Mac, plug the device in, unlock it, tap Trust, turn on Developer Mode in Settings, Privacy & Security, and run `pnpm ios:device`. It builds the app as Unframed Dev, signs it with the team's development certificate, installs it and opens it.
