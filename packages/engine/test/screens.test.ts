@@ -77,6 +77,7 @@ describe("Screens", () => {
     await rpc.call("testCanvas.apply", { project, change: { put: [{ ...placed, props: { ...placed.props, route: "/settings", dials: { accent: "#ff0000" } } }], remove: [] }, origin: { kind: "server", id: "test" } });
     const second = await pictureOf(rpc, project, screen.id, first);
     expect(await copyOf(second)).toContain(`<p>http://127.0.0.1:${live.proxyPort}/settings</p><p>{&quot;accent&quot;:&quot;#ff0000&quot;}</p>`);
+    expect((await engine.request(`/api/pictures/${project}/${second}.png`)).status).toBe(200);
     expect(pictured(await readFile(pictureFile(engine, project, `${second}.png`)))).toMatchObject({ html: second, w: 1280, h: 800 });
   });
 
