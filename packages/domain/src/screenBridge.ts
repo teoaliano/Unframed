@@ -559,7 +559,7 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
       }
       return { url, type: found.type, data };
     });
-    return { html: page.html, w: page.w, h: page.h, parts };
+    return { html: page.html, w: page.w, h: page.h, parts, lost: page.lost };
   };
 
   let peer: string | undefined;

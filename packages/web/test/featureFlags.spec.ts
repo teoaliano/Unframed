@@ -168,6 +168,8 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
   await expect
     .poll(async () => ((await onRpc.call("testCanvas.read", { project: "shop" })).records as any[]).find((record) => record.type === "screen")?.props.picture, { timeout: 30_000 })
     .toMatch(/^[a-f0-9]{40}$/);
+  const lost = { sheets: ["https://cdn.example.com/theme.css"], canvases: 1, videos: 0, frames: 0 };
+  expect(await onRpc.call("screens.capture", { project: "shop", shape: placed.id, w: 1280, h: 800, html: "<!doctype html><html><head></head><body><p>Lossy</p></body></html>", parts: [], lost })).toMatchObject({ lost });
   await on.dispose();
   const off = await startHostedEngine({ dataDir, samplePrompts: false, env: await repoEngineEnv({ UNFRAMED_FEATURES: undefined, UNFRAMED_TEST_RENDERER: "ok" }) });
   try {
@@ -179,6 +181,7 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
     await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveAttribute("src", /^\/api\/pictures\/shop\/[a-f0-9]{40}(\.w128|\.w384)?\.png$/);
     await expect(screen.locator("iframe")).toHaveCount(0);
     await expect(screen.locator("[data-testid=screen-overlay]")).toHaveCount(0);
+    await expect(screen.locator("[data-testid=screen-lost-note]")).toHaveCount(0);
     await expect(screen.locator("[data-testid=screen-state-failed]")).toHaveCount(0);
     await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${added.instance.branch} · the menu open`);
     const records = await roomRecords(off, "shop");

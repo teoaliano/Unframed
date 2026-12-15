@@ -452,6 +452,29 @@ test("while the canvas zooms, a page copy stays on screen and the canvas's zoom 
   });
 });
 
+test("a Screen whose picture lost part of its page names what it lost, and one whose picture kept everything says nothing", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a, b] = IDS as [string, string];
+    await putBusyScreens(page, engine, project, [a, b]);
+    const rpc = await engine.rpc();
+    try {
+      const capture = async (shape: string, text: string, lost: { sheets: string[]; canvases: number; videos: number; frames: number }) => {
+        const { key } = (await rpc.call("screens.capture", { project, shape, w: 390, h: 300, html: `<!doctype html><html><head></head><body><p>${text}</p></body></html>`, parts: [], lost })) as { key: string | null };
+        await expect(screenOf(page, shape)).toHaveAttribute("data-picture", key!);
+      };
+      await capture(a, "Lossy", { sheets: ["https://cdn.example.com/theme.css"], canvases: 1, videos: 0, frames: 0 });
+      await capture(b, "Whole", { sheets: [], canvases: 0, videos: 0, frames: 0 });
+    } finally {
+      await rpc.close();
+    }
+    const note = screenOf(page, a).getByTestId("screen-lost-note");
+    await expect(note).toHaveAttribute("title", "This picture is missing 1 stylesheet it could not read (cdn.example.com/theme.css) and 1 canvas it could not read.");
+    await expect(note).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(screenOf(page, b).getByTestId("screen-lost-note")).toHaveCount(0);
+  });
+});
+
 test("a page copy that declares a font the canvas uses leaves the canvas's fonts alone and draws with its own", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];

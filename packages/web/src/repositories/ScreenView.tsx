@@ -1,5 +1,5 @@
 import type { ScreenCapturePart, ScreenShapeProps } from "@unframed/contracts";
-import { describeStep, fixStateInstruction, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { describeStep, fixStateInstruction, lostWords, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -13,6 +13,7 @@ import { countScreens } from "../fps/screens.ts";
 import { useAskAgent } from "./askAgent.ts";
 import { noteBridge, repositoryState } from "./store.ts";
 import { ScreenPicture } from "./ScreenPicture.tsx";
+import { usePictureLost } from "./pictureLost.ts";
 import { recordActivity } from "../activity.ts";
 
 export const SCREEN_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals";
@@ -42,6 +43,7 @@ export interface PageSnapshotMessage {
   readonly w: number;
   readonly h: number;
   readonly parts: ReadonlyArray<ScreenCapturePart>;
+  readonly lost?: unknown;
 }
 
 export type FramePost = (message: unknown) => void;
@@ -427,16 +429,24 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
   return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled, failed: live && failure !== undefined } };
 };
 
+const ScreenNote = ({ testId, text }: { readonly testId: string; readonly text: string }) => (
+  <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1">
+    <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid={testId} title={text}>
+      <span className="truncate">{text}</span>
+    </Badge>
+  </div>
+);
+
 export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: string; readonly shapeId: string; readonly live: boolean }) => {
   const bridge = useValue("screen bridge", () => repositoryState(project).bridges.get().get(shapeId), [project, shapeId]);
   if (!live || bridge !== false) return null;
-  return (
-    <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1">
-      <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid="screen-state-note">
-        <span className="truncate">{NO_STATE_BRIDGE}</span>
-      </Badge>
-    </div>
-  );
+  return <ScreenNote testId="screen-state-note" text={NO_STATE_BRIDGE} />;
+};
+
+export const ScreenLostNote = ({ project, shapeId, pictureKey }: { readonly project: string; readonly shapeId: string; readonly pictureKey: string }) => {
+  const lost = usePictureLost(project, shapeId, pictureKey);
+  const text = lost === null || lost === undefined ? "" : lostWords(lost);
+  return text === "" ? null : <ScreenNote testId="screen-lost-note" text={text} />;
 };
 
 export const ScreenPlaceholder = ({ project, shapeId, props, painted }: { readonly project: string; readonly shapeId: string; readonly props: ScreenShapeProps; readonly painted: boolean }) => {

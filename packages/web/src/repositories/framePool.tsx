@@ -2,7 +2,7 @@ import type { ScreenShapeProps } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, followNavigation, frameProgress, LIVE_UPLOAD_GAP_MS, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, useValue, type Atom } from "tldraw";
-import { captureFits, sameCapture } from "@unframed/domain";
+import { captureFits, lostOf, sameCapture } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
@@ -11,6 +11,7 @@ import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
 import { installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
+import { notePictureLost } from "./pictureLost.ts";
 import { repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 import { recordActivity } from "../activity.ts";
@@ -151,14 +152,15 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     }
     const upload = () => {
       uploadedAt.current = Date.now();
-      return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts] });
+      const lost = lostOf(snapshot.lost);
+      return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts], lost: { ...lost, sheets: [...lost.sheets] } });
     };
     clearTimeout(held.current);
     held.current = undefined;
     if (!final) {
       const send = () => {
         held.current = undefined;
-        if (tierEntry(project, shapeId)?.used !== true) upload().catch(() => undefined);
+        if (tierEntry(project, shapeId)?.used !== true) upload().then(({ key, lost }) => notePictureLost(project, key, lost), () => undefined);
       };
       const wait = uploadedAt.current + LIVE_UPLOAD_GAP_MS - Date.now();
       if (wait > 0) held.current = setTimeout(send, wait);
@@ -169,7 +171,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     const seq = ++finals.current;
     setLanded(undefined);
     stored.then(
-      ({ key }) => {
+      ({ key, lost }) => {
+        notePictureLost(project, key, lost);
         if (seq === finals.current) setLanded({ key });
       },
       () => dispatchTier(project, { type: "captureFailed", id: shapeId }),

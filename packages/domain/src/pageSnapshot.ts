@@ -5,6 +5,7 @@ export interface PageSnapshot {
   readonly w: number;
   readonly h: number;
   readonly parts: ReadonlyArray<string>;
+  readonly lost: { readonly sheets: ReadonlyArray<string>; readonly canvases: number; readonly videos: number; readonly frames: number };
 }
 
 export interface SnapshotHelpers {
@@ -392,6 +393,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
   const rootStyle = win.getComputedStyle(doc.documentElement);
   const rem = parseFloat(rootStyle.fontSize) || 16;
   const parts: string[] = [];
+  const lost = { sheets: [] as string[], canvases: 0, videos: 0, frames: 0 };
   const numbers = new Map<string, number>();
   const part = (url: string): string => {
     let number = numbers.get(url);
@@ -484,7 +486,10 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
       if (!sheet || sheet.disabled) continue;
       if (sheet.media && !matches(sheet.media.mediaText)) continue;
       const list = readable(sheet);
-      if (!list) continue;
+      if (!list) {
+        if (typeof sheet.href === "string" && sheet.href !== "" && !lost.sheets.includes(sheet.href)) lost.sheets.push(sheet.href);
+        continue;
+      }
       out += rulesText(list, sheet.href || doc.baseURI);
     }
     return out.replace(/<\/(style)/gi, "<\\/$1");
@@ -627,6 +632,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
         picture(read ?? undefined, node, values, out, "canvas");
         return;
       }
+      lost.canvases++;
     }
     if (html && local === "video") {
       let data: string | undefined;
@@ -647,6 +653,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
         picture(data, node, values, out, "video");
         return;
       }
+      if (!values.has("poster")) lost.videos++;
       values.delete("src");
       values.delete("autoplay");
       if (values.has("poster")) values.set("poster", reference(values.get("poster")!, baseOf()));
@@ -746,7 +753,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
   }
   const style = sheetsText([...Array.from(doc.styleSheets as ArrayLike<any>), ...Array.from((doc.adoptedStyleSheets ?? []) as ArrayLike<any>)]);
   const html = `<!doctype html><html${attributes(htmlValues)}><head><meta charset="utf-8"><style>${style}</style></head><body${attributes(bodyValues)}>${body.join("")}</body></html>`;
-  return { html, w: vw, h: vh, parts };
+  return { html, w: vw, h: vh, parts, lost };
 }
 
 const FAMILY_WORDS = /^-?[A-Za-z_\u0080-￿][\w\-\u0080-￿]*(?:\s+-?[A-Za-z_\u0080-￿][\w\-\u0080-￿]*)*$/;

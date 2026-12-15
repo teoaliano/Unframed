@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { PICTURE_KEY, partExtension, pictureFile, pictureFileName } from "@unframed/domain";
+import { lostOf, PICTURE_KEY, partExtension, pictureFile, pictureFileName, type PictureLost } from "@unframed/domain";
 
 export const PICTURE_FOLDER = join(".cache", "pictures");
 export const PART_LIMIT = 8 * 1_048_576;
@@ -103,7 +103,25 @@ export class PictureStore {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return;
     await drawing.get(join(dir, key));
-    await Promise.all((["html", "full", "w384", "w128"] as const).map((variant) => rm(join(dir, pictureFile(key, variant)), { force: true })));
+    await Promise.all([...(["html", "full", "w384", "w128"] as const).map((variant) => pictureFile(key, variant)), `${key}.lost.json`].map((name) => rm(join(dir, name), { force: true })));
+  }
+
+  async putLost(project: string, key: string, lost: PictureLost): Promise<void> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return;
+    await writeOnce(join(dir, `${key}.lost.json`), JSON.stringify(lost));
+  }
+
+  async lost(project: string, key: string): Promise<PictureLost | undefined> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return undefined;
+    const text = await readFile(join(dir, `${key}.lost.json`), "utf8").catch(() => undefined);
+    if (text === undefined) return undefined;
+    try {
+      return lostOf(JSON.parse(text));
+    } catch {
+      return undefined;
+    }
   }
 
   async has(project: string, key: string): Promise<boolean> {

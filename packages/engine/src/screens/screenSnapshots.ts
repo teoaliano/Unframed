@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
-import { framePart, type FramePart, partExtension, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
+import { framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
@@ -38,6 +38,12 @@ export interface PageCopy {
   readonly w: number;
   readonly h: number;
   readonly parts: ReadonlyArray<ScreenCapturePart>;
+  readonly lost?: unknown;
+}
+
+export interface StoredCapture {
+  readonly key: string | null;
+  readonly lost?: PictureLost | undefined;
 }
 
 export interface ScreenCapture extends PictureRasters {
@@ -280,7 +286,7 @@ export class ScreenSnapshots {
     void this.refreshRevision(project, id).then(() => this.reconsider(project, id));
   }
 
-  async capture(project: string, shapeId: string, sent: PageCopy): Promise<string | null> {
+  async capture(project: string, shapeId: string, sent: PageCopy): Promise<StoredCapture> {
     const shape = (await this.deps.read(project)).find((record) => record.id === shapeId);
     if (!isScreenShape(shape)) throw new ScreenCaptureRefused(`There is no Screen ${shapeId} on this canvas.`);
     const copy = { ...sent, w: fitSize(sent.w, shape.props.w), h: fitSize(sent.h, shape.props.h) };
@@ -289,19 +295,21 @@ export class ScreenSnapshots {
     this.latestCaptures.set(of, ticket);
     this.liveTickets.set(of, ticket);
     try {
-      const html = await this.storeCopy(project, copy);
+      const { html, lost: missing } = await this.storeCopy(project, copy);
       const key = pictureKey(html, copy.w, copy.h);
       this.keptLive(project, shapeId).set(key, key);
-      if (!(await this.drawCopy(project, shapeId, { html, w: copy.w, h: copy.h }, key, "screen.capture"))) return null;
+      if (!(await this.drawCopy(project, shapeId, { html, w: copy.w, h: copy.h }, key, "screen.capture"))) return { key: null };
+      const lost = await this.keepLost(project, key, missing);
+      const stored = lost === undefined ? { key } : { key, lost };
       await this.revisionReady(project, shape.props.instance);
-      if (this.latestCaptures.get(of) !== ticket) return key;
+      if (this.latestCaptures.get(of) !== ticket) return stored;
       const latest = (await this.deps.read(project)).find((record) => record.id === shapeId);
       const appearance = await this.appearance();
       if (isScreenShape(latest)) this.livePictures.set(of, { key, signature: this.signatureOf(project, latest, appearance) });
       await this.deps.setPicture(project, shapeId, key);
       activity("screen.capture", { project, shape: shapeId, stored: true, picture: key, w: copy.w, h: copy.h, appearance: appearance ?? "unknown" });
       logInfo(`${project}: stored a live picture of ${shapeId}`);
-      return key;
+      return stored;
     } finally {
       if (this.latestCaptures.get(of) === ticket) this.latestCaptures.delete(of);
     }
@@ -409,25 +417,38 @@ export class ScreenSnapshots {
     });
   }
 
-  private async storeCopy(project: string, copy: PageCopy): Promise<string> {
+  private async storeCopy(project: string, copy: PageCopy): Promise<{ readonly html: string; readonly lost: PictureLost }> {
     const names: Array<string | undefined> = [];
+    let frames = 0;
     for (const part of copy.parts) {
       const frame = framePart(part.url);
       if (frame !== undefined) {
-        names.push(await this.storeFrame(project, frame));
+        const stored = await this.storeFrame(project, frame);
+        if (stored.placeholder) frames++;
+        names.push(stored.name);
         continue;
       }
       names.push(part.data === null || partExtension(part.type) === undefined ? undefined : await this.deps.pictures.putPart(project, Buffer.from(part.data, "base64"), part.type));
     }
-    return resolvePictureParts(copy.html, names);
+    return { html: resolvePictureParts(copy.html, names), lost: { ...lostOf(copy.lost), frames } };
   }
 
-  private async storeFrame(project: string, frame: FramePart): Promise<string | undefined> {
+  private async storeFrame(project: string, frame: FramePart): Promise<{ readonly name: string | undefined; readonly placeholder: boolean }> {
     const png = await this.frameRaster(frame);
     const name = png === undefined ? undefined : await this.deps.pictures.putPart(project, png, "image/png");
-    if (name !== undefined) return name;
+    if (name !== undefined) return { name, placeholder: false };
     const placeholder = framePlaceholder(frame);
-    return placeholder === undefined ? undefined : this.deps.pictures.putPart(project, placeholder, "image/png");
+    return { name: placeholder === undefined ? undefined : await this.deps.pictures.putPart(project, placeholder, "image/png"), placeholder: placeholder !== undefined };
+  }
+
+  private async keepLost(project: string, key: string, lost: PictureLost): Promise<PictureLost | undefined> {
+    if (!lostSomething(lost)) return undefined;
+    await this.deps.pictures.putLost(project, key, lost);
+    return lost;
+  }
+
+  pictureLost(project: string, key: string): Promise<PictureLost | undefined> {
+    return this.deps.pictures.lost(project, key);
   }
 
   private frameRaster(frame: FramePart): Promise<Buffer | undefined> {
@@ -474,9 +495,12 @@ export class ScreenSnapshots {
 
   private async storeRender(project: string, shapeId: string, shape: ScreenShape, captured: ScreenCapture): Promise<string | undefined> {
     if (captured.snapshot === undefined) return this.deps.pictures.putPicture(project, { w: shape.props.w, h: shape.props.h, png: captured.png, w384: captured.w384, w128: captured.w128 });
-    const copy = { html: await this.storeCopy(project, captured.snapshot), w: captured.snapshot.w, h: captured.snapshot.h };
+    const { html, lost } = await this.storeCopy(project, captured.snapshot);
+    const copy = { html, w: captured.snapshot.w, h: captured.snapshot.h };
     const key = pictureKey(copy.html, copy.w, copy.h);
-    return (await this.drawCopy(project, shapeId, copy, key, "screen.picture")) ? key : undefined;
+    if (!(await this.drawCopy(project, shapeId, copy, key, "screen.picture"))) return undefined;
+    await this.keepLost(project, key, lost);
+    return key;
   }
 
   private async render(project: string, state: ProjectScreens, shapeId: string): Promise<void> {

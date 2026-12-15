@@ -287,6 +287,41 @@ describe("WebGL canvases in a Screen", () => {
   });
 });
 
+describe("what a page copy could not keep", () => {
+  const pageWindow = (body: string, sheets: unknown[]): any => {
+    const { window, document } = parseHTML(`<!doctype html><html><head></head><body>${body}</body></html>`, { location: { href: "http://127.0.0.1:4101/app/" } } as any);
+    for (const [name, value] of Object.entries({ scrollTop: 0, scrollLeft: 0, clientWidth: 100, clientHeight: 50 })) Object.defineProperty((window as any).HTMLElement.prototype, name, { configurable: true, get: () => value });
+    Object.defineProperty(document, "styleSheets", { configurable: true, value: sheets });
+    const style = { fontSize: "16px", backgroundColor: "rgb(255, 255, 255)", backgroundImage: "none", objectFit: "fill" };
+    return { document, URL, innerWidth: 1280, innerHeight: 800, scrollX: 0, scrollY: 0, getComputedStyle: () => style, matchMedia: () => ({ matches: true }) };
+  };
+  const unreadable = (href: string) => ({
+    href,
+    media: { mediaText: "" },
+    get cssRules(): never {
+      throw new Error("SecurityError");
+    },
+  });
+
+  it("lists the stylesheets it could not read and counts the canvases and videos it could not read", () => {
+    const sheets = [unreadable("https://fonts.example.com/css?family=Brand"), { href: null, media: { mediaText: "" }, cssRules: [] }, unreadable("https://cdn.example.com/theme.css")];
+    const page = snapshotPage(pageWindow('<canvas id="tainted"></canvas><canvas id="fine"></canvas><video src="/clip.mp4"></video>', sheets), {
+      units: inlineViewportUnits,
+      urls: rewriteCssUrls,
+      selectors: renameSelectors,
+      standIns: STAND_INS,
+      blank: blankPixels,
+      canvas: (_win, canvas) => (canvas.id === "tainted" ? undefined : "data:image/png;base64,AAAA"),
+    });
+    expect(page.lost).toEqual({ sheets: ["https://fonts.example.com/css?family=Brand", "https://cdn.example.com/theme.css"], canvases: 1, videos: 1, frames: 0 });
+  });
+
+  it("reports nothing lost for a page it kept whole", () => {
+    const page = snapshotPage(pageWindow("<p>Whole</p>", []), { units: inlineViewportUnits, urls: rewriteCssUrls, selectors: renameSelectors, standIns: STAND_INS, blank: blankPixels, canvas: readCanvas });
+    expect(page.lost).toEqual({ sheets: [], canvases: 0, videos: 0, frames: 0 });
+  });
+});
+
 describe("font families in a page copy", () => {
   const scoped = new Map([
     ["-apple-system", "uf1-0"],

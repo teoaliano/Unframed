@@ -86,6 +86,52 @@ export const resolvePictureParts = (html: string, names: ReadonlyArray<string | 
     return name === undefined ? "data:," : `parts/${name}`;
   });
 
+export interface PictureLost {
+  readonly sheets: ReadonlyArray<string>;
+  readonly canvases: number;
+  readonly videos: number;
+  readonly frames: number;
+}
+
+export const NOTHING_LOST: PictureLost = { sheets: [], canvases: 0, videos: 0, frames: 0 };
+
+const LOST_SHEETS_MAX = 20;
+const LOST_SHEET_MAX_CHARS = 2048;
+
+const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+
+export const lostOf = (value: unknown): PictureLost => {
+  if (typeof value !== "object" || value === null) return NOTHING_LOST;
+  const given = value as { sheets?: unknown; canvases?: unknown; videos?: unknown; frames?: unknown };
+  const sheets = Array.isArray(given.sheets) ? [...new Set(given.sheets.filter((sheet): sheet is string => typeof sheet === "string" && sheet !== "" && sheet.length <= LOST_SHEET_MAX_CHARS))].slice(0, LOST_SHEETS_MAX) : [];
+  return { sheets, canvases: count(given.canvases), videos: count(given.videos), frames: count(given.frames) };
+};
+
+export const lostSomething = (lost: PictureLost): boolean => lost.sheets.length > 0 || lost.canvases > 0 || lost.videos > 0 || lost.frames > 0;
+
+const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+const sheetName = (url: string): string => {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host}${parsed.pathname}`;
+  } catch {
+    return url;
+  }
+};
+
+export const lostWords = (lost: PictureLost): string => {
+  const missing = [
+    lost.sheets.length === 0 ? undefined : `${counted(lost.sheets.length, "stylesheet", "stylesheets")} it could not read (${lost.sheets.map(sheetName).join(", ")})`,
+    lost.canvases === 0 ? undefined : `${counted(lost.canvases, "canvas", "canvases")} it could not read`,
+    lost.videos === 0 ? undefined : `${counted(lost.videos, "video", "videos")} with no frame to show`,
+    lost.frames === 0 ? undefined : `${counted(lost.frames, "embedded page", "embedded pages")} it could not draw`,
+  ].filter((part): part is string => part !== undefined);
+  if (missing.length === 0) return "";
+  const list = missing.length === 1 ? missing[0]! : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}`;
+  return `This picture is missing ${list}.`;
+};
+
 export interface CaptureContent {
   readonly html: string;
   readonly parts: ReadonlyArray<{ readonly url: string; readonly type: string; readonly data: string | null }>;

@@ -340,6 +340,27 @@ describe("Screen pictures", () => {
     expect((await engine.request(`/api/pictures/${encodeURIComponent(project)}/${keys[1]}.png`)).status).toBe(404);
   });
 
+  it("answers and keeps what a live copy lost, counting the frames it could only stand in for, and serves none of it", async () => {
+    const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    const frames = [
+      { url: "http://127.0.0.1:5173/preview?render=fail", w: 640, h: 400 },
+      { url: "http://127.0.0.1:5173/pixel?render=fail", w: 1, h: 1 },
+      { url: "http://127.0.0.1:5173/preview?page=1", w: 640, h: 400 },
+    ];
+    const html = `<!doctype html><html><head></head><body>${frames.map((_frame, index) => `<img data-uf-stand-in="frame" src="uf-part:${index}">`).join("")}</body></html>`;
+    const parts = frames.map((frame) => ({ url: framePartUrl(frame), type: FRAME_PART_TYPE, data: null }));
+    const sent = { sheets: ["https://cdn.example.com/theme.css"], canvases: 1, videos: 0, frames: 9 };
+    const answer = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html, parts, lost: sent });
+    const lost = { ...sent, frames: 1 };
+    expect(answer).toEqual({ key: expect.stringMatching(KEY), lost });
+    expect(await rpc.call("screens.pictureLost", { project, key: answer.key! })).toEqual({ lost });
+    expect((await engine.request(`/api/pictures/${encodeURIComponent(project)}/${answer.key}.lost.json`)).status).toBe(404);
+
+    const whole = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html: "<!doctype html><html><head></head><body><p>Whole</p></body></html>", parts: [], lost: { sheets: [], canvases: 0, videos: 0, frames: 0 } });
+    expect(whole).toEqual({ key: expect.stringMatching(KEY) });
+    expect(await rpc.call("screens.pictureLost", { project, key: whole.key! })).toEqual({ lost: null });
+  });
+
   it("does not capture a Screen whose Instance never runs", async () => {
     const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     await becomes(rpc, project, instance.id, "stopped");
@@ -583,6 +604,28 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     expect(await background("dark")).toEqual([0, 0, 0]);
     await rpc.call("preferences.set", { key: "screens.appearance", value: "light" });
     expect(await background("light")).toEqual([255, 255, 255]);
+  });
+
+  it("keeps what a headless render's copy lost: a stylesheet from another origin and a canvas tainted by its image", { timeout: 120_000 }, async () => {
+    const { rpc, project, instance, screen } = await addRepository();
+    const server = http.createServer((request, response) => {
+      if (request.url === "/theme.css") {
+        response.writeHead(200, { "content-type": "text/css" });
+        return void response.end("p { color: rgb(255, 0, 0); }");
+      }
+      response.writeHead(200, { "content-type": "image/png" });
+      response.end(LOGO);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const other = `http://localhost:${(server.address() as AddressInfo).port}`;
+      await put(rpc, project, [{ ...screen, props: { ...screen.props, route: `/lossy?from=${encodeURIComponent(other)}`, w: 400, h: 300 } }]);
+      await goLive(rpc, project, instance);
+      const key = await pictureOf(rpc, project, screen.id);
+      expect(await rpc.call("screens.pictureLost", { project, key })).toEqual({ lost: { sheets: [`${other}/theme.css`], canvases: 1, videos: 0, frames: 0 } });
+    } finally {
+      server.close();
+    }
   });
 
   it("rasterises a live copy from screens.capture with its parts served from the store", { timeout: 120_000 }, async () => {
