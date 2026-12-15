@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchChip, checkSavedState, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import { branchChip, carryStateParam, checkSavedState, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -164,5 +164,23 @@ describe("a state token in a Screen's route", () => {
       new Function("window", screenBridgeSource())(win);
       expect(replaced).toEqual([route]);
     }
+  });
+});
+
+describe("a state token in a redirect", () => {
+  const from = "http://127.0.0.1:4101/";
+
+  it("follows the dev server to another page of the app, relative or absolute, replacing any token already there", () => {
+    expect(carryStateParam("/en", from, "t0k")).toBe("/en?__unframed_state=t0k");
+    expect(carryStateParam("en?x=1#top", `${from}docs/`, "t0k")).toBe("en?x=1&__unframed_state=t0k#top");
+    expect(carryStateParam("http://127.0.0.1:4101/login?next=%2F", from, "t0k")).toBe("http://127.0.0.1:4101/login?next=%2F&__unframed_state=t0k");
+    expect(carryStateParam("/en?__unframed_state=old", from, "t0k")).toBe("/en?__unframed_state=t0k");
+  });
+
+  it("stays behind when the redirect leaves the app", () => {
+    expect(carryStateParam("https://accounts.example.com/sign-in", from, "t0k")).toBe("https://accounts.example.com/sign-in");
+    expect(carryStateParam("//cdn.example.com/x", from, "t0k")).toBe("//cdn.example.com/x");
+    expect(carryStateParam("http://127.0.0.1:4102/", from, "t0k")).toBe("http://127.0.0.1:4102/");
+    expect(carryStateParam("http://[bad", from, "t0k")).toBe("http://[bad");
   });
 });

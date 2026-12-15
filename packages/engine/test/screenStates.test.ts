@@ -71,6 +71,21 @@ describe("a Screen's mocks reach its page through a per-load token", () => {
     expect(stateOf(html)).toMatchObject({ mocks: [{ url: "/api/items", body }] });
   });
 
+  it("carries a state token across a redirect inside the app, and never to another site", { timeout: 60_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const tokenFor = async () => (await agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [], mocks: [FAILED] })).token as string;
+    const redirect = async (path: string) => (await fetch(`http://127.0.0.1:${proxy}${path}`, { redirect: "manual" })).headers.get("location");
+
+    const relative = await tokenFor();
+    expect(await redirect(`/go-app?__unframed_state=${relative}`)).toBe(`/app?from=go&__unframed_state=${relative}`);
+    expect(stateOf(await page(proxy, `/go-app?__unframed_state=${relative}`))).toEqual({ steps: [], mocks: [FAILED] });
+
+    const absolute = await tokenFor();
+    expect(await redirect(`/login?__unframed_state=${absolute}`)).toBe(`http://127.0.0.1:${proxy}/?__unframed_state=${absolute}`);
+
+    const away = await tokenFor();
+    expect(await redirect(`/go-away?__unframed_state=${away}`)).toBe("https://example.com/elsewhere");
+  });
 });
 
 const MENU = { action: "click", target: { role: "button", name: "Menu" } };
