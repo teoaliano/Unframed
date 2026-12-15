@@ -7,7 +7,6 @@ import {
   screenChip,
   screenEditInstruction,
   screenLabel,
-  type ChipElement,
   type DialsAnnouncement,
   type EditorKind,
   type EditorPreviewSize,
@@ -45,16 +44,6 @@ export const screenEditorFacts = (props: ScreenShapeProps) => ({
   tag: "",
   screen: props,
 });
-
-const screenEditorTitle = (screen: ScreenShapeProps): string => screenLabel({ branch: screen.title, route: screen.route, state: screen.state });
-
-const screenEditorSize = (screen: ScreenShapeProps): EditorPreviewSize => ({
-  choice: "custom",
-  custom: { width: Math.round(screen.w), height: Math.round(screen.h) },
-});
-
-const screenChips = (elements: ChipElement[], session: EditSession): ChipElement[] =>
-  elements.map((element) => screenChip(element, session.reports[element.elementId ?? ""] ?? {}));
 
 interface ScreenEditorInput {
   readonly doc: CanvasDoc;
@@ -106,13 +95,13 @@ export const useScreenEditor = ({ doc, engine, project, shapeId, screen, chatCli
     screen === undefined
       ? undefined
       : {
-          title: screenEditorTitle(screen),
-          size: screenEditorSize(screen),
+          title: screenLabel({ branch: screen.title, route: screen.route, state: screen.state }),
+          size: { choice: "custom", custom: { width: Math.round(screen.w), height: Math.round(screen.h) } },
           resize,
           presets: SCREEN_VIEWPORTS,
           previewable: true,
           announcement: heard,
-          chips: (elements) => screenChips(elements, session()),
+          chips: (elements) => elements.map((element) => screenChip(element, session().reports[element.elementId ?? ""] ?? {})),
           parameters: ({ title, railVisible }) => <ScreenParameters shapeId={shapeId} screen={screen} title={title} state={state} railVisible={railVisible} />,
           badge: <BranchChip owner={doc} shapeId={shapeId} />,
           actions: <ScreenHeaderActions owner={doc} shapeId={shapeId} />,
