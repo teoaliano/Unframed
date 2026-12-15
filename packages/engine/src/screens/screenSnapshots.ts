@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
-import { framePart, type FramePart, partExtension, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
+import { framePart, type FramePart, partExtension, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
@@ -20,6 +20,7 @@ const SNAPSHOT_TIMEOUT_MS = 15_000;
 const FRAME_TIMEOUT_MS = 5000;
 const FRAME_SETTLE_MS = 300;
 const FRAME_CACHE_MS = 10_000;
+const LIVE_PICTURES_KEPT = 4;
 const FRAME_PLACEHOLDER = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4+vQpAAViArCRv9DsAAAAAElFTkSuQmCC", "base64");
 const PICTURE_ORIGIN = "http://picture.invalid";
 const PICTURE_PAGE = `${PICTURE_ORIGIN}/page.html`;
@@ -242,6 +243,7 @@ export class ScreenSnapshots {
   private readonly liveTickets = new Map<string, number>();
   private readonly livePictures = new Map<string, { readonly key: string; readonly signature: string }>();
   private readonly frames = new Map<string, { readonly at: number; readonly png: Promise<Buffer | undefined> }>();
+  private readonly liveKeys = new Map<string, Map<string, RecentMap<string, string>>>();
   private captureCount = 0;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -263,6 +265,7 @@ export class ScreenSnapshots {
     if (state === undefined) return;
     for (const timer of state.timers.values()) clearTimeout(timer);
     this.projects.delete(project);
+    this.liveKeys.delete(project);
   }
 
   instanceChanged(instance: Instance): void {
@@ -288,6 +291,7 @@ export class ScreenSnapshots {
     try {
       const html = await this.storeCopy(project, copy);
       const key = pictureKey(html, copy.w, copy.h);
+      this.keptLive(project, shapeId).set(key, key);
       if (!(await this.deps.pictures.has(project, key))) {
         const rasterizer = this.deps.rasterizer;
         if (rasterizer === undefined) {
@@ -319,6 +323,26 @@ export class ScreenSnapshots {
       return key;
     } finally {
       if (this.latestCaptures.get(of) === ticket) this.latestCaptures.delete(of);
+    }
+  }
+
+  private keptLive(project: string, shapeId: string): RecentMap<string, string> {
+    const shapes = this.liveKeys.get(project) ?? new Map<string, RecentMap<string, string>>();
+    this.liveKeys.set(project, shapes);
+    const known = shapes.get(shapeId);
+    if (known !== undefined) return known;
+    const kept = new RecentMap<string, string>(LIVE_PICTURES_KEPT, (key) => void this.dropLive(project, key));
+    shapes.set(shapeId, kept);
+    return kept;
+  }
+
+  private async dropLive(project: string, key: string): Promise<void> {
+    try {
+      if ((await this.deps.read(project)).some((record) => isScreenShape(record) && record.props.picture === key)) return;
+      if ([...(this.liveKeys.get(project)?.values() ?? [])].some((kept) => kept.has(key))) return;
+      await this.deps.pictures.remove(project, key);
+    } catch (error) {
+      logError(`${project}: could not remove the picture ${key}: ${errorText(error)}`);
     }
   }
 

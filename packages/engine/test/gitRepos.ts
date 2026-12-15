@@ -236,6 +236,10 @@ const server = http.createServer((req, res) => {
       "</script></body></html>",
     ].join(""));
   }
+  if (url.pathname === "/ticking") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Ticking</title></head><body><p id=\\"tick\\">Tick 0</p><script>var n = 0; setInterval(function () { n++; document.getElementById('tick').textContent = 'Tick ' + n; }, 400);</script></body></html>");
+  }
   if (url.pathname === "/shadow-canvas") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([

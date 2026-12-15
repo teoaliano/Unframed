@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PICTURE_KEY, partExtension, pictureFile, pictureFileName } from "@unframed/domain";
 
@@ -97,6 +97,13 @@ export class PictureStore {
       .catch(() => undefined)
       .finally(() => drawing.delete(at));
     drawing.set(at, pending);
+  }
+
+  async remove(project: string, key: string): Promise<void> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return;
+    await drawing.get(join(dir, key));
+    await Promise.all((["html", "full", "w384", "w128"] as const).map((variant) => rm(join(dir, pictureFile(key, variant)), { force: true })));
   }
 
   async has(project: string, key: string): Promise<boolean> {

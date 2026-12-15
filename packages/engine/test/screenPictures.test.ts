@@ -309,6 +309,24 @@ describe("Screen pictures", () => {
     expect(captures(engine)).toBe(counted);
   });
 
+  it("removes the pictures of a live Screen's older captures once four newer ones follow, unless a shape still shows one", async () => {
+    const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    const capture = async (n: number) => {
+      const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html: `<!doctype html><html><head></head><body><p>Tick ${n}</p></body></html>`, parts: [] });
+      expect(await drawn(engine, project, key!)).toEqual([200, 200, 200]);
+      return key!;
+    };
+    const first = await capture(0);
+    await put(rpc, project, [{ ...screen, id: "shape:kept", x: 2000, props: { ...screen.props, picture: first } }]);
+    const keys = [first];
+    for (let n = 1; n < 7; n++) keys.push(await capture(n));
+    const dir = store(engine, project);
+    const files = (key: string) => [`${key}.html`, `${key}.png`, `${key}.w384.png`, `${key}.w128.png`].filter((name) => existsSync(join(dir, name))).length;
+    await eventually(async () => keys.map(files), (counts) => counts.join() === "4,0,0,4,4,4,4", 10_000);
+    expect((await screenOf(rpc, project, screen.id)).props.picture).toBe(keys.at(-1));
+    expect((await engine.request(`/api/pictures/${encodeURIComponent(project)}/${keys[1]}.png`)).status).toBe(404);
+  });
+
   it("does not capture a Screen whose Instance never runs", async () => {
     const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     await becomes(rpc, project, instance.id, "stopped");

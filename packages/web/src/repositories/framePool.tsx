@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, followNavigation, frameProgress, LIVE_UPLOAD_GAP_MS, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, useValue, type Atom } from "tldraw";
 import { captureFits, sameCapture } from "@unframed/domain";
@@ -124,6 +124,9 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const post = useRef<FramePost | undefined>(undefined);
   const sent = useRef<PageSnapshotMessage | undefined>(undefined);
   const finals = useRef(0);
+  const uploadedAt = useRef(-Infinity);
+  const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(held.current), []);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
     if (tierEntry(project, shapeId)?.used === true) return;
@@ -146,11 +149,23 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       if (final) dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
     }
-    const stored = engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts] });
+    const upload = () => {
+      uploadedAt.current = Date.now();
+      return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts] });
+    };
+    clearTimeout(held.current);
+    held.current = undefined;
     if (!final) {
-      stored.catch(() => undefined);
+      const send = () => {
+        held.current = undefined;
+        if (tierEntry(project, shapeId)?.used !== true) upload().catch(() => undefined);
+      };
+      const wait = uploadedAt.current + LIVE_UPLOAD_GAP_MS - Date.now();
+      if (wait > 0) held.current = setTimeout(send, wait);
+      else send();
       return;
     }
+    const stored = upload();
     const seq = ++finals.current;
     setLanded(undefined);
     stored.then(

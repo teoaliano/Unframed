@@ -13,6 +13,7 @@ export const QUIET_CAP_MS = 15_000;
 export const SNAPSHOT_SETTLE_MS = 300;
 export const SNAPSHOT_GAP_MS = 800;
 export const SNAPSHOT_RESTLESS_MS = 1500;
+export const LIVE_UPLOAD_GAP_MS = 5000;
 export const SNAPSHOT_PART_MAX_BYTES = 8 * 1024 * 1024;
 export const SNAPSHOT_TOTAL_MAX_BYTES = 24 * 1024 * 1024;
 export const CANVAS_RETRY_MS = 1000;

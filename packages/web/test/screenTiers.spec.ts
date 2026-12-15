@@ -153,6 +153,28 @@ test("a live Screen keeps its picture current when its page changes inside a sha
   });
 });
 
+test("a live Screen whose text changes every moment writes one picture at most every five seconds while it stays live", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a], () => "/ticking");
+    const before = await screenOf(page, a).getAttribute("data-picture");
+    await page.evaluate((id) => {
+      const seen = new Set<string>();
+      (window as any).__pictures = seen;
+      const card = document.querySelector(`[data-shape-id="${id}"] [data-testid=screen]`)!;
+      new MutationObserver(() => seen.add(card.getAttribute("data-picture") ?? "")).observe(card, { attributes: true, attributeFilter: ["data-picture"] });
+    }, a);
+    await clickShape(page, a);
+    await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(screenOf(page, a)).not.toHaveAttribute("data-picture", before!, { timeout: 10_000 });
+    await page.waitForTimeout(7000);
+    const seen = (await page.evaluate(() => [...(window as any).__pictures])) as string[];
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen.length).toBeLessThanOrEqual(3);
+    expect(await pageCopyText(page, project, seen.at(-1)!)).toMatch(/Tick \d+/);
+  });
+});
+
 test("a live Screen whose page never stops moving keeps its picture when it is let go, so the canvas doesn't swap in a frozen moment of it", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
