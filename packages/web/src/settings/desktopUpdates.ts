@@ -56,7 +56,7 @@ export const updateView = (state: DesktopUpdateState): UpdateView => {
     case "disabled":
       return { line: "This build does not update itself.", action: null, busy: false };
     case "checking":
-      return { line: null, action: check, busy: false };
+      return { line: null, action: check, busy: true };
     case "error":
       return { line: `Couldn't check for updates: ${state.message ?? "unknown error"}`, action: check, busy: false };
     case "available":
@@ -64,13 +64,13 @@ export const updateView = (state: DesktopUpdateState): UpdateView => {
         ? { line: `Couldn't download Unframed ${state.availableVersion}: ${state.message}`, action: { kind: "download", label: "Try again" }, busy: false }
         : { line: `Unframed ${state.availableVersion} is available.`, action: { kind: "download", label: "Download" }, busy: false };
     case "downloading":
-      return { line: `Downloading Unframed ${state.availableVersion}… ${state.percent ?? 0}%`, action: null, busy: true };
+      return { line: null, action: { kind: "download", label: `Download ${state.percent ?? 0}%` }, busy: true };
     case "downloaded":
       return state.message
         ? { line: `Couldn't install Unframed ${state.downloadedVersion}: ${state.message}`, action: { kind: "install", label: "Try again" }, busy: false }
         : { line: `Unframed ${state.downloadedVersion} is ready. Restart to finish updating.`, action: { kind: "install", label: "Restart to update" }, busy: false };
     case "installing":
-      return { line: "Restarting to update…", action: null, busy: true };
+      return { line: null, action: { kind: "install", label: "Restart to update" }, busy: true };
     case "idle":
       return {
         line: state.notAppliedVersion

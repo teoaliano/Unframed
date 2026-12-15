@@ -76,12 +76,18 @@ test("General shows the version and the shell's update state, and its button ask
     await updates.getByRole("button", { name: "Download" }).click();
 
     await paint(page, stateAfter(enabled, { type: "available", version: "0.0.28", at }, { type: "download-started" }, { type: "progress", percent: 41.6 }));
-    await expect(status).toHaveText("Downloading Unframed 0.0.28… 42%");
-    await expect(updates.getByRole("button")).toHaveCount(0);
+    await expect(status).toHaveCount(0);
+    await expect(updates.getByRole("button", { name: "Download 42%" })).toBeDisabled();
+    await expect(updates.getByRole("button", { name: "Download 42%" })).toHaveAttribute("aria-busy", "true");
 
     await paint(page, stateAfter(enabled, { type: "downloaded", version: "0.0.28" }));
     await expect(status).toHaveText("Unframed 0.0.28 is ready. Restart to finish updating.");
     await updates.getByRole("button", { name: "Restart to update" }).click();
+
+    await paint(page, stateAfter(enabled, { type: "downloaded", version: "0.0.28" }, { type: "install-started" }));
+    await expect(status).toHaveCount(0);
+    await expect(updates.getByRole("button", { name: "Restart to update" })).toBeDisabled();
+    await expect(updates.getByRole("button", { name: "Restart to update" })).toHaveAttribute("aria-busy", "true");
 
     expect(await opened(page)).toEqual(["unframed-update://check", "unframed-update://download", "unframed-update://install"]);
   } finally {
@@ -105,7 +111,7 @@ test("a build that does not update itself shows its version and no button", asyn
   }
 });
 
-test("a short status sits beside the button, centred on it; one too long for that goes below it; the row keeps its height without a button", async ({ page }) => {
+test("a short status sits beside the button, centred on it; one too long for that goes below it; the row keeps its height without a button, as in a build that does not update itself", async ({ page }) => {
   const { engine } = await startSettingsEngine();
   try {
     await openApp(page, engine);
@@ -131,7 +137,7 @@ test("a short status sits beside the button, centred on it; one too long for tha
     expect(below.status.y).toBeGreaterThanOrEqual(below.button.y + below.button.height);
     expect(below.status.x).toBeCloseTo(below.button.x, 0);
 
-    await paint(page, stateAfter(enabled, { type: "available", version: "0.0.28", at }, { type: "download-started" }, { type: "progress", percent: 42 }));
+    await paint(page, stateAfter());
     await expect(button).toHaveCount(0);
     expect((await updates.boundingBox())!.height).toBe(height);
   } finally {
