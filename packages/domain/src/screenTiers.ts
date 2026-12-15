@@ -144,8 +144,12 @@ const deactivate = (draft: Draft) => {
   else if (entry.frame === "live" || entry.frame === "warming") dropFrame(draft, id);
 };
 
+const dropWarming = (draft: Draft) => {
+  for (const [id, entry] of draft.entries) if (entry.frame === "warming") draft.set(id, { frame: "none", used: false });
+};
+
 const warm = (draft: Draft, id: string) => {
-  for (const [other, entry] of draft.entries) if (other !== id && entry.frame === "warming") draft.set(other, { frame: "none", used: false });
+  dropWarming(draft);
   draft.set(id, { frame: "warming", used: false });
 };
 
@@ -161,7 +165,7 @@ const activate = (draft: Draft, id: string, shown: boolean) => {
     return;
   }
   if (shown || draft.get(id).visible) warm(draft, id);
-  else for (const [other, entry] of draft.entries) if (entry.frame === "warming") draft.set(other, { frame: "none", used: false });
+  else dropWarming(draft);
 };
 
 const warmWhenShown = (draft: Draft) => {
