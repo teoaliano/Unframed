@@ -847,6 +847,7 @@ const scopeShorthandPart = (value: string, scoped: ReadonlyMap<string, string>, 
 };
 
 const shorthandAt = (value: string, scoped: ReadonlyMap<string, string>, depth: number): string => {
+  if (depth >= FONT_DEPTH) return value;
   const head = /var\(\s*--[\w-]+\s*,/gi;
   let out = "";
   let at = 0;
@@ -854,7 +855,7 @@ const shorthandAt = (value: string, scoped: ReadonlyMap<string, string>, depth: 
     const close = closingParen(value, found.index + 3);
     if (close === undefined) break;
     const fallback = value.slice(head.lastIndex, close);
-    out += `${scopeShorthandPart(value.slice(at, found.index), scoped, depth)}${found[0]}${depth + 1 >= FONT_DEPTH ? fallback : shorthandAt(fallback, scoped, depth + 1)})`;
+    out += `${scopeShorthandPart(value.slice(at, found.index), scoped, depth)}${found[0]}${shorthandAt(fallback, scoped, depth + 1)})`;
     at = close + 1;
     head.lastIndex = at;
   }
