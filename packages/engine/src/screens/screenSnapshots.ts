@@ -74,7 +74,7 @@ export const stubScreenRenderer: ScreenRenderer = async (job) => {
   return {
     ...stubRasters({ url: job.url, w: job.w, h: job.h, dials: job.dials ?? null }),
     snapshot: {
-      html: `<!doctype html><html><head><style>h1 { color: rgb(1, 2, 3); }</style></head><body><h1>Stub</h1><p>${escapeHtml(job.url)}</p></body></html>`,
+      html: `<!doctype html><html><head><style>h1 { color: rgb(1, 2, 3); }</style></head><body><h1>Stub</h1><p>${escapeHtml(job.url)}</p><p>${escapeHtml(JSON.stringify(job.dials ?? null))}</p></body></html>`,
       w: job.w,
       h: job.h,
       parts: [],
@@ -292,26 +292,7 @@ export class ScreenSnapshots {
       const html = await this.storeCopy(project, copy);
       const key = pictureKey(html, copy.w, copy.h);
       this.keptLive(project, shapeId).set(key, key);
-      if (!(await this.deps.pictures.has(project, key))) {
-        const rasterizer = this.deps.rasterizer;
-        if (rasterizer === undefined) {
-          activity("screen.capture", { project, shape: shapeId, stored: false, reason: "no rasterizer" });
-          return null;
-        }
-        if ((await this.deps.pictures.putHtml(project, html, copy.w, copy.h)) !== key) {
-          activity("screen.capture", { project, shape: shapeId, stored: false, reason: "the page copy changed while it was stored" });
-          return null;
-        }
-        await this.deps.pictures.draw(project, key, async () => {
-          const rasters = await rasterizer({ html, w: copy.w, h: copy.h, part: (name) => this.deps.pictures.read(project, `parts/${name}`) }).catch((error: unknown) => {
-            logError(`rasters of ${shapeId} in ${project}: ${errorText(error)}`);
-            activity("screen.capture", { project, shape: shapeId, stored: false, reason: "the rasters failed", error: errorText(error) });
-            return undefined;
-          });
-          if (rasters === undefined) logError(`${project}: could not draw the rasters of ${key}`);
-          return rasters;
-        });
-      }
+      if (!(await this.drawCopy(project, shapeId, { html, w: copy.w, h: copy.h }, key, "screen.capture"))) return null;
       await this.revisionReady(project, shape.props.instance);
       if (this.latestCaptures.get(of) !== ticket) return key;
       const latest = (await this.deps.read(project)).find((record) => record.id === shapeId);
@@ -324,6 +305,29 @@ export class ScreenSnapshots {
     } finally {
       if (this.latestCaptures.get(of) === ticket) this.latestCaptures.delete(of);
     }
+  }
+
+  private async drawCopy(project: string, shapeId: string, copy: { readonly html: string; readonly w: number; readonly h: number }, key: string, event: string): Promise<boolean> {
+    if (await this.deps.pictures.has(project, key)) return true;
+    const rasterizer = this.deps.rasterizer;
+    if (rasterizer === undefined) {
+      activity(event, { project, shape: shapeId, stored: false, reason: "no rasterizer" });
+      return false;
+    }
+    if ((await this.deps.pictures.putHtml(project, copy.html, copy.w, copy.h)) !== key) {
+      activity(event, { project, shape: shapeId, stored: false, reason: "the page copy changed while it was stored" });
+      return false;
+    }
+    await this.deps.pictures.draw(project, key, async () => {
+      const rasters = await rasterizer({ ...copy, part: (name) => this.deps.pictures.read(project, `parts/${name}`) }).catch((error: unknown) => {
+        logError(`rasters of ${shapeId} in ${project}: ${errorText(error)}`);
+        activity(event, { project, shape: shapeId, stored: false, reason: "the rasters failed", error: errorText(error) });
+        return undefined;
+      });
+      if (rasters === undefined) logError(`${project}: could not draw the rasters of ${key}`);
+      return rasters;
+    });
+    return true;
   }
 
   private keptLive(project: string, shapeId: string): RecentMap<string, string> {
@@ -468,6 +472,13 @@ export class ScreenSnapshots {
     }
   }
 
+  private async storeRender(project: string, shapeId: string, shape: ScreenShape, captured: ScreenCapture): Promise<string | undefined> {
+    if (captured.snapshot === undefined) return this.deps.pictures.putPicture(project, { w: shape.props.w, h: shape.props.h, png: captured.png, w384: captured.w384, w128: captured.w128 });
+    const copy = { html: await this.storeCopy(project, captured.snapshot), w: captured.snapshot.w, h: captured.snapshot.h };
+    const key = pictureKey(copy.html, copy.w, copy.h);
+    return (await this.drawCopy(project, shapeId, copy, key, "screen.picture")) ? key : undefined;
+  }
+
   private async render(project: string, state: ProjectScreens, shapeId: string): Promise<void> {
     if (this.projects.get(project) !== state) return;
     const of = `${project}/${shapeId}`;
@@ -499,8 +510,7 @@ export class ScreenSnapshots {
     });
     if (captured === undefined) activity("screen.picture", { project, shape: shapeId, ok: false, route: shape.props.route, reason: "the renderer drew nothing" });
     if (captured === undefined || this.projects.get(project) !== state) return;
-    const html = captured.snapshot === undefined ? undefined : await this.storeCopy(project, captured.snapshot);
-    const key = await this.deps.pictures.putPicture(project, { html, w: captured.snapshot?.w ?? shape.props.w, h: captured.snapshot?.h ?? shape.props.h, png: captured.png, w384: captured.w384, w128: captured.w128 });
+    const key = await this.storeRender(project, shapeId, shape, captured);
     if (key === undefined) return;
     await this.deps.pictures.remember(project, signature, key);
     activity("screen.picture", { project, shape: shapeId, ok: true, picture: key, route: shape.props.route, appearance: appearance ?? "unknown" });

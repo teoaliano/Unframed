@@ -309,6 +309,19 @@ describe("Screen pictures", () => {
     expect(captures(engine)).toBe(counted);
   });
 
+  it("draws a headless render's picture from its stored copy, as a live capture of that copy would be drawn", { timeout: 120_000 }, async () => {
+    const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    await goLive(rpc, project, instance);
+    const key = await pictureOf(rpc, project, screen.id);
+    expect(await drawn(engine, project, key)).toEqual([200, 200, 200]);
+    const dir = store(engine, project);
+    expect(key).toBe(hash(`1280x800\n${await readFile(join(dir, `${key}.html`), "utf8")}`));
+    for (const variant of ["full", "w384", "w128"] as const) {
+      const name = variant === "full" ? `${key}.png` : `${key}.${variant}.png`;
+      expect((await readFile(join(dir, name))).equals(stubSnapshotPng({ html: key, w: 1280, h: 800, variant }))).toBe(true);
+    }
+  });
+
   it("removes the pictures of a live Screen's older captures once four newer ones follow, unless a shape still shows one", async () => {
     const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     const capture = async (n: number) => {
@@ -453,6 +466,7 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     await put(rpc, project, [{ ...screen, props: { ...screen.props, route: "/busy" } }]);
     await goLive(rpc, project, instance);
     const key = await pictureOf(rpc, project, screen.id);
+    expect(await drawn(engine, project, key)).toEqual([200, 200, 200]);
     const dir = store(engine, project);
     expect(pngSize(await readFile(join(dir, `${key}.png`)))).toEqual({ width: 2560, height: 1600 });
     expect(pngSize(await readFile(join(dir, `${key}.w384.png`)))).toEqual({ width: 384, height: 240 });

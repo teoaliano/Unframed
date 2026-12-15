@@ -67,7 +67,8 @@ describe("Screens", () => {
     const live = await becomes(rpc, project, instance.id, "live");
 
     const first = await pictureOf(rpc, project, screen.id);
-    expect(pictured(await readFile(pictureFile(engine, project, `${first}.png`)))).toMatchObject({ url: `http://127.0.0.1:${live.proxyPort}/`, w: 1280, h: 800, dials: null });
+    const copyOf = (key: string) => readFile(pictureFile(engine, project, `${key}.html`), "utf8");
+    expect(await copyOf(first)).toContain(`<p>http://127.0.0.1:${live.proxyPort}/</p><p>null</p>`);
     const served = await engine.request(`/api/pictures/${project}/${first}.w384.png`);
     expect(served.status).toBe(200);
     expect(served.headers["content-type"]).toBe("image/png");
@@ -75,7 +76,8 @@ describe("Screens", () => {
     const placed = (await screensOf(rpc, project)).find((record) => record.id === screen.id);
     await rpc.call("testCanvas.apply", { project, change: { put: [{ ...placed, props: { ...placed.props, route: "/settings", dials: { accent: "#ff0000" } } }], remove: [] }, origin: { kind: "server", id: "test" } });
     const second = await pictureOf(rpc, project, screen.id, first);
-    expect(pictured(await readFile(pictureFile(engine, project, `${second}.png`)))).toMatchObject({ url: `http://127.0.0.1:${live.proxyPort}/settings`, dials: { accent: "#ff0000" } });
+    expect(await copyOf(second)).toContain(`<p>http://127.0.0.1:${live.proxyPort}/settings</p><p>{&quot;accent&quot;:&quot;#ff0000&quot;}</p>`);
+    expect(pictured(await readFile(pictureFile(engine, project, `${second}.png`)))).toMatchObject({ html: second, w: 1280, h: 800 });
   });
 
   it("does not picture a Screen whose Instance never runs", async () => {
