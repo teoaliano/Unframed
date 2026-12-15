@@ -8,6 +8,7 @@ import { pipeline, Transform, type Readable } from "node:stream";
 import zlib from "node:zlib";
 import {
   BRIDGE_PATH,
+  carryStateParam,
   crossSiteCookieNames,
   bridgeTag,
   htmlInjector,
@@ -22,6 +23,8 @@ import {
   restorePrefix,
   rewritesOrigin,
   screenBridgeSource,
+  stateBlock,
+  stateReaderSource,
   takeStateParam,
   takeUnframedParams,
   upstreamRequestHeaders,
@@ -161,6 +164,7 @@ export const startInstanceProxy = async (input: {
 }): Promise<InstanceProxy> => {
   const upstreamPort = input.upstreamPort;
   const bridge = screenBridgeSource();
+  const stateReader = stateReaderSource();
   let upstreamHost: string | undefined;
 
   const hostFor = async (): Promise<string> => {
@@ -187,12 +191,9 @@ export const startInstanceProxy = async (input: {
     const asked = req.url ?? "/";
     const pathname = asked.split("?")[0]!;
     if (pathname === BRIDGE_PATH) {
-      const query = new URLSearchParams(asked.slice(BRIDGE_PATH.length + 1));
-      const key = query.get("state");
-      const restore = query.get("restore");
-      const state = key === null ? undefined : input.states.takeBridge(key);
+      const restore = new URLSearchParams(asked.slice(BRIDGE_PATH.length + 1)).get("restore");
       void Promise.all([restore === null || input.frozen === undefined ? undefined : input.frozen(restore).catch(() => undefined), input.mocks?.runtime().catch(() => "") ?? ""]).then(([frozen, mocks]) =>
-        sendScript(res, [state === undefined ? "" : `window.__unframedScreenState = ${JSON.stringify(state)};\n`, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge].join("")),
+        sendScript(res, [stateReader, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge].join("")),
       );
       return;
     }
@@ -223,7 +224,6 @@ export const startInstanceProxy = async (input: {
   const forward = (req: http.IncomingMessage, res: http.ServerResponse, asked: string) => {
     const { path: withoutState, token } = takeStateParam(asked);
     const { path, restore } = takeUnframedParams(withoutState);
-    const stateKey = token === undefined ? undefined : input.states.takePage(token);
     const proxyOrigin = `http://${req.headers.host}`;
     void hostFor().then((host) => {
       const headers = upstreamRequestHeaders(req.headers, { path, upgrade: false, method: req.method, crossSite });
@@ -236,6 +236,9 @@ export const startInstanceProxy = async (input: {
         }
         const out = rewritten.headers as http.OutgoingHttpHeaders;
         const status = answer.statusCode ?? 502;
+        const location = out.location;
+        const carried = token !== undefined && status >= 300 && status < 400 && typeof location === "string";
+        if (carried) out.location = carryStateParam(location, `${proxyOrigin}${path}`, token);
         const isHtml = /text\/html/i.test(String(answer.headers["content-type"] ?? ""));
         const body = isHtml && req.method !== "HEAD" && status !== 204 && status !== 304 ? decoded(answer, String(answer.headers["content-encoding"] ?? "").toLowerCase()) : undefined;
         if (body === undefined) {
@@ -246,7 +249,8 @@ export const startInstanceProxy = async (input: {
         delete out["content-length"];
         delete out["content-encoding"];
         res.writeHead(status, out);
-        pipeline(body, injecting(bridgeTag(rewritten.nonce, stateKey, restore)), res, () => undefined);
+        const state = token === undefined || carried ? undefined : input.states.take(token);
+        pipeline(body, injecting(`${state === undefined ? "" : stateBlock(state)}${bridgeTag(rewritten.nonce, restore)}`), res, () => undefined);
       });
       upstream.on("error", (error: NodeJS.ErrnoException) => {
         forget(error);
