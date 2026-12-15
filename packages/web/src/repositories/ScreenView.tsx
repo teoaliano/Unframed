@@ -72,8 +72,9 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
   editing.current = edit;
   const posting = useRef(onPost);
   posting.current = onPost;
-  const modals = useRef(false);
-  modals.current = interactive && !parked;
+  const allowed = interactive && !parked;
+  const modals = useRef(allowed);
+  modals.current = allowed;
   const target = new URL(url).origin;
   const post = (message: unknown) => {
     try {
@@ -133,7 +134,6 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       post({ type: "unframed:edit:reset" });
     };
   }, [editReady]);
-  const allowed = interactive && !parked;
   useEffect(() => {
     post({ type: "unframed:screen:modals", allowed });
   }, [allowed]);
