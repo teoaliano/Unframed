@@ -94,11 +94,20 @@ const configObject = (ast: Node, call: Node): Node | null => {
   const argument: Node | undefined = call.arguments[1];
   if (argument?.type === "ObjectExpression") return argument;
   if (argument?.type !== "Identifier") return null;
-  let init: Node | null = null;
+  const declarators: Node[] = [];
+  const names = new Set<Node>();
+  const notReferences = new Set<Node>();
   walk(ast, (node) => {
-    if (node.type === "VariableDeclarator" && node.id.type === "Identifier" && node.id.name === argument.name && node.init?.type === "ObjectExpression") init = node.init;
+    if (node.type === "VariableDeclarator" && node.id.type === "Identifier" && node.id.name === argument.name) declarators.push(node);
+    if (node.type === "Identifier" && node.name === argument.name) names.add(node);
+    if ((node.type === "MemberExpression" || node.type === "MetaProperty") && !node.computed) notReferences.add(node.property);
+    if ((node.type === "Property" || node.type === "MethodDefinition" || node.type === "PropertyDefinition") && !node.computed && !node.shorthand) notReferences.add(node.key);
+    if (node.type === "LabeledStatement" || node.type === "BreakStatement" || node.type === "ContinueStatement") notReferences.add(node.label);
   });
-  return init;
+  const declarator = declarators.length === 1 ? declarators[0]! : undefined;
+  if (declarator?.init?.type !== "ObjectExpression") return null;
+  for (const name of names) if (name !== declarator.id && name !== argument && !notReferences.has(name)) return null;
+  return declarator.init;
 };
 
 const keyOf = (property: Node): string | null => {

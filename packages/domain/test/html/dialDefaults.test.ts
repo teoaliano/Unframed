@@ -126,6 +126,28 @@ describe("applyDialDefaults: what it leaves for the agent", () => {
     expect(result.skipped).toEqual([{ path: "loud", reason: expect.any(String) }]);
   });
 
+  it("skips every value when a function declares its own variable of the config's name", () => {
+    const html = page(`const config = { size: [12, 8, 40] };\nfunction other() { const config = { size: [7, 0, 10] }; return config; }\nunframed.dials("Look", config, function (v) {});`);
+    const result = written(html, { size: 30 });
+    expect(result.html).toBe(html);
+    expect(result.written).toEqual([]);
+    expect(result.skipped).toEqual([{ path: "size", reason: expect.any(String) }]);
+  });
+
+  it("skips every value when the script changes the config after declaring it", () => {
+    for (const change of ["config.size = [20, 8, 40];", "Object.assign(config, { size: [20, 8, 40] });", "config = { size: [20, 8, 40] };"]) {
+      const html = page(`let config = { size: [12, 8, 40] };\n${change}\nunframed.dials("Look", config, function (v) {});`);
+      const result = written(html, { size: 30 });
+      expect(result.html).toBe(html);
+      expect(result.skipped).toEqual([{ path: "size", reason: expect.any(String) }]);
+    }
+  });
+
+  it("still writes into a named config when other code only shares its property names", () => {
+    const html = page(`const config = { size: [12, 8, 40] };\nconst other = { config: 1 };\nconsole.log(window.config, other.config);\nunframed.dials("Look", config, function (v) {});`);
+    expect(written(html, { size: 30 }).written).toEqual(["size"]);
+  });
+
   it("skips every value when the config comes from somewhere it cannot read", () => {
     const result = written(call(`makeConfig()`), { size: 3 });
     expect(result.skipped).toEqual([{ path: "size", reason: expect.stringMatching(/not written out/) }]);
