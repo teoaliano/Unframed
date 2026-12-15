@@ -75,7 +75,7 @@ export const chromeFreezer =
       }
       await sleep(QUIET_MS);
       const shown = await page.evaluate("window.__unframedFreeze()");
-      const cookies = Object.fromEntries((await page.cookies()).map((cookie) => [cookie.name, cookie.value]));
+      const cookies = (await page.cookies()).map((cookie) => ({ name: cookie.name, value: cookie.value, httpOnly: cookie.httpOnly }));
       const state = frozenState(typeof shown === "object" && shown !== null ? { ...shown, cookies } : shown);
       return state === undefined ? { ok: false, reason: "the page gave no state to freeze" } : { ok: true, state };
     });

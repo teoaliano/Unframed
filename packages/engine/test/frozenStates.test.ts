@@ -37,7 +37,7 @@ describe.skipIf(chrome === undefined)("a frozen state", () => {
 
     const restored = await fetch(`http://127.0.0.1:${proxy}/whoami?__unframed_restore=${id}`);
     expect(await restored.text()).toContain('<p id="who">session=signed-in</p>');
-    expect(restored.headers.getSetCookie()).toEqual(["session=signed-in; Path=/; SameSite=None; Secure"]);
+    expect(restored.headers.getSetCookie()).toEqual(["session=signed-in; Path=/; HttpOnly; SameSite=None; Secure"]);
     expect(await (await fetch(`http://127.0.0.1:${proxy}/whoami`)).text()).toContain('<p id="who">nobody</p>');
     const bridge = await (await fetch(`http://127.0.0.1:${proxy}/__unframed/bridge.js?restore=${id}`)).text();
     expect(bridge).toContain("__unframedRestore =");

@@ -89,15 +89,22 @@ const COOKIE_VALUE = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/;
 
 export const settableCookie = (name: string, value: unknown): value is string => COOKIE_NAME.test(name) && typeof value === "string" && COOKIE_VALUE.test(value);
 
-export const seededCookieHeader = (header: ProxyHeaderValue, cookies: Readonly<Record<string, string>>): string => {
+export interface SeededCookie {
+  readonly name: string;
+  readonly value: string;
+  readonly httpOnly?: boolean;
+}
+
+export const seededCookieHeader = (header: ProxyHeaderValue, cookies: ReadonlyArray<SeededCookie>): string => {
+  const seeded = new Set(cookies.map((cookie) => cookie.name));
   const sent = (first(header) ?? "")
     .split(";")
     .map((pair) => pair.trim())
-    .filter((pair) => pair !== "" && !Object.hasOwn(cookies, cookieName(pair)));
-  return [...sent, ...Object.entries(cookies).map(([name, value]) => `${name}=${value}`)].join("; ");
+    .filter((pair) => pair !== "" && !seeded.has(cookieName(pair)));
+  return [...sent, ...cookies.map((cookie) => `${cookie.name}=${cookie.value}`)].join("; ");
 };
 
-export const seededSetCookies = (cookies: Readonly<Record<string, string>>): ReadonlyArray<string> => Object.entries(cookies).map(([name, value]) => crossSiteCookie(`${name}=${value}; Path=/`));
+export const seededSetCookies = (cookies: ReadonlyArray<SeededCookie>): ReadonlyArray<string> => cookies.map((cookie) => crossSiteCookie(`${cookie.name}=${cookie.value}; Path=/${cookie.httpOnly === true ? "; HttpOnly" : ""}`));
 
 export const crossSiteCookie = (cookie: string): string => `${cookie.replace(/;\s*(?:samesite(?:=[^;]*)?|secure)\s*(?=;|$)/gi, "")}; SameSite=None; Secure`;
 

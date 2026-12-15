@@ -31,6 +31,7 @@ import {
   takeUnframedParams,
   upstreamRequestHeaders,
   type FrozenState,
+  type SeededCookie,
 } from "@unframed/domain";
 import { listenBothLoopbacks } from "../listen.ts";
 import { worktreeGitDir } from "../repositories/git.ts";
@@ -223,10 +224,11 @@ export const startInstanceProxy = async (input: {
     forward(req, res, real.path);
   };
 
-  const seededCookies = async (token: string | undefined, restore: string | undefined): Promise<Readonly<Record<string, string>> | undefined> => {
+  const seededCookies = async (token: string | undefined, restore: string | undefined): Promise<ReadonlyArray<SeededCookie> | undefined> => {
     const frozen = restore === undefined || input.frozen === undefined ? undefined : await input.frozen(restore).catch(() => undefined);
-    const cookies = { ...frozen?.cookies, ...(token === undefined ? undefined : input.states.peek(token)?.seed?.cookies) };
-    return Object.keys(cookies).length === 0 ? undefined : cookies;
+    const seed = Object.entries((token === undefined ? undefined : input.states.peek(token)?.seed?.cookies) ?? {}).map(([name, value]) => ({ name, value }));
+    const cookies = new Map([...(frozen?.cookies ?? []), ...seed].map((cookie) => [cookie.name, cookie] as const));
+    return cookies.size === 0 ? undefined : [...cookies.values()];
   };
 
   const forward = (req: http.IncomingMessage, res: http.ServerResponse, asked: string) => {

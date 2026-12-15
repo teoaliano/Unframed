@@ -325,7 +325,7 @@ export class AnalysisTools {
     if (!isScreenShape(now)) throw new Refused(`there is no Screen ${shapeId}`);
     const { seed: _seed, ...unseeded } = now.props;
     await this.deps.apply(binding.project, { put: [{ ...now, props: { ...unseeded, route, steps: [...kept] } } as TLRecord], remove: [] }, { kind: "server", id: `chat:${binding.chatId}` });
-    return { value: { screen: agentShapeId(screen.id), route, id, fields: frozen.state.fields.length, collections: Object.keys(frozen.state.collections), cookies: Object.keys(frozen.state.cookies), steps: kept.length }, images };
+    return { value: { screen: agentShapeId(screen.id), route, id, fields: frozen.state.fields.length, collections: Object.keys(frozen.state.collections), cookies: frozen.state.cookies.map((cookie) => cookie.name), steps: kept.length }, images };
   }
 
   private async instancePatch(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {

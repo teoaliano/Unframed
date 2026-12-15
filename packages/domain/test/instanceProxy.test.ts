@@ -351,13 +351,14 @@ describe("the Screen bridge", () => {
 
 describe("cookies a Screen state seeds", () => {
   it("join the cookies the browser sent, replacing one of the same name", () => {
-    expect(seededCookieHeader(undefined, { session: "seeded" })).toBe("session=seeded");
-    expect(seededCookieHeader("theme=dark; session=old", { session: "seeded", consent: "yes" })).toBe("theme=dark; session=seeded; consent=yes");
-    expect(seededCookieHeader("theme=dark", {})).toBe("theme=dark");
+    expect(seededCookieHeader(undefined, [{ name: "session", value: "seeded" }])).toBe("session=seeded");
+    expect(seededCookieHeader("theme=dark; session=old", [{ name: "session", value: "seeded" }, { name: "consent", value: "yes" }])).toBe("theme=dark; session=seeded; consent=yes");
+    expect(seededCookieHeader("theme=dark", [])).toBe("theme=dark");
   });
 
-  it("are set on the page's answer for the whole app, as cookies a framed Screen keeps", () => {
-    expect(seededSetCookies({ session: "seeded" })).toEqual(["session=seeded; Path=/; SameSite=None; Secure"]);
-    expect(seededSetCookies({})).toEqual([]);
+  it("are set on the page's answer for the whole app, as cookies a framed Screen keeps, HttpOnly when the cookie they restore was", () => {
+    expect(seededSetCookies([{ name: "session", value: "seeded" }])).toEqual(["session=seeded; Path=/; SameSite=None; Secure"]);
+    expect(seededSetCookies([{ name: "session", value: "kept", httpOnly: true }])).toEqual(["session=kept; Path=/; HttpOnly; SameSite=None; Secure"]);
+    expect(seededSetCookies([])).toEqual([]);
   });
 });
