@@ -46,7 +46,7 @@ export const routeOf = (draft: RouteDraft): CodeRoute => {
     line: draft.line,
     params,
     group: fixed[0] ?? "home",
-    name: view !== undefined ? titleCase(view) : fixed.length === 0 ? "Home" : titleCase(fixed.at(-1)!),
+    name: view !== undefined ? titleCase(view.replace(/([a-z0-9])([A-Z])/g, "$1 $2")) : fixed.length === 0 ? "Home" : titleCase(fixed.at(-1)!),
     source: draft.source,
     layouts: draft.layouts ?? [],
     ...(draft.entry === undefined ? {} : { entry: draft.entry }),

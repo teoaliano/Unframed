@@ -168,6 +168,63 @@ describe("views a query parameter chooses", () => {
     expect(performance.now() - started).toBeLessThan(1500);
   });
 
+  it("adds the parameter to a view's name only where another route or view already has that name", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15"}}',
+        "app/page.tsx": [
+          "export default function Home() {",
+          "  const searchParams = useSearchParams();",
+          '  const view = searchParams.get("view");',
+          '  const tab = searchParams.get("tab");',
+          '  if (view === "settings") return <Settings />;',
+          '  if (view === "archived") return <Archived />;',
+          '  if (tab === "archived") return <Archived />;',
+          '  if (view === "billing") return <Billing />;',
+          "  return null;",
+          "}",
+        ].join("\n"),
+        "app/settings/page.tsx": "export default function Settings() { return null; }",
+        "app/reports/page.tsx": 'export default async function Reports({ searchParams }) { const { tab } = await searchParams; return tab === "reports" ? <A /> : <B />; }',
+      }),
+    );
+    expect(map.routes.map((route) => [route.path, route.name])).toEqual([
+      ["/", "Home"],
+      ["/?tab=archived", "Archived (tab)"],
+      ["/?view=archived", "Archived (view)"],
+      ["/?view=billing", "Billing"],
+      ["/?view=settings", "Settings (view)"],
+      ["/reports", "Reports"],
+      ["/reports?tab=reports", "Reports (tab)"],
+      ["/settings", "Settings"],
+    ]);
+  });
+
+  it("names a camelCase view word by word and leaves a camelCase page's name as it was", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15"}}',
+        "app/page.tsx": 'export default function Home() { const searchParams = useSearchParams(); const view = searchParams.get("view"); return view === "paymentMethods" ? <A /> : <B />; }',
+        "app/userSettings/page.tsx": "export default function UserSettings() { return null; }",
+      }),
+    );
+    expect(map.routes.map((route) => [route.path, route.name])).toEqual([
+      ["/", "Home"],
+      ["/?view=paymentMethods", "Payment Methods"],
+      ["/userSettings", "UserSettings"],
+    ]);
+  });
+
+  it("orders numbered views by their number", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15"}}',
+        "app/page.tsx": ["export default function Home() {", "  const searchParams = useSearchParams();", '  const view = searchParams.get("view");', ...["step-43", "step-7", "step-12"].map((step) => `  if (view === "${step}") return <A />;`), "  return null;", "}"].join("\n"),
+      }),
+    );
+    expect(map.routes.map((route) => route.path)).toEqual(["/", "/?view=step-7", "/?view=step-12", "/?view=step-43"]);
+  });
+
   it("names a route an agent declares with a query after the view it picks", () => {
     const merged = mergeCodeMap({ ...codeMapOf(tree(viteApp)), routes: [{ path: "/?panel=agent-rail" }] as never }, codeMapOf(tree(viteApp)));
     expect(merged.routes.find((route) => route.path === "/?panel=agent-rail")).toMatchObject({ source: "agent", name: "Agent Rail", group: "home", params: [] });

@@ -145,6 +145,7 @@ export const queryViewsOf = (files: SourceFiles, routes: ReadonlyArray<CodeRoute
     links.push(...linksIn(path, source));
   }
   const views = new Map<string, CodeRoute>();
+  const params = new Map<string, string>();
   for (const site of [...sites, ...links.filter((link) => read.has(link.param))]) {
     if (views.size >= MAX_VIEWS) break;
     if (!isView(site.value)) continue;
@@ -155,6 +156,9 @@ export const queryViewsOf = (files: SourceFiles, routes: ReadonlyArray<CodeRoute
     if (views.has(path)) continue;
     const route = routeOf({ path, file: site.file, line: site.line, source: "query", ...(owner === undefined ? {} : { layouts: owner.layouts, entry: owner.entry ?? owner.file }) });
     views.set(path, { ...route, group: owner?.group ?? route.group });
+    params.set(path, site.param);
   }
-  return [...views.values()];
+  const found = [...views.values()];
+  const shared = (view: CodeRoute): boolean => routes.some((route) => route.name === view.name) || found.some((other) => other !== view && other.name === view.name);
+  return found.map((view) => (shared(view) ? { ...view, name: `${view.name} (${params.get(view.path)})` } : view));
 };
