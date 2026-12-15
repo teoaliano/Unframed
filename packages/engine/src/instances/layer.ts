@@ -79,6 +79,7 @@ import { mockFilesOf, type MockFiles } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
 import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readInstances, type StoredInstance } from "./tables.ts";
+import { sweepStaleIndexes } from "./instancePatch.ts";
 
 const LOG_TAIL_CHARS = 16_000;
 const LOG_PUBLISH_MS = 500;
@@ -438,6 +439,7 @@ export const instancesLayer = Layer.effect(
     const startNow = (context: RepositoryContext, live: Live) =>
       Effect.gen(function* () {
         if (live.state === "live" || live.state === "removed") return undefined;
+        yield* Effect.promise(() => sweepStaleIndexes(live.stored.worktree).catch(() => undefined));
         const setup = yield* setupOf(context.repository, live.stored.worktree);
         if (setup === null || setup.runCommand.trim() === "") return unframedError("bad_request", NO_RUN_COMMAND);
         if (!live.stored.installed && setup.setupCommand.trim() !== "") {

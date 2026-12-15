@@ -1,4 +1,4 @@
-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -188,6 +188,26 @@ describe("an Instance's git actions", () => {
     const committed = await action("commit");
     expect(committed).toMatchObject({ action: "commit", commit: { subject: "Add the pricing page" }, push: null, pr: null });
     expect(git(instance.worktree, "status", "--porcelain")).toBe("");
+  });
+});
+
+describe("an Instance's temporary indexes", () => {
+  it("are swept from its git folder when it starts once they are stale, and a fresh one is kept", { timeout: 60_000 }, async () => {
+    const { rpc, project, instance } = await addRepository();
+    const gitDir = git(instance.worktree, "rev-parse", "--absolute-git-dir").trim();
+    const stale = ["unframed-index-0a1b2c3d4e5f", "unframed-index-0a1b2c3d4e5f.lock", "unframed-index-ffffffffffff"];
+    const fresh = "unframed-index-123456abcdef";
+    const hour = new Date(Date.now() - 60 * 60_000);
+    for (const name of stale) {
+      await writeFile(join(gitDir, name), "stale");
+      await utimes(join(gitDir, name), hour, hour);
+    }
+    await writeFile(join(gitDir, fresh), "in use");
+    await writeFile(join(gitDir, "unframed-notes"), "not ours");
+    await utimes(join(gitDir, "unframed-notes"), hour, hour);
+    expect(await rpc.call("instances.start", { project, id: instance.id })).toMatchObject({ state: "live" });
+    const left = (await readdir(gitDir)).filter((name) => name.startsWith("unframed-"));
+    expect(left.sort()).toEqual([fresh, "unframed-notes"]);
   });
 });
 
