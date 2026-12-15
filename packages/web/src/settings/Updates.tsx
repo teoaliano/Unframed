@@ -1,0 +1,27 @@
+import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/spinner";
+import { askShell, updateView, useDesktopUpdates } from "./desktopUpdates.ts";
+import { SectionHeading } from "./fields.tsx";
+
+export const Updates = () => {
+  const state = useDesktopUpdates();
+  if (!state) return null;
+  const view = updateView(state);
+  return (
+    <section className="flex flex-col gap-2 border-t border-(--settings-dialog-divider) pt-4" aria-label="Updates">
+      <SectionHeading>Updates</SectionHeading>
+      <p className="m-0 text-sm text-(--settings-dialog-foreground)" data-testid="app-version">
+        Unframed {state.currentVersion}
+      </p>
+      <p className="m-0 flex items-center gap-1.5 text-xs text-(--settings-dialog-description)" role="status" data-update-status={state.status}>
+        {view.busy && <Spinner aria-hidden />}
+        {view.line}
+      </p>
+      {view.action && (
+        <Button variant="outline" className="self-start" disabled={state.status === "checking"} onClick={() => view.action && askShell(view.action.kind)}>
+          {view.action.label}
+        </Button>
+      )}
+    </section>
+  );
+};

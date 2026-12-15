@@ -9,7 +9,7 @@ const { createKeepAwake } = require('./keep-awake');
 const { channelOf } = require('./channel');
 const { createUpdater } = require('./updates/updater');
 const { createMacInstaller, relaunchedAfter, waitForExit } = require('./updates/mac-install');
-const { paintScript, DOWNLOAD_URL, INSTALL_URL } = require('./updates/pill');
+const { paintScript, DOWNLOAD_URL, INSTALL_URL, CHECK_URL } = require('./updates/pill');
 const { createLinkRouter, holdOnReload, openLinkScript, registerLinks } = require('./links');
 
 const mac = process.platform === 'darwin';
@@ -128,6 +128,7 @@ function boot() {
     if (links.open(url)) return;
     if (url === DOWNLOAD_URL) updates.download();
     if (url === INSTALL_URL) updates.install();
+    if (url === CHECK_URL) updates.check();
   }
 
   function revealFiles(files) {
