@@ -13,6 +13,16 @@ describe("which files the analysis reads", () => {
 });
 
 describe("routes from the file system", () => {
+  it("orders routes as the Code map does, numbers by value", () => {
+    const files = tree({
+      "package.json": pkg({ next: "15", react: "19" }),
+      "app/step10/page.tsx": "",
+      "app/step2/page.tsx": "",
+      "app/step1/page.tsx": "",
+    });
+    expect(paths(files)).toEqual(["/step1", "/step2", "/step10"]);
+  });
+
   it("reads the Next app router: groups dropped, slots and private folders skipped, dynamic segments, layouts", () => {
     const files = tree({
       "package.json": pkg({ next: "15", react: "19" }),

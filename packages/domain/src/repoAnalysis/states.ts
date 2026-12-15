@@ -1,6 +1,6 @@
 import type { CodeRoute, SourceFiles, StateCase, StateCaseKind, StatesIndex } from "./types.ts";
 import { importClosure } from "./imports.ts";
-import { isQueryPath } from "./routes.ts";
+import { isQueryPath, routeSegments } from "./routes.ts";
 
 const TEXT_MAX = 160;
 const SWITCH_REACH = 60;
@@ -150,11 +150,9 @@ export const statesIndexOf = (files: SourceFiles, routes: ReadonlyArray<CodeRout
   }),
 });
 
-const segmentsOf = (path: string): string[] => path.split("/").filter((segment) => segment !== "");
-
 const matchScore = (pattern: string, path: string): number | undefined => {
-  const want = segmentsOf(pattern);
-  const have = segmentsOf(path);
+  const want = routeSegments(pattern);
+  const have = routeSegments(path);
   let score = 0;
   for (let at = 0; at < want.length; at++) {
     const segment = want[at]!;

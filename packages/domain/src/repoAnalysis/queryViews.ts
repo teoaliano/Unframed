@@ -1,6 +1,6 @@
 import type { CodeRoute, SourceFiles } from "./types.ts";
 import { importClosure } from "./imports.ts";
-import { isQueryPath, routeOf } from "./routes.ts";
+import { compareRoutePaths, isQueryPath, routeOf } from "./routes.ts";
 import { lineLocator, sortedPaths } from "./text.ts";
 
 const CODE = /\.(?:tsx|jsx|ts|js|mjs|vue|svelte)$/;
@@ -132,7 +132,7 @@ export const queryViewsOf = (files: SourceFiles, routes: ReadonlyArray<CodeRoute
   const ownerOf = (file: string): CodeRoute | undefined => {
     const own = statics.find((route) => (route.entry ?? route.file) === file);
     if (own !== undefined) return own;
-    const holding = statics.filter((route) => closureOf(route).has(file)).sort((a, b) => closureOf(a).size - closureOf(b).size || a.path.length - b.path.length || (a.path < b.path ? -1 : 1));
+    const holding = statics.filter((route) => closureOf(route).has(file)).sort((a, b) => closureOf(a).size - closureOf(b).size || a.path.length - b.path.length || compareRoutePaths(a.path, b.path));
     return holding[0] ?? statics.find((route) => route.path === "/");
   };
   const read = new Set<string>();

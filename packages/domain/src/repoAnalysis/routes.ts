@@ -21,6 +21,23 @@ const hasPrefix = (deps: Dependencies, prefix: string): boolean => [...deps].som
 
 export const isQueryPath = (path: string): boolean => /[?#]/.test(path);
 
+export const routeSegments = (path: string): string[] => path.split(/[?#]/)[0]!.split("/").filter((segment) => segment !== "");
+
+const DIGITS = /(\d+)/;
+
+export const compareRoutePaths = (a: string, b: string): number => {
+  const left = a.split(DIGITS);
+  const right = b.split(DIGITS);
+  for (let at = 0; at < Math.min(left.length, right.length); at++) {
+    const mine = left[at]!;
+    const theirs = right[at]!;
+    if (mine === theirs) continue;
+    if (at % 2 === 1 && Number(mine) !== Number(theirs)) return Number(mine) - Number(theirs);
+    return mine < theirs ? -1 : 1;
+  }
+  return left.length - right.length;
+};
+
 export const routePath = (segments: ReadonlyArray<string>): string => {
   const path = `/${segments.filter((segment) => segment !== "").join("/")}`;
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
@@ -36,7 +53,7 @@ const viewOf = (path: string): string | undefined => {
 };
 
 export const routeOf = (draft: RouteDraft): CodeRoute => {
-  const segments = draft.path.split(/[?#]/)[0]!.split("/").filter((segment) => segment !== "");
+  const segments = routeSegments(draft.path);
   const view = viewOf(draft.path);
   const params = segments.filter((segment) => segment.startsWith(":")).map((segment) => segment.slice(1).replace(/[*?]$/, ""));
   const fixed = segments.filter((segment) => !segment.startsWith(":"));
@@ -384,7 +401,7 @@ export const discoverRoutes = (files: SourceFiles): { readonly stack: CodeStack;
   if (found.length === 0) found.push(...entryRoute(files));
   const byPath = new Map<string, CodeRoute>();
   for (const route of found) if (!byPath.has(route.path)) byPath.set(route.path, route);
-  const routes = [...byPath.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const routes = [...byPath.values()].sort((a, b) => compareRoutePaths(a.path, b.path));
   const paths = [...files.keys()];
   const stack: CodeStack = {
     framework,
