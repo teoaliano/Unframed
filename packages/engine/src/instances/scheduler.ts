@@ -127,10 +127,10 @@ export const instanceScheduler = <L extends ScheduledInstance, C>(deps: Schedule
     else clients.set(key, new Set(wanted));
     if (clients.size === 0) demands.delete(slug);
     else demands.set(slug, clients);
-    return { before, wanted, fresh };
+    return { before, fresh };
   };
 
-  const settleDemand = (slug: string, before: ReadonlySet<string>, wanted: ReadonlyArray<string>, fresh: ReadonlySet<string>) => {
+  const settleDemand = (slug: string, before: ReadonlySet<string>, fresh: ReadonlySet<string>) => {
     const after = demandedIn(slug);
     const now = Date.now();
     deps.recordUse(slug, [...new Set([...before, ...after])].filter((id) => before.has(id) !== after.has(id)), now);
@@ -140,8 +140,7 @@ export const instanceScheduler = <L extends ScheduledInstance, C>(deps: Schedule
       live.demandOrder = ++demandCounter;
       live.lastDemandedAt = now;
     }
-    for (const id of [...wanted].reverse()) {
-      if (before.has(id) && !fresh.has(id)) continue;
+    for (const id of [...fresh].reverse()) {
       const live = lives.get(keyOf(slug, id))!;
       live.demandOrder = ++demandCounter;
       live.suppressed = false;
@@ -156,8 +155,8 @@ export const instanceScheduler = <L extends ScheduledInstance, C>(deps: Schedule
   };
 
   const demand = (slug: string, client: string, ids: ReadonlyArray<string>, connection?: string): ReadonlySet<string> => {
-    const { before, wanted, fresh } = setDemand(slug, clientKey(connection, client), ids);
-    return settleDemand(slug, before, wanted, fresh);
+    const { before, fresh } = setDemand(slug, clientKey(connection, client), ids);
+    return settleDemand(slug, before, fresh);
   };
 
   const release = (connection: string): void => {
@@ -167,7 +166,7 @@ export const instanceScheduler = <L extends ScheduledInstance, C>(deps: Schedule
       const before = demandedIn(slug);
       for (const key of keys) clients.delete(key);
       if (clients.size === 0) demands.delete(slug);
-      settleDemand(slug, before, [], new Set());
+      settleDemand(slug, before, new Set());
     }
   };
 
