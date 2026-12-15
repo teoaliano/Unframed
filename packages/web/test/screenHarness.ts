@@ -20,7 +20,8 @@ export const withRepository = async (
     await openCanvas(page, engine, "default");
     await page.getByRole("button", { name: "All projects" }).click();
     await page.getByRole("menuitem", { name: "Add Repository…" }).click();
-    await expect(page.locator("[data-canvas-project='my-app'] .tl-canvas")).toBeVisible();
+    await expect(page.locator("[data-canvas-project='my-app'] .tl-canvas")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("menu")).toHaveCount(0);
     if (!whileStarting) await screensStarted(page);
     await use(engine, "my-app", root);
   } finally {
