@@ -104,3 +104,37 @@ test("a build that does not update itself shows its version and no button", asyn
     await engine.dispose();
   }
 });
+
+test("a short status sits beside the button, centred on it; one too long for that goes below it; the row keeps its height without a button", async ({ page }) => {
+  const { engine } = await startSettingsEngine();
+  try {
+    await openApp(page, engine);
+    await paint(page, stateAfter(enabled));
+    const dialog = await openSettings(page);
+    await showSection(dialog, "General");
+    const updates = dialog.getByRole("region", { name: "Updates" });
+    await updates.scrollIntoViewIfNeeded();
+    const button = updates.getByRole("button");
+    const status = updates.getByRole("status");
+    const boxes = async () => ({ button: (await button.boundingBox())!, status: (await status.boundingBox())! });
+
+    const at = new Date(2026, 11, 15, 17, 5).getTime();
+    await paint(page, stateAfter(enabled, { type: "not-available", at }));
+    const beside = await boxes();
+    expect(beside.status.x).toBeGreaterThan(beside.button.x + beside.button.width);
+    expect(Math.abs(beside.status.y + beside.status.height / 2 - (beside.button.y + beside.button.height / 2))).toBeLessThanOrEqual(1);
+    const height = (await updates.boundingBox())!.height;
+
+    await paint(page, stateAfter(enabled, { type: "check-started" }, { type: "check-failed", message: "getaddrinfo ENOTFOUND github.com while fetching the latest release feed from the update server", at }));
+    const below = await boxes();
+    expect(below.button).toEqual(beside.button);
+    expect(below.status.y).toBeGreaterThanOrEqual(below.button.y + below.button.height);
+    expect(below.status.x).toBeCloseTo(below.button.x, 0);
+
+    await paint(page, stateAfter(enabled, { type: "available", version: "0.0.28", at }, { type: "download-started" }, { type: "progress", percent: 42 }));
+    await expect(button).toHaveCount(0);
+    expect((await updates.boundingBox())!.height).toBe(height);
+  } finally {
+    await engine.dispose();
+  }
+});
