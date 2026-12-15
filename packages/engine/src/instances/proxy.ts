@@ -8,7 +8,7 @@ import { pipeline, Transform, type Readable } from "node:stream";
 import zlib from "node:zlib";
 import {
   BRIDGE_PATH,
-  carryStateParam,
+  carryUnframedParams,
   crossSiteCookieNames,
   bridgeTag,
   htmlInjector,
@@ -237,8 +237,9 @@ export const startInstanceProxy = async (input: {
         const out = rewritten.headers as http.OutgoingHttpHeaders;
         const status = answer.statusCode ?? 502;
         const location = out.location;
-        const carried = token !== undefined && status >= 300 && status < 400 && typeof location === "string";
-        if (carried) out.location = carryStateParam(location, `${proxyOrigin}${path}`, token);
+        const redirected = status >= 300 && status < 400 && typeof location === "string";
+        if (redirected) out.location = carryUnframedParams(location, `${proxyOrigin}${path}`, asked);
+        const carried = token !== undefined && redirected;
         const isHtml = /text\/html/i.test(String(answer.headers["content-type"] ?? ""));
         const body = isHtml && req.method !== "HEAD" && status !== 204 && status !== 304 ? decoded(answer, String(answer.headers["content-encoding"] ?? "").toLowerCase()) : undefined;
         if (body === undefined) {

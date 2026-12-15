@@ -2,6 +2,7 @@ import { dialsBridgeSource } from "./artifacts/dials.ts";
 import { editBridgeSource } from "./artifacts/editBridge.ts";
 import { crossSiteCookie } from "./instanceProxy.ts";
 import { blankPixels, inlineViewportUnits, readCanvas, renameSelectors, rewriteCssUrls, snapshotPage, STAND_INS, type SnapshotHelpers } from "./pageSnapshot.ts";
+import { RESTORE_PARAM, SWITCH_PARAM } from "./mockRuntime.ts";
 import { matchMock } from "./screenStates.ts";
 
 export const STATE_PARAM = "__unframed_state";
@@ -759,12 +760,31 @@ export const takeStateParam = (path: string): { readonly path: string; readonly 
   return { path: rest === "" ? path.slice(0, query) : `${path.slice(0, query)}?${rest}`, token };
 };
 
-export const carryStateParam = (location: string, from: string, token: string): string => {
+const queryParts = (path: string): ReadonlyArray<string> => {
+  const at = path.indexOf("?");
+  if (at === -1) return [];
+  const hash = path.indexOf("#", at);
+  return path
+    .slice(at + 1, hash === -1 ? undefined : hash)
+    .split("&")
+    .filter((part) => part !== "");
+};
+
+const carriedParam = (part: string): boolean => [STATE_PARAM, RESTORE_PARAM, SWITCH_PARAM].includes(part.split("=")[0]!);
+
+export const carryUnframedParams = (location: string, from: string, asked: string): string => {
+  const carried = queryParts(asked).filter(carriedParam);
+  if (carried.length === 0) return location;
   let target: URL;
   try {
     target = new URL(location, from);
   } catch {
     return location;
   }
-  return target.origin === new URL(from).origin ? stateRoute(takeStateParam(location).path, token) : location;
+  if (target.origin !== new URL(from).origin) return location;
+  const hash = location.indexOf("#");
+  const head = hash === -1 ? location : location.slice(0, hash);
+  const query = head.indexOf("?");
+  const kept = queryParts(head).filter((part) => !carriedParam(part));
+  return `${query === -1 ? head : head.slice(0, query)}?${[...kept, ...carried].join("&")}${hash === -1 ? "" : location.slice(hash)}`;
 };

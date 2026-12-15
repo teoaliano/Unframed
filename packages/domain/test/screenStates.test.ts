@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchChip, carryStateParam, checkSavedState, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import { branchChip, carryUnframedParams, checkSavedState, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -167,20 +167,29 @@ describe("a state token in a Screen's route", () => {
   });
 });
 
-describe("a state token in a redirect", () => {
+describe("a Screen's own parameters in a redirect", () => {
   const from = "http://127.0.0.1:4101/";
+  const RESTORE = `__unframed_restore=s_${"a".repeat(32)}`;
+  const asked = `/old?tab=1&__unframed_state=t0k&${RESTORE}&__unframed_switch=items%3Aempty#top`;
 
-  it("follows the dev server to another page of the app, relative or absolute, replacing any token already there", () => {
-    expect(carryStateParam("/en", from, "t0k")).toBe("/en?__unframed_state=t0k");
-    expect(carryStateParam("en?x=1#top", `${from}docs/`, "t0k")).toBe("en?x=1&__unframed_state=t0k#top");
-    expect(carryStateParam("http://127.0.0.1:4101/login?next=%2F", from, "t0k")).toBe("http://127.0.0.1:4101/login?next=%2F&__unframed_state=t0k");
-    expect(carryStateParam("/en?__unframed_state=old", from, "t0k")).toBe("/en?__unframed_state=t0k");
+  it("follows the dev server to another page of the app, relative or absolute, replacing any already there", () => {
+    expect(carryUnframedParams("/en", from, "/old?__unframed_state=t0k")).toBe("/en?__unframed_state=t0k");
+    expect(carryUnframedParams("en?x=1#top", `${from}docs/`, "/old?__unframed_state=t0k")).toBe("en?x=1&__unframed_state=t0k#top");
+    expect(carryUnframedParams("http://127.0.0.1:4101/login?next=%2F", from, "/old?__unframed_state=t0k")).toBe("http://127.0.0.1:4101/login?next=%2F&__unframed_state=t0k");
+    expect(carryUnframedParams("/en?__unframed_state=old", from, "/old?__unframed_state=t0k")).toBe("/en?__unframed_state=t0k");
+  });
+
+  it("carries a frozen state's restore id and the mock switch beside the token, and alone", () => {
+    expect(carryUnframedParams("/en?x=1", from, asked)).toBe(`/en?x=1&__unframed_state=t0k&${RESTORE}&__unframed_switch=items%3Aempty`);
+    expect(carryUnframedParams("/en", from, `/old?${RESTORE}`)).toBe(`/en?${RESTORE}`);
+    expect(carryUnframedParams(`/en?__unframed_restore=s_${"b".repeat(32)}`, from, `/old?${RESTORE}`)).toBe(`/en?${RESTORE}`);
+    expect(carryUnframedParams("/en", from, "/old?tab=1")).toBe("/en");
   });
 
   it("stays behind when the redirect leaves the app", () => {
-    expect(carryStateParam("https://accounts.example.com/sign-in", from, "t0k")).toBe("https://accounts.example.com/sign-in");
-    expect(carryStateParam("//cdn.example.com/x", from, "t0k")).toBe("//cdn.example.com/x");
-    expect(carryStateParam("http://127.0.0.1:4102/", from, "t0k")).toBe("http://127.0.0.1:4102/");
-    expect(carryStateParam("http://[bad", from, "t0k")).toBe("http://[bad");
+    expect(carryUnframedParams("https://accounts.example.com/sign-in", from, asked)).toBe("https://accounts.example.com/sign-in");
+    expect(carryUnframedParams("//cdn.example.com/x", from, asked)).toBe("//cdn.example.com/x");
+    expect(carryUnframedParams("http://127.0.0.1:4102/", from, asked)).toBe("http://127.0.0.1:4102/");
+    expect(carryUnframedParams("http://[bad", from, asked)).toBe("http://[bad");
   });
 });
