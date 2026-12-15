@@ -277,6 +277,7 @@ interface BridgeWindow {
   console: { error(...args: unknown[]): void };
   document?: { head: { appendChild(node: unknown): unknown }; createElement(tag: "script"): { src: string } };
   unframedEditPeer?: unknown;
+  unframedEditBridge?: boolean;
   unframedDialsApplied?: () => void;
 }
 
@@ -370,7 +371,7 @@ function installDialsBridge(win: BridgeWindow, dials: DialRules): void {
       set(data.values);
     } else if (data.type === "unframed:edit:hello") {
       win.unframedEditPeer = event.origin;
-      if (!editLoaded && win.document !== undefined) {
+      if (!editLoaded && win.unframedEditBridge !== true && win.document !== undefined) {
         editLoaded = true;
         const script = win.document.createElement("script");
         script.src = "unframed-edit.js";
