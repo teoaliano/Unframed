@@ -58,7 +58,7 @@ Write one mock file, so the app behaves as if it had its backend. A file named l
 ## screens_place
 
 ```text
-Place Screens for routes on the canvas, grouped by section in labelled frames, at the named Screen's viewport, beside what is there. Routes come from the Code map; a dynamic route is placed only with an example, from the Code map or given here as a path. Routes an Instance already shows on a plain Screen are skipped. At most twenty-four Screens are placed in one call, and the person can undo them in one step.
+Place Screens for routes on the canvas, grouped by section in labelled frames, at the named Screen's viewport, beside what is there. Routes come from the Code map; a dynamic route is placed only with an example, from the Code map or given here as a path. Routes an Instance already shows on a plain Screen are skipped. At most twenty-four Screens are placed in one call; when the Code map has more routes, it covers every section before a second Screen of any, and the answer lists the routes it left out. The person can undo them in one step.
 ```
 
 - `shapeId`: A Screen whose Instance and viewport to use. Omit for the Repository's first Instance at the default viewport.

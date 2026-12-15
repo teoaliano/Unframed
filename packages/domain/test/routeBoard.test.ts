@@ -35,6 +35,15 @@ describe("routes placed on the canvas", () => {
     expect(placeableRoutes([route("/a"), route("/b")], { shown: new Set(), most: 1 }).skipped).toEqual([{ path: "/b", reason: "more than 1 Screens in one call" }]);
   });
 
+  it("cover every section before a second Screen of any when an app has more routes than one call places", () => {
+    const paths = ["/", "/a", "/a/1", "/a/10", "/a/2", "/a/3", "/a?tab=x", "/b", "/b/1", "/b/2", "/c"];
+    const routes = paths.map((path) => route(path, { group: path.split(/[/?]/)[1] || "home" }));
+    const { place, skipped } = placeableRoutes(routes, { shown: new Set(), most: 6 });
+    expect(place.map((entry) => entry.path)).toEqual(["/", "/a", "/a?tab=x", "/b", "/b/1", "/c"]);
+    expect(skipped).toEqual(["/a/1", "/a/10", "/a/2", "/a/3", "/b/2"].map((path) => ({ path, reason: "more than 6 Screens in one call" })));
+    expect(placeableRoutes(routes, { shown: new Set(), most: 7 }).place.map((entry) => entry.path)).toEqual(["/", "/a", "/a/1", "/a?tab=x", "/b", "/b/1", "/c"]);
+  });
+
   it("lay groups out as labelled frames stacked one under another", () => {
     const board = routeBoardLayout({ x: 100, y: 200, w: 390, h: 844, routes: [
       { path: "/", group: "home", name: "Home" },

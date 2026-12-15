@@ -33,6 +33,30 @@ const fits = (pattern: string, path: string): boolean => {
   return want.length === have.length;
 };
 
+const naturally = new Intl.Collator("en", { numeric: true });
+
+const breadthFirst = (routes: ReadonlyArray<RouteToPlace>, most: number): ReadonlySet<RouteToPlace> => {
+  const groups = new Map<string, RouteToPlace[]>();
+  for (const route of routes) groups.set(route.group, [...(groups.get(route.group) ?? []), route]);
+  const rank = (route: RouteToPlace): readonly [number, number] => [segments(route.path).length, /[?#]/.test(route.path) ? 1 : 0];
+  const queues = [...groups.values()].map((group) =>
+    [...group].sort((a, b) => {
+      const [depthA, queryA] = rank(a);
+      const [depthB, queryB] = rank(b);
+      return depthA - depthB || queryA - queryB || naturally.compare(a.path, b.path);
+    }),
+  );
+  const chosen = new Set<RouteToPlace>();
+  for (let round = 0; chosen.size < most && queues.some((queue) => queue.length > round); round++) {
+    for (const queue of queues) {
+      if (chosen.size >= most) break;
+      const route = queue[round];
+      if (route !== undefined) chosen.add(route);
+    }
+  }
+  return chosen;
+};
+
 export const placeableRoutes = (
   routes: ReadonlyArray<CodeRoute>,
   options: { readonly asked?: ReadonlyArray<string> | undefined; readonly shown: ReadonlySet<string>; readonly most?: number },
@@ -52,16 +76,21 @@ export const placeableRoutes = (
       if (path === undefined || path.trim() === "") skipped.push({ path: route.path, reason: "a dynamic route with no example" });
       else wanted.push({ path, group: route.group, name: route.name });
     }
+  const candidates: RouteToPlace[] = [];
   for (const route of wanted) {
     if (!route.path.startsWith("/")) skipped.push({ path: route.path, reason: "not a path in the app" });
     else if (segments(route.path).some((part) => part.startsWith(":"))) skipped.push({ path: route.path, reason: "a dynamic route with no example" });
     else if (options.shown.has(withoutRestore(route.path))) skipped.push({ path: route.path, reason: "already on the canvas" });
-    else if (place.some((placed) => placed.path === route.path)) continue;
-    else if (place.length >= most) skipped.push({ path: route.path, reason: `more than ${most} Screens in one call` });
-    else place.push(route);
+    else if (!candidates.some((candidate) => candidate.path === route.path)) candidates.push(route);
+  }
+  const chosen = options.asked === undefined && candidates.length > most ? breadthFirst(candidates, most) : new Set(candidates.slice(0, most));
+  for (const route of candidates) {
+    if (chosen.has(route)) place.push(route);
+    else skipped.push({ path: route.path, reason: `more than ${most} Screens in one call` });
   }
   return { place, skipped };
 };
+
 
 export interface RouteBoard {
   readonly frames: ReadonlyArray<{ readonly name: string; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly screens: ReadonlyArray<{ readonly x: number; readonly y: number; readonly route: RouteToPlace }> }>;

@@ -130,6 +130,18 @@ describe("Setup on an app whose views a query parameter picks", () => {
   });
 });
 
+describe("Setup on a large app", () => {
+  it("places Screens across every section before a second Screen of any, up to the most one call places", { timeout: 90_000 }, async () => {
+    const sections = ["billing", "dashboard", "files", "inbox", "projects", "reports", "settings", "team"];
+    const pages = Object.fromEntries(sections.flatMap((section) => [[`app/${section}/page.tsx`, "export default function Page() { return null; }"], ...[1, 2, 3, 4, 5].map((at) => [`app/${section}/page-${at}/page.tsx`, "export default function Page() { return null; }"])]));
+    const agent = await startRepositoryAgent({}, {}, { "package.json": JSON.stringify({ name: "large", private: true, scripts: { dev: "node server.js" }, dependencies: { next: "15" } }), "app/page.tsx": "export default function Home() { return null; }", ...pages });
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    const routes = screensOf(await agent.records()).map((screen) => screen.props.route);
+    expect(routes).toHaveLength(25);
+    for (const section of sections) expect(routes.filter((route) => route === `/${section}` || route.startsWith(`/${section}/`))).toEqual([`/${section}`, `/${section}/page-1`, `/${section}/page-2`]);
+  });
+});
+
 describe.skipIf(chrome === undefined)("Setup filling an empty app", () => {
   it("seeds data with a mock Collection that every Screen it places shows, the views a query parameter picks included", { timeout: 150_000 }, async () => {
     const agent = await startRepositoryAgent({}, {}, QUERY_APP);
