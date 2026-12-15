@@ -368,6 +368,13 @@ test("a Screen whose page is too big to picture says so on its card when it is l
     await page.keyboard.press("Escape");
     await expect(screen.getByTestId("screen-picture-note")).toHaveText(PICTURE_TOO_BIG, { timeout: 30_000 });
     await expect(screen).toHaveAttribute("data-tier", "parked");
+    await page.keyboard.press("Minus");
+    await page.keyboard.press("Minus");
+    await expect.poll(async () => (await screen.boundingBox())?.width ?? Infinity).toBeLessThan(640 * 0.6);
+    await expect.poll(async () => (await screen.getByTestId("screen-picture-note").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(16);
+    const note = (await screen.getByTestId("screen-picture-note").boundingBox())!;
+    const card = (await screen.boundingBox())!;
+    expect(note.x + note.width).toBeLessThanOrEqual(card.x + card.width);
   });
 });
 

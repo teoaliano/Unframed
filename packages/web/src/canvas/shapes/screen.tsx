@@ -188,7 +188,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
         {tooBig && !revealed && (
-          <div className="pointer-events-none absolute inset-x-2 bottom-2 flex">
+          <div className="pointer-events-none absolute bottom-2 left-2 flex w-[calc((100%-(--spacing(4)))/var(--note-scale))] origin-bottom-left [--note-scale:max(1,calc(1/var(--tl-zoom,1)))] [scale:var(--note-scale)]">
             <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid="screen-picture-note">
               <span className="truncate">{PICTURE_TOO_BIG}</span>
             </Badge>
