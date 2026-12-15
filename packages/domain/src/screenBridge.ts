@@ -754,8 +754,8 @@ const patchCookieStore = (win: any): void => {
 
 export const screenBridgeSource = (): string =>
   [
-    `(${modalGate.toString()})(window);`,
     `(${readableCanvases.toString()})(window);`,
+    `(${modalGate.toString()})(window);`,
     `(${nearLazyLoads.toString()})(window, ${LAZY_LOAD_MARGIN_PX});`,
     `(${patchDocumentCookie.toString()})(window, ${crossSiteCookie.toString()});`,
     `(${patchCookieStore.toString()})(window);`,
