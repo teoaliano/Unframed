@@ -1,5 +1,6 @@
 import type { ElementChip } from "@unframed/contracts";
 import type { EditorKind } from "./artifacts/artifactRules.ts";
+import { fillTemplate } from "./fillTemplate.ts";
 
 export interface ChipElement {
   readonly elementId: string | null;
@@ -32,8 +33,7 @@ export const ELEMENT_CONTEXT_ARTIFACT = '{Kind} "{label}" (shape {id}):';
 export const ELEMENT_CONTEXT_CHIP = "- {selector}: {excerpt}";
 export const ELEMENT_CONTEXT_SCREEN = 'Screen "{label}" (shape {id}), the running app; each selector finds the element in the page as it renders, not in a source file:';
 
-const fill = (template: string, values: Readonly<Record<string, string>>): string =>
-  template.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
+const fill = (template: string, values: Readonly<Record<string, string>>): string => fillTemplate(template, values, ["{", "}"]);
 
 export const elementContext = (
   chips: readonly ElementChip[],
