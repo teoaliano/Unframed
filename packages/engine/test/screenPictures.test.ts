@@ -340,6 +340,21 @@ describe("Screen pictures", () => {
     expect((await engine.request(`/api/pictures/${encodeURIComponent(project)}/${keys[1]}.png`)).status).toBe(404);
   });
 
+  it("puts a Screen an undo returned to a removed live picture back on its latest live picture", async () => {
+    const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    const keys: string[] = [];
+    for (let n = 0; n < 6; n++) {
+      const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html: `<!doctype html><html><head></head><body><p>Tick ${n}</p></body></html>`, parts: [] });
+      keys.push(key!);
+    }
+    await eventually(async () => (await drawn(engine, project, keys[0]!))[0], (status) => status === 404, 10_000);
+    const now = await screenOf(rpc, project, screen.id);
+    expect(now.props.picture).toBe(keys.at(-1));
+    await put(rpc, project, [{ ...now, x: now.x + 50, props: { ...now.props, picture: keys[0] } }]);
+    expect(await pictureOf(rpc, project, screen.id, keys[0])).toBe(keys.at(-1));
+    expect(await drawn(engine, project, keys.at(-1)!)).toEqual([200, 200, 200]);
+  });
+
   it("answers and keeps what a live copy lost, counting the frames it could only stand in for, and serves none of it", async () => {
     const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     const frames = [
@@ -382,6 +397,7 @@ describe("Screen pictures while the worktree revision is still being read", () =
     const screen = { typeName: "shape", type: "screen", id: "shape:live", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
     const pictures = {
       has: async () => true,
+      stored: async () => true,
       putPart: async () => "part",
       putHtml: async () => undefined,
       draw: async () => undefined,
@@ -415,7 +431,7 @@ describe("Screen pictures while the worktree revision is still being read", () =
     reads[0]!("revision-1");
     await eventually(async () => reads.length, (count) => count >= 2);
     reads[1]!("revision-2");
-    const key = await captured;
+    const { key } = await captured;
     expect(picture).toBe(key);
     await new Promise((resolve) => setTimeout(resolve, 1600));
     expect(renders).toBe(0);
@@ -425,7 +441,7 @@ describe("Screen pictures while the worktree revision is still being read", () =
   it("finishes a live capture while the worktree keeps changing faster than its revision is read", async () => {
     const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
     const screen = { typeName: "shape", type: "screen", id: "shape:busy", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
-    const pictures = { has: async () => true, keyFor: async () => undefined, remember: async () => undefined } as unknown as PictureStore;
+    const pictures = { has: async () => true, stored: async () => true, keyFor: async () => undefined, remember: async () => undefined } as unknown as PictureStore;
     let reads = 0;
     const screens = new ScreenSnapshots({
       renderer: undefined,

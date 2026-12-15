@@ -512,6 +512,11 @@ export class ScreenSnapshots {
     const appearance = await this.appearance();
     const signature = this.signatureOf(project, shape, appearance);
     const live = this.livePictures.get(of);
+    const lost = shape.props.picture !== undefined && !(await this.deps.pictures.stored(project, shape.props.picture));
+    if (lost && live !== undefined && live.signature === signature && (await this.deps.pictures.stored(project, live.key))) {
+      await this.deps.setPicture(project, shapeId, live.key);
+      return;
+    }
     if (live !== undefined && live.key === shape.props.picture && live.signature === signature) return;
     const known = await this.deps.pictures.keyFor(project, signature);
     if (known !== undefined && (await this.deps.pictures.has(project, known))) {
@@ -519,7 +524,7 @@ export class ScreenSnapshots {
       return;
     }
     const renderer = this.deps.renderer;
-    if (renderer === undefined || state.attempted.get(shapeId) === signature) return;
+    if (renderer === undefined || (!lost && state.attempted.get(shapeId) === signature)) return;
     const instance = await this.deps.instance(project, shape.props.instance);
     if (instance === undefined || instance.state !== "live" || instance.proxyPort === null) return;
     state.attempted.set(shapeId, signature);

@@ -124,6 +124,13 @@ export class PictureStore {
     }
   }
 
+  async stored(project: string, key: string): Promise<boolean> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return false;
+    const found = await Promise.all((["html", "full"] as const).map((variant) => exists(join(dir, pictureFile(key, variant)))));
+    return found.some(Boolean);
+  }
+
   async has(project: string, key: string): Promise<boolean> {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return false;
