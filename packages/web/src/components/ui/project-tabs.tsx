@@ -54,8 +54,8 @@ interface ProjectTabProps extends TabsPrimitive.Tab.Props {
 }
 
 const GROUP_SIZE = {
-  default: "min-w-24 max-w-40 basis-40 shrink",
-  wide: "min-w-24 max-w-56 basis-56 shrink",
+  default: "w-40 min-w-24 shrink",
+  wide: "w-56 min-w-24 shrink",
   compact: "shrink-0",
 } as const;
 

@@ -150,6 +150,14 @@ export const TopBar = ({
   const windows = platform === "windows";
   const manage = onClose !== undefined;
 
+  const shown = useRef(active);
+  shown.current = active;
+  const reveal = () => {
+    const name = shown.current;
+    if (name === undefined) return;
+    scroller.current?.querySelector<HTMLElement>(`[data-project="${CSS.escape(name)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
   useEffect(() => {
     const list = scroller.current;
     if (list === null) return;
@@ -159,7 +167,10 @@ export const TopBar = ({
       list.toggleAttribute("data-overflow-end", list.scrollLeft < end - 1);
     };
     mark();
-    const observer = new ResizeObserver(mark);
+    const observer = new ResizeObserver(() => {
+      reveal();
+      mark();
+    });
     observer.observe(list);
     for (const child of list.children) observer.observe(child);
     list.addEventListener("scroll", mark, { passive: true });
@@ -169,10 +180,7 @@ export const TopBar = ({
     };
   }, [tabKey]);
 
-  useEffect(() => {
-    if (active === undefined) return;
-    scroller.current?.querySelector<HTMLElement>(`[data-project="${CSS.escape(active)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
+  useEffect(reveal, [active]);
 
   const tabOf = (target: EventTarget): string | undefined =>
     target instanceof Element ? (target.closest<HTMLElement>("[data-tab-item]")?.dataset.tabItem ?? undefined) : undefined;
