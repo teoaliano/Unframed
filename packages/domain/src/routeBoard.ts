@@ -39,22 +39,16 @@ const breadthFirst = (routes: ReadonlyArray<RouteToPlace>, most: number): Readon
   const groups = new Map<string, RouteToPlace[]>();
   for (const route of routes) groups.set(route.group, [...(groups.get(route.group) ?? []), route]);
   const rank = (route: RouteToPlace): readonly [number, number] => [segments(route.path).length, /[?#]/.test(route.path) ? 1 : 0];
-  const queues = [...groups.values()].map((group) =>
-    [...group].sort((a, b) => {
-      const [depthA, queryA] = rank(a);
-      const [depthB, queryB] = rank(b);
-      return depthA - depthB || queryA - queryB || naturally.compare(a.path, b.path);
-    }),
+  const rounds = [...groups.values()].flatMap((group) =>
+    [...group]
+      .sort((a, b) => {
+        const [depthA, queryA] = rank(a);
+        const [depthB, queryB] = rank(b);
+        return depthA - depthB || queryA - queryB || naturally.compare(a.path, b.path);
+      })
+      .map((route, round) => ({ route, round })),
   );
-  const chosen = new Set<RouteToPlace>();
-  for (let round = 0; chosen.size < most && queues.some((queue) => queue.length > round); round++) {
-    for (const queue of queues) {
-      if (chosen.size >= most) break;
-      const route = queue[round];
-      if (route !== undefined) chosen.add(route);
-    }
-  }
-  return chosen;
+  return new Set(rounds.sort((a, b) => a.round - b.round).slice(0, most).map((entry) => entry.route));
 };
 
 export const placeableRoutes = (
