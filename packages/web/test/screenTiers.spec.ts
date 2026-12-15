@@ -426,15 +426,16 @@ test("a page copy that declares a font the canvas uses leaves the canvas's fonts
   });
 });
 
-test("a page copy draws a font that a font shorthand names through a var() fallback", async ({ page }) => {
+test("a page copy draws the fonts that font shorthands name through a var() fallback, in a stylesheet and in a style attribute", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
     await putBusyScreens(page, engine, project, [a]);
     const html = [
       "<!doctype html><html><head><style>",
       '@font-face { font-family: "Brand Hand"; src: url(data:font/woff2;base64,AAAA); }',
+      '@font-face { font-family: "Inline Hand"; src: url(data:font/woff2;base64,AAAA); }',
       "h2 { font: italic 700 28px/1.2 var(--missing, 'Brand Hand', cursive); }",
-      "</style></head><body><h2>Shorthand</h2></body></html>",
+      "</style></head><body><h2>Shorthand</h2><p style=\"font: 16px var(--brand, 'Inline Hand')\">Inline</p></body></html>",
     ].join("");
     const rpc = await engine.rpc();
     try {
@@ -446,7 +447,7 @@ test("a page copy draws a font that a font shorthand names through a var() fallb
     await zoomOn(page, screenOf(page, a), /^page$/, -60);
     await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
     const used = () => page.evaluate(() => [...document.fonts].filter((face) => /^["']?uf-[0-9a-z]+["']?$/.test(face.family) && face.status !== "unloaded").length);
-    await expect.poll(used, { timeout: 10_000 }).toBe(1);
+    await expect.poll(used, { timeout: 10_000 }).toBe(2);
   });
 });
 
