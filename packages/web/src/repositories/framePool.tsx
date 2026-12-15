@@ -1,4 +1,4 @@
-import type { ScreenShapeProps } from "@unframed/contracts";
+import type { ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, useValue, type Atom } from "tldraw";
@@ -65,6 +65,33 @@ export const resetScreen = (project: string, shapeId: string): void => {
   pools.get(project)?.get().get(shapeId)?.resets.update((count) => count + 1);
 };
 
+const recordings = perProject<ReadonlyMap<string, ReadonlyArray<ScreenStep>>>("screen recordings", () => new Map());
+
+export const recordedSteps = (project: string, shapeId: string): ReadonlyArray<ScreenStep> | undefined => recordings.of(project).get().get(shapeId);
+
+export const startRecording = (project: string, shapeId: string): void => {
+  recordings.of(project).update((now) => new Map(now).set(shapeId, []));
+  recordActivity("screen.record.start", { project, shape: shapeId });
+  resetScreen(project, shapeId);
+};
+
+export const stopRecording = (project: string, shapeId: string): void => {
+  const now = recordings.of(project).get();
+  if (!now.has(shapeId)) return;
+  const next = new Map(now);
+  next.delete(shapeId);
+  recordings.of(project).set(next);
+  recordActivity("screen.record.stop", { project, shape: shapeId });
+  resetScreen(project, shapeId);
+};
+
+const noteRecorded = (project: string, shapeId: string, step: ScreenStep): void => {
+  const steps = recordings.of(project).get().get(shapeId);
+  if (steps === undefined) return;
+  recordActivity("screen.record.step", { project, shape: shapeId, step });
+  recordings.of(project).update((now) => new Map(now).set(shapeId, [...steps, step]));
+};
+
 export const keepablePage = (project: string, shapeId: string, props: ScreenShapeProps | undefined): string | undefined => {
   const page = poolOf(project).get().get(shapeId)?.page.get();
   return props === undefined || page === undefined ? undefined : followNavigation(props, page)?.route;
@@ -125,6 +152,12 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const sent = useRef<string | undefined>(undefined);
   const finals = useRef(0);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
+  const recording = useValue("screen recording", () => recordings.of(project).get().has(shapeId), [project, shapeId]);
+  const recordingNow = useRef(recording);
+  recordingNow.current = recording;
+  useEffect(() => {
+    post.current?.({ type: "unframed:screen:record", on: recording });
+  }, [recording]);
   const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
     if (tierEntry(project, shapeId)?.used === true) return;
     if (snapshot === null) {
@@ -178,7 +211,11 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     resets,
     edit: slot?.edit,
     parked,
-    onReady: () => dispatchTier(project, { type: "ready", id: shapeId }),
+    onReady: () => {
+      dispatchTier(project, { type: "ready", id: shapeId });
+      if (recordingNow.current) post.current?.({ type: "unframed:screen:record", on: true });
+    },
+    onRecorded: (step) => noteRecorded(project, shapeId, step),
     onSnapshot: capture,
     onPost: (next) => {
       post.current = next;

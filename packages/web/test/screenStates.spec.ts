@@ -493,3 +493,62 @@ test("a live Screen loads lazy images near its viewport as the page on its own w
     await expect(page.locator(`[data-screen-of="${first.id}"] [data-testid=screen-state-failed]`)).toHaveCount(0);
   });
 });
+
+test("Record steps keeps what the person clicks and types in a Screen, and Save puts it on a new Screen beside it that replays the steps; Discard keeps nothing", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480 } }]);
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    const iframe = page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await selectScreen(page, first.id);
+    await frame.locator("#search-box").fill("before recording");
+
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toHaveText("Recording");
+    await expect(frame.locator("#echo")).toHaveText("");
+    await expect(iframe).toHaveAttribute("data-interactive", "true");
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(recording).toHaveText("1 step");
+    await frame.getByRole("textbox", { name: "Search" }).fill("pears");
+    await frame.getByRole("textbox", { name: "Search" }).press("Enter");
+    await expect(recording).toHaveText("3 steps");
+
+    await recording.click();
+    const save = page.getByRole("button", { name: "Save as a new Screen" });
+    await expect(save).toBeDisabled();
+    await page.getByRole("textbox", { name: "State" }).fill("the menu open while searching");
+    await save.click();
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    const made = (await screenShapes(engine, project)).find((shape) => shape.id !== first.id);
+    expect(made.props).toMatchObject({
+      instance: first.props.instance,
+      route: "/app",
+      state: "the menu open while searching",
+      steps: [
+        { action: "click", target: { role: "button", name: "Menu" } },
+        { action: "type", target: { role: "textbox", name: "Search" }, text: "pears" },
+        { action: "press", key: "Enter", target: { role: "textbox", name: "Search" } },
+      ],
+    });
+    expect((await screenShapes(engine, project)).find((shape) => shape.id === first.id).props.steps).toBeUndefined();
+    const replayed = frameOf(page, made.id);
+    await expect(replayed.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(replayed.locator("#echo")).toHaveText("pears");
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeVisible();
+
+    await blurFrame(page);
+    await page.keyboard.press("Escape");
+    await selectScreen(page, first.id);
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    await expect(iframe).toHaveAttribute("data-interactive", "true");
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(toolbar.getByTestId("screen-recording")).toHaveText("1 step");
+    await toolbar.getByTestId("screen-recording").click();
+    await page.getByRole("button", { name: "Discard" }).click();
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeVisible();
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeHidden();
+    expect(await screenShapes(engine, project)).toHaveLength(2);
+  });
+});

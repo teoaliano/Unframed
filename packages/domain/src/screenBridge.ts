@@ -340,25 +340,29 @@ export function screenBridge(
     cell: "td,[role=cell],[role=gridcell]",
     table: "table,[role=table]",
   };
-  const textOf = (element: any) => normal(element.innerText !== undefined ? element.innerText : element.textContent);
-  const nameOf = (element: any) => {
+  const clean = (value: unknown) =>
+    String(value ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+  const textOf = (element: any, keep: (value: unknown) => string = normal) => keep(element.innerText !== undefined ? element.innerText : element.textContent);
+  const nameOf = (element: any, keep: (value: unknown) => string = normal) => {
     const label = element.getAttribute("aria-label");
-    if (label) return normal(label);
+    if (label) return keep(label);
     const labelledBy = element.getAttribute("aria-labelledby");
     if (labelledBy) {
-      return normal(
+      return keep(
         labelledBy
           .split(/\s+/)
           .map((id: string) => win.document.getElementById(id)?.textContent ?? "")
           .join(" "),
       );
     }
-    if (element.labels && element.labels.length > 0) return normal(Array.from(element.labels as ArrayLike<any>, (item: any) => item.textContent).join(" "));
-    if (element.tagName === "IMG") return normal(element.getAttribute("alt"));
-    if (element.tagName === "INPUT" && /^(button|submit|reset)$/i.test(element.type)) return normal(element.value);
-    const text = textOf(element);
+    if (element.labels && element.labels.length > 0) return keep(Array.from(element.labels as ArrayLike<any>, (item: any) => item.textContent).join(" "));
+    if (element.tagName === "IMG") return keep(element.getAttribute("alt"));
+    if (element.tagName === "INPUT" && /^(button|submit|reset)$/i.test(element.type)) return keep(element.value);
+    const text = textOf(element, keep);
     if (text !== "") return text;
-    return normal(element.getAttribute("title") || element.getAttribute("placeholder"));
+    return keep(element.getAttribute("title") || element.getAttribute("placeholder"));
   };
   const candidates = (target: any): any[] => {
     const all = (selector: string) => Array.from(win.document.querySelectorAll(selector) as ArrayLike<any>).filter(visible);
@@ -458,6 +462,119 @@ export function screenBridge(
       reported = routeOf();
     }
   };
+
+  const IMPLICIT_ROLES = ["button", "link", "textbox", "checkbox", "radio", "combobox", "menuitem", "option", "slider"];
+  const CONTROLS = "a[href],button,input,textarea,select,summary,[role],[contenteditable=''],[contenteditable=true],[tabindex]";
+  const roleOf = (element: any): string | undefined => {
+    const explicit = clean(element.getAttribute("role")).split(" ")[0]!.toLowerCase();
+    if (explicit !== "" && explicit !== "presentation" && explicit !== "none" && explicit !== "generic") return explicit;
+    return IMPLICIT_ROLES.find((role) => element.matches(ROLES[role]));
+  };
+  const controlOf = (node: any): any => {
+    const element = node && node.nodeType === 1 ? node : node?.parentElement;
+    if (!element || typeof element.closest !== "function") return undefined;
+    return element.closest(CONTROLS) || element;
+  };
+  const firstFor = (target: any) => {
+    try {
+      return candidates(target)[0];
+    } catch {
+      return undefined;
+    }
+  };
+  const pathOf = (element: any): string => {
+    const parts: string[] = [];
+    for (let node = element; node && node.nodeType === 1 && node !== win.document.documentElement; node = node.parentElement) {
+      if (node.id && /^[A-Za-z][\w-]*$/.test(node.id) && win.document.querySelectorAll(`#${node.id}`).length === 1) {
+        parts.unshift(`#${node.id}`);
+        break;
+      }
+      let index = 1;
+      for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) if (sibling.tagName === node.tagName) index++;
+      parts.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${index})`);
+    }
+    return parts.join(" > ");
+  };
+  const targetOf = (element: any): any => {
+    const role = roleOf(element);
+    const name = role === undefined ? "" : nameOf(element, clean);
+    if (role !== undefined && name !== "" && name.length <= 80 && firstFor({ role, name }) === element) return { role, name };
+    const text = textOf(element, clean);
+    if (text !== "" && text.length <= 80) {
+      const found = firstFor({ text });
+      if (found !== undefined && (found === element || element.contains(found))) return { text };
+    }
+    const selector = pathOf(element);
+    return selector !== "" && firstFor({ selector }) === element ? { selector } : undefined;
+  };
+  const entry = (element: any) =>
+    element.isContentEditable === true || element.tagName === "TEXTAREA" || element.tagName === "SELECT" || (element.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|file|image|color)$/i.test(element.type || ""));
+  let recording = false;
+  let typing: any;
+  const record = (step: unknown) => tell("unframed:screen:recorded", { step });
+  const flush = () => {
+    const element = typing;
+    typing = undefined;
+    if (!element || !element.isConnected) return;
+    const target = targetOf(element);
+    if (target !== undefined) record({ action: "type", target, text: element.isContentEditable ? String(element.textContent ?? "") : String(element.value ?? "") });
+  };
+  const heard = (event: any) => recording && event?.isTrusted === true;
+  win.addEventListener(
+    "input",
+    (event: any) => {
+      if (!heard(event)) return;
+      const element = controlOf(event.target);
+      if (!element || !entry(element)) return;
+      if (typing !== undefined && typing !== element) flush();
+      typing = element;
+    },
+    true,
+  );
+  win.addEventListener(
+    "change",
+    (event: any) => {
+      if (heard(event) && typing !== undefined && typing === controlOf(event.target)) flush();
+    },
+    true,
+  );
+  win.addEventListener(
+    "click",
+    (event: any) => {
+      if (!heard(event)) return;
+      const element = controlOf(event.target);
+      if (!element || element.tagName === "LABEL" || entry(element)) return;
+      const label = typeof event.target?.closest === "function" ? event.target.closest("label") : null;
+      if (label && label.control && label.control !== element) return;
+      flush();
+      const target = targetOf(element);
+      if (target !== undefined) record({ action: "click", target });
+    },
+    true,
+  );
+  win.addEventListener(
+    "keydown",
+    (event: any) => {
+      if (!heard(event) || (event.key !== "Enter" && event.key !== "Escape")) return;
+      const focused = win.document.activeElement;
+      const element = focused && focused !== win.document.body ? controlOf(focused) : undefined;
+      if (element && event.key === "Enter" && (!entry(element) || element.tagName === "TEXTAREA" || element.isContentEditable === true)) return;
+      flush();
+      const target = element ? targetOf(element) : undefined;
+      record(target === undefined ? { action: "press", key: event.key } : { action: "press", key: event.key, target });
+    },
+    true,
+  );
+  win.addEventListener("blur", () => {
+    if (recording) flush();
+  });
+  win.addEventListener("message", (event: any) => {
+    if (parent === undefined || event.source !== win.parent || event.origin !== parent) return;
+    const data = event.data;
+    if (data === null || typeof data !== "object" || data.type !== "unframed:screen:record") return;
+    recording = data.on === true;
+    typing = undefined;
+  });
 
   tell("unframed:screen:ready", { route: routeOf(), state: state !== undefined });
   const painted = () =>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchChip, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import { branchChip, recordingLabel, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -216,5 +216,11 @@ describe("a Screen's own parameters in a redirect", () => {
     expect(carryUnframedParams("//cdn.example.com/x", from, asked)).toBe("//cdn.example.com/x");
     expect(carryUnframedParams("http://127.0.0.1:4102/", from, asked)).toBe("http://127.0.0.1:4102/");
     expect(carryUnframedParams("http://[bad", from, asked)).toBe("http://[bad");
+  });
+});
+
+describe("a recording of steps by hand", () => {
+  it("counts the steps kept so far", () => {
+    expect([0, 1, 3].map(recordingLabel)).toEqual(["Recording", "1 step", "3 steps"]);
   });
 });

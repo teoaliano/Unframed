@@ -191,6 +191,8 @@ export const checkSavedState = (props: {
   return { state: { steps: steps.steps, mocks: mocks.mocks, ...(seed.seed === undefined ? {} : { seed: seed.seed }) } };
 };
 
+export const recordingLabel = (steps: number): string => (steps === 0 ? "Recording" : steps === 1 ? "1 step" : `${steps} steps`);
+
 export const describeStep = (step: ScreenStep): string => {
   switch (step.action) {
     case "type":
