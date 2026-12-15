@@ -18,6 +18,15 @@ const TODOS = `unframed.mock(({ http, data }) => {
 const NAME = { role: "textbox", name: "Name" };
 
 describe.skipIf(chrome === undefined)("a frozen state", () => {
+  it("is refused for a Screen whose saved steps or mocks fail the checks, instead of freezing it without them", { timeout: 60_000 }, async () => {
+    const { agent } = await liveAgent();
+    await agent.rpc.call("testCanvas.apply", { project: agent.project, change: { put: [{ ...agent.screen, props: { ...agent.screen.props, route: "/app", state: "an empty list", steps: [{ action: "teleport" }], mocks: [{ url: "/api/items", body: [] }] } }], remove: [] }, origin: { kind: "server", id: "test" } });
+    const chat = await stateTurn(agent, [{ name: "state_freeze", input: { shapeId: agent.screen.id.replace(/^shape:/, "") } }]);
+    const [refused] = toolResults(chat, "state_freeze");
+    expect(refused).toMatchObject({ status: "failed", result: { error: expect.stringMatching(/^This Screen's saved state does not hold up, so it is not shown: Step 1: /) } });
+    expect((await agent.records()).find((record) => record.id === agent.screen.id).props.steps).toEqual([{ action: "teleport" }]);
+  });
+
   it("saves the rows a Screen wrote and the text typed into it, and restores them before the app boots on every load", { timeout: 180_000 }, async () => {
     const { agent, proxy } = await liveAgent();
     await mkdir(join(agent.instance.worktree, ".unframed/mocks"), { recursive: true });
