@@ -51,10 +51,18 @@ const send =
       }
     : undefined;
 
+let stopRequested = false;
+const onStopSignal = () => {
+  if (engine !== undefined) return shutdown(0);
+  stopRequested = true;
+  setTimeout(() => process.exit(0), EXIT_DEADLINE_MS).unref();
+};
+process.on("SIGTERM", onStopSignal);
+process.on("SIGINT", onStopSignal);
+
 try {
   engine = await startEngine({ env: process.env, platform: process.platform, send });
-  process.on("SIGTERM", () => shutdown(0));
-  process.on("SIGINT", () => shutdown(0));
+  if (stopRequested) shutdown(0);
   // Whoever started the engine is gone (the shell crashed, a test runner was killed): nobody can stop it any more.
   watchParent(() => {
     logError("the process that started the engine is gone; stopping");

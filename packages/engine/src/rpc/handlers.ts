@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { UnframedError, UnframedRpcs, unframedError, type ResultRecipe } from "@unframed/contracts";
-import { connectionSetup } from "@unframed/domain";
+import { checkSavedState, connectionSetup } from "@unframed/domain";
 import { AgentConnections } from "../agentConnections/layer.ts";
 import { SelectionHub } from "../selection/liveSelection.ts";
 import { projectSlug } from "@unframed/domain";
@@ -31,7 +31,6 @@ import { Projects } from "../projects.ts";
 import { Instances } from "../instances/layer.ts";
 import { RpcSockets } from "./sockets.ts";
 import { screenRecord } from "../screens/firstScreen.ts";
-import { screenStatePayload } from "../screens/screenState.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { InstanceGit } from "../instances/instanceGit.ts";
 import { updateHomeFolders, writeStartKit } from "../homeProjects.ts";
@@ -172,8 +171,9 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
         ),
       "screens.stateToken": ({ project, instance, steps, mocks }) =>
         featureOn("repositories", () => {
-          const state = screenStatePayload({ steps, mocks });
-          return state === undefined ? Effect.succeed({ token: null as string | null }) : Effect.map(instances.stateToken(project, instance, state), (token): { token: string | null } => ({ token }));
+          const checked = checkSavedState({ steps, mocks });
+          if ("error" in checked) return Effect.fail(unframedError("bad_request", checked.error, { reason: "broken-state" }));
+          return checked.state === undefined ? Effect.succeed({ token: null as string | null }) : Effect.map(instances.stateToken(project, instance, checked.state), (token): { token: string | null } => ({ token }));
         }),
       "repositories.setup": ({ project, warning }) => featureOn("repositories", () => Effect.map(agents.openSetup(project, warning), (chatId) => ({ chatId }))),
       "repositories.dismissWarning": ({ project, warning }) => featureOn("repositories", () => Effect.map(repositories.dismissWarning(project, warning), (repository) => ({ repository }))),

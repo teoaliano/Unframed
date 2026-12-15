@@ -786,3 +786,13 @@ export const takeStateParam = (path: string): { readonly path: string; readonly 
   if (token === undefined) return { path, token };
   return { path: rest === "" ? path.slice(0, query) : `${path.slice(0, query)}?${rest}`, token };
 };
+
+export const carryStateParam = (location: string, from: string, token: string): string => {
+  let target: URL;
+  try {
+    target = new URL(location, from);
+  } catch {
+    return location;
+  }
+  return target.origin === new URL(from).origin ? stateRoute(takeStateParam(location).path, token) : location;
+};

@@ -1,9 +1,10 @@
 import type { Instance } from "@unframed/contracts";
 import { logTail } from "@unframed/domain";
+import { Refused } from "../agent/toolRefusals.ts";
 
 export const LIVE_TIMEOUT_MS = 90_000;
 
-export class NotLive extends Error {}
+export class NotLive extends Refused {}
 
 export const untilLive = async (start: () => Promise<Instance>, status: () => Promise<Instance>, timeoutMs = LIVE_TIMEOUT_MS): Promise<Instance & { readonly proxyPort: number }> => {
   let instance = await start();

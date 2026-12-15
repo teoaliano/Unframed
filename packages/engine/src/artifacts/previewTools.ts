@@ -29,8 +29,9 @@ import type { Instance } from "@unframed/contracts";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { ElementHandle, KeyInput, Page } from "puppeteer-core";
 import { refusal as refuse, type McpBinding, type McpTool, type ToolAnswer } from "../agent/mcp.ts";
+import { answerOrRefusal, Refused } from "../agent/toolRefusals.ts";
 import { errorText } from "../log.ts";
-import { NotLive, untilLive } from "../instances/liveInstance.ts";
+import { untilLive } from "../instances/liveInstance.ts";
 import type { HeadlessChrome } from "./headlessChrome.ts";
 
 const LOG_LIMIT = 100;
@@ -82,8 +83,6 @@ export interface PreviewDeps {
   readonly screen?: (project: string, instance: string) => Promise<Instance>;
   readonly instance?: (project: string, instance: string) => Promise<Instance>;
 }
-
-class Refused extends Error {}
 
 const push = <T>(list: T[], item: T) => {
   list.push(item);
@@ -165,16 +164,8 @@ export class PreviewTools {
     return { artifact: { shapeId: agentShapeId(shape.id), kind: shape.type, title: artifactTitle(shape.props), file } };
   }
 
-  private async liveInstance(project: string, id: string): Promise<Instance> {
-    try {
-      return await untilLive(() => this.deps.screen!(project, id), () => this.deps.instance!(project, id));
-    } catch (error) {
-      throw error instanceof NotLive ? new Refused(error.message) : error;
-    }
-  }
-
   private async showScreen(tab: Tab, target: { readonly screen: ScreenTarget; readonly w: number; readonly h: number }) {
-    const instance = await this.liveInstance(tab.project, target.screen.instance);
+    const instance = await untilLive(() => this.deps.screen!(tab.project, target.screen.instance), () => this.deps.instance!(tab.project, target.screen.instance));
     const url = screenUrl(instance.proxyPort!, target.screen.route);
     await this.act(tab, `open ${target.screen.shapeId}`, async () => {
       tab.artifact = undefined;
@@ -444,14 +435,6 @@ export class PreviewTools {
     }
   }
 
-  private async call(binding: McpBinding, name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
-    try {
-      return await this.run(binding, name, args);
-    } catch (error) {
-      return refuse(error instanceof Refused ? error.message : errorText(error));
-    }
-  }
-
   /** Closes the chat's tab: its session closed. */
   async closeChat(chatId: string): Promise<void> {
     const tab = this.tabs.get(chatId);
@@ -508,7 +491,7 @@ export class PreviewTools {
       name,
       description: screens && (name === "preview_open" || name === "preview_navigate") ? `${text(name).description} ${PREVIEW_OPEN_SCREENS}` : text(name).description,
       inputSchema,
-      call: (binding, args) => this.call(binding, name, args),
+      call: (binding, args) => answerOrRefusal(() => this.run(binding, name, args)),
     }));
   }
 }

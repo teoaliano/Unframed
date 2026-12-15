@@ -2,12 +2,12 @@ import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
 import { agentShapeId, checkMocks, checkSteps, flowCapacity, FLOW_CREATE_TEXT, FLOW_NO_STATES, flowTooMany, INSTANCE_TOOL_TEXT, logTail, NO_CHROME_PREVIEW_MESSAGE, normaliseRoute, roomShapeId, SCREEN_STATE_TEXT } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import { refusal, type McpBinding, type McpTool, type ToolAnswer } from "../agent/mcp.ts";
+import { answerOrRefusal, Refused, toolSchema } from "../agent/toolRefusals.ts";
 import type { Applied, CanvasChange, ChangeOrigin } from "../canvas/rooms.ts";
-import { errorText } from "../log.ts";
 import { isScreenShape, screenBeside, type ScreenShape } from "../screens/firstScreen.ts";
 import { flowRecords } from "../screens/flows.ts";
 import { proofFailure, proofUrl, type Proof, type StateProver } from "../screens/screenState.ts";
-import { NotLive, untilLive } from "./liveInstance.ts";
+import { untilLive } from "./liveInstance.ts";
 import type { ScreenStatePayload } from "./stateTokens.ts";
 
 const LOG_LINES = 60;
@@ -24,8 +24,6 @@ export interface InstanceToolDeps {
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
   readonly prove: StateProver | undefined;
 }
-
-class Refused extends Error {}
 
 const summary = (instance: Instance) => ({
   id: instance.id,
@@ -101,12 +99,8 @@ export class InstanceTools {
     return { value: { instance: summary(instance), screen: agentShapeId(screen.id) } };
   }
 
-  async live(project: string, id: string): Promise<Instance & { readonly proxyPort: number }> {
-    try {
-      return await untilLive(() => this.deps.start(project, id), () => this.deps.status(project, id));
-    } catch (error) {
-      throw error instanceof NotLive ? new Refused(error.message) : error;
-    }
+  live(project: string, id: string): Promise<Instance & { readonly proxyPort: number }> {
+    return untilLive(() => this.deps.start(project, id), () => this.deps.status(project, id));
   }
 
   async proveState(project: string, instance: Instance & { readonly proxyPort: number }, state: CheckedState, size: { readonly w: number; readonly h: number }): Promise<Proof> {
@@ -181,23 +175,9 @@ export class InstanceTools {
     }
   }
 
-  private async call(binding: McpBinding, name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
-    try {
-      return await this.run(binding, name, args);
-    } catch (error) {
-      return refusal(errorText(error));
-    }
-  }
-
   tools(): McpTool[] {
-    const schema = (name: string, properties: Record<string, string>, required: string[] = []) => ({
-      type: "object",
-      properties: Object.fromEntries(
-        Object.entries(properties).map(([key, type]) => [key, { type, ...(type === "array" ? { items: { type: "object" } } : {}), description: text(name).arguments[key] ?? "" }]),
-      ),
-      ...(required.length === 0 ? {} : { required }),
-      additionalProperties: false,
-    });
+    const schema = (name: string, properties: Record<string, string>, required: string[] = []) =>
+      toolSchema(Object.fromEntries(Object.entries(properties).map(([key, type]) => [key, { type, ...(type === "array" ? { items: { type: "object" } } : {}) }])), text(name).arguments, required);
     const definitions: Array<[string, Record<string, unknown>]> = [
       ["instance_create", schema("instance_create", { shapeId: "string", base: "string", branch: "string" })],
       ["instance_remove", schema("instance_remove", { id: "string", deleteBranch: "boolean", force: "boolean" }, ["id"])],
@@ -212,7 +192,7 @@ export class InstanceTools {
       description: text(name).description,
       inputSchema,
       scope: "repository" as const,
-      call: (binding, args) => this.call(binding, name, args),
+      call: (binding, args) => answerOrRefusal(() => this.run(binding, name, args)),
     }));
   }
 }

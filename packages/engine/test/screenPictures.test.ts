@@ -525,6 +525,42 @@ describe("Screens queued for a picture", () => {
   });
 });
 
+describe("a Screen whose saved state fails the checks", () => {
+  it("gets no picture and no state token, so no picture shows a state other than the one it names", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const broken = { typeName: "shape", type: "screen", id: "shape:broken", props: { instance: "instance-1", route: "/app", w: 1280, h: 800, state: "an empty list", steps: [{ action: "teleport" }], mocks: [{ url: "/api/items", body: [] }] } };
+    const sound = { ...broken, id: "shape:sound", props: { ...broken.props, steps: [{ action: "wait", target: { text: "No items yet" } }] } };
+    const pictures = { has: async () => false, keyFor: async () => undefined, remember: async () => undefined, putPicture: async () => "f".repeat(40) } as unknown as PictureStore;
+    const rendered: string[] = [];
+    const tokens: unknown[] = [];
+    const set: string[] = [];
+    const screens = new ScreenSnapshots({
+      renderer: async (job) => {
+        rendered.push(job.url);
+        return rasters;
+      },
+      rasterizer: undefined,
+      framer: undefined,
+      pictures,
+      read: async () => [broken, sound] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async (_project, _id, payload) => {
+        tokens.push(payload);
+        return "token";
+      },
+      setPicture: async (_project, shape) => void set.push(shape),
+      revision: async () => "revision-1",
+    });
+    screens.opened("project", [broken, sound] as unknown as TLRecord[]);
+    await eventually(async () => set.length, (count) => count >= 1, 5000);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(set).toEqual([sound.id]);
+    expect(rendered).toHaveLength(1);
+    expect(tokens).toEqual([{ steps: sound.props.steps, mocks: [{ url: "/api/items", status: 200, headers: { "content-type": "application/json" }, body: "[]", delay: 0 }] }]);
+    screens.forget("project");
+  });
+});
+
 describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () => {
   it("captures a page as HTML with its parts resolved and three rasters of the right widths", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, instance, screen } = await addRepository();

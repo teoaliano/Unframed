@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
-import { framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
+import { checkSavedState, framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
@@ -11,7 +11,6 @@ import type { ScreenStatePayload } from "../instances/stateTokens.ts";
 import { isScreenShape, type ScreenShape } from "./firstScreen.ts";
 import { pictureKey, type PictureRasters, type PictureStore } from "./pictureStore.ts";
 import { scalePngs } from "./pngScale.ts";
-import { screenStatePayload } from "./screenState.ts";
 
 const DEBOUNCE_MS = 1000;
 const SETTLE_MS = 500;
@@ -529,7 +528,9 @@ export class ScreenSnapshots {
     const instance = await this.deps.instance(project, shape.props.instance);
     if (instance === undefined || instance.state !== "live" || instance.proxyPort === null) return;
     state.attempted.set(shapeId, signature);
-    const payload = screenStatePayload(shape.props);
+    const checked = checkSavedState(shape.props);
+    if ("error" in checked) return;
+    const payload = checked.state;
     const token = payload === undefined ? undefined : await this.deps.stateToken(project, instance.id, payload);
     const captured = await renderer({
       url: screenUrl(instance.proxyPort, token === undefined ? shape.props.route : stateRoute(shape.props.route, token)),

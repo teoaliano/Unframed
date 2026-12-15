@@ -87,6 +87,14 @@ const server = http.createServer((req, res) => {
     res.writeHead(302, { "set-cookie": "session=signed-in; Path=/; SameSite=Lax; HttpOnly", location: "http://localhost:" + port + "/" });
     return res.end();
   }
+  if (url.pathname === "/go-app") {
+    res.writeHead(302, { location: "/app?from=go" });
+    return res.end();
+  }
+  if (url.pathname === "/go-away") {
+    res.writeHead(302, { location: "https://example.com/elsewhere" });
+    return res.end();
+  }
   if (url.pathname === "/oauth/start") {
     res.writeHead(302, { "set-cookie": "state=abc; Path=/; SameSite=None; Secure; HttpOnly", location: "/" });
     return res.end();

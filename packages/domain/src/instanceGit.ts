@@ -1,4 +1,5 @@
 import type { DiffFile } from "@unframed/contracts";
+import { fillTemplate } from "./fillTemplate.ts";
 
 export const DIFF_PATCH_LIMIT = 512_000;
 
@@ -35,14 +36,11 @@ const SECTION_LIMITS = { files: 6_000, commits: 12_000, patch: 40_000 } as const
 
 export const limitSection = (text: string, limit: number): string => (text.length <= limit ? text : `${text.slice(0, limit)}\n[truncated]`);
 
-const fill = (template: string, values: Readonly<Record<string, string>>): string =>
-  template.replace(/<(branch|files|patch|base|head|commits)>/g, (whole, key: string) => values[key] ?? whole);
-
 export const commitPrompt = (input: { readonly branch: string; readonly files: string; readonly patch: string }): string =>
-  fill(COMMIT_PROMPT_TEMPLATE, { branch: input.branch, files: limitSection(input.files, SECTION_LIMITS.files), patch: limitSection(input.patch, SECTION_LIMITS.patch) });
+  fillTemplate(COMMIT_PROMPT_TEMPLATE, { branch: input.branch, files: limitSection(input.files, SECTION_LIMITS.files), patch: limitSection(input.patch, SECTION_LIMITS.patch) });
 
 export const pullRequestPrompt = (input: { readonly base: string; readonly head: string; readonly commits: string; readonly files: string; readonly patch: string }): string =>
-  fill(PR_PROMPT_TEMPLATE, {
+  fillTemplate(PR_PROMPT_TEMPLATE, {
     base: input.base,
     head: input.head,
     commits: limitSection(input.commits, SECTION_LIMITS.commits),
