@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Instance } from "@unframed/contracts";
 import { FRAME_PART_TYPE, framePartUrl } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { stubSnapshotPng } from "../src/artifacts/snapshots.ts";
-import type { PictureStore } from "../src/screens/pictureStore.ts";
+import { PictureStore } from "../src/screens/pictureStore.ts";
 import { decodePng } from "../src/screens/pngScale.ts";
 import { ScreenSnapshots } from "../src/screens/screenSnapshots.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
@@ -494,6 +495,33 @@ describe("Screens queued for a picture", () => {
     await eventually(async () => set.length, (count) => count >= 1, 5000);
     expect(set).toEqual([[screen.id, "f".repeat(40)]]);
     screens.forget("project");
+  });
+
+  it("keeps a headless render's screenshot as the Screen's picture when its page copy cannot be drawn", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
+    const pictures = new PictureStore(async () => folder);
+    const rasters = { png: stubSnapshotPng({ variant: "full" }), w384: stubSnapshotPng({ variant: "w384" }), w128: stubSnapshotPng({ variant: "w128" }) };
+    const screen = { typeName: "shape", type: "screen", id: "shape:screen", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
+    const set: string[] = [];
+    const screens = new ScreenSnapshots({
+      renderer: async () => ({ ...rasters, snapshot: { html: "<!doctype html><html><head></head><body><p>Copy</p></body></html>", w: 1280, h: 800, parts: [], lost: { sheets: ["https://cdn.example.com/theme.css"], canvases: 0, videos: 0 } } }),
+      rasterizer: async () => {
+        throw new Error("the rasteriser crashed");
+      },
+      framer: undefined,
+      pictures,
+      read: async () => [screen] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      setPicture: async (_project, _shape, key) => void set.push(key),
+      revision: async () => "revision-1",
+    });
+    screens.opened("project", [screen as unknown as TLRecord]);
+    await eventually(async () => set.length, (count) => count >= 1, 10_000);
+    screens.forget("project");
+    expect(set).toEqual([hash(rasters.png)]);
+    expect(await pictures.has("project", set[0]!)).toBe(true);
+    expect(await pictures.lost("project", set[0]!)).toBeUndefined();
   });
 });
 

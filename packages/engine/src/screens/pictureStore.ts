@@ -131,6 +131,18 @@ export class PictureStore {
     return found.some(Boolean);
   }
 
+  async drawn(project: string, key: string, waitMs: number): Promise<boolean> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return false;
+    const pending = drawing.get(join(dir, key));
+    if (pending !== undefined) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([pending, new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)))]);
+      clearTimeout(timer);
+    }
+    return this.has(project, key);
+  }
+
   async has(project: string, key: string): Promise<boolean> {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return false;

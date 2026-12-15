@@ -21,6 +21,7 @@ const FRAME_TIMEOUT_MS = 5000;
 const FRAME_SETTLE_MS = 300;
 const FRAME_CACHE_MS = 10_000;
 const LIVE_PICTURES_KEPT = 4;
+const RENDER_DRAW_WAIT_MS = 30_000;
 const FRAME_PLACEHOLDER = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4+vQpAAViArCRv9DsAAAAAElFTkSuQmCC", "base64");
 const PICTURE_ORIGIN = "http://picture.invalid";
 const PICTURE_PAGE = `${PICTURE_ORIGIN}/page.html`;
@@ -494,11 +495,15 @@ export class ScreenSnapshots {
   }
 
   private async storeRender(project: string, shapeId: string, shape: ScreenShape, captured: ScreenCapture): Promise<string | undefined> {
-    if (captured.snapshot === undefined) return this.deps.pictures.putPicture(project, { w: shape.props.w, h: shape.props.h, png: captured.png, w384: captured.w384, w128: captured.w128 });
+    const screenshot = () => this.deps.pictures.putPicture(project, { w: shape.props.w, h: shape.props.h, png: captured.png, w384: captured.w384, w128: captured.w128 });
+    if (captured.snapshot === undefined) return screenshot();
     const { html, lost } = await this.storeCopy(project, captured.snapshot);
     const copy = { html, w: captured.snapshot.w, h: captured.snapshot.h };
     const key = pictureKey(copy.html, copy.w, copy.h);
-    if (!(await this.drawCopy(project, shapeId, copy, key, "screen.picture"))) return undefined;
+    if (!(await this.drawCopy(project, shapeId, copy, key, "screen.picture")) || !(await this.deps.pictures.drawn(project, key, RENDER_DRAW_WAIT_MS))) {
+      activity("screen.picture", { project, shape: shapeId, picture: key, fallback: "screenshot", reason: "the page copy was not drawn" });
+      return screenshot();
+    }
     await this.keepLost(project, key, lost);
     return key;
   }
