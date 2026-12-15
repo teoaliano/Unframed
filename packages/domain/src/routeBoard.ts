@@ -33,11 +33,16 @@ const fits = (pattern: string, path: string): boolean => {
   return want.length === have.length;
 };
 
+const groupsOf = (routes: ReadonlyArray<RouteToPlace>): Map<string, RouteToPlace[]> => {
+  const groups = new Map<string, RouteToPlace[]>();
+  for (const route of routes) groups.set(route.group, [...(groups.get(route.group) ?? []), route]);
+  return groups;
+};
+
 const naturally = new Intl.Collator("en", { numeric: true });
 
 const breadthFirst = (routes: ReadonlyArray<RouteToPlace>, most: number): ReadonlySet<RouteToPlace> => {
-  const groups = new Map<string, RouteToPlace[]>();
-  for (const route of routes) groups.set(route.group, [...(groups.get(route.group) ?? []), route]);
+  const groups = groupsOf(routes);
   const rank = (route: RouteToPlace): readonly [number, number] => [segments(route.path).length, /[?#]/.test(route.path) ? 1 : 0];
   const rounds = [...groups.values()].flatMap((group) =>
     [...group]
@@ -91,8 +96,7 @@ export interface RouteBoard {
 }
 
 export const routeBoardLayout = (input: { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly routes: ReadonlyArray<RouteToPlace> }): RouteBoard => {
-  const groups = new Map<string, RouteToPlace[]>();
-  for (const route of input.routes) groups.set(route.group, [...(groups.get(route.group) ?? []), route]);
+  const groups = groupsOf(input.routes);
   let y = input.y;
   const frames = [...groups.entries()].map(([group, routes]) => {
     const layout = flowLayout({ x: input.x, y, w: input.w, h: input.h, count: routes.length });
