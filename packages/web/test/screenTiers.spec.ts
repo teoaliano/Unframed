@@ -468,7 +468,8 @@ test("a Screen whose picture lost part of its page names what it lost, and one w
       await rpc.close();
     }
     const note = screenOf(page, a).getByTestId("screen-lost-note");
-    await expect(note).toHaveAttribute("title", "This picture is missing 1 stylesheet it could not read (cdn.example.com/theme.css) and 1 canvas it could not read.");
+    await expect(note).toHaveText("This picture is missing 1 stylesheet and 1 canvas.");
+    await expect(note).toHaveAttribute("title", "This picture is missing 1 stylesheet and 1 canvas. Stylesheet it could not read: cdn.example.com/theme.css.");
     await expect(note).toBeVisible();
     await page.waitForTimeout(500);
     await expect(screenOf(page, b).getByTestId("screen-lost-note")).toHaveCount(0);

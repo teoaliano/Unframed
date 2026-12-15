@@ -122,14 +122,19 @@ const sheetName = (url: string): string => {
 
 export const lostWords = (lost: PictureLost): string => {
   const missing = [
-    lost.sheets.length === 0 ? undefined : `${counted(lost.sheets.length, "stylesheet", "stylesheets")} it could not read (${lost.sheets.map(sheetName).join(", ")})`,
-    lost.canvases === 0 ? undefined : `${counted(lost.canvases, "canvas", "canvases")} it could not read`,
-    lost.videos === 0 ? undefined : `${counted(lost.videos, "video", "videos")} with no frame to show`,
-    lost.frames === 0 ? undefined : `${counted(lost.frames, "embedded page", "embedded pages")} it could not draw`,
+    lost.sheets.length === 0 ? undefined : counted(lost.sheets.length, "stylesheet", "stylesheets"),
+    lost.canvases === 0 ? undefined : counted(lost.canvases, "canvas", "canvases"),
+    lost.videos === 0 ? undefined : counted(lost.videos, "video", "videos"),
+    lost.frames === 0 ? undefined : counted(lost.frames, "embedded page", "embedded pages"),
   ].filter((part): part is string => part !== undefined);
   if (missing.length === 0) return "";
   const list = missing.length === 1 ? missing[0]! : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}`;
   return `This picture is missing ${list}.`;
+};
+
+export const lostDetail = (lost: PictureLost): string => {
+  const line = lostWords(lost);
+  return lost.sheets.length === 0 ? line : `${line} ${lost.sheets.length === 1 ? "Stylesheet" : "Stylesheets"} it could not read: ${lost.sheets.map(sheetName).join(", ")}.`;
 };
 
 export interface CaptureContent {

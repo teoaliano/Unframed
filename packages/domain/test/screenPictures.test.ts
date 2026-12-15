@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPTURE_MAX_BYTES, captureFits, lostOf, lostSomething, lostWords, NOTHING_LOST, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, sameCapture, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
+import { CAPTURE_MAX_BYTES, captureFits, lostOf, lostDetail, lostSomething, lostWords, NOTHING_LOST, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, sameCapture, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
@@ -87,8 +87,15 @@ describe("what a picture lost", () => {
 
   it("names what was lost in plain words", () => {
     expect(lostWords(NOTHING_LOST)).toBe("");
-    expect(lostWords({ ...NOTHING_LOST, sheets: ["https://cdn.example.com/theme.css?v=2"] })).toBe("This picture is missing 1 stylesheet it could not read (cdn.example.com/theme.css).");
-    expect(lostWords({ sheets: [], canvases: 2, videos: 1, frames: 1 })).toBe("This picture is missing 2 canvases it could not read, 1 video with no frame to show and 1 embedded page it could not draw.");
+    expect(lostWords({ ...NOTHING_LOST, sheets: ["https://cdn.example.com/theme.css?v=2"] })).toBe("This picture is missing 1 stylesheet.");
+    expect(lostWords({ sheets: [], canvases: 2, videos: 1, frames: 1 })).toBe("This picture is missing 2 canvases, 1 video and 1 embedded page.");
+    expect(lostWords({ sheets: ["https://a.example.com/a.css", "https://b.example.com/b.css"], canvases: 12, videos: 3, frames: 2 })).toBe("This picture is missing 2 stylesheets, 12 canvases, 3 videos and 2 embedded pages.");
+  });
+
+  it("adds the stylesheets it could not read after the counts", () => {
+    expect(lostDetail(NOTHING_LOST)).toBe("");
+    expect(lostDetail({ sheets: [], canvases: 1, videos: 0, frames: 0 })).toBe("This picture is missing 1 canvas.");
+    expect(lostDetail({ sheets: ["https://cdn.example.com/theme.css?v=2", "https://fonts.example.com/css2?family=Brand"], canvases: 1, videos: 0, frames: 0 })).toBe("This picture is missing 2 stylesheets and 1 canvas. Stylesheets it could not read: cdn.example.com/theme.css, fonts.example.com/css2.");
   });
 });
 

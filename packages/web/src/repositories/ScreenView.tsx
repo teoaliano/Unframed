@@ -1,5 +1,5 @@
 import type { ScreenCapturePart, ScreenShapeProps } from "@unframed/contracts";
-import { describeStep, fixStateInstruction, lostWords, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { describeStep, fixStateInstruction, lostDetail, lostWords, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -429,9 +429,9 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
   return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled, failed: live && failure !== undefined } };
 };
 
-const ScreenNote = ({ testId, text }: { readonly testId: string; readonly text: string }) => (
+const ScreenNote = ({ testId, text, detail = text }: { readonly testId: string; readonly text: string; readonly detail?: string }) => (
   <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1">
-    <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid={testId} title={text}>
+    <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid={testId} title={detail}>
       <span className="truncate">{text}</span>
     </Badge>
   </div>
@@ -445,8 +445,9 @@ export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: 
 
 export const ScreenLostNote = ({ project, shapeId, pictureKey }: { readonly project: string; readonly shapeId: string; readonly pictureKey: string }) => {
   const lost = usePictureLost(project, shapeId, pictureKey);
-  const text = lost === null || lost === undefined ? "" : lostWords(lost);
-  return text === "" ? null : <ScreenNote testId="screen-lost-note" text={text} />;
+  if (lost === null || lost === undefined) return null;
+  const text = lostWords(lost);
+  return text === "" ? null : <ScreenNote testId="screen-lost-note" text={text} detail={lostDetail(lost)} />;
 };
 
 export const ScreenPlaceholder = ({ project, shapeId, props, painted }: { readonly project: string; readonly shapeId: string; readonly props: ScreenShapeProps; readonly painted: boolean }) => {
