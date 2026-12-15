@@ -38,7 +38,6 @@ const screenProps: RecordProps<ScreenShape> = {
   route: T.string,
   title: T.string,
   dials: T.dict(T.string, T.jsonValue).optional(),
-  mode: T.string.optional(),
   steps: T.arrayOf(T.jsonValue).optional() as T.Validatable<ScreenStep[] | undefined>,
   mocks: T.arrayOf(T.jsonValue).optional() as T.Validatable<ScreenMock[] | undefined>,
   state: T.string.optional(),

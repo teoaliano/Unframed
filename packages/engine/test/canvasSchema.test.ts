@@ -1,6 +1,6 @@
 import type { TLRecord } from "@tldraw/tlschema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { componentShape, groupShape, pageShape, promptShape, videoShape } from "./canvasRecords.ts";
+import { componentShape, groupShape, pageShape, promptShape, screenShape, videoShape } from "./canvasRecords.ts";
 import { startEngine, type TestEngine } from "./harness.ts";
 import { connectTab } from "./syncClient.ts";
 
@@ -94,5 +94,17 @@ describe("the canvas schema in the room", () => {
       expect(await pushOne(engine, record)).toEqual({ closed: "INVALID_RECORD" });
       expect(await stored(engine, record.id)).toBeUndefined();
     }
+  });
+
+  it("keeps a Screen without a mode, refuses one that carries a mode, and drops the mode from a Screen sent by a tab on the schema before", async () => {
+    expect(await pushOne(engine, screenShape("s-plain"))).toBe("committed");
+    expect(await pushOne(engine, screenShape("s-mode", { mode: "edit" }))).toEqual({ closed: "INVALID_RECORD" });
+    const older = await connectTab(engine.port, "board", { sequences: { "com.tldraw.shape.screen": 1 } });
+    await older.loaded;
+    expect(await older.pushRaw([screenShape("s-older", { mode: "edit" })])).toBe("committed");
+    await older.close();
+    const kept = await stored(engine, "shape:s-older");
+    expect(kept.props).toMatchObject({ instance: "i1", route: "/" });
+    expect(kept.props).not.toHaveProperty("mode");
   });
 });
