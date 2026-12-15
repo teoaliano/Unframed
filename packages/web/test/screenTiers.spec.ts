@@ -473,6 +473,12 @@ test("a Screen whose picture lost part of its page names what it lost, and one w
     await expect(note).toBeVisible();
     await page.waitForTimeout(500);
     await expect(screenOf(page, b).getByTestId("screen-lost-note")).toHaveCount(0);
+    expect(await note.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    await note.click();
+    await expect(screenOf(page, a)).toHaveAttribute("data-tier", "live");
   });
 });
 

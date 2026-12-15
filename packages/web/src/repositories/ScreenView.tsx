@@ -429,9 +429,9 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
   return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled, failed: live && failure !== undefined } };
 };
 
-const ScreenNote = ({ testId, text, detail = text }: { readonly testId: string; readonly text: string; readonly detail?: string }) => (
+const ScreenNote = ({ testId, text, detail }: { readonly testId: string; readonly text: string; readonly detail?: string }) => (
   <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded bg-(--artifact-card-surface)">
-    <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid={testId} title={detail}>
+    <Badge size="sm" variant="warning" className={detail === undefined ? "min-w-0 shrink" : "pointer-events-auto min-w-0 shrink"} data-testid={testId} title={detail ?? text}>
       <span className="truncate">{text}</span>
     </Badge>
   </div>
