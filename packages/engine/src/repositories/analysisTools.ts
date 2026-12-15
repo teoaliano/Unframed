@@ -27,12 +27,12 @@ import {
   type RouteStates,
 } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
-import { refusal, type McpBinding, type McpTool, type ToolAnswer } from "../agent/mcp.ts";
+import type { McpBinding, McpTool, ToolAnswer } from "../agent/mcp.ts";
+import { answerOrRefusal, Refused, toolSchema } from "../agent/toolRefusals.ts";
 import type { Applied, CanvasChange, ChangeOrigin } from "../canvas/rooms.ts";
 import type { InstanceTools } from "../instances/instanceTools.ts";
 import type { InstancePatch } from "../instances/instancePatch.ts";
 import { listFiles, listMockFiles, MAX_MOCK_BYTES } from "../instances/mockFiles.ts";
-import { NotLive } from "../instances/liveInstance.ts";
 import type { ScreenStatePayload } from "../instances/stateTokens.ts";
 import { errorText } from "../log.ts";
 import { isScreenShape, type ScreenShape } from "../screens/firstScreen.ts";
@@ -60,8 +60,6 @@ export interface AnalysisToolDeps {
   readonly freeze: Freezer | undefined;
   readonly proveRestore: RestoreProver | undefined;
 }
-
-class Refused extends Error {}
 
 const optionalString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
 
@@ -333,14 +331,6 @@ export class AnalysisTools {
     return { value: { base: patch.base, files: patch.files, patch: truncated ? patch.patch.slice(0, PATCH_ANSWER_CHARS) : patch.patch, truncated } };
   }
 
-  private async call(run: () => Promise<ToolAnswer>): Promise<ToolAnswer> {
-    try {
-      return await run();
-    } catch (error) {
-      return refusal(error instanceof Refused || error instanceof NotLive ? error.message : errorText(error));
-    }
-  }
-
   tools(): McpTool[] {
     const string = { type: "string" };
     const shape = { shapeId: string };
@@ -352,14 +342,9 @@ export class AnalysisTools {
     ): McpTool => ({
       name,
       description: text(name).description,
-      inputSchema: {
-        type: "object",
-        properties: Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, { ...value, description: text(name).arguments[key] ?? "" }])),
-        ...(required.length === 0 ? {} : { required }),
-        additionalProperties: false,
-      },
+      inputSchema: toolSchema(properties, text(name).arguments, required),
       scope: "repository",
-      call: (binding, args) => this.call(() => run(binding, args)),
+      call: (binding, args) => answerOrRefusal(() => run(binding, args)),
     });
     return [
       define("repo_analyse", shape, [], (binding, args) => this.analyse(binding, args)),

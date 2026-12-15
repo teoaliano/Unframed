@@ -27,7 +27,7 @@ import { errorText } from "../log.ts";
 import { LoginShell, runCommand } from "../loginShell.ts";
 import { Config } from "../services.ts";
 import { ProjectDatabase } from "../projectDatabase.ts";
-import { gitFailure, gitOutput, gitStdout, makeGit } from "../repositories/git.ts";
+import { changedPaths, gitFailure, gitOutput, gitStdout, makeGit } from "../repositories/git.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { Instances } from "./layer.ts";
 import { instancePatch, mergeBaseOf, resolveInstanceTarget, stagedDiff, type InstancePatch, type InstanceTarget } from "./instancePatch.ts";
@@ -63,6 +63,13 @@ export const instanceGitLayer = Layer.effect(
       });
 
     const patch = (project: string, id: string) => Effect.flatMap(target(project, id), (at) => instancePatch(git, at));
+
+    const count = (project: string, id: string) =>
+      Effect.gen(function* () {
+        const at = yield* target(project, id);
+        const base = yield* mergeBaseOf(git, at);
+        return (yield* changedPaths(git, at.worktree, base, at.pathspec)).length;
+      });
 
     const refused = (message: string) => unframedError("bad_request", message);
 
@@ -208,8 +215,8 @@ export const instanceGitLayer = Layer.effect(
         return;
       }
       counting.set(key, false);
-      void Effect.runPromise(Effect.result(diff(project, id))).then((counted) => {
-        if (counted._tag === "Success") instances.noteChanges(project, id, counted.success.files.length);
+      void Effect.runPromise(Effect.result(count(project, id))).then((counted) => {
+        if (counted._tag === "Success") instances.noteChanges(project, id, counted.success);
         const again = counting.get(key) === true;
         counting.delete(key);
         if (again) recount(project, id);

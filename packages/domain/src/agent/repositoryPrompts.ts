@@ -1,3 +1,4 @@
+import { fillTemplate } from "../fillTemplate.ts";
 import { stepReason } from "../screenStates.ts";
 
 export const INSTANCE_TOOL_TEXT: Readonly<Record<string, { readonly description: string; readonly arguments: Readonly<Record<string, string>> }>> = {
@@ -21,9 +22,7 @@ export interface RepositoryPromptFacts {
 }
 
 export const repositorySection = (facts: RepositoryPromptFacts): string =>
-  REPOSITORY_SECTION_TEMPLATE.replaceAll("<root>", facts.root)
-    .replaceAll("<worktrees>", facts.worktrees)
-    .replaceAll("<setup files>", facts.setupFiles.length === 0 ? "none yet" : facts.setupFiles.join(", "));
+  fillTemplate(REPOSITORY_SECTION_TEMPLATE, { root: facts.root, worktrees: facts.worktrees, "setup files": facts.setupFiles.length === 0 ? "none yet" : facts.setupFiles.join(", ") });
 
 export const repositorySystemPrompt = (base: string, facts: RepositoryPromptFacts): string => `${base}\n\n${repositorySection(facts)}`;
 
@@ -31,13 +30,13 @@ export const SETUP_SYSTEM_PROMPT = "You are Setup for this Repository. Your goal
 
 export const FIX_SETUP_WARNING_TEMPLATE = "Fix this warning from Setup: \"<warning>\". Work out whether you can remove it within your rules, without editing a tracked file. Read the saved setup with setup_read first. If you can, make the change, check the Screen with screen_snapshot, and call setup_save with only the fields you change, such as warnings without this one: the fields you leave out keep their saved values. If it turns out to need nothing from anyone, move it to notes instead. If you cannot, say in two sentences why and what the person could change in their repository, and leave the setup as it is.";
 
-export const fixSetupWarningInstruction = (warning: string): string => FIX_SETUP_WARNING_TEMPLATE.replace("<warning>", () => warning.trim());
+export const fixSetupWarningInstruction = (warning: string): string => fillTemplate(FIX_SETUP_WARNING_TEMPLATE, { warning: warning.trim() });
 
 export const SETUP_FIRST_MESSAGE = "Set up this Repository so a Screen shows its real content.";
 
 export const SETUP_REJECTION_TEMPLATE = "That is not right yet: <note>";
 
-export const setupRejection = (note: string): string => SETUP_REJECTION_TEMPLATE.replace("<note>", note.trim());
+export const setupRejection = (note: string): string => fillTemplate(SETUP_REJECTION_TEMPLATE, { note: note.trim() });
 
 export const SETUP_TOOL_TEXT: Readonly<Record<string, { readonly description: string; readonly arguments: Readonly<Record<string, string>> }>> = {
   ask_login: { description: "Ask the person to log in to the app once, in a Screen: the Screen is selected on the canvas and the chat shows your message with a button the person presses when they are logged in. It answers when they press it, or after fifteen minutes. The login is kept for every Screen of every Instance.", arguments: {"shapeId": "The Screen to log in in.", "message": "One sentence telling the person what to log in to."} },
@@ -54,13 +53,7 @@ export const MAP_FLOW_TEMPLATE = "Map a Flow from the Screen <shape>, which show
 
 export const mapFlowInstruction = (input: { readonly shape: string; readonly state: string; readonly route: string; readonly branch: string; readonly worktree: string; readonly flow?: string }): string => {
   const flow = input.flow?.trim() ?? "";
-  return (flow === "" ? MAP_APP_TEMPLATE : MAP_FLOW_TEMPLATE)
-    .replaceAll("<shape>", input.shape)
-    .replaceAll("<state>", input.state)
-    .replaceAll("<route>", input.route)
-    .replaceAll("<branch>", input.branch)
-    .replaceAll("<worktree>", input.worktree)
-    .replaceAll("<flow>", flow);
+  return fillTemplate(flow === "" ? MAP_APP_TEMPLATE : MAP_FLOW_TEMPLATE, { shape: input.shape, state: input.state, route: input.route, branch: input.branch, worktree: input.worktree, flow });
 };
 
 export const SCREEN_STATE_TEXT = { description: "Prove a state of the app and save it on a Screen. A state is a route, the steps that reach it from there (click, type, press, hover, wait, scroll), and the mocks that make it happen (a request answered with a status, headers, a body and a delay, or failed as a network error). Unframed loads the route in a headless browser against the Screen's Instance with the mocks applied, replays the steps, and only when every step works saves the state on the Screen, or on a new Screen beside it when newScreen is true; it answers with a snapshot either way. When a step fails nothing changes, and the answer names the step and shows where it stopped. Name each target by its accessible role and name first ({\"role\": \"button\", \"name\": \"Generate\"}), then by its visible text ({\"text\": \"Settings\"}), and by a CSS selector only as a last resort. Mocks match a request by method and URL pattern, where * matches anything and a pattern starting with / matches any origin; the first match wins. Prefer mocks to changing code for empty, failing and slow states. Explore with the preview tools first, then make one call per state.", arguments: {"shapeId": "The Screen to save the state on, or to place the new Screen beside.", "route": "The route the state starts from, such as /settings.", "steps": "The steps in order. Each is {\"action\": \"click\" | \"hover\" | \"wait\" | \"scroll\", \"target\": …}, {\"action\": \"type\", \"target\": …, \"text\": \"…\"} or {\"action\": \"press\", \"key\": \"Enter\", \"target\"?: …}.", "mocks": "The mocks. Each is {\"method\"?: \"GET\", \"url\": \"/api/items\", \"status\"?: 200, \"headers\"?: {…}, \"body\"?: text or JSON, \"delay\"?: milliseconds} or {\"url\": \"…\", \"fail\": true}.", "state": "The state in a few plain words, such as \"the generate menu open\". It labels the Screen.", "newScreen": "Put the state on a new Screen of the same Instance beside this one instead of changing this one."} } as const;
@@ -77,8 +70,8 @@ export const fixStateInstruction = (input: {
   readonly number: number;
   readonly step: string;
   readonly reason: string;
-}): string => {
-  const values: Readonly<Record<string, string>> = {
+}): string =>
+  fillTemplate(FIX_STATE_TEMPLATE, {
     shape: input.shape,
     branch: input.branch,
     state: input.state,
@@ -88,6 +81,4 @@ export const fixStateInstruction = (input: {
     route: input.route,
     steps: JSON.stringify(input.steps ?? []),
     mocks: JSON.stringify(input.mocks ?? []),
-  };
-  return FIX_STATE_TEMPLATE.replace(/<(\w+)>/g, (placeholder, name: string) => values[name] ?? placeholder);
-};
+  });
