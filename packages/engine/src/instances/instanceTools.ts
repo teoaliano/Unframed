@@ -1,5 +1,5 @@
-import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
-import { agentShapeId, checkMocks, checkSteps, flowCapacity, FLOW_CREATE_TEXT, FLOW_NO_STATES, flowTooMany, INSTANCE_TOOL_TEXT, logTail, NO_CHROME_PREVIEW_MESSAGE, normaliseRoute, roomShapeId, SCREEN_STATE_TEXT } from "@unframed/domain";
+import type { Instance, ScreenMock, ScreenSeed, ScreenStep } from "@unframed/contracts";
+import { agentShapeId, checkMocks, checkSeed, checkSteps, flowCapacity, FLOW_CREATE_TEXT, FLOW_NO_STATES, flowTooMany, hasSavedState, INSTANCE_TOOL_TEXT, logTail, NO_CHROME_PREVIEW_MESSAGE, normaliseRoute, roomShapeId, SCREEN_STATE_TEXT } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import { refusal, type McpBinding, type McpTool, type ToolAnswer } from "../agent/mcp.ts";
 import { answerOrRefusal, Refused, toolSchema } from "../agent/toolRefusals.ts";
@@ -45,6 +45,7 @@ interface CheckedState {
   readonly route: string;
   readonly steps: ReadonlyArray<ScreenStep>;
   readonly mocks: ReadonlyArray<ScreenMock>;
+  readonly seed?: ScreenSeed | undefined;
   readonly state: string;
 }
 
@@ -55,9 +56,11 @@ const checkState = (args: Record<string, unknown>, fallbackRoute: string, where 
   if ("error" in steps) throw new Refused(`${where}${steps.error}`);
   const mocks = checkMocks(args.mocks);
   if ("error" in mocks) throw new Refused(`${where}${mocks.error}`);
+  const seed = checkSeed(args.seed);
+  if ("error" in seed) throw new Refused(`${where}${seed.error}`);
   const state = typeof args.state === "string" ? args.state.trim() : "";
   if (state === "") throw new Refused(`${where}describe the state in a few plain words with state, such as "the generate menu open"`);
-  return { route, steps: steps.steps, mocks: mocks.mocks, state };
+  return { route, steps: steps.steps, mocks: mocks.mocks, ...(seed.seed === undefined ? {} : { seed: seed.seed }), state };
 };
 
 const idOf = (args: Record<string, unknown>): string => {
@@ -105,8 +108,8 @@ export class InstanceTools {
 
   async proveState(project: string, instance: Instance & { readonly proxyPort: number }, state: CheckedState, size: { readonly w: number; readonly h: number }): Promise<Proof> {
     if (this.deps.prove === undefined) throw new Refused(NO_CHROME_PREVIEW_MESSAGE);
-    const held = state.steps.length > 0 || state.mocks.length > 0;
-    const token = await this.deps.stateToken(project, instance.id, { steps: state.steps, mocks: state.mocks });
+    const held = hasSavedState(state);
+    const token = await this.deps.stateToken(project, instance.id, { steps: state.steps, mocks: state.mocks, seed: state.seed });
     const proof = await this.deps.prove({ url: proofUrl(instance.proxyPort, state.route, token), w: size.w, h: size.h, steps: state.steps.length });
     if (proof === undefined) throw new Refused(NO_CHROME_PREVIEW_MESSAGE);
     return held || proof.ok ? proof : { ok: true, png: proof.png };
@@ -120,11 +123,12 @@ export class InstanceTools {
     const proof = await this.proveState(binding.project, instance, state, size);
     const images = imagesOf(proof);
     if (!proof.ok) return { value: { error: proofFailure(proof, state.steps), ...(proof.step === undefined ? {} : { step: proof.step + 1 }) }, isError: true, images };
-    const saved = { route: state.route, steps: [...state.steps], mocks: [...state.mocks], state: state.state };
+    const saved = { route: state.route, steps: [...state.steps], mocks: [...state.mocks], ...(state.seed === undefined ? {} : { seed: state.seed }), state: state.state };
     const now = await this.deps.read(binding.project);
     const current = screenNamed(now, args);
     const record = args.newScreen === true ? screenBeside(now, instance, current) : current;
-    const put = { ...record, props: { ...(record as typeof current).props, ...saved } } as TLRecord;
+    const { seed: _seed, ...kept } = (record as typeof current).props;
+    const put = { ...record, props: { ...kept, ...saved } } as TLRecord;
     await this.deps.apply(binding.project, { put: [put], remove: [] }, { kind: "server", id: `chat:${binding.chatId}` });
     return { value: { screen: agentShapeId(put.id), route: state.route, state: state.state }, images };
   }
@@ -184,7 +188,7 @@ export class InstanceTools {
       ["instance_status", schema("instance_status", { id: "string" })],
       ["instance_start", schema("instance_start", { id: "string" }, ["id"])],
       ["instance_stop", schema("instance_stop", { id: "string" }, ["id"])],
-      ["screen_state", schema("screen_state", { shapeId: "string", route: "string", steps: "array", mocks: "array", state: "string", newScreen: "boolean" }, ["shapeId", "route", "state"])],
+      ["screen_state", schema("screen_state", { shapeId: "string", route: "string", steps: "array", mocks: "array", seed: "object", state: "string", newScreen: "boolean" }, ["shapeId", "route", "state"])],
       ["flow_create", schema("flow_create", { shapeId: "string", states: "array" }, ["shapeId", "states"])],
     ];
     return definitions.map(([name, inputSchema]) => ({

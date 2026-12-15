@@ -48,6 +48,7 @@ export interface ScreenSignatureInput {
   readonly route: string;
   readonly steps?: ReadonlyArray<unknown> | undefined;
   readonly mocks?: ReadonlyArray<unknown> | undefined;
+  readonly seed?: unknown;
   readonly w: number;
   readonly h: number;
   readonly dials?: Readonly<Record<string, unknown>> | null | undefined;
@@ -73,6 +74,7 @@ export const screenSignature = (input: ScreenSignatureInput): string =>
       route: input.route,
       steps: input.steps ?? [],
       mocks: input.mocks ?? [],
+      ...(input.seed === undefined || input.seed === null ? {} : { seed: input.seed }),
       w: Math.round(input.w),
       h: Math.round(input.h),
       dials: input.dials ?? null,

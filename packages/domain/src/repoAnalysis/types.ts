@@ -86,6 +86,7 @@ export interface PreparedState {
   readonly route: string;
   readonly steps: ReadonlyArray<unknown>;
   readonly mocks: ReadonlyArray<unknown>;
+  readonly seed?: unknown;
   readonly case?: string;
 }
 

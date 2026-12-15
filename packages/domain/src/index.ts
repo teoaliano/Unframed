@@ -140,6 +140,7 @@ export * from "./onboarding.ts";
 export * from "./repositories.ts";
 export * from "./instances.ts";
 export * from "./instanceProxy.ts";
+export * from "./scriptJson.ts";
 export * from "./instanceBudget.ts";
 export * from "./instancePrestart.ts";
 export * from "./screens.ts";

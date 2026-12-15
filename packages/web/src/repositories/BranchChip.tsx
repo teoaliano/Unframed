@@ -38,13 +38,13 @@ export const useScreenInstance = (owner: StoreOwner, shapeId: string): Instance 
 
 export type PlaceScreen = (instance: Instance, mark: string, carry: "state" | "view") => void;
 
-export const placeScreenBeside = (editor: Editor, shapeId: TLShapeId, instance: Instance, mark: string, carry: "state" | "view" = "state"): TLShapeId | undefined => {
+export const placeScreenBeside = (editor: Editor, shapeId: TLShapeId, instance: Instance, mark: string, carry: "state" | "view" = "state", patch: Partial<ScreenShapeProps> = {}): TLShapeId | undefined => {
   const props = screenPropsOf(editor, shapeId);
   const bounds = editor.getShapePageBounds(shapeId);
   if (props === undefined || bounds === undefined) return undefined;
   const id = createShapeId();
   const { dials } = props;
-  const { steps, mocks, state } = carry === "state" ? props : {};
+  const { steps, mocks, seed, state } = carry === "state" ? props : {};
   editor.markHistoryStoppingPoint(mark);
   editor.createShape({
     id,
@@ -59,8 +59,10 @@ export const placeScreenBeside = (editor: Editor, shapeId: TLShapeId, instance: 
       title: instance.branch,
       ...(steps === undefined ? {} : { steps }),
       ...(mocks === undefined ? {} : { mocks }),
+      ...(seed === undefined ? {} : { seed }),
       ...(state === undefined ? {} : { state }),
       ...(dials === undefined ? {} : { dials }),
+      ...patch,
     },
   });
   editor.select(id);

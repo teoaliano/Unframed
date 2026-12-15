@@ -1,9 +1,11 @@
+import { settableCookie } from "./instanceProxy.ts";
 import { normaliseRoute } from "./screens.ts";
-import { SCREEN_STEP_ACTIONS, type ScreenMock, type ScreenStep, type ScreenTarget } from "@unframed/contracts";
+import { SCREEN_STEP_ACTIONS, type ScreenMock, type ScreenSeed, type ScreenStep, type ScreenTarget } from "@unframed/contracts";
 
 export const SCREEN_STEPS_MAX = 50;
 export const SCREEN_MOCKS_MAX = 50;
 export const MOCK_DELAY_MAX = 60_000;
+export const SCREEN_SEED_MAX = 50;
 
 export const NO_TARGET = "name the target by its role and name (button Generate), by its visible text, or as a last resort by a CSS selector.";
 
@@ -98,6 +100,39 @@ export const checkMocks = (value: unknown): Checked<"mocks", ReadonlyArray<Scree
   return { mocks };
 };
 
+const SEED_SHAPE = 'The seed is {"local"?: {"key": "value"}, "cookies"?: {"name": "value"}}.';
+
+const seedList = (value: unknown, what: string, check: (key: string, value: unknown) => string | undefined): Checked<"list", Record<string, string>> => {
+  if (value === undefined || value === null) return { list: {} };
+  const raw = record(value);
+  if (raw === undefined) return { error: SEED_SHAPE };
+  const entries = Object.entries(raw);
+  if (entries.length > SCREEN_SEED_MAX) return { error: `A seed takes at most ${SCREEN_SEED_MAX} ${what}.` };
+  const list: Record<string, string> = {};
+  for (const [key, item] of entries) {
+    const refused = check(key, item);
+    if (refused !== undefined) return { error: refused };
+    list[key] = item as string;
+  }
+  return { list };
+};
+
+export const checkSeed = (value: unknown): Checked<"seed", ScreenSeed | undefined> => {
+  if (value === undefined || value === null) return { seed: undefined };
+  const raw = record(value);
+  if (raw === undefined || Object.keys(raw).some((key) => key !== "local" && key !== "cookies")) return { error: SEED_SHAPE };
+  const local = seedList(raw.local, "localStorage keys", (key, item) => (key === "" ? "A localStorage key is a name." : typeof item !== "string" ? `The localStorage key ${JSON.stringify(key)} takes text.` : undefined));
+  if ("error" in local) return local;
+  const cookies = seedList(raw.cookies, "cookies", (name, item) =>
+    settableCookie(name, item) ? undefined : `The cookie ${JSON.stringify(name)} has a name of letters, digits and !#$%&'*+-.^_\`|~, and a value with no spaces, quotes, commas, semicolons or backslashes.`,
+  );
+  if ("error" in cookies) return cookies;
+  const hasLocal = Object.keys(local.list).length > 0;
+  const hasCookies = Object.keys(cookies.list).length > 0;
+  if (!hasLocal && !hasCookies) return { seed: undefined };
+  return { seed: { ...(hasLocal ? { local: local.list } : {}), ...(hasCookies ? { cookies: cookies.list } : {}) } };
+};
+
 export function matchMock<M extends { readonly method?: string; readonly url: string }>(mocks: ReadonlyArray<M>, request: { readonly method: string; readonly url: string }): M | undefined {
   let parsed: URL;
   try {
@@ -141,13 +176,38 @@ export const stepFailure = (steps: ReadonlyArray<ScreenStep>, index: number, rea
 
 export const BROKEN_STATE = "This Screen's saved state does not hold up, so it is not shown:";
 
-export const checkSavedState = (props: { readonly steps?: unknown; readonly mocks?: unknown }): { readonly state: { readonly steps: ReadonlyArray<ScreenStep>; readonly mocks: ReadonlyArray<ScreenMock> } | undefined } | { readonly error: string } => {
+export const hasSavedState = (state: { readonly steps?: ReadonlyArray<unknown>; readonly mocks?: ReadonlyArray<unknown>; readonly seed?: unknown }): boolean =>
+  (state.steps?.length ?? 0) > 0 || (state.mocks?.length ?? 0) > 0 || (state.seed !== undefined && state.seed !== null);
+
+export const checkSavedState = (props: {
+  readonly steps?: unknown;
+  readonly mocks?: unknown;
+  readonly seed?: unknown;
+}): { readonly state: { readonly steps: ReadonlyArray<ScreenStep>; readonly mocks: ReadonlyArray<ScreenMock>; readonly seed?: ScreenSeed } | undefined } | { readonly error: string } => {
   const steps = checkSteps(props.steps);
   if ("error" in steps) return { error: `${BROKEN_STATE} ${steps.error}` };
   const mocks = checkMocks(props.mocks);
   if ("error" in mocks) return { error: `${BROKEN_STATE} ${mocks.error}` };
-  return { state: steps.steps.length === 0 && mocks.mocks.length === 0 ? undefined : { steps: steps.steps, mocks: mocks.mocks } };
+  const seed = checkSeed(props.seed);
+  if ("error" in seed) return { error: `${BROKEN_STATE} ${seed.error}` };
+  if (!hasSavedState({ steps: steps.steps, mocks: mocks.mocks, seed: seed.seed })) return { state: undefined };
+  return { state: { steps: steps.steps, mocks: mocks.mocks, ...(seed.seed === undefined ? {} : { seed: seed.seed }) } };
 };
+
+export interface Recording {
+  readonly existing: number;
+  readonly steps: ReadonlyArray<ScreenStep>;
+  readonly dropped: boolean;
+}
+
+export const newRecording = (existing: number): Recording => ({ existing, steps: [], dropped: false });
+
+export const recordStep = (recording: Recording, step: ScreenStep): Recording =>
+  recording.existing + recording.steps.length < SCREEN_STEPS_MAX ? { ...recording, steps: [...recording.steps, step] } : { ...recording, dropped: true };
+
+export const recordingLabel = (recording: Recording): string => `${Math.min(recording.existing + recording.steps.length, SCREEN_STEPS_MAX)} of ${SCREEN_STEPS_MAX} steps`;
+
+export const RECORDING_FULL = `Recording stopped at ${SCREEN_STEPS_MAX} steps, the most a state takes, so what you did after that is not part of this state.`;
 
 export const describeStep = (step: ScreenStep): string => {
   switch (step.action) {
@@ -179,9 +239,9 @@ export const branchChip = (input: { readonly branch: string; readonly changes: n
   return { name: input.branch, count, label: `Branch ${input.branch}, ${count} changed ${input.changes === 1 ? "file" : "files"}`, changes: `Changes (${count})` };
 };
 
-export const followNavigation = <P extends { readonly route: string; readonly steps?: unknown; readonly mocks?: unknown; readonly state?: unknown }>(props: P, reported: string): Omit<P, "steps" | "mocks" | "state"> | undefined => {
+export const followNavigation = <P extends { readonly route: string; readonly steps?: unknown; readonly mocks?: unknown; readonly seed?: unknown; readonly state?: unknown }>(props: P, reported: string): Omit<P, "steps" | "mocks" | "seed" | "state"> | undefined => {
   const route = normaliseRoute(reported);
   if (route === undefined || route === props.route) return undefined;
-  const { steps: _steps, mocks: _mocks, state: _state, ...rest } = props;
+  const { steps: _steps, mocks: _mocks, seed: _seed, state: _state, ...rest } = props;
   return { ...rest, route };
 };
