@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchChip, followNavigation, checkMocks, checkSteps, describeStep, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import { branchChip, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -41,6 +41,16 @@ describe("a Screen's steps", () => {
     expect(describeStep({ action: "hover", target: { text: "Settings" } })).toBe('hover "Settings"');
     expect(describeStep({ action: "wait", target: { selector: "#menu" } })).toBe("wait for #menu");
     expect(describeStep({ action: "scroll", target: { role: "dialog" } })).toBe("scroll to dialog");
+  });
+});
+
+describe("a failed step's reason", () => {
+  it("is cut to a few lines and kept on one line, since the page under test writes it", () => {
+    const steps = [{ action: "click" as const, target: { role: "button", name: "Menu" } }];
+    expect(stepFailure(steps, 0, "nothing  matched\n\nhere")).toBe("Step 1, click button Menu, failed: nothing matched here");
+    const long = stepFailure(steps, 0, "y".repeat(5000));
+    expect(long.length).toBe("Step 1, click button Menu, failed: ".length + STEP_REASON_MAX);
+    expect(long.endsWith("…")).toBe(true);
   });
 });
 

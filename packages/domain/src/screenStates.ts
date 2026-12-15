@@ -127,9 +127,16 @@ export const describeTarget = (target: ScreenTarget): string => {
   return target.selector ?? "";
 };
 
+export const STEP_REASON_MAX = 300;
+
+export const stepReason = (reason: string): string => {
+  const text = reason.replace(/\s+/g, " ").trim();
+  return text.length <= STEP_REASON_MAX ? text : `${text.slice(0, STEP_REASON_MAX - 1).trimEnd()}…`;
+};
+
 export const stepFailure = (steps: ReadonlyArray<ScreenStep>, index: number, reason: string): string => {
   const step = steps[index];
-  return `Step ${index + 1}${step === undefined ? "" : `, ${describeStep(step)}`}, failed: ${reason}`;
+  return `Step ${index + 1}${step === undefined ? "" : `, ${describeStep(step)}`}, failed: ${stepReason(reason)}`;
 };
 
 export const describeStep = (step: ScreenStep): string => {

@@ -1,5 +1,5 @@
 import type { ScreenStep } from "@unframed/contracts";
-import { checkMocks, checkSteps, NO_STATE_BRIDGE, screenUrl, STEP_TIMEOUT_MS, stateRoute, stepFailure } from "@unframed/domain";
+import { checkMocks, checkSteps, NO_STATE_BRIDGE, screenUrl, STEP_TIMEOUT_MS, stateRoute, stepFailure, stepReason } from "@unframed/domain";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
 import type { ScreenStatePayload } from "../instances/stateTokens.ts";
 
@@ -49,5 +49,5 @@ export const chromeStateProver =
 export const proofUrl = (proxyPort: number, route: string, token: string | undefined): string => screenUrl(proxyPort, token === undefined ? route : stateRoute(route, token));
 
 export const proofFailure = (proof: Extract<Proof, { ok: false }>, steps: ReadonlyArray<ScreenStep>): string => {
-  return proof.step === undefined ? proof.reason : stepFailure(steps, proof.step, proof.reason);
+  return proof.step === undefined ? stepReason(proof.reason) : stepFailure(steps, proof.step, proof.reason);
 };
