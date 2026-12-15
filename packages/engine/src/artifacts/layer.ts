@@ -127,12 +127,13 @@ export const artifactsLayer = Layer.effect(
       config.testRenderer === "ok" ? stubScreenRasterizer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRasterizer(headless, appearance);
     const frameRenderer: FrameRenderer | undefined =
       config.testRenderer === "ok" ? stubFrameRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeFrameRenderer(headless, appearance);
+    const pictures = new PictureStore((project) => media.folder(project));
     const screens = new ScreenSnapshots({
       appearance,
       renderer: screenRenderer,
       rasterizer: screenRasterizer,
       framer: frameRenderer,
-      pictures: new PictureStore((project) => media.folder(project)),
+      pictures,
       read: (project) => run(rooms.read(project)),
       instance: (project, id) => run(statusOf(project, id)),
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
@@ -356,7 +357,7 @@ export const artifactsLayer = Layer.effect(
         }),
       pictureLost: (project, key) =>
         Effect.tryPromise({
-          try: async () => ({ lost: (await screens.pictureLost(projectSlug(project), key)) ?? null }),
+          try: async () => ({ lost: (await pictures.lost(projectSlug(project), key)) ?? null }),
           catch: (error) => unframedError("internal", `Could not read what the picture lost: ${errorText(error)}`),
         }),
       fileChanges: (project) =>

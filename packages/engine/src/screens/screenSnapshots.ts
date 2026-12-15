@@ -448,10 +448,6 @@ export class ScreenSnapshots {
     return lost;
   }
 
-  pictureLost(project: string, key: string): Promise<PictureLost | undefined> {
-    return this.deps.pictures.lost(project, key);
-  }
-
   private frameRaster(frame: FramePart): Promise<Buffer | undefined> {
     const framer = this.deps.framer;
     if (framer === undefined || frame.w < 1 || frame.h < 1 || !/^https?:\/\//i.test(frame.url)) return Promise.resolve(undefined);
