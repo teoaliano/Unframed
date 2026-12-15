@@ -1,3 +1,5 @@
+import { loopbackOriginPort, loopbackPagePort } from "./loopbackGuard.ts";
+
 export const BRIDGE_PATH = "/__unframed/bridge.js";
 
 export type ProxyHeaderValue = string | ReadonlyArray<string> | undefined;
@@ -14,19 +16,12 @@ const first = (value: ProxyHeaderValue): string | undefined => (typeof value ===
 
 export const rewritesOrigin = (path: string, upgrade: boolean): boolean => upgrade || NEXT_DEV_PATH.test(path);
 
-const LOOPBACK_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)$/i;
-const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)$/i;
-
-const proxyPortOf = (headers: ProxyHeaders): string | undefined => {
-  const origin = LOOPBACK_ORIGIN.exec(first(headers.origin) ?? "");
-  const host = LOOPBACK_HOST.exec(first(headers.host) ?? "");
-  return origin !== null && host !== null && Number(origin[1]) === Number(host[1]) ? host[1] : undefined;
-};
+const proxyPortOf = (headers: ProxyHeaders): number | undefined => loopbackPagePort({ origin: first(headers.origin), host: first(headers.host) });
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const unsafeFromAnotherSite = (headers: ProxyHeaders, method: string): boolean =>
-  !SAFE_METHODS.has(method.toUpperCase()) && first(headers["sec-fetch-site"]) === "cross-site" && !LOOPBACK_ORIGIN.test(first(headers.origin) ?? "");
+  !SAFE_METHODS.has(method.toUpperCase()) && first(headers["sec-fetch-site"]) === "cross-site" && loopbackOriginPort(first(headers.origin) ?? "") === undefined;
 
 const cookieName = (pair: string): string => pair.slice(0, Math.max(pair.indexOf("="), 0)).trim();
 

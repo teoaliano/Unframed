@@ -5,6 +5,7 @@ import {
   crossSiteCookieNames,
   nextCrossSite,
   htmlInjector,
+  loopbackGuard,
   proxiedResponseHeaders,
   rewriteLocation,
   screenBridgeSource,
@@ -45,6 +46,26 @@ describe("upstream request headers", () => {
   it.each([["/_next/webpack-hmr?page=/"], ["/?token=abc"], ["/ws"]])("gives an upgrade on %j an Origin and a Host that agree, both the proxy on localhost", (path) => {
     expect(upstreamRequestHeaders(base, { path, upgrade: true })).toEqual({ ...base, host: "localhost:4101", origin: "http://localhost:4101" });
     expect(upstreamRequestHeaders({ ...base, host: "localhost:4101", origin: "http://localhost:4101" }, { path, upgrade: true })).toEqual({ ...base, host: "localhost:4101", origin: "http://localhost:4101" });
+  });
+
+  it.each([
+    ["http://localhost:4101", "localhost:4101", 4101],
+    ["https://localhost:4101", "localhost:4101", 4101],
+    ["http://127.0.0.1:4101", "localhost:4101", 4101],
+    ["http://[::1]:4101", "[::1]:4101", 4101],
+    ["HTTP://LocalHost:4101", "LOCALHOST:4101", 4101],
+    ["http://localhost", "localhost", 80],
+    ["https://localhost", "localhost:443", 443],
+    ["http://localhost:80", "127.0.0.1", 80],
+    ["http://localhost:4000", "localhost:4101", undefined],
+    ["https://localhost:4101", "localhost:443", undefined],
+    ["https://evil.example", "localhost:4101", undefined],
+    ["http://localhost:4101", "evil.example:4101", undefined],
+    ["null", "localhost:4101", undefined],
+  ])("readdresses Origin %s with Host %s to the proxy on localhost exactly when the loopback guard takes them for one page's", (origin, host, port) => {
+    const readdressed = port === undefined ? { origin, host } : { origin: `http://localhost:${port}`, host: `localhost:${port}` };
+    expect(upstreamRequestHeaders({ origin, host }, { path: "/_next/x", upgrade: true })).toEqual(readdressed);
+    expect(loopbackGuard({ origin, host }).allowed).toBe(port !== undefined);
   });
 
   it("adds no Origin where the browser sent none, and leaves Host alone then", () => {
