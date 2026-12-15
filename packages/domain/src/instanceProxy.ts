@@ -113,11 +113,27 @@ export const proxiedResponseHeaders = (
 
 const attribute = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
-export const bridgeTag = (nonce: string | undefined, state?: string, restore?: string): string => {
-  const query = [...(state === undefined ? [] : [`state=${encodeURIComponent(state)}`]), ...(restore === undefined ? [] : [`restore=${encodeURIComponent(restore)}`])];
-  const src = query.length === 0 ? BRIDGE_PATH : `${BRIDGE_PATH}?${query.join("&amp;")}`;
+export const bridgeTag = (nonce: string | undefined, restore?: string): string => {
+  const src = restore === undefined ? BRIDGE_PATH : `${BRIDGE_PATH}?restore=${encodeURIComponent(restore)}`;
   return nonce === undefined ? `<script src="${src}"></script>` : `<script src="${src}" nonce="${attribute(nonce)}"></script>`;
 };
+
+export const STATE_BLOCK_ID = "__unframed_state";
+
+export const stateBlock = (state: unknown): string => `<script type="application/json" id="${STATE_BLOCK_ID}">${JSON.stringify(state).replace(/</g, "\\u003c")}</script>`;
+
+function readStateBlock(win: any, id: string): void {
+  const block = win.document.currentScript?.previousElementSibling;
+  if (!block || block.id !== id || block.type !== "application/json") return;
+  block.remove();
+  try {
+    win.__unframedScreenState = JSON.parse(block.textContent ?? "");
+  } catch {
+    return;
+  }
+}
+
+export const stateReaderSource = (): string => `(${readStateBlock.toString()})(window, ${JSON.stringify(STATE_BLOCK_ID)});\n`;
 
 const HEAD_OPEN = /<head(?:\s[^>]*)?>/i;
 const BODY_OPEN = /<body[\s>]/i;

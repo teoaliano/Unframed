@@ -8,6 +8,8 @@ import {
   proxiedResponseHeaders,
   rewriteLocation,
   screenBridgeSource,
+  stateBlock,
+  stateReaderSource,
   upstreamRequestHeaders,
 } from "../src/index.ts";
 
@@ -123,6 +125,32 @@ describe("proxied response headers", () => {
     expect(bridgeTag(answered.nonce)).toBe(`<script src="${BRIDGE_PATH}" nonce="r4nd0m+/="></script>`);
     expect(bridgeTag(undefined)).toBe('<script src="/__unframed/bridge.js"></script>');
     expect(proxiedResponseHeaders({ "content-security-policy": "default-src 'nonce-abc'" }, { upstreamPort: 3000, proxyOrigin }).nonce).toBe("abc");
+  });
+});
+
+describe("a Screen's state in the page", () => {
+  it("travels as a JSON data block no mock body can close, read and removed by the bridge right after it", () => {
+    const state = { steps: [], mocks: [{ url: "/api/x", body: "</script><script>alert(1)</script><!-- \u2028" }] };
+    const block = stateBlock(state);
+    expect(block.startsWith('<script type="application/json" id="__unframed_state">')).toBe(true);
+    const inner = block.slice(block.indexOf(">") + 1, block.lastIndexOf("</script>"));
+    expect(inner).not.toContain("<");
+    expect(JSON.parse(inner)).toEqual(state);
+
+    const read = (block: unknown) => {
+      const win: { document: unknown; __unframedScreenState?: unknown } = { document: { currentScript: { previousElementSibling: block } } };
+      new Function("window", stateReaderSource())(win);
+      return win.__unframedScreenState;
+    };
+    let removed = 0;
+    const element = (id: string, type: string, textContent: string) => ({ id, type, textContent, remove: () => void (removed += 1) });
+    expect(read(element("__unframed_state", "application/json", inner))).toEqual(state);
+    expect(removed).toBe(1);
+    expect(read(element("__unframed_state", "text/javascript", inner))).toBeUndefined();
+    expect(read(element("page-data", "application/json", inner))).toBeUndefined();
+    expect(read(element("__unframed_state", "application/json", "{not json"))).toBeUndefined();
+    expect(read(null)).toBeUndefined();
+    expect(bridgeTag(undefined, "frozen-1")).toBe(`<script src="${BRIDGE_PATH}?restore=frozen-1"></script>`);
   });
 });
 
