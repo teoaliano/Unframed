@@ -112,9 +112,9 @@ describe("a Screen's label", () => {
   });
 
   it("splits into the branch, which gives way first, and what tells two Screens on one branch apart", () => {
-    expect(screenLabelParts({ branch: "feature/pricing", route: "/pricing", state: "the plan picker open" })).toEqual({ lead: "feature/pricing", rest: "· the plan picker open" });
-    expect(screenLabelParts({ branch: "trunk", route: "/", warnings: 2 })).toEqual({ lead: "trunk", rest: "· / · ⚠ 2" });
-    expect(screenLabelParts({ branch: "", route: "/settings" })).toEqual({ lead: "", rest: "/settings" });
+    expect(screenLabelParts({ branch: "feature/pricing", route: "/pricing", state: "the plan picker open" })).toEqual({ text: "feature/pricing", detail: "· the plan picker open" });
+    expect(screenLabelParts({ branch: "trunk", route: "/", warnings: 2 })).toEqual({ text: "trunk", detail: "· / · ⚠ 2" });
+    expect(screenLabelParts({ branch: "", route: "/settings" })).toEqual({ text: "/settings" });
   });
 });
 

@@ -171,16 +171,16 @@ interface ScreenLabelInput {
   readonly warnings?: number;
 }
 
-export const screenLabelParts = (input: ScreenLabelInput): { readonly lead: string; readonly rest: string } => {
+export const screenLabelParts = (input: ScreenLabelInput): { readonly text: string; readonly detail?: string | undefined } => {
   const where = input.state?.trim() || input.route;
   const warnings = input.warnings ?? 0;
   const tail = warnings === 0 ? where : `${where} · ⚠ ${warnings}`;
-  return input.branch === "" ? { lead: "", rest: tail } : { lead: input.branch, rest: `· ${tail}` };
+  return input.branch === "" ? { text: tail } : { text: input.branch, detail: `· ${tail}` };
 };
 
 export const screenLabel = (input: ScreenLabelInput): string => {
-  const { lead, rest } = screenLabelParts(input);
-  return lead === "" ? rest : `${lead} ${rest}`;
+  const { text, detail } = screenLabelParts(input);
+  return detail === undefined ? text : `${text} ${detail}`;
 };
 
 const changeCount = new Intl.NumberFormat("en-US");

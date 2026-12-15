@@ -182,7 +182,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       data-painted={revealed ? "true" : undefined}
       style={{ width: props.w, height: props.h }}
     >
-      <ShapeLabel shapeId={shape.id} kind="screen" width={props.w} text={label.lead === "" ? label.rest : label.lead} detail={label.lead === "" ? undefined : label.rest} />
+      <ShapeLabel shapeId={shape.id} kind="screen" width={props.w} text={label.text} detail={label.detail} />
       <div ref={element} className="absolute inset-0 overflow-hidden" style={{ contain: "strict" }} data-screen-slot="">
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
