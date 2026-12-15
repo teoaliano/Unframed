@@ -39,6 +39,22 @@ describe("the login shell", () => {
     expect((await readFile(shellLog, "utf8")).split("\n").filter((line) => line !== "")).toEqual(['-ilc echo "$PATH"']);
   });
 
+  it("falls back to a plain login shell when the interactive one fails, and finds the CLIs on its PATH", async () => {
+    const dir = await makeTempDir("unframed-shell-");
+    const bin = join(dir, "shell-bin");
+    await envDumpingCli(bin, "claude", "2.1.280 (Claude Code)");
+    const shellLog = join(dir, "shell.log");
+    const shell = join(dir, "rc-breaks-shell");
+    await writeFile(shell, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_SHELL_LOG"\nif [ "$1" = "-ilc" ]; then echo "rc failed" >&2; exit 1; fi\necho "$FAKE_SHELL_PATH"\n`);
+    await chmod(shell, 0o755);
+    const engine = await startEngine({
+      env: { PATH: "/usr/bin:/bin", SHELL: shell, FAKE_SHELL_PATH: bin, FAKE_SHELL_LOG: shellLog, FAKE_ENV_DIR: dir },
+    });
+    const statuses = await (await engine.rpc()).call("providers.getStatuses", { refresh: true });
+    expect(statuses.claude.version).toBe("2.1.280");
+    expect((await readFile(shellLog, "utf8")).split("\n").filter((line) => line !== "")).toEqual(['-ilc echo "$PATH"', '-lc echo "$PATH"']);
+  });
+
   it("keeps the engine's hosting and Electron variables out of every process it spawns", async () => {
     const dir = await makeTempDir("unframed-shell-");
     const bin = join(dir, "shell-bin");

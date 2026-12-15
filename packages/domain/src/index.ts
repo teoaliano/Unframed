@@ -85,6 +85,7 @@ export * from "./designFields.ts";
 export * from "./shapeDesign.ts";
 export * from "./annotationStyle.ts";
 export * from "./elementChips.ts";
+export * from "./fillTemplate.ts";
 export * from "./artifacts/prompts.ts";
 export * from "./artifacts/dials.ts";
 export * from "./artifacts/artifactRules.ts";

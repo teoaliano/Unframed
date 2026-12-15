@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { LOGIN_SHELL_ARGS, mergePath, resolveWindowsCommand, shellPathFromOutput, spawnEnvironment, type VersionRun } from "@unframed/domain";
+import { LOGIN_SHELL_ARGS, mergePath, PLAIN_LOGIN_SHELL_ARGS, resolveWindowsCommand, shellPathFromOutput, spawnEnvironment, type VersionRun } from "@unframed/domain";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -107,8 +107,11 @@ export const loginShellLayer = Layer.effect(
         const own = process.env.PATH;
         if (config.platform === "win32") return { path: own ?? "", env: { ...base, PATH: own ?? "" } };
         const shell = process.env.SHELL?.trim() || "/bin/sh";
-        const answer = await runCommand(shell, LOGIN_SHELL_ARGS, base, SHELL_TIMEOUT_MS);
-        const shellPath = answer.kind === "exited" && answer.code === 0 ? shellPathFromOutput(answer.output) : undefined;
+        const probe = async (args: ReadonlyArray<string>) => {
+          const answer = await runCommand(shell, args, base, SHELL_TIMEOUT_MS);
+          return answer.kind === "exited" && answer.code === 0 ? shellPathFromOutput(answer.output) : undefined;
+        };
+        const shellPath = (await probe(LOGIN_SHELL_ARGS)) ?? (await probe(PLAIN_LOGIN_SHELL_ARGS));
         const path = mergePath(own, shellPath, delimiter);
         return { path, env: { ...base, PATH: path } };
       })();
