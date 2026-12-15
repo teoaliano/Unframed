@@ -1,4 +1,4 @@
-import type { ScreenCapturePart, ScreenShapeProps } from "@unframed/contracts";
+import { UnframedError, type ScreenCapturePart, type ScreenShapeProps } from "@unframed/contracts";
 import { describeStep, fixStateInstruction, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
@@ -297,7 +297,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     markUsed();
     reporting.current.onPage(route);
   };
-  const [failure, setFailure] = useState<{ readonly step: number; readonly reason: string } | undefined>(undefined);
+  const [failure, setFailure] = useState<{ readonly step?: number; readonly reason: string } | undefined>(undefined);
   const [painted, setPainted] = useState<string | undefined>(undefined);
   const stepsPending = useRef(false);
   const [settledLoad, setSettledLoad] = useState<number | undefined>(undefined);
@@ -323,7 +323,17 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       setLoad({ url: screenUrl(proxyPort, token === null ? props.route : stateRoute(props.route, token), previewHostFor(window.location.hostname)), n: seq, token: token !== null });
     };
     if (!holdsState) begin(null);
-    else engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [] }).then(({ token }) => begin(token), () => begin(null));
+    else
+      engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [] }).then(
+        ({ token }) => begin(token),
+        (error: unknown) => {
+          if (seq !== loads.current) return;
+          if (!(error instanceof UnframedError && error.details?.reason === "broken-state")) return begin(null);
+          recordActivity("screen.frame.broken", { project, shape: shapeId, reason: error.message });
+          setLoad(undefined);
+          setFailure({ reason: error.message });
+        },
+      );
   }, [live, proxyPort, props.route, stateKey, reloads]);
   const loadN = load?.n;
   useEffect(() => {
@@ -396,8 +406,8 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     },
   };
   const instruction = () => {
-    const step = failure === undefined ? undefined : props.steps?.[failure.step];
-    if (failure === undefined || step === undefined) return undefined;
+    const step = failure?.step === undefined ? undefined : props.steps?.[failure.step];
+    if (failure?.step === undefined || step === undefined) return undefined;
     return fixStateInstruction({
       shape: shapeId.replace(/^shape:/, ""),
       branch,
@@ -420,8 +430,8 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       data-testid="screen-state-failed"
     >
       <span className="font-medium text-(--artifact-card-title)">Couldn't reach this state</span>
-      <span data-testid="screen-state-failed-step">{stepFailure(props.steps ?? [], failure.step, failure.reason)}</span>
-      <FixButton shapeId={shapeId} instruction={instruction} />
+      <span data-testid="screen-state-failed-step">{failure.step === undefined ? failure.reason : stepFailure(props.steps ?? [], failure.step, failure.reason)}</span>
+      {failure.step !== undefined && <FixButton shapeId={shapeId} instruction={instruction} />}
     </div>
   );
   return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled, failed: live && failure !== undefined } };

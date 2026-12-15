@@ -33,6 +33,12 @@ describe("a Screen's mocks reach its page through a per-load token", () => {
     expect(first).toEqual(expect.any(String));
     expect(failing).not.toBe(first);
     expect(await token("shape:plain")).toBeNull();
+    await expect(agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [{ action: "teleport" }], mocks: [EMPTY] })).rejects.toMatchObject({
+      code: "bad_request",
+      message: expect.stringMatching(/^This Screen's saved state does not hold up, so it is not shown: Step 1: /),
+      details: { reason: "broken-state" },
+    });
+    await expect(agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps, mocks: [{ url: 7 }] })).rejects.toMatchObject({ code: "bad_request", details: { reason: "broken-state" } });
 
     const html = await page(proxy, `/settings?tab=2&__unframed_state=${first}`);
     expect(html).toContain('<p id="search">?tab=2</p>');

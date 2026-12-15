@@ -1,14 +1,6 @@
 import type { ScreenStep } from "@unframed/contracts";
-import { checkMocks, checkSteps, NO_STATE_BRIDGE, screenUrl, STEP_TIMEOUT_MS, stateRoute, stepFailure, stepReason } from "@unframed/domain";
+import { NO_STATE_BRIDGE, screenUrl, STEP_TIMEOUT_MS, stateRoute, stepFailure, stepReason } from "@unframed/domain";
 import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
-import type { ScreenStatePayload } from "../instances/stateTokens.ts";
-
-export const screenStatePayload = (props: { readonly steps?: unknown; readonly mocks?: unknown }): ScreenStatePayload | undefined => {
-  const steps = checkSteps(props.steps);
-  const mocks = checkMocks(props.mocks);
-  const payload = { steps: "steps" in steps ? steps.steps : [], mocks: "mocks" in mocks ? mocks.mocks : [] };
-  return payload.steps.length === 0 && payload.mocks.length === 0 ? undefined : payload;
-};
 
 export interface ProofJob {
   readonly url: string;
