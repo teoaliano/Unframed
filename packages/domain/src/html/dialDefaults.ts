@@ -164,7 +164,7 @@ const leafSplices = (source: string, node: Node, value: DialLeaf): Splice[] => {
       const first: Node = node.elements[0];
       return [{ start: first.start, end: first.end, text: formatNumber(value) }];
     }
-    throw new Skip(numberOf(node) === null && node.type !== "Literal" ? EXPRESSION : "A number does not fit how it is declared.");
+    throw new Skip(node.type === "Literal" ? "A number does not fit how it is declared." : EXPRESSION);
   }
   if (typeof value === "boolean") {
     if (node.type === "Literal" && typeof node.value === "boolean") return [{ start: node.start, end: node.end, text: String(value) }];
