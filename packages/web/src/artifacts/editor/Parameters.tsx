@@ -344,7 +344,7 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
           setApplyError(`This ${kind} changed while you were applying. Try again.`);
           return "none";
         }
-        doc.update(shapeId, { file: answer.file, dials: withoutDialPaths(props.dials, answer.written) }, "apply parameters");
+        doc.update(shapeId, { file: answer.file, dials: withoutDialPaths(props.dials, Object.fromEntries(answer.written.map((path) => [path, values[path]]))) }, "apply parameters");
       }
       if (answer.skipped.length === 0) return "applied";
       const rest = Object.fromEntries(answer.skipped.map((entry) => [entry.path, values[entry.path]]));

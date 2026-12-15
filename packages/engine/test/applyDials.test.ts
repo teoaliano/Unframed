@@ -52,8 +52,9 @@ describe("artifact.applyDials: Apply writes the tuned values into the file as it
     await expect(rpc.call("artifact.applyDials", { project: "board", shapeId: "shape:plainlook", baseFile: "0-older.html", values: { size: 20 } })).rejects.toMatchObject({ code: "conflict" });
   });
 
-  it("refuses a file with no parameters", async () => {
-    await expect(rpc.call("artifact.applyDials", { project: "board", shapeId: "shape:none", baseFile: "1-none.html", values: { size: 20 } })).rejects.toMatchObject({ code: "bad_request" });
+  it("writes nothing and skips every value when the file has no dials call it can find", async () => {
+    const answer = await rpc.call("artifact.applyDials", { project: "board", shapeId: "shape:none", baseFile: "1-none.html", values: { size: 20 } });
+    expect(answer).toEqual({ file: "1-none.html", written: [], skipped: [{ path: "size", reason: expect.any(String) }] });
   });
 
   it("works with every feature flag off, since it ships", async () => {

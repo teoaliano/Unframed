@@ -253,14 +253,14 @@ export const changedDialValues = (schema: DialSchema, values: unknown): Record<s
   return changed;
 };
 
-export const withoutDialPaths = (values: unknown, paths: ReadonlyArray<string>): DialValues => {
+export const withoutDialPaths = (values: unknown, applied: Readonly<Record<string, unknown>>): DialValues => {
   const isObject = (value: unknown): value is DialValues => typeof value === "object" && value !== null && !Array.isArray(value);
   const prune = (level: DialValues, prefix: string): DialValues => {
     const kept: DialValues = {};
     for (const key of Object.keys(level)) {
       const path = prefix === "" ? key : prefix + "." + key;
-      if (paths.includes(path)) continue;
       const value = level[key];
+      if (Object.prototype.hasOwnProperty.call(applied, path) && applied[path] === value) continue;
       if (isObject(value)) {
         const inner = prune(value, path);
         if (Object.keys(inner).length > 0) kept[key] = inner;

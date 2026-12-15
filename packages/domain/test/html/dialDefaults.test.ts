@@ -131,8 +131,18 @@ describe("applyDialDefaults: what it leaves for the agent", () => {
     expect(result.skipped).toEqual([{ path: "size", reason: expect.stringMatching(/not written out/) }]);
   });
 
-  it("refuses a file with no dials call", () => {
-    expect(applyDialDefaults(page(`console.log(1);`), { size: 3 })).toEqual({ ok: false, refusal: expect.stringMatching(/no parameters/i) });
+  it("skips every value, so the agent gets them, when it cannot find the dials call", () => {
+    for (const html of [page(`console.log(1);`), page(`window.unframed.dials("Look", { size: [12, 8, 40] }, function (v) {});`)]) {
+      expect(applyDialDefaults(html, { size: 3, gap: 4 })).toEqual({
+        ok: true,
+        html,
+        written: [],
+        skipped: [
+          { path: "size", reason: expect.any(String) },
+          { path: "gap", reason: expect.any(String) },
+        ],
+      });
+    }
   });
 });
 
@@ -150,7 +160,11 @@ describe("the values Apply sends and what stays on the shape", () => {
   });
 
   it("drops the written paths from the shape's values and any folder they leave empty", () => {
-    expect(withoutDialPaths({ size: 20, scene: { title: "B" }, keep: 1 }, ["size", "scene.title"])).toEqual({ keep: 1 });
-    expect(withoutDialPaths({ scene: { title: "B", on: false } }, ["scene.title"])).toEqual({ scene: { on: false } });
+    expect(withoutDialPaths({ size: 20, scene: { title: "B" }, keep: 1 }, { size: 20, "scene.title": "B" })).toEqual({ keep: 1 });
+    expect(withoutDialPaths({ scene: { title: "B", on: false } }, { "scene.title": "B" })).toEqual({ scene: { on: false } });
+  });
+
+  it("keeps a value the person moved on from while it was being written", () => {
+    expect(withoutDialPaths({ size: 25, gap: 4 }, { size: 20, gap: 4 })).toEqual({ size: 25 });
   });
 });

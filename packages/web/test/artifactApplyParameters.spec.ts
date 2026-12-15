@@ -221,6 +221,19 @@ test("Apply writes what it can and sends only the rest to the agent", async ({ p
   expect(await userTexts(agent, own)).toEqual([look({ size: 30 })]);
 });
 
+test("Apply sends every value to the agent when it cannot find the dials call in the file", async ({ page, agent }) => {
+  const html = dialsPage({ size: [12, 8, 40] }).replace("unframed.dials(", "window.unframed.dials(");
+  await onBoard(page, agent, { html, dials: { size: 30 } });
+  const before = await tunedProps(agent);
+  const own = await createChat(agent, { title: "Own", tags: ["shape:tuned"] });
+  await clickShape(page, "shape:tuned");
+  await parametersToggle(page).click();
+  await canvasPanel(page).getByRole("button", { name: "Apply" }).click();
+  await expect(canvasPanel(page).getByRole("button", { name: "Sent" })).toBeVisible({ timeout: 10_000 });
+  expect(await userTexts(agent, own)).toEqual([look({ size: 30 })]);
+  expect(await tunedProps(agent)).toMatchObject({ file: before.file, dials: { size: 30 } });
+});
+
 const MOTION = `<!doctype html><html><head><style>#root{position:relative;width:640px;height:360px;background:#000;overflow:hidden}#dot{position:absolute;left:20px;top:120px;width:60px;height:60px;background:#f00}</style></head><body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="4" data-width="640" data-height="360"><div id="dot" class="clip" data-start="0" data-duration="4"></div></div>
 <script src="gsap.js"></script><script>

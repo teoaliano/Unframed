@@ -31,6 +31,7 @@ const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const COLOUR = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
 const NOT_WRITTEN = "It is not written out in the dials call.";
 const EXPRESSION = "It is set by an expression, not a written value.";
+const NO_CALL = "The file has no unframed.dials call written out in an inline script.";
 
 const inlineScripts = (html: string): ScriptSpan[] => {
   const spans: ScriptSpan[] = [];
@@ -202,7 +203,7 @@ const overlaps = (a: readonly Splice[], b: readonly Splice[]): boolean => a.some
 
 export const applyDialDefaults = (html: string, values: Readonly<Record<string, DialLeaf>>): DialDefaultsResult => {
   const found = lastDialsCall(html);
-  if (found === null) return { ok: false, refusal: "This file has no parameters to apply any more." };
+  if (found === null) return { ok: true, html, written: [], skipped: Object.keys(values).map((path) => ({ path, reason: NO_CALL })) };
   const { span, ast, call } = found;
   const config = configObject(ast, call);
   const written: string[] = [];
