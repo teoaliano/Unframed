@@ -7,6 +7,8 @@ import { titleCase } from "./repoAnalysis/text.ts";
 
 export const PLACE_MAX_SCREENS = 24;
 
+const OVER_CAP = "more than ";
+
 export interface RouteToPlace {
   readonly path: string;
   readonly group: string;
@@ -86,7 +88,7 @@ export const placeableRoutes = (
   const chosen = options.asked === undefined ? breadthFirst(candidates, most) : new Set(candidates.slice(0, most));
   for (const route of candidates) {
     if (chosen.has(route)) place.push(route);
-    else skipped.push({ path: route.path, reason: `more than ${most} Screens in one call` });
+    else skipped.push({ path: route.path, reason: `${OVER_CAP}${most} Screens in one call` });
   }
   return { place, skipped };
 };
@@ -145,6 +147,19 @@ export const routeBoardLayout = (input: { readonly x: number; readonly y: number
     screens: layout.screens.map((at, index) => ({ ...at, route: routes[index]! })),
   }));
   return { frames };
+};
+
+const listed = (names: ReadonlyArray<string>): string => (names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+export const placementNote = (placed: ReadonlyArray<string>, skipped: ReadonlyArray<SkippedRoute>): string | undefined => {
+  const covered = new Set(placed.map(groupOf));
+  const missing = [...new Set(skipped.filter((route) => route.reason.startsWith(OVER_CAP)).map((route) => groupOf(route.path)))].filter((group) => !covered.has(group));
+  if (missing.length === 0) return undefined;
+  const names = missing.map((group) => titleCase(group) || "Home").sort(naturally.compare);
+  const sections = (count: number): string => `${count} ${count === 1 ? "section" : "sections"}`;
+  const where = covered.size === placed.length ? `, one in each of ${sections(covered.size)}` : ` in ${sections(covered.size)}`;
+  const none = missing.length === 1 ? "1 section has none yet" : `${missing.length} sections have none yet`;
+  return `Placed ${placed.length} ${placed.length === 1 ? "Screen" : "Screens"}${where}. ${none}: ${listed(names)}. Ask Setup to place ${missing.length === 1 ? "it" : "them"}.`;
 };
 
 export const statesFrameName = (route: string): string => `${withoutRestore(route)} states`;

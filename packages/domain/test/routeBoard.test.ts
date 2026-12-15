@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mockFileSummary, placeableRoutes, routeBoardLayout, SCREEN_GAP, statesFrameName, type CodeRoute } from "../src/index.ts";
+import { mockFileSummary, placeableRoutes, placementNote, routeBoardLayout, SCREEN_GAP, statesFrameName, type CodeRoute } from "../src/index.ts";
 
 const route = (path: string, extra: Partial<CodeRoute> = {}): CodeRoute => {
   const params = [...path.matchAll(/:([A-Za-z_]+)/g)].map((found) => found[1]!);
@@ -83,6 +83,25 @@ describe("routes placed on the canvas", () => {
 
   it("name a route's states frame after the route without its restore id", () => {
     expect(statesFrameName(`/items?__unframed_restore=s_${"a".repeat(32)}`)).toBe("/items states");
+  });
+});
+
+describe("the line Looks right adds when sections got no Screen", () => {
+  const cap = (path: string) => ({ path, reason: "more than 24 Screens in one call" });
+
+  it("names each section that got no Screen, in order", () => {
+    const place = ["/accounts", "/billing", "/calendar"];
+    const skipped = [cap("/accounts/list"), cap("/quality-assurance"), cap("/leads/list"), cap("/leads"), cap("/knowledge-base"), { path: "/users/:id", reason: "a dynamic route with no example" }];
+    expect(placementNote(place, skipped)).toBe("Placed 3 Screens, one in each of 3 sections. 3 sections have none yet: Knowledge Base, Leads and Quality Assurance. Ask Setup to place them.");
+  });
+
+  it("counts sections with several Screens and names a single missing one", () => {
+    const place = ["/a", "/a/1", "/b"];
+    expect(placementNote(place, [cap("/zones")])).toBe("Placed 3 Screens in 2 sections. 1 section has none yet: Zones. Ask Setup to place it.");
+  });
+
+  it("says nothing when every section got a Screen", () => {
+    expect(placementNote(["/a"], [cap("/a/1"), { path: "/", reason: "already on the canvas" }])).toBeUndefined();
   });
 });
 

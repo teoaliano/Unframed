@@ -1,4 +1,4 @@
-import { activityLabel, agentShapeId, resetMoment, roomShapeId, shapeLabel, buildTimeline, type TimelineBlock, formatWorkDuration, revertSkipLine, type Chat, type ChatMessage, type ChatTurn } from "@unframed/domain";
+import { activityLabel, agentShapeId, resetMoment, roomShapeId, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, formatWorkDuration, revertSkipLine, type Chat, type ChatMessage, type ChatTurn } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Brain, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
 import type { TLShapeId } from "tldraw";
@@ -234,6 +234,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
           );
         })}
         <SetupCard project={client.project} chat={chat} />
+        <PlacedLine chat={chat} />
         <LimitLine chat={chat} />
         {running && !streaming && latest && (
           <ActivityLine label={chat.outside === undefined ? activityLabel(chat.activities, latest.turnId) : "Working from outside Unframed…"} since={latest.startedAt ?? latest.requestedAt} />
@@ -334,6 +335,16 @@ const LimitLine = ({ chat }: { readonly chat: Chat }) => {
     );
   }
   return null;
+};
+
+const PlacedLine = ({ chat }: { readonly chat: Chat }) => {
+  const placed = [...chat.activities].reverse().find((activity) => activity.kind === SETUP_PLACED);
+  if (!placed) return null;
+  return (
+    <p className={NOTICE_CLASS} data-testid="placed-line">
+      {placed.summary}
+    </p>
+  );
 };
 
 const ActivityLine = ({ label, since }: { readonly label: string; readonly since: string }) => (

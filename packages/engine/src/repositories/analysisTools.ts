@@ -15,6 +15,7 @@ import {
   NO_CHROME_PREVIEW_MESSAGE,
   normaliseRoute,
   placeableRoutes,
+  placementNote,
   restoreRoute,
   roomShapeId,
   routeFor,
@@ -228,14 +229,14 @@ export class AnalysisTools {
     return { placed: chosen.place.map((route) => route.path), skipped: chosen.skipped, frames: placed.frames.map(agentShapeId), screens: placed.screens.map(agentShapeId) };
   }
 
-  async placeAfterSetup(project: string): Promise<number> {
+  async placeAfterSetup(project: string): Promise<string | undefined> {
     const live = (await this.deps.list(project)).filter((instance) => instance.state !== "removed");
     const records = await this.deps.read(project);
     const screen = records.filter(isScreenShape).find((candidate) => live.some((instance) => instance.id === candidate.props.instance));
     const instance = live.find((candidate) => candidate.id === screen?.props.instance) ?? live[0];
-    if (instance === undefined) return 0;
+    if (instance === undefined) return undefined;
     const placed = await this.placeRoutes(project, { kind: "server", id: "setup" }, { instance, ...(screen === undefined ? {} : { screen }) });
-    return placed.screens.length;
+    return placementNote(placed.placed, placed.skipped);
   }
 
   private async screensPlace(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {

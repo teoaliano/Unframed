@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { SETUP_PLACED } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
@@ -135,10 +136,27 @@ describe("Setup on a large app", () => {
     const sections = ["billing", "dashboard", "files", "inbox", "projects", "reports", "settings", "team"];
     const pages = Object.fromEntries(sections.flatMap((section) => [[`app/${section}/page.tsx`, "export default function Page() { return null; }"], ...[1, 2, 3, 4, 5].map((at) => [`app/${section}/page-${at}/page.tsx`, "export default function Page() { return null; }"])]));
     const agent = await startRepositoryAgent({}, {}, { "package.json": JSON.stringify({ name: "large", private: true, scripts: { dev: "node server.js" }, dependencies: { next: "15" } }), "app/page.tsx": "export default function Home() { return null; }", ...pages });
+    const chatId = (await agent.rpc.call("repositories.read", { project: agent.project })).repository!.setupChat!;
     await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
     const routes = screensOf(await agent.records()).map((screen) => screen.props.route);
     expect(routes).toHaveLength(25);
     for (const section of sections) expect(routes.filter((route) => route === `/${section}` || route.startsWith(`/${section}/`))).toEqual([`/${section}`, `/${section}/page-1`, `/${section}/page-2`]);
+    expect((await agent.settled(chatId)).activities.filter((activity) => activity.kind === SETUP_PLACED)).toEqual([]);
+  });
+
+  it("names in the Setup chat the sections that got no Screen when an app has more sections than one call places", { timeout: 90_000 }, async () => {
+    const sections = Array.from({ length: 26 }, (_, at) => `section-${String(at + 1).padStart(2, "0")}`);
+    const pages = Object.fromEntries(sections.map((section) => [`app/${section}/page.tsx`, "export default function Page() { return null; }"]));
+    const agent = await startRepositoryAgent({}, {}, { "package.json": JSON.stringify({ name: "huge", private: true, scripts: { dev: "node server.js" }, dependencies: { next: "15" } }), "app/page.tsx": "export default function Home() { return null; }", ...pages });
+    const chatId = (await agent.rpc.call("repositories.read", { project: agent.project })).repository!.setupChat!;
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    expect(screensOf(await agent.records())).toHaveLength(25);
+    const watched = await agent.watch(chatId);
+    const chat = await watched.until((seen) => seen.activities.some((activity) => activity.kind === SETUP_PLACED), "the placement note");
+    expect(chat.activities.find((activity) => activity.kind === SETUP_PLACED)).toMatchObject({
+      tone: "info",
+      summary: "Placed 24 Screens, one in each of 24 sections. 2 sections have none yet: Section 25 and Section 26. Ask Setup to place them.",
+    });
   });
 });
 
