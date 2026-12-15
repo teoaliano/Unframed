@@ -65,6 +65,12 @@ export const artifactEditService = (deps: EditServiceDeps) => {
     throw unframedError("conflict", `This ${kind} changed while you were editing it.`, { reason });
   };
 
+  const saveEdit = async (dir: string, input: Parameters<typeof writeEditArtifact>[1]): Promise<{ file: string; bytes: number }> => {
+    if (byteSize(input.html) > ARTIFACT_SIZE_LIMIT) throw unframedError("bad_request", tooLargeMessage(input.kind, byteSize(input.html)));
+    await (input.kind === "motion" ? ensureLibrary(dir) : input.kind === "component" ? ensureComponentLibrary(dir) : ensureBridge(dir));
+    return writeEditArtifact(dir, input);
+  };
+
   return {
   committed: (project: string, change: CommittedChange): void => {
     for (const record of change.records.values()) {
@@ -106,16 +112,12 @@ export const artifactEditService = (deps: EditServiceDeps) => {
       if (prepared === html) return { file };
       const sheet = readComponentSheet(prepared);
       if (!sheet.ok) throw unframedError("bad_request", sheet.refusal);
-      if (byteSize(prepared) > ARTIFACT_SIZE_LIMIT) throw unframedError("bad_request", tooLargeMessage(kind, byteSize(prepared)));
-      await ensureComponentLibrary(dir);
-      const written = await writeEditArtifact(dir, { kind, html: prepared, title: artifactTitle(props), of: file, shapeId, edits: [PREPARE_EDIT], tag: sheet.sheet.declaration.tag });
+      const written = await saveEdit(dir, { kind, html: prepared, title: artifactTitle(props), of: file, shapeId, edits: [PREPARE_EDIT], tag: sheet.sheet.declaration.tag });
       return { file: written.file };
     }
     const prepared = (await pinComponents(dir, records, isReady(html, kind) ? html : prepareArtifactHtml(html, kind))).html;
     if (prepared === html) return { file };
-    if (byteSize(prepared) > ARTIFACT_SIZE_LIMIT) throw unframedError("bad_request", tooLargeMessage(kind, byteSize(prepared)));
-    await (kind === "motion" ? ensureLibrary(dir) : ensureBridge(dir));
-    const written = await writeEditArtifact(dir, {
+    const written = await saveEdit(dir, {
       kind,
       html: prepared,
       title: artifactTitle(props),
@@ -177,9 +179,7 @@ export const artifactEditService = (deps: EditServiceDeps) => {
       tag = sheet.sheet.declaration.tag;
     }
     const prepared = kind === "component" ? ready : (await pinComponents(dir, records, ready)).html;
-    if (byteSize(prepared) > ARTIFACT_SIZE_LIMIT) throw unframedError("bad_request", tooLargeMessage(kind, byteSize(prepared)));
-    await (kind === "motion" ? ensureLibrary(dir) : kind === "component" ? ensureComponentLibrary(dir) : ensureBridge(dir));
-    const written = await writeEditArtifact(dir, { kind, html: prepared, title: artifactTitle(props), of: baseFile, shapeId, edits: result.summary, tag });
+    const written = await saveEdit(dir, { kind, html: prepared, title: artifactTitle(props), of: baseFile, shapeId, edits: result.summary, tag });
     return { file: written.file, summary: result.summary };
   },
 
@@ -197,10 +197,7 @@ export const artifactEditService = (deps: EditServiceDeps) => {
     if (!result.ok) throw unframedError("bad_request", result.refusal);
     if (result.written.length === 0) return { file: baseFile, written: [], skipped: result.skipped };
     const prepared = (await pinComponents(dir, records, prepareArtifactHtml(result.html, kind))).html;
-    if (byteSize(prepared) > ARTIFACT_SIZE_LIMIT) throw unframedError("bad_request", tooLargeMessage(kind, byteSize(prepared)));
-    await (kind === "motion" ? ensureLibrary(dir) : ensureBridge(dir));
-    const summary = summaryLines(result.written.map((path) => `Applied ${path}`));
-    const written = await writeEditArtifact(dir, { kind, html: prepared, title: artifactTitle(props), of: baseFile, shapeId, edits: summary });
+    const written = await saveEdit(dir, { kind, html: prepared, title: artifactTitle(props), of: baseFile, shapeId, edits: summaryLines(result.written.map((path) => `Applied ${path}`)) });
     return { file: written.file, written: result.written, skipped: result.skipped };
   },
 
