@@ -22,6 +22,8 @@ import {
   REAL_MODULE_PARAM,
   restorePrefix,
   rewritesOrigin,
+  seededCookieHeader,
+  seededSetCookies,
   screenBridgeSource,
   stateBlock,
   stateReaderSource,
@@ -221,12 +223,19 @@ export const startInstanceProxy = async (input: {
     forward(req, res, real.path);
   };
 
+  const seededCookies = async (token: string | undefined, restore: string | undefined): Promise<Readonly<Record<string, string>> | undefined> => {
+    const frozen = restore === undefined || input.frozen === undefined ? undefined : await input.frozen(restore).catch(() => undefined);
+    const cookies = { ...frozen?.cookies, ...(token === undefined ? undefined : input.states.peek(token)?.seed?.cookies) };
+    return Object.keys(cookies).length === 0 ? undefined : cookies;
+  };
+
   const forward = (req: http.IncomingMessage, res: http.ServerResponse, asked: string) => {
     const { path: withoutState, token } = takeStateParam(asked);
     const { path, restore } = takeUnframedParams(withoutState);
     const proxyOrigin = `http://${req.headers.host}`;
-    void hostFor().then((host) => {
+    void Promise.all([hostFor(), seededCookies(token, restore)]).then(([host, cookies]) => {
       const headers = upstreamRequestHeaders(req.headers, { path, upgrade: false, method: req.method, crossSite });
+      if (cookies !== undefined) headers.cookie = seededCookieHeader(headers.cookie, cookies);
       const upstream = http.request({ host, port: upstreamPort, method: req.method, path, headers: headers as http.OutgoingHttpHeaders, setHost: false }, (answer) => {
         const rewritten = proxiedResponseHeaders(answer.headers, { upstreamPort, proxyOrigin });
         const changed = nextCrossSite(crossSite, rewritten.crossSite);
@@ -235,6 +244,7 @@ export const startInstanceProxy = async (input: {
           input.crossSite.save(changed);
         }
         const out = rewritten.headers as http.OutgoingHttpHeaders;
+        if (cookies !== undefined) out["set-cookie"] = [...[out["set-cookie"] ?? []].flat().map(String), ...seededSetCookies(cookies)];
         const status = answer.statusCode ?? 502;
         const location = out.location;
         const redirected = status >= 300 && status < 400 && typeof location === "string";

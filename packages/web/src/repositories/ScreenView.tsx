@@ -17,7 +17,7 @@ import { recordActivity } from "../activity.ts";
 
 export const SCREEN_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals";
 
-const NO_STATE_KEY = "[[],[]]";
+const NO_STATE_KEY = "[[],[],null]";
 
 const nonEmpty = (dials: Readonly<Record<string, unknown>> | undefined) => dials !== undefined && Object.keys(dials).length > 0;
 
@@ -259,7 +259,7 @@ const FixButton = ({ shapeId, instruction }: { readonly shapeId: string; readonl
   );
 };
 
-const loadKey = (props: ScreenShapeProps) => JSON.stringify([props.steps ?? [], props.mocks ?? []]);
+const loadKey = (props: ScreenShapeProps) => JSON.stringify([props.steps ?? [], props.mocks ?? [], props.seed ?? null]);
 
 export const useScreenFrame = ({ owner, project, shapeId, props, interactive, resets, edit, parked, onReady, onSnapshot, onPost, onPage, onUsed }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
   const engine = useEngine();
@@ -324,7 +324,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     };
     if (!holdsState) begin(null);
     else
-      engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [] }).then(
+      engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [], ...(props.seed === undefined ? {} : { seed: props.seed }) }).then(
         ({ token }) => begin(token),
         (error: unknown) => {
           if (seq !== loads.current) return;

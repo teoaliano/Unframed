@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
+import type { Instance, ScreenMock, ScreenSeed, ScreenStep } from "@unframed/contracts";
 import { flowCapacity, flowLayout, nextRef, readRef, routeBoardLayout, SCREEN_GAP, statesFrameName, uniqueName, withoutRestore, type RouteToPlace } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import { getIndexAbove, type IndexKey } from "@tldraw/utils";
@@ -10,6 +10,7 @@ export interface PlacedState {
   readonly route: string;
   readonly steps: ReadonlyArray<ScreenStep>;
   readonly mocks: ReadonlyArray<ScreenMock>;
+  readonly seed?: ScreenSeed | undefined;
   readonly state: string;
 }
 
@@ -58,7 +59,7 @@ const screenOn = (minted: ReadonlyArray<TLRecord>, instance: Instance, spot: Par
 };
 
 const plain = (screen: ScreenShape): boolean =>
-  (screen.props.state ?? "") === "" && (!Array.isArray(screen.props.steps) || screen.props.steps.length === 0) && (!Array.isArray(screen.props.mocks) || screen.props.mocks.length === 0);
+  (screen.props.state ?? "") === "" && (!Array.isArray(screen.props.steps) || screen.props.steps.length === 0) && (!Array.isArray(screen.props.mocks) || screen.props.mocks.length === 0) && screen.props.seed === undefined;
 
 export const shownRoutes = (records: ReadonlyArray<TLRecord>, instance: string): ReadonlySet<string> =>
   new Set(
@@ -129,7 +130,7 @@ export const stateScreenRecords = (records: ReadonlyArray<TLRecord>, source: Scr
   let index: IndexKey | null = null;
   states.forEach((state, at) => {
     index = getIndexAbove(index);
-    const screen = screenOn(minted, instance, { ...layout.screens[at]!, route: state.route, w, h, parentId: group.id as string }, index, { steps: [...state.steps], mocks: [...state.mocks], state: state.state });
+    const screen = screenOn(minted, instance, { ...layout.screens[at]!, route: state.route, w, h, parentId: group.id as string }, index, { steps: [...state.steps], mocks: [...state.mocks], ...(state.seed === undefined ? {} : { seed: state.seed }), state: state.state });
     minted.push(screen);
     put.push(screen);
     screens.push(screen.id as string);

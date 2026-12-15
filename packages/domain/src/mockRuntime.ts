@@ -1,3 +1,4 @@
+import { settableCookie } from "./instanceProxy.ts";
 import { scriptJson } from "./scriptJson.ts";
 
 export const RESTORE_PARAM = "__unframed_restore";
@@ -31,6 +32,7 @@ export interface FrozenState {
   readonly session: Readonly<Record<string, string>>;
   readonly collections: Readonly<Record<string, ReadonlyArray<unknown>>>;
   readonly fields: ReadonlyArray<FrozenField>;
+  readonly cookies: Readonly<Record<string, string>>;
 }
 
 export interface MockSourceFile {
@@ -697,7 +699,7 @@ export const mockRuntimeSource = (files: ReadonlyArray<MockSourceFile>): string 
     "",
   ].join("\n");
 
-export const restorePrefix = (state: FrozenState): string => `window.__unframedRestore = ${scriptJson(state)};\n`;
+export const restorePrefix = ({ cookies: _cookies, ...state }: FrozenState): string => `window.__unframedRestore = ${scriptJson(state)};\n`;
 
 export const frozenState = (value: unknown): FrozenState | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
@@ -712,7 +714,8 @@ export const frozenState = (value: unknown): FrozenState | undefined => {
   const fields = Array.isArray(raw.fields)
     ? raw.fields.flatMap((field): FrozenField[] => (typeof field === "object" && field !== null && typeof field.path === "string" && typeof field.value === "string" ? [{ path: field.path, value: field.value }] : []))
     : [];
-  return { url: raw.url, local: record(raw.local), session: record(raw.session), collections, fields };
+  const cookies = Object.fromEntries(Object.entries(record(raw.cookies)).filter(([name, value]) => settableCookie(name, value)));
+  return { url: raw.url, local: record(raw.local), session: record(raw.session), collections, fields, cookies };
 };
 
 export interface MockFileSummary {

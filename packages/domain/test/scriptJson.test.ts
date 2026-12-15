@@ -12,7 +12,7 @@ describe("JSON inside a script tag", () => {
 
   it("is the escape the state block and the restore prefix use", () => {
     expect(stateBlock(HOSTILE)).toBe(`<script type="application/json" id="__unframed_state">${scriptJson(HOSTILE)}</script>`);
-    const frozen = { url: "/a", local: { note: HOSTILE.body }, session: {}, collections: {}, fields: [] };
-    expect(restorePrefix(frozen)).toBe(`window.__unframedRestore = ${scriptJson(frozen)};\n`);
+    const page = { url: "/a", local: { note: HOSTILE.body }, session: {}, collections: {}, fields: [] };
+    expect(restorePrefix({ ...page, cookies: {} })).toBe(`window.__unframedRestore = ${scriptJson(page)};\n`);
   });
 });

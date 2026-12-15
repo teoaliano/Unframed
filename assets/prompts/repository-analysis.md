@@ -67,16 +67,16 @@ Place Screens for routes on the canvas, grouped by section in labelled frames, a
 ## states_place
 
 ```text
-Prove states of a Screen's route and lay them out as sibling Screens in a frame named after the route, below the Screen, and save them as the route's prepared states so "Show states" can place them again. Each state is a route, steps and mocks, as screen_state takes them, a few plain words for the state, and the case it shows. A state that cannot be reached by URL is reached by steps, a mock or a Switch on the route (?__unframed_switch=name:option), never by editing tracked code. Unframed proves every state headlessly first; when any fails, nothing is placed or saved and the answer names it.
+Prove states of a Screen's route and lay them out as sibling Screens in a frame named after the route, below the Screen, and save them as the route's prepared states so "Show states" can place them again. Each state is a route, steps, mocks and a seed, as screen_state takes them, a few plain words for the state, and the case it shows. A state that cannot be reached by URL is reached by steps, a mock or a Switch on the route (?__unframed_switch=name:option), never by editing tracked code. Unframed proves every state headlessly first; when any fails, nothing is placed or saved and the answer names it.
 ```
 
 - `shapeId`: The Screen whose route the states belong to; they take its Instance and viewport.
-- `states`: The states. Each is {"route"?: "/items", "steps"?: […], "mocks"?: […], "state": "an empty list", "case"?: "src/Items.tsx:12 empty"}.
+- `states`: The states. Each is {"route"?: "/items", "steps"?: […], "mocks"?: […], "seed"?: {…}, "state": "an empty list", "case"?: "src/Items.tsx:12 empty"}.
 
 ## state_freeze
 
 ```text
-Freeze the state a Screen shows, so it reloads exactly: Unframed loads it headlessly with its steps and mocks, then saves its location, local and session storage, its mock Collections and the text typed into its fields under a content id. The Screen's route becomes that location with __unframed_restore=<id>, which restores all of it before the app boots, and its steps become the ones you keep: momentary UI such as an open dialog still needs the step that opens it. Storage is shared by every Screen of the Instance, so a restored key is seen by its other Screens too. It answers with a picture of the restored Screen.
+Freeze the state a Screen shows, so it reloads exactly: Unframed loads it headlessly with its steps and mocks, then saves its location, local and session storage, its cookies, its mock Collections and the text typed into its fields under a content id. The Screen's route becomes that location with __unframed_restore=<id>, which restores all of it before the app boots, and its steps become the ones you keep: momentary UI such as an open dialog still needs the step that opens it. Storage and cookies are shared by every Screen of the Instance, so a restored key or cookie is seen by its other Screens too. It answers with a picture of the restored Screen.
 ```
 
 - `shapeId`: The Screen to freeze.

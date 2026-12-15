@@ -84,6 +84,21 @@ export const nextCrossSite = (current: ReadonlySet<string>, seen: ReadonlyMap<st
   return next.size === current.size && [...next].every((name) => current.has(name)) ? undefined : next;
 };
 
+const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const COOKIE_VALUE = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/;
+
+export const settableCookie = (name: string, value: unknown): value is string => COOKIE_NAME.test(name) && typeof value === "string" && COOKIE_VALUE.test(value);
+
+export const seededCookieHeader = (header: ProxyHeaderValue, cookies: Readonly<Record<string, string>>): string => {
+  const sent = (first(header) ?? "")
+    .split(";")
+    .map((pair) => pair.trim())
+    .filter((pair) => pair !== "" && !Object.hasOwn(cookies, cookieName(pair)));
+  return [...sent, ...Object.entries(cookies).map(([name, value]) => `${name}=${value}`)].join("; ");
+};
+
+export const seededSetCookies = (cookies: Readonly<Record<string, string>>): ReadonlyArray<string> => Object.entries(cookies).map(([name, value]) => crossSiteCookie(`${name}=${value}; Path=/`));
+
 export const crossSiteCookie = (cookie: string): string => `${cookie.replace(/;\s*(?:samesite(?:=[^;]*)?|secure)\s*(?=;|$)/gi, "")}; SameSite=None; Secure`;
 
 export const proxiedResponseHeaders = (
@@ -119,6 +134,13 @@ function readStateBlock(win: any, id: string): void {
   block.remove();
   try {
     win.__unframedScreenState = JSON.parse(block.textContent ?? "");
+  } catch {
+    return;
+  }
+  const local = win.__unframedScreenState?.seed?.local;
+  if (local === null || typeof local !== "object") return;
+  try {
+    for (const key of Object.keys(local)) win.localStorage.setItem(key, String(local[key]));
   } catch {
     return;
   }
