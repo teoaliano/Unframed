@@ -20,6 +20,7 @@ export const FAKE_DEV_SERVER = `const http = require("node:http");
 const crypto = require("node:crypto");
 const args = process.argv.slice(2);
 if (process.env.FAKE_DEV_EXIT_CODE) {
+  if (process.env.FAKE_DEV_EXIT_LINE) console.error(process.env.FAKE_DEV_EXIT_LINE);
   console.error("fake dev server: giving up");
   process.exit(Number(process.env.FAKE_DEV_EXIT_CODE));
 }

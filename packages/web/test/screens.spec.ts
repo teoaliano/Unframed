@@ -103,6 +103,30 @@ test("a Screen whose server fails shows the failure with the log's last lines", 
   });
 });
 
+test("a failed dev server's log in the smallest Screen wraps its long lines and keeps its last line in view", async ({ page }) => {
+  const line = "Error: Cannot find module /Users/someone/projects/my-app/node_modules/.pnpm/some-package@1.2.3/node_modules/some-package/dist/index.js";
+  await withRepository(page, { FAKE_DEV_EXIT_CODE: "1", FAKE_DEV_EXIT_LINE: line }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, w: 240, h: 160 } }]);
+    const overlay = page.locator("[data-testid=screen] [data-testid=screen-overlay]");
+    await expect(overlay).toHaveAttribute("data-overlay", "failed", { timeout: 30_000 });
+    const log = overlay.locator("[data-testid=screen-log]");
+    await expect(log).toContainText("fake dev server: giving up");
+    await expect
+      .poll(() =>
+        log.evaluate((element) => {
+          const box = element.closest("[data-testid=screen-overlay]")!.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const lines = [...range.getClientRects()];
+          const last = lines[lines.length - 1]!;
+          return { wide: element.scrollWidth <= element.clientWidth, last: last.bottom <= box.bottom && last.top >= box.top, inside: lines.every((line) => line.right <= box.right + 0.5) };
+        }),
+      )
+      .toEqual({ wide: true, last: true, inside: true });
+  });
+});
+
 test("a Screen tags mocks and lists warnings from Setup, and says when its Instance is removed or its Repository is gone", async ({ page }) => {
   await withRepository(page, {}, async (engine, project, root) => {
     const screen = page.locator("[data-testid=screen]");

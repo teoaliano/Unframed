@@ -201,9 +201,11 @@ export const ScreenOverlay = ({ project, instance, pictured = false, quiet = fal
       <span className="font-medium text-(--artifact-card-title)">{overlay.kind === "failed" ? overlay.message : overlay.label}</span>
       {(overlay.kind === "progress" || overlay.kind === "waiting") && overlay.detail !== undefined && <span data-testid="screen-overlay-detail">{overlay.detail}</span>}
       {overlay.kind === "failed" && overlay.log !== "" && (
-        <pre className="max-w-full overflow-hidden text-start font-mono text-xs whitespace-pre-wrap" data-testid="screen-log">
-          {overlay.log}
-        </pre>
+        <div className="flex min-h-0 w-full flex-col justify-end overflow-hidden">
+          <pre className="m-0 text-start font-mono text-xs whitespace-pre-wrap wrap-anywhere" data-testid="screen-log">
+            {overlay.log}
+          </pre>
+        </div>
       )}
     </div>
   );
