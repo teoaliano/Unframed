@@ -406,8 +406,9 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     },
   };
   const instruction = () => {
-    const step = failure?.step === undefined ? undefined : props.steps?.[failure.step];
-    if (failure?.step === undefined || step === undefined) return undefined;
+    if (failure?.step === undefined) return undefined;
+    const step = props.steps?.[failure.step];
+    if (step === undefined) return undefined;
     return fixStateInstruction({
       shape: shapeId.replace(/^shape:/, ""),
       branch,
