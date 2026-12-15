@@ -1,6 +1,6 @@
 import type { CodeRoute, CodeStack, SourceFiles } from "./types.ts";
 import { aliasConfigs, looseJson, resolveImport } from "./imports.ts";
-import { dirOf, lineAt, matchingClose, objectEntries, sortedPaths, titleCase } from "./text.ts";
+import { dirOf, lineLocator, matchingClose, objectEntries, sortedPaths, titleCase } from "./text.ts";
 
 type Dependencies = ReadonlySet<string>;
 
@@ -166,8 +166,9 @@ const tanstackFileRoutes = (files: SourceFiles): CodeRoute[] => {
   const routes: CodeRoute[] = [];
   for (const path of sortedPaths(files)) {
     const source = files.get(path)!;
+    const lineOf = lineLocator(source);
     for (const match of source.matchAll(/create(?:Lazy)?FileRoute\(\s*['"`]([^'"`]+)['"`]\s*\)/g)) {
-      routes.push(routeOf({ path: tanstackPath(match[1]!), file: path, line: lineAt(source, match.index), source: "files" }));
+      routes.push(routeOf({ path: tanstackPath(match[1]!), file: path, line: lineOf(match.index), source: "files" }));
     }
   }
   return routes;
@@ -207,6 +208,7 @@ interface Found {
 
 const objectRoutes = (files: SourceFiles, path: string, source: string): Found[] => {
   const found: Found[] = [];
+  const lineOf = lineLocator(source);
   for (const match of source.matchAll(/(?<![\w$.])(?:path\s*:\s*['"`]([^'"`]*)['"`]|index\s*:\s*true)/g)) {
     let open = -1;
     let depth = 0;
@@ -229,7 +231,7 @@ const objectRoutes = (files: SourceFiles, path: string, source: string): Found[]
       .filter((entry) => entry.key !== "children")
       .map((entry) => `${entry.key}: ${entry.value}`)
       .join("\n");
-    found.push({ start: open, end: close, path: match[1], index: match[1] === undefined, line: lineAt(source, match.index), entry: componentOf(files, path, source, own) });
+    found.push({ start: open, end: close, path: match[1], index: match[1] === undefined, line: lineOf(match.index), entry: componentOf(files, path, source, own) });
   }
   return found;
 };
@@ -251,6 +253,7 @@ const tagEnd = (source: string, from: number): number => {
 
 const jsxRoutes = (files: SourceFiles, path: string, source: string): Found[] => {
   const found: Found[] = [];
+  const lineOf = lineLocator(source);
   const stack: number[] = [];
   const pattern = /<Route(?=[\s>/])|<\/Route\s*>/g;
   for (let match = pattern.exec(source); match !== null; match = pattern.exec(source)) {
@@ -264,7 +267,7 @@ const jsxRoutes = (files: SourceFiles, path: string, source: string): Found[] =>
     const tag = source.slice(match.index, end + 1);
     const routePathAttr = /\bpath\s*=\s*(?:["']([^"']*)["']|\{\s*['"`]([^'"`]*)['"`]\s*\})/.exec(tag);
     const selfClosing = source[end - 1] === "/";
-    const route: Found = { start: match.index, end: selfClosing ? end : source.length, path: routePathAttr?.[1] ?? routePathAttr?.[2], index: /\sindex(?=[\s/>]|=\{\s*true\s*\})/.test(tag), line: lineAt(source, match.index), entry: componentOf(files, path, source, tag) };
+    const route: Found = { start: match.index, end: selfClosing ? end : source.length, path: routePathAttr?.[1] ?? routePathAttr?.[2], index: /\sindex(?=[\s/>]|=\{\s*true\s*\})/.test(tag), line: lineOf(match.index), entry: componentOf(files, path, source, tag) };
     found.push(route);
     if (!selfClosing) stack.push(found.length - 1);
     pattern.lastIndex = end + 1;

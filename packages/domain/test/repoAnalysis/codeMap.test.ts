@@ -168,6 +168,18 @@ describe("views a query parameter chooses", () => {
     expect(performance.now() - started).toBeLessThan(1500);
   });
 
+  it("scans a file of tens of thousands of comparisons and links in time that grows with the file, not with its square", () => {
+    const started = performance.now();
+    codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"react":"19"},"devDependencies":{"vite":"6"}}',
+        "src/App.tsx": ['const v = params.get("v");', ...Array.from({ length: 30_000 }, () => "v === 'a';")].join("\n"),
+        "src/links.ts": Array.from({ length: 30_000 }, () => "'/a?v=x';").join("\n"),
+      }),
+    );
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
   it("adds the parameter to a view's name only where another route or view already has that name", () => {
     const map = codeMapOf(
       tree({

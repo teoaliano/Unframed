@@ -1,10 +1,19 @@
 const OPEN = "{[(";
 const CLOSE = "}])";
 
-export const lineAt = (source: string, index: number): number => {
-  let line = 1;
-  for (let at = source.indexOf("\n"); at !== -1 && at < index; at = source.indexOf("\n", at + 1)) line++;
-  return line;
+export const lineLocator = (source: string): ((index: number) => number) => {
+  const starts = [0];
+  for (let at = source.indexOf("\n"); at !== -1; at = source.indexOf("\n", at + 1)) starts.push(at + 1);
+  return (index) => {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (starts[middle]! <= index) low = middle;
+      else high = middle - 1;
+    }
+    return low + 1;
+  };
 };
 
 const skipString = (source: string, at: number): number => {
