@@ -176,6 +176,9 @@ export const stepFailure = (steps: ReadonlyArray<ScreenStep>, index: number, rea
 
 export const BROKEN_STATE = "This Screen's saved state does not hold up, so it is not shown:";
 
+export const hasSavedState = (state: { readonly steps?: ReadonlyArray<unknown>; readonly mocks?: ReadonlyArray<unknown>; readonly seed?: unknown }): boolean =>
+  (state.steps?.length ?? 0) > 0 || (state.mocks?.length ?? 0) > 0 || (state.seed !== undefined && state.seed !== null);
+
 export const checkSavedState = (props: {
   readonly steps?: unknown;
   readonly mocks?: unknown;
@@ -187,7 +190,7 @@ export const checkSavedState = (props: {
   if ("error" in mocks) return { error: `${BROKEN_STATE} ${mocks.error}` };
   const seed = checkSeed(props.seed);
   if ("error" in seed) return { error: `${BROKEN_STATE} ${seed.error}` };
-  if (steps.steps.length === 0 && mocks.mocks.length === 0 && seed.seed === undefined) return { state: undefined };
+  if (!hasSavedState({ steps: steps.steps, mocks: mocks.mocks, seed: seed.seed })) return { state: undefined };
   return { state: { steps: steps.steps, mocks: mocks.mocks, ...(seed.seed === undefined ? {} : { seed: seed.seed }) } };
 };
 

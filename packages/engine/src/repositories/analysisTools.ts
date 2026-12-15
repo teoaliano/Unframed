@@ -8,6 +8,7 @@ import {
   checkSavedState,
   checkSeed,
   checkSteps,
+  hasSavedState,
   isMockFileName,
   MOCK_MODULES_FOLDER,
   mockFileSummary,
@@ -309,7 +310,7 @@ export class AnalysisTools {
     const kept = allSteps.filter((_, at) => (keepAsked as number[]).includes(at + 1));
     const instance = await this.deps.instances.live(binding.project, screen.props.instance);
     const size = { w: Math.round(screen.props.w), h: Math.round(screen.props.h) };
-    const tokenFor = async (payload: ScreenStatePayload) => (payload.steps.length === 0 && payload.mocks.length === 0 && payload.seed === undefined ? undefined : this.deps.stateToken(binding.project, instance.id, payload));
+    const tokenFor = async (payload: ScreenStatePayload) => (hasSavedState(payload) ? this.deps.stateToken(binding.project, instance.id, payload) : undefined);
     const frozen = await this.deps.freeze({ url: proofUrl(instance.proxyPort, screen.props.route, await tokenFor({ steps: allSteps, mocks: screenMocks, seed })), ...size, steps: allSteps.length });
     if (frozen === undefined) throw new Refused(NO_CHROME_PREVIEW_MESSAGE);
     if (!frozen.ok) throw new Refused(`could not freeze the Screen: ${frozen.reason}`);

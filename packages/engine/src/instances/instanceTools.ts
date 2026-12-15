@@ -1,5 +1,5 @@
 import type { Instance, ScreenMock, ScreenSeed, ScreenStep } from "@unframed/contracts";
-import { agentShapeId, checkMocks, checkSeed, checkSteps, flowCapacity, FLOW_CREATE_TEXT, FLOW_NO_STATES, flowTooMany, INSTANCE_TOOL_TEXT, logTail, NO_CHROME_PREVIEW_MESSAGE, normaliseRoute, roomShapeId, SCREEN_STATE_TEXT } from "@unframed/domain";
+import { agentShapeId, checkMocks, checkSeed, checkSteps, flowCapacity, FLOW_CREATE_TEXT, FLOW_NO_STATES, flowTooMany, hasSavedState, INSTANCE_TOOL_TEXT, logTail, NO_CHROME_PREVIEW_MESSAGE, normaliseRoute, roomShapeId, SCREEN_STATE_TEXT } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import { refusal, type McpBinding, type McpTool, type ToolAnswer } from "../agent/mcp.ts";
 import { answerOrRefusal, Refused, toolSchema } from "../agent/toolRefusals.ts";
@@ -108,7 +108,7 @@ export class InstanceTools {
 
   async proveState(project: string, instance: Instance & { readonly proxyPort: number }, state: CheckedState, size: { readonly w: number; readonly h: number }): Promise<Proof> {
     if (this.deps.prove === undefined) throw new Refused(NO_CHROME_PREVIEW_MESSAGE);
-    const held = state.steps.length > 0 || state.mocks.length > 0 || state.seed !== undefined;
+    const held = hasSavedState(state);
     const token = await this.deps.stateToken(project, instance.id, { steps: state.steps, mocks: state.mocks, seed: state.seed });
     const proof = await this.deps.prove({ url: proofUrl(instance.proxyPort, state.route, token), w: size.w, h: size.h, steps: state.steps.length });
     if (proof === undefined) throw new Refused(NO_CHROME_PREVIEW_MESSAGE);

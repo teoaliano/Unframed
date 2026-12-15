@@ -1,5 +1,5 @@
 import { UnframedError, type ScreenCapturePart, type ScreenShapeProps, type ScreenStep } from "@unframed/contracts";
-import { checkSteps, describeStep, fixStateInstruction, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { checkSteps, describeStep, fixStateInstruction, hasSavedState, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -16,8 +16,6 @@ import { ScreenPicture } from "./ScreenPicture.tsx";
 import { recordActivity } from "../activity.ts";
 
 export const SCREEN_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals";
-
-const NO_STATE_KEY = "[[],[],null]";
 
 const nonEmpty = (dials: Readonly<Record<string, unknown>> | undefined) => dials !== undefined && Object.keys(dials).length > 0;
 
@@ -278,7 +276,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
   const branch = useScreenBranch(project, props);
   const live = proxyPort !== null;
   const stateKey = loadKey(props);
-  const holdsState = stateKey !== NO_STATE_KEY;
+  const holdsState = hasSavedState(props);
   const shown = useRef<{ readonly route: string; readonly stateKey: string; readonly port: number; readonly reloads: number } | undefined>(undefined);
   const loads = useRef(0);
   const [load, setLoad] = useState<{ readonly url: string; readonly n: number; readonly token: boolean } | undefined>(undefined);
