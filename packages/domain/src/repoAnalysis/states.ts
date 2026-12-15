@@ -1,5 +1,6 @@
 import type { CodeRoute, SourceFiles, StateCase, StateCaseKind, StatesIndex } from "./types.ts";
 import { importClosure } from "./imports.ts";
+import { isQueryPath } from "./routes.ts";
 
 const TEXT_MAX = 160;
 const SWITCH_REACH = 60;
@@ -125,7 +126,7 @@ export const stateCasesOf = (file: string, source: string): StateCase[] => {
 
 export const statesIndexOf = (files: SourceFiles, routes: ReadonlyArray<CodeRoute>): StatesIndex => ({
   version: 1,
-  routes: routes.filter((route) => !/[?#]/.test(route.path)).map((route) => {
+  routes: routes.filter((route) => !isQueryPath(route.path)).map((route) => {
     const closure: string[] = [];
     const seen = new Set<string>();
     for (const entry of [route.entry ?? route.file, ...route.layouts]) {

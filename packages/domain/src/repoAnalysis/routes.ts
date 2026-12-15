@@ -19,6 +19,8 @@ export const dependenciesOf = (files: SourceFiles): Dependencies => {
 
 const hasPrefix = (deps: Dependencies, prefix: string): boolean => [...deps].some((name) => name.startsWith(prefix));
 
+export const isQueryPath = (path: string): boolean => /[?#]/.test(path);
+
 export const routePath = (segments: ReadonlyArray<string>): string => {
   const path = `/${segments.filter((segment) => segment !== "").join("/")}`;
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;

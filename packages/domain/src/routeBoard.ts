@@ -2,6 +2,7 @@ import type { CodeRoute } from "./repoAnalysis/types.ts";
 import { flowLayout } from "./flows.ts";
 import { SCREEN_GAP } from "./screens.ts";
 import { withoutRestore } from "./mockRuntime.ts";
+import { isQueryPath } from "./repoAnalysis/routes.ts";
 import { titleCase } from "./repoAnalysis/text.ts";
 
 export const PLACE_MAX_SCREENS = 24;
@@ -43,7 +44,7 @@ const naturally = new Intl.Collator("en", { numeric: true });
 
 const breadthFirst = (routes: ReadonlyArray<RouteToPlace>, most: number): ReadonlySet<RouteToPlace> => {
   const groups = groupsOf(routes);
-  const rank = (route: RouteToPlace): readonly [number, number] => [segments(route.path).length, /[?#]/.test(route.path) ? 1 : 0];
+  const rank = (route: RouteToPlace): readonly [number, number] => [segments(route.path).length, isQueryPath(route.path) ? 1 : 0];
   const rounds = [...groups.values()].flatMap((group) =>
     [...group]
       .sort((a, b) => {
