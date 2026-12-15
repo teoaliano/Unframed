@@ -118,14 +118,7 @@ const keyOf = (property: Node): string | null => {
 
 const valueAt = (object: Node, key: string): Node => {
   const properties: Node[] = object.properties;
-  let index = -1;
-  for (let at = properties.length - 1; at >= 0; at--) {
-    const property = properties[at]!;
-    if (property.type === "Property" && keyOf(property) === key) {
-      index = at;
-      break;
-    }
-  }
+  const index = properties.findLastIndex((property) => property.type === "Property" && keyOf(property) === key);
   if (index < 0) throw new Skip(NOT_WRITTEN);
   if (properties.slice(index + 1).some((property) => property.type === "SpreadElement")) throw new Skip("A spread after it could override it.");
   const property = properties[index]!;
