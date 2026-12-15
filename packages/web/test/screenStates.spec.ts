@@ -553,6 +553,42 @@ test("Record steps keeps what the person clicks and types in a Screen, and Save 
   });
 });
 
+test("Record steps keeps keyboard focus in the toolbar: on the recording control once it starts, and back on Record steps after Discard or Save", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480 } }]);
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+
+    const record = toolbar.getByRole("button", { name: "Record steps" });
+    await record.focus();
+    await page.keyboard.press("Enter");
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "State" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(recording).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Discard" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(record).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(recording).toBeFocused();
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(recording).toHaveText("1 of 50 steps");
+    await recording.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("the menu open");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeFocused();
+  });
+});
+
 test("Record steps counts the Screen's own steps against the 50 a state takes, keeps no step past it, and still saves the 50 it kept", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
