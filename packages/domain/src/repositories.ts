@@ -36,6 +36,7 @@ export const REJECTION_NEEDS_NOTE = "Say what is still wrong, so Setup can keep 
 export const SETUP_LOGIN_REQUESTED = "setup.login.requested";
 export const SETUP_LOGIN_RESOLVED = "setup.login.resolved";
 export const SETUP_PROPOSED = "setup.proposed";
+export const SETUP_PLACED = "setup.placed";
 
 export type SetupCard =
   | { readonly kind: "none" }

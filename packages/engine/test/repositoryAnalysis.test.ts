@@ -2,11 +2,12 @@ import { execFileSync } from "node:child_process";
 import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { SETUP_PLACED } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
 import { git } from "./gitRepos.ts";
-import { ROUTER_APP } from "./routerApp.ts";
+import { QUERY_APP, ROUTER_APP } from "./routerApp.ts";
 import { outsideLink } from "./outsideCalls.ts";
 import { makeTempDir } from "./harness.ts";
 import { startRepositoryAgent, stateTurn, type RepositoryAgent } from "./repositoryAgent.ts";
@@ -108,6 +109,70 @@ describe("repository analysis", () => {
     await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
     const routes = screensOf(await agent.records()).map((screen) => screen.props.route).sort();
     expect(routes).toEqual(["/", "/app", "/posts"]);
+  });
+});
+
+describe("Setup on an app whose views a query parameter picks", () => {
+  it("finds each view in the Code map and places a Screen for each when the person confirms Setup", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {}, QUERY_APP);
+    const [analysed] = toolResults(await stateTurn(agent, [{ name: "repo_analyse", input: {} }]), "repo_analyse");
+    expect(analysed!.result.routes.map((route: any) => [route.path, route.name])).toEqual([
+      ["/", "Home"],
+      ["/?view=reports", "Reports"],
+      ["/?view=settings", "Settings"],
+    ]);
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    const records = await agent.records();
+    const home = records.find((record) => record.type === "frame" && record.props.name === "Home");
+    expect(screensOf(records).filter((screen) => screen.parentId === home.id).map((screen) => [screen.props.route, screen.props.title])).toEqual([
+      ["/?view=reports", "Reports"],
+      ["/?view=settings", "Settings"],
+    ]);
+  });
+});
+
+describe("Setup on a large app", () => {
+  it("places Screens across every section before a second Screen of any, up to the most one call places", { timeout: 90_000 }, async () => {
+    const sections = ["billing", "dashboard", "files", "inbox", "projects", "reports", "settings", "team"];
+    const pages = Object.fromEntries(sections.flatMap((section) => [[`app/${section}/page.tsx`, "export default function Page() { return null; }"], ...[1, 2, 3, 4, 5].map((at) => [`app/${section}/page-${at}/page.tsx`, "export default function Page() { return null; }"])]));
+    const agent = await startRepositoryAgent({}, {}, { "package.json": JSON.stringify({ name: "large", private: true, scripts: { dev: "node server.js" }, dependencies: { next: "15" } }), "app/page.tsx": "export default function Home() { return null; }", ...pages });
+    const chatId = (await agent.rpc.call("repositories.read", { project: agent.project })).repository!.setupChat!;
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    const routes = screensOf(await agent.records()).map((screen) => screen.props.route);
+    expect(routes).toHaveLength(25);
+    for (const section of sections) expect(routes.filter((route) => route === `/${section}` || route.startsWith(`/${section}/`))).toEqual([`/${section}`, `/${section}/page-1`, `/${section}/page-2`]);
+    expect((await agent.settled(chatId)).activities.filter((activity) => activity.kind === SETUP_PLACED)).toEqual([]);
+  });
+
+  it("names in the Setup chat the sections that got no Screen when an app has more sections than one call places", { timeout: 90_000 }, async () => {
+    const sections = Array.from({ length: 26 }, (_, at) => `section-${String(at + 1).padStart(2, "0")}`);
+    const pages = Object.fromEntries(sections.map((section) => [`app/${section}/page.tsx`, "export default function Page() { return null; }"]));
+    const agent = await startRepositoryAgent({}, {}, { "package.json": JSON.stringify({ name: "huge", private: true, scripts: { dev: "node server.js" }, dependencies: { next: "15" } }), "app/page.tsx": "export default function Home() { return null; }", ...pages });
+    const chatId = (await agent.rpc.call("repositories.read", { project: agent.project })).repository!.setupChat!;
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    expect(screensOf(await agent.records())).toHaveLength(25);
+    const watched = await agent.watch(chatId);
+    const chat = await watched.until((seen) => seen.activities.some((activity) => activity.kind === SETUP_PLACED), "the placement note");
+    expect(chat.activities.find((activity) => activity.kind === SETUP_PLACED)).toMatchObject({
+      tone: "info",
+      summary: "Placed 24 Screens, one in each of 24 sections. 2 sections have none yet: Section 25 and Section 26. Ask Setup to place them.",
+    });
+  });
+});
+
+describe.skipIf(chrome === undefined)("Setup filling an empty app", () => {
+  it("seeds data with a mock Collection that every Screen it places shows, the views a query parameter picks included", { timeout: 150_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {}, QUERY_APP);
+    const seed = 'unframed.mock(({ http, data }) => {\n  const items = data("items", [{ id: 1, name: "Milk" }, { id: 2, name: "Bread" }]);\n  http.get("/api/items", () => items.all());\n});\n';
+    await stateTurn(agent, [{ name: "mock_write", input: { file: "items.mock.js", content: seed } }]);
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    const reports = screensOf(await agent.records()).find((screen) => screen.props.route === "/?view=reports");
+    const chat = await stateTurn(
+      agent,
+      [{ name: "screen_state", input: { shapeId: reports.id.replace(/^shape:/, ""), route: "/?view=reports", state: "seeded reports", steps: [{ action: "wait", target: { text: "Reports" } }, { action: "wait", target: { text: "2 items" } }] } }],
+      [reports.id],
+    );
+    expect(toolResults(chat, "screen_state")[0]).toMatchObject({ status: "completed" });
   });
 });
 

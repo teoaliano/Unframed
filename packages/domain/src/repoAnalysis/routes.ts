@@ -19,6 +19,8 @@ export const dependenciesOf = (files: SourceFiles): Dependencies => {
 
 const hasPrefix = (deps: Dependencies, prefix: string): boolean => [...deps].some((name) => name.startsWith(prefix));
 
+export const isQueryPath = (path: string): boolean => /[?#]/.test(path);
+
 export const routePath = (segments: ReadonlyArray<string>): string => {
   const path = `/${segments.filter((segment) => segment !== "").join("/")}`;
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
@@ -26,8 +28,16 @@ export const routePath = (segments: ReadonlyArray<string>): string => {
 
 type RouteDraft = Pick<CodeRoute, "path" | "file" | "line" | "source"> & { readonly layouts?: ReadonlyArray<string>; readonly entry?: string };
 
+const viewOf = (path: string): string | undefined => {
+  const query = path.split("#")[0]!.split("?")[1];
+  if (query === undefined) return undefined;
+  const values = query.split("&").map((pair) => pair.split("=")[1] ?? "").filter((value) => value !== "");
+  return values.at(-1);
+};
+
 export const routeOf = (draft: RouteDraft): CodeRoute => {
-  const segments = draft.path.split("/").filter((segment) => segment !== "");
+  const segments = draft.path.split(/[?#]/)[0]!.split("/").filter((segment) => segment !== "");
+  const view = viewOf(draft.path);
   const params = segments.filter((segment) => segment.startsWith(":")).map((segment) => segment.slice(1).replace(/[*?]$/, ""));
   const fixed = segments.filter((segment) => !segment.startsWith(":"));
   return {
@@ -36,7 +46,7 @@ export const routeOf = (draft: RouteDraft): CodeRoute => {
     line: draft.line,
     params,
     group: fixed[0] ?? "home",
-    name: fixed.length === 0 ? "Home" : titleCase(fixed.at(-1)!),
+    name: view !== undefined ? titleCase(view.replace(/([a-z0-9])([A-Z])/g, "$1 $2")) : fixed.length === 0 ? "Home" : titleCase(fixed.at(-1)!),
     source: draft.source,
     layouts: draft.layouts ?? [],
     ...(draft.entry === undefined ? {} : { entry: draft.entry }),
@@ -308,6 +318,7 @@ const frameworkOf = (deps: Dependencies): string => {
   if (deps.has("astro")) return "astro";
   if (deps.has("react-scripts")) return "create-react-app";
   if (deps.has("vite")) return "vite";
+  if (deps.has("webpack") || deps.has("webpack-dev-server") || deps.has("@rspack/core")) return "webpack";
   if (deps.has("vue")) return "vue";
   return "unknown";
 };
@@ -349,6 +360,10 @@ const routerOf = (deps: Dependencies, framework: string, next: { readonly app: b
   if (deps.has("wouter")) return "wouter";
   return "none";
 };
+
+const BUNDLING_FRAMEWORKS: ReadonlySet<string> = new Set(["next", "create-react-app", "webpack"]);
+
+export const bundlesModules = (stack: Pick<CodeStack, "framework">): boolean => BUNDLING_FRAMEWORKS.has(stack.framework);
 
 export const discoverRoutes = (files: SourceFiles): { readonly stack: CodeStack; readonly routes: CodeRoute[] } => {
   const deps = dependenciesOf(files);

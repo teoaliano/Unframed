@@ -16,11 +16,11 @@ describe("run command shaping", () => {
   const scripts = { dev: "next dev", vite: "vite", rr: "react-router dev", kit: "vite dev --host", cra: "react-scripts start", astro: "astro dev" };
 
   it.each([
-    ["npm run dev", "npm run dev -- --port 4100"],
-    ["bun run dev", "bun run dev -- --port 4100"],
-    ["pnpm dev", "pnpm dev --port 4100"],
-    ["pnpm run dev", "pnpm run dev --port 4100"],
-    ["yarn dev", "yarn dev --port 4100"],
+    ["npm run dev", "npm run dev -- --port 4100 --hostname 127.0.0.1"],
+    ["bun run dev", "bun run dev -- --port 4100 --hostname 127.0.0.1"],
+    ["pnpm dev", "pnpm dev --port 4100 --hostname 127.0.0.1"],
+    ["pnpm run dev", "pnpm run dev --port 4100 --hostname 127.0.0.1"],
+    ["yarn dev", "yarn dev --port 4100 --hostname 127.0.0.1"],
   ])("shapes %j as %j, with PORT in the environment", (command, shaped) => {
     expect(shapeRunCommand({ command, port: 4100, scripts })).toEqual({ command: shaped, env: { PORT: "4100" } });
   });
@@ -33,17 +33,24 @@ describe("run command shaping", () => {
     expect(shapeRunCommand({ command: "npm run astro", port: 4100, scripts }).command).toBe("npm run astro -- --port 4100");
   });
 
+  it("keeps next dev on the loopback address, so the app is not on the network and macOS asks no firewall question, unless the command names a host", () => {
+    expect(shapeRunCommand({ command: "npx next dev", port: 4100, scripts }).command).toBe("npx next dev --port 4100 --hostname 127.0.0.1");
+    expect(shapeRunCommand({ command: "npm run dev", port: 4100, scripts: { dev: "next dev -H 0.0.0.0" } }).command).toBe("npm run dev -- --port 4100");
+    expect(shapeRunCommand({ command: "npm run dev", port: 4100, scripts: { dev: "next dev --hostname localhost" } }).command).toBe("npm run dev -- --port 4100");
+    expect(shapeRunCommand({ command: "npm run dev -- --hostname ::1", port: 4100, scripts }).command).toBe("npm run dev -- --hostname ::1 --port 4100");
+  });
+
   it("passes no flag to Create React App, which only reads PORT", () => {
     expect(shapeRunCommand({ command: "npm run cra", port: 4100, scripts })).toEqual({ command: "npm run cra", env: { PORT: "4100" } });
   });
 
   it("never adds a second -- for npm and bun", () => {
-    expect(shapeRunCommand({ command: "npm run dev -- --turbo", port: 4100, scripts }).command).toBe("npm run dev -- --turbo --port 4100");
+    expect(shapeRunCommand({ command: "npm run dev -- --turbo", port: 4100, scripts }).command).toBe("npm run dev -- --turbo --port 4100 --hostname 127.0.0.1");
   });
 
   it("appends the flag to a command that runs no script", () => {
     expect(shapeRunCommand({ command: "node server.js", port: 4100, scripts }).command).toBe("node server.js --port 4100");
-    expect(shapeRunCommand({ command: "  npm run dev  ", port: 4100, scripts }).command).toBe("npm run dev -- --port 4100");
+    expect(shapeRunCommand({ command: "  npm run dev  ", port: 4100, scripts }).command).toBe("npm run dev -- --port 4100 --hostname 127.0.0.1");
   });
 });
 
