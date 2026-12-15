@@ -1,3 +1,4 @@
+import { nativePreviewBase, nativePreviewUrl } from "../native/previews.ts";
 import { artifactUrl, defaultDialValues, liveViewerUrl, normaliseDials, type ArtifactKind, type DialsAnnouncement, type Kit } from "@unframed/domain";
 import { useEffect, useRef, useState } from "react";
 
@@ -30,8 +31,10 @@ export interface EditMessage {
 
 const nonEmpty = (dials: Readonly<Record<string, unknown>> | undefined) => dials !== undefined && Object.keys(dials).length > 0;
 
-export const urlOf = (project: string, kind: ArtifactKind, file: string, port: number, editor = false): string =>
-  artifactUrl({ appHostname: window.location.hostname, previewPort: port, project, file, kind, editor });
+export const urlOf = (project: string, kind: ArtifactKind, file: string, port: number, editor = false): string => {
+  const base = nativePreviewBase(project);
+  return base !== undefined ? nativePreviewUrl(base, kind, file, editor) : artifactUrl({ appHostname: window.location.hostname, previewPort: port, project, file, kind, editor });
+};
 
 export const outsideUrlOf = (project: string, shapeId: string, kind: ArtifactKind, file: string, port: number): string =>
   liveViewerUrl({ appHostname: window.location.hostname, previewPort: port, project, shapeId }) ?? urlOf(project, kind, file, port);

@@ -9,7 +9,11 @@ describe("RPC socket", () => {
     const health = await rpc.call("server.health");
     expect(health).toEqual({
       ok: true,
-      features: ["nodes", "element-editing"],
+      features: ["nodes", "element-editing", "native-app"],
+      apiLevel: 1,
+      machine: expect.any(String),
+      kind: process.platform === "darwin" ? "mac" : "linux",
+      desktop: true,
       hasKey: false,
       keyHint: "",
       imageModel: "openai/gpt-image-2",
@@ -29,9 +33,19 @@ describe("RPC socket", () => {
       previewPort: engine.previewPort,
       ipadAccess: false,
       ipadPort: 18790,
+      nativeAccess: false,
       client: "mac",
     });
-    expect(await rpc.call("settings.get")).toEqual({ ...health, ok: undefined, client: undefined, features: undefined });
+    expect(await rpc.call("settings.get")).toEqual({
+      ...health,
+      ok: undefined,
+      client: undefined,
+      features: undefined,
+      apiLevel: undefined,
+      machine: undefined,
+      kind: undefined,
+      desktop: undefined,
+    });
   });
 
   it("serves several sockets at once", async () => {

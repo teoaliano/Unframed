@@ -99,6 +99,7 @@ describe("the published bundle", () => {
     const server = await listFiles(join(bundle, "server"));
     expect(server).toContain("index.js");
     expect(server).toContain("mcp.js");
+    expect(server).toContain("cli.js");
     expect(server.every((file) => file.endsWith(".js"))).toBe(true);
     const code = await readFile(join(bundle, "server", "index.js"), "utf8");
     expect(code).not.toMatch(/sourceMappingURL/);

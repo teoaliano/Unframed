@@ -49,7 +49,7 @@ export const settingsDialog = (page: Page): Locator => page.getByTestId("setting
 
 export const settingsButton = (page: Page): Locator => page.getByRole("button", { name: "Settings", exact: true });
 
-export const showSection = async (dialog: Locator, name: "Generation" | "Agents" | "Connections" | "iPad" | "General"): Promise<void> => {
+export const showSection = async (dialog: Locator, name: "Generation" | "Agents" | "Connections" | "iPad" | "iPhone and iPad app" | "General"): Promise<void> => {
   const tab = dialog.getByRole("tab", { name, exact: true });
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
