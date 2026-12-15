@@ -84,7 +84,7 @@ const lastDialsCall = (html: string): { span: ScriptSpan; ast: Node; call: Node 
     const ast = parseScript(span.text);
     if (ast === null) continue;
     walk(ast, (node) => {
-      if (isDialsCall(node) && (found === null || found.span !== span || node.start > found.call.start)) found = { span, ast, call: node };
+      if (isDialsCall(node)) found = { span, ast, call: node };
     });
   }
   return found;
