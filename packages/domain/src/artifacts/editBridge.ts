@@ -125,8 +125,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     return null;
   };
   const targetOf = (event: EditEvent): EditElement | null => copyAt(event) ?? event.target;
-  let peer: string = typeof win.unframedEditPeer === "string" ? win.unframedEditPeer : win.location.origin;
-  let named = !stamp || typeof win.unframedEditPeer === "string";
+  let peer: string | undefined = typeof win.unframedEditPeer === "string" ? win.unframedEditPeer : stamp ? undefined : win.location.origin;
   let listening = false;
   let locked: string[] = [];
   let hovered: EditElement | null = null;
@@ -142,7 +141,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
   const originals = new Map<EditElement, Map<string, () => void>>();
 
   const post = (message: Record<string, unknown>) => {
-    if (!named) return;
+    if (peer === undefined) return;
     try {
       win.parent.postMessage(message, peer);
     } catch (error) {
@@ -1080,7 +1079,6 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     }
     if (!type.startsWith("unframed:edit:")) return;
     peer = event.origin;
-    named = true;
     if (type === "unframed:edit:hello") {
       if (typeof data.scroll === "object" && data.scroll !== null) {
         const at = data.scroll as { x?: unknown; y?: unknown };
