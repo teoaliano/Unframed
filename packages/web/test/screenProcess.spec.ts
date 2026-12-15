@@ -12,13 +12,13 @@ const pan = async (page: Page, widths: number) => {
   }
 };
 
-test("a Screen loads from the other loopback host, so it runs outside the canvas's process, and cookies set by its server and by its script still hold", async ({ page }) => {
+test("a Screen loads from the other loopback host, so it runs outside the canvas's process, and cookies set by its server, by document.cookie and through the Cookie Store still hold", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/whoami?login", w: 640, h: 480 } }]);
     await clickShape(page, first.id);
     const frame = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
-    await expect(frame.locator("#who")).toHaveText("session=signed-in; theme=dark", { timeout: 30_000 });
+    await expect(frame.locator("#who")).toHaveText("session=signed-in; theme=dark; pref=wide", { timeout: 30_000 });
     const src = await page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).getAttribute("src");
     expect(new URL(src!).hostname).not.toBe(new URL(page.url()).hostname);
   });
