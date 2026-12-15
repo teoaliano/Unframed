@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { branchChip, recordingLabel, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import type { ScreenStep } from "@unframed/contracts";
+import { branchChip, newRecording, recordingLabel, recordStep, RECORDING_FULL, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -220,7 +221,31 @@ describe("a Screen's own parameters in a redirect", () => {
 });
 
 describe("a recording of steps by hand", () => {
-  it("counts the steps kept so far", () => {
-    expect([0, 1, 3].map(recordingLabel)).toEqual(["Recording", "1 step", "3 steps"]);
+  const click = (name: string): ScreenStep => ({ action: "click", target: { role: "button", name } });
+  const recordMany = (existing: number, count: number) => Array.from({ length: count }, (_, at) => click(`Step ${at}`)).reduce(recordStep, newRecording(existing));
+
+  it("counts the Screen's own steps and the recorded ones against the limit a state takes", () => {
+    expect(recordingLabel(newRecording(0))).toBe(`0 of ${SCREEN_STEPS_MAX} steps`);
+    expect(recordingLabel(recordMany(0, 1))).toBe(`1 of ${SCREEN_STEPS_MAX} steps`);
+    expect(recordingLabel(recordMany(4, 3))).toBe(`7 of ${SCREEN_STEPS_MAX} steps`);
+  });
+
+  it("stops keeping steps once the state is full, and says the later ones were not kept", () => {
+    const short = recordMany(0, 3);
+    expect(short.steps).toHaveLength(3);
+    expect(short.dropped).toBe(false);
+    const full = recordMany(0, SCREEN_STEPS_MAX + 2);
+    expect(full.steps).toHaveLength(SCREEN_STEPS_MAX);
+    expect(full.steps.at(-1)).toEqual(click(`Step ${SCREEN_STEPS_MAX - 1}`));
+    expect(full.dropped).toBe(true);
+    expect(recordingLabel(full)).toBe(`${SCREEN_STEPS_MAX} of ${SCREEN_STEPS_MAX} steps`);
+    const carried = recordMany(SCREEN_STEPS_MAX - 2, 5);
+    expect(carried.steps).toHaveLength(2);
+    expect(carried.dropped).toBe(true);
+    expect(recordingLabel(carried)).toBe(`${SCREEN_STEPS_MAX} of ${SCREEN_STEPS_MAX} steps`);
+    const already = recordStep(newRecording(SCREEN_STEPS_MAX), click("Menu"));
+    expect(already.steps).toEqual([]);
+    expect(already.dropped).toBe(true);
+    expect(RECORDING_FULL).toContain(`${SCREEN_STEPS_MAX} steps`);
   });
 });

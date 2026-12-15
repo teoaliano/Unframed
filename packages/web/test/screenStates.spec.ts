@@ -506,14 +506,14 @@ test("Record steps keeps what the person clicks and types in a Screen, and Save 
 
     await toolbar.getByRole("button", { name: "Record steps" }).click();
     const recording = toolbar.getByTestId("screen-recording");
-    await expect(recording).toHaveText("Recording");
+    await expect(recording).toHaveText("0 of 50 steps");
     await expect(frame.locator("#echo")).toHaveText("");
     await expect(iframe).toHaveAttribute("data-interactive", "true");
     await frame.getByRole("button", { name: "Menu" }).press("Enter");
-    await expect(recording).toHaveText("1 step");
+    await expect(recording).toHaveText("1 of 50 steps");
     await frame.getByRole("textbox", { name: "Search" }).fill("pears");
     await frame.getByRole("textbox", { name: "Search" }).press("Enter");
-    await expect(recording).toHaveText("3 steps");
+    await expect(recording).toHaveText("3 of 50 steps");
 
     await recording.click();
     const save = page.getByRole("button", { name: "Save as a new Screen" });
@@ -544,11 +544,49 @@ test("Record steps keeps what the person clicks and types in a Screen, and Save 
     await toolbar.getByRole("button", { name: "Record steps" }).click();
     await expect(iframe).toHaveAttribute("data-interactive", "true");
     await frame.getByRole("button", { name: "Menu" }).press("Enter");
-    await expect(toolbar.getByTestId("screen-recording")).toHaveText("1 step");
+    await expect(toolbar.getByTestId("screen-recording")).toHaveText("1 of 50 steps");
     await toolbar.getByTestId("screen-recording").click();
     await page.getByRole("button", { name: "Discard" }).click();
     await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeVisible();
     await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeHidden();
     expect(await screenShapes(engine, project)).toHaveLength(2);
+  });
+});
+
+test("Record steps counts the Screen's own steps against the 50 a state takes, keeps no step past it, and still saves the 50 it kept", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const carried = Array.from({ length: 48 }, () => ({ action: "type", target: { role: "textbox", name: "Search" }, text: "apples" }));
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, state: "apples typed", steps: carried } }]);
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    const iframe = page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await clickShape(page, first.id);
+    await expect(iframe).toHaveAttribute("data-interactive", "true", { timeout: 60_000 });
+
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toHaveText("48 of 50 steps");
+    await expect(iframe).toHaveAttribute("data-interactive", "true", { timeout: 60_000 });
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(recording).toHaveText("49 of 50 steps");
+    await frame.getByRole("textbox", { name: "Search" }).fill("pears");
+    await frame.getByRole("textbox", { name: "Search" }).press("Enter");
+    await expect(frame.locator("#echo")).toHaveText("pears");
+    await expect(recording).toHaveText("50 of 50 steps");
+
+    await recording.click();
+    await expect(page.getByText("Recording stopped at 50 steps, the most a state takes, so what you did after that is not part of this state.")).toBeVisible();
+    await page.getByRole("textbox", { name: "State" }).fill("the menu open while searching");
+    const save = page.getByRole("button", { name: "Save as a new Screen" });
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    const made = (await screenShapes(engine, project)).find((shape) => shape.id !== first.id);
+    expect(made.props.steps).toEqual([
+      ...carried,
+      { action: "click", target: { role: "button", name: "Menu" } },
+      { action: "type", target: { role: "textbox", name: "Search" }, text: "pears" },
+    ]);
   });
 });

@@ -1,5 +1,5 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { checkSteps, KEEP_SCREEN_PAGE, mapFlowInstruction, recordingLabel, openSetupWarnings, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupNotes, setupTag, showStatesInstruction } from "@unframed/domain";
+import { checkSteps, KEEP_SCREEN_PAGE, mapFlowInstruction, recordingLabel, RECORDING_FULL, openSetupWarnings, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupNotes, setupTag, showStatesInstruction } from "@unframed/domain";
 import { ChevronDown, Circle, CopyPlus, ExternalLink, Info, LayoutGrid, Lock, MonitorSmartphone, RotateCcw, Square, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
 import { useState } from "react";
 import { useEditor, useValue, type Editor, type TLShape, type TLShapeId } from "tldraw";
@@ -15,7 +15,7 @@ import { showError } from "../toasts.tsx";
 import { NO_PROVIDER, useAskAgent } from "./askAgent.ts";
 import { BranchChip, placeScreenBeside, screenPropsOf, useScreenInstance, type PlaceScreen } from "./BranchChip.tsx";
 import type { StoreOwner } from "../canvas/doc.ts";
-import { keepablePage, keepScreenPage, recordedSteps, resetScreen, startRecording, stopRecording } from "./framePool.tsx";
+import { keepablePage, keepScreenPage, recordingOf, resetScreen, startRecording, stopRecording } from "./framePool.tsx";
 import { repositoryState, useRepositorySetup } from "./store.ts";
 
 const updateScreen = (editor: Editor, shapeId: TLShapeId, patch: Partial<ScreenShapeProps>, mark: string) => {
@@ -191,13 +191,13 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const editor = useEditor();
   const project = useCanvasProject();
   const instance = useScreenInstance(editor, shapeId);
-  const steps = useValue("screen recorded steps", () => recordedSteps(project, shapeId), [project, shapeId]);
+  const recording = useValue("screen recording", () => recordingOf(project, shapeId), [project, shapeId]);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  if (steps === undefined)
+  if (recording === undefined)
     return (
       <Tip label="Record steps">
-        <Button variant="ghost" size="icon-sm" aria-label="Record steps" disabled={instance?.state !== "live"} onClick={() => startRecording(project, shapeId)}>
+        <Button variant="ghost" size="icon-sm" aria-label="Record steps" disabled={instance?.state !== "live"} onClick={() => startRecording(project, shapeId, screenPropsOf(editor, shapeId)?.steps?.length ?? 0)}>
           <Circle aria-hidden />
         </Button>
       </Tip>
@@ -210,7 +210,7 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const save = () => {
     const props = screenPropsOf(editor, shapeId);
     if (props === undefined || instance === undefined || name.trim() === "") return;
-    const all = checkSteps([...(props.steps ?? []), ...steps]);
+    const all = checkSteps([...(props.steps ?? []), ...recording.steps]);
     if ("error" in all) {
       showError(all.error);
       return;
@@ -223,7 +223,7 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       <Tip label="Stop recording">
         <PopoverTrigger render={<Button variant="destructive-outline" size="sm" aria-label="Stop recording" data-testid="screen-recording" />}>
           <Square aria-hidden />
-          <span className="min-w-18 text-start tabular-nums">{recordingLabel(steps.length)}</span>
+          <span className="min-w-27 text-start tabular-nums">{recordingLabel(recording)}</span>
         </PopoverTrigger>
       </Tip>
       <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded state">
@@ -236,11 +236,12 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           }}
         >
           <Input size="sm" aria-label="State" placeholder="Name the state, such as the menu open" value={name} autoFocus onChange={(event) => setName(event.target.value)} />
+          {recording.dropped && <p className="m-0 text-xs text-(--selection-toolbar-hint)">{RECORDING_FULL}</p>}
           <span className="flex justify-end gap-1.5">
             <Button type="button" variant="ghost" size="sm" onClick={close}>
               Discard
             </Button>
-            <Button type="submit" size="sm" disabled={steps.length === 0 || name.trim() === ""}>
+            <Button type="submit" size="sm" disabled={recording.steps.length === 0 || name.trim() === ""}>
               Save as a new Screen
             </Button>
           </span>

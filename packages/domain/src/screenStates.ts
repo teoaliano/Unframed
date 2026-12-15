@@ -194,7 +194,20 @@ export const checkSavedState = (props: {
   return { state: { steps: steps.steps, mocks: mocks.mocks, ...(seed.seed === undefined ? {} : { seed: seed.seed }) } };
 };
 
-export const recordingLabel = (steps: number): string => (steps === 0 ? "Recording" : steps === 1 ? "1 step" : `${steps} steps`);
+export interface Recording {
+  readonly existing: number;
+  readonly steps: ReadonlyArray<ScreenStep>;
+  readonly dropped: boolean;
+}
+
+export const newRecording = (existing: number): Recording => ({ existing, steps: [], dropped: false });
+
+export const recordStep = (recording: Recording, step: ScreenStep): Recording =>
+  recording.existing + recording.steps.length < SCREEN_STEPS_MAX ? { ...recording, steps: [...recording.steps, step] } : { ...recording, dropped: true };
+
+export const recordingLabel = (recording: Recording): string => `${Math.min(recording.existing + recording.steps.length, SCREEN_STEPS_MAX)} of ${SCREEN_STEPS_MAX} steps`;
+
+export const RECORDING_FULL = `Recording stopped at ${SCREEN_STEPS_MAX} steps, the most a state takes, so what you did after that is not part of this state.`;
 
 export const describeStep = (step: ScreenStep): string => {
   switch (step.action) {
