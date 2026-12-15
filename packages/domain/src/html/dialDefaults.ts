@@ -111,8 +111,7 @@ const configObject = (ast: Node, call: Node): Node | null => {
 };
 
 const keyOf = (property: Node): string | null => {
-  if (property.computed) return property.key.type === "Literal" ? String(property.key.value) : null;
-  if (property.key.type === "Identifier") return property.key.name;
+  if (property.key.type === "Identifier" && !property.computed) return property.key.name;
   if (property.key.type === "Literal") return String(property.key.value);
   return null;
 };
