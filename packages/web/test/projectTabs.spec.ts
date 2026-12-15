@@ -74,6 +74,28 @@ test("the close button of a background tab, shown on hover, closes that tab and 
   await expect(active(page)).toHaveText("beta");
 });
 
+test("the tabs share the strip evenly and shrink together to 96 px, then the strip scrolls sideways with every tab still reachable", async ({ page, engine }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await openCanvas(page, engine, "default");
+  const names = ["beta", "a-much-longer-project-name", "gamma"];
+  for (const name of names) await openInTab(page, engine, name);
+  const widths = () => page.locator("[data-slot=project-tab-group]").evaluateAll((groups) => groups.map((group) => Math.round(group.getBoundingClientRect().width)));
+  await expect.poll(widths).toEqual([160, 160, 160, 160]);
+  for (const name of ["delta", "epsilon", "zeta", "eta", "theta", "iota"]) await openInTab(page, engine, name);
+  const list = page.locator("[data-slot=project-tabs-list]");
+  await expect.poll(widths).toEqual(Array(10).fill(96));
+  const overflow = () => list.evaluate((element) => ({ scrolls: element.scrollWidth > element.clientWidth, left: element.scrollLeft, start: element.hasAttribute("data-overflow-start"), end: element.hasAttribute("data-overflow-end") }));
+  await expect.poll(overflow).toEqual(expect.objectContaining({ scrolls: true, start: true, end: false }));
+  await list.hover();
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(overflow).toEqual({ scrolls: true, left: 0, start: false, end: true });
+  await page.getByRole("tab", { name: "default", exact: true }).click();
+  await expect(active(page)).toHaveText("default");
+  await page.getByRole("tab", { name: "iota", exact: true }).evaluate((element) => element.scrollIntoView());
+  await page.getByRole("tab", { name: "iota", exact: true }).click();
+  await expect(active(page)).toHaveText("iota");
+});
+
 test("closing the last tab shows the start state, and the window stays open; Open project opens the list", async ({ page, engine }) => {
   await openCanvas(page, engine, "default");
   await page.getByRole("button", { name: "Close default" }).click();
