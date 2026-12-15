@@ -75,6 +75,7 @@ interface EditWindow {
   clearTimeout(timer: unknown): void;
   getSelection?(): { removeAllRanges(): void; addRange(range: unknown): void } | null;
   unframedEditPeer?: unknown;
+  unframedEditBridge?: boolean;
   __timelines?: unknown;
   __player?: { getTime?: () => number; seek?: (time: number) => void };
   unframedDialsApplied?: () => void;
@@ -124,7 +125,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     return null;
   };
   const targetOf = (event: EditEvent): EditElement | null => copyAt(event) ?? event.target;
-  let peer: string = typeof win.unframedEditPeer === "string" ? win.unframedEditPeer : win.location.origin;
+  let peer: string | undefined = typeof win.unframedEditPeer === "string" ? win.unframedEditPeer : stamp ? undefined : win.location.origin;
   let listening = false;
   let locked: string[] = [];
   let hovered: EditElement | null = null;
@@ -140,6 +141,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
   const originals = new Map<EditElement, Map<string, () => void>>();
 
   const post = (message: Record<string, unknown>) => {
+    if (peer === undefined) return;
     try {
       win.parent.postMessage(message, peer);
     } catch (error) {
@@ -595,7 +597,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
 
   const onKey = (event: EditEvent) => {
     if (!listening) {
-      if (KEYS_FORWARDED.includes(event.key) && !typingIn(event)) post({ type: "unframed:edit:key", key: event.key, shift: event.shiftKey === true, meta: event.metaKey === true, ctrl: event.ctrlKey === true });
+      if (!stamp && KEYS_FORWARDED.includes(event.key) && !typingIn(event)) post({ type: "unframed:edit:key", key: event.key, shift: event.shiftKey === true, meta: event.metaKey === true, ctrl: event.ctrlKey === true });
       return;
     }
     if (editing === null && pendingText !== null) {
@@ -1137,8 +1139,9 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     }
   });
 
+  win.unframedEditBridge = true;
   doc.addEventListener("keydown", onKey, true);
-  if (!stamp || typeof win.unframedEditPeer === "string") post({ type: "unframed:edit:ready" });
+  post({ type: "unframed:edit:ready" });
 }
 
 export const editBridgeSource = (options: { readonly stamp?: boolean } = {}): string =>

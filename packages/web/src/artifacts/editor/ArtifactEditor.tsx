@@ -1,24 +1,18 @@
 import type { ArtifactShapeProps, ComponentUpdate, ScreenShapeProps } from "@unframed/contracts";
 import {
   artifactTitle,
-  NO_BRIDGE,
   SCREEN_VIEWPORTS,
-  screenChip,
-  screenEditInstruction,
-  screenLabel,
   dialsWith,
   editorPreviewViewport,
   FEATURE_OFF_MESSAGES,
   isArtifactKind,
   mergeDialValues,
   normaliseDials,
-  pictureKeyOf,
   previewScale,
   type ArtifactKind,
   type ChipElement,
   type DialsAnnouncement,
   type EditorKind,
-  type ScreenOverride,
 } from "@unframed/domain";
 import {
   Component,
@@ -71,15 +65,19 @@ import { LayersTab } from "./LayersTab.tsx";
 import { COLUMN, ColumnHeader, ParametersContent } from "./Parameters.tsx";
 import { PreviewSizeControl, usePreviewSize } from "./PreviewSize.tsx";
 import { useEditSession, type EditMode } from "./editSession.ts";
-import { chipDataFor } from "./chipData.ts";
-import { draftScreenEdits, makeEditableInstruction, NO_SCREEN_DRAFT, tellAgent, type ScreenDraft } from "./tellAgent.ts";
-import { screenInstructions } from "../ParametersPanel.tsx";
+import { makeEditableInstruction, tellAgent } from "./tellAgent.ts";
 import { BranchChip } from "../../repositories/BranchChip.tsx";
-import { installEditorDemand } from "../../repositories/demand.ts";
-import { OpenInBrowser, KeepScreenPage, ResetScreen } from "../../repositories/ScreenActions.tsx";
+import {
+  screenChips,
+  ScreenEditorOverlay,
+  screenEditorFacts,
+  screenEditorSize,
+  screenEditorTitle,
+  ScreenHeaderActions,
+  ScreenParameters,
+  useScreenEditor,
+} from "../../repositories/ScreenEditor.tsx";
 import { ScreenPreview } from "../../repositories/ScreenPreview.tsx";
-import { ScreenOverlay } from "../../repositories/ScreenView.tsx";
-import { repositoryState } from "../../repositories/store.ts";
 import { MotionTimeline } from "../timeline/MotionTimeline.tsx";
 import { MotionTransport, type TransportZone } from "../timeline/transport.ts";
 import { kitOf } from "../../kits/kitRoom.ts";
@@ -154,9 +152,7 @@ export const ArtifactEditor = ({
     () => {
       const shape = doc.shape(shapeId);
       if (shape?.type === "screen") {
-        if (!repositories) return undefined;
-        const props = shape.props as ScreenShapeProps;
-        return { kind: "screen" as EditorKind, file: "", title: props.title, fileName: undefined, dials: props.dials, mode: props.mode, locked: [] as string[], tag: "", screen: props };
+        return repositories ? screenEditorFacts(shape.props as ScreenShapeProps) : undefined;
       }
       if (!shape || !isArtifactKind(shape.type)) return undefined;
       const props = shape.props as ArtifactShapeProps;
@@ -177,11 +173,7 @@ export const ArtifactEditor = ({
   const screen = facts?.screen;
   const isScreen = screen !== undefined;
   const kit = isScreen ? null : projectKit;
-  const instance = useValue("screen instance", () => (screen === undefined ? undefined : repositoryState(project).instances.get().get(screen.instance)), [project, screen?.instance]);
-  const screenBridge = useValue("screen bridge", () => repositoryState(project).bridges.get().get(shapeId), [project, shapeId]);
-  const heard = useValue("screen announcement", () => artifactsOf(doc).heard.get().get(shapeId), [doc, shapeId]);
-  useEffect(() => (isScreen ? installEditorDemand(engine, project, () => (doc.shape(shapeId)?.props as { instance?: string } | undefined)?.instance) : undefined), [isScreen, engine, project, doc, shapeId]);
-  const screenDraft = useRef<ScreenDraft>(NO_SCREEN_DRAFT);
+  const screenEditor = useScreenEditor({ doc, engine, project, shapeId, screen, chatClient, session: () => sessionRef.current });
   const uses = useValue(
     "component uses",
     () => {
@@ -198,26 +190,6 @@ export const ArtifactEditor = ({
   const gone = facts === undefined;
   const editing = useFeature("element-editing") && !isScreen;
 
-  const onOverrides = (overrides: readonly ScreenOverride[]) => {
-    if (screen === undefined) return;
-    const reports = sessionRef.current.reports;
-    const elements = [...new Set(overrides.map((override) => override.edit.elementId))].map((id) => {
-      const source = sessionRef.current.tree?.elements.find((element) => element.id === id);
-      const override = overrides.find((each) => each.edit.elementId === id)!;
-      return screenChip(chipDataFor(id, source, reports[id], false), { path: override.path, name: override.name });
-    });
-    const instruction =
-      overrides.length === 0
-        ? ""
-        : screenEditInstruction({
-            shape: shapeId.replace(/^shape:/, ""),
-            branch: instance?.branch ?? screen.title,
-            state: screen.state?.trim() || screen.route,
-            worktree: instance?.worktree ?? "",
-            overrides,
-          });
-    screenDraft.current = draftScreenEdits(chatClient, shapeId, elements, instruction, screenDraft.current);
-  };
   const session = useEditSession({
     doc,
     engine,
@@ -229,10 +201,8 @@ export const ArtifactEditor = ({
     kit,
     editing,
     target: isScreen ? "screen" : "file",
-    onOverrides,
-    onNewDocument: () => {
-      screenDraft.current = NO_SCREEN_DRAFT;
-    },
+    onOverrides: screenEditor.onOverrides,
+    onNewDocument: screenEditor.onNewDocument,
   });
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -490,11 +460,8 @@ export const ArtifactEditor = ({
   };
 
   const [pageSize, setPageSize] = usePreviewSize(project, shapeId);
-  const size = screen === undefined ? pageSize : { choice: "custom" as const, custom: { width: Math.round(screen.w), height: Math.round(screen.h) } };
-  const setSize = screen === undefined ? setPageSize : (next: typeof pageSize) => {
-    const chosen = editorPreviewViewport(next);
-    if (chosen !== undefined) doc.update(shapeId, { w: chosen.width, h: chosen.height }, "screen viewport");
-  };
+  const size = screen === undefined ? pageSize : screenEditorSize(screen);
+  const setSize = screen === undefined ? setPageSize : screenEditor.resize;
   const body = useRef<HTMLDivElement>(null);
   const [area, setArea] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -537,10 +504,10 @@ export const ArtifactEditor = ({
   const hasFile = facts.file !== "";
   const previewable = hasFile || isScreen;
   const forAgent = (elements: ChipElement[]) =>
-    isScreen ? elements.map((element) => screenChip(element, session.reports[element.elementId ?? ""] ?? {})) : elements;
+    isScreen ? screenChips(elements, session) : elements;
   const tell = (elements: ChipElement[]) => tellAgent(chatClient, shapeId, forAgent(elements));
   const ask = (field: string, elements: ChipElement[]) => tellAgent(chatClient, shapeId, forAgent(elements), makeEditableInstruction(field));
-  const displayTitle = screen === undefined ? artifactTitle(facts) : screenLabel({ branch: screen.title, route: screen.route, state: screen.state });
+  const displayTitle = screen === undefined ? artifactTitle(facts) : screenEditorTitle(screen);
   const title =
     displayTitle === "" ? shapeId.replace(/^shape:/, "") : displayTitle;
   const component = facts.kind === "component";
@@ -585,7 +552,7 @@ export const ArtifactEditor = ({
   const goToMain = (id: string) => {
     void sessionRef.current.commit().then(() => onOpen(id));
   };
-  const shownAnnouncement = isScreen ? heard : announcement;
+  const shownAnnouncement = isScreen ? screenEditor.heard : announcement;
   const normalised =
     shownAnnouncement === undefined
       ? undefined
@@ -694,17 +661,12 @@ export const ArtifactEditor = ({
               railVisible={!railFolded || sheet === "agent"}
             />
           ) : (
-            <ParametersContent
+            <ScreenParameters
               shapeId={shapeId}
-              kind="page"
+              screen={screen}
               title={title}
-              announcement={heard}
-              saved={screen.dials}
-              post={(values) => artifactsOf(doc).posts.get(shapeId)?.(values)}
-              place="editor"
+              state={screenEditor}
               railVisible={!railFolded || sheet === "agent"}
-              notice={screenBridge === false ? NO_BRIDGE : undefined}
-              instructions={screenInstructions(instance === undefined ? undefined : { route: screen.route, branch: instance.branch, worktree: instance.worktree })}
             />
           )}
         </div>
@@ -934,9 +896,7 @@ export const ArtifactEditor = ({
           {previewable && (
             <PreviewSizeControl size={size} onChange={setSize} scale={scale} presets={isScreen ? SCREEN_VIEWPORTS : undefined} />
           )}
-          {isScreen && <OpenInBrowser owner={doc} shapeId={shapeId} size="icon" />}
-          {isScreen && <ResetScreen owner={doc} shapeId={shapeId} size="icon" />}
-          {isScreen && <KeepScreenPage owner={doc} shapeId={shapeId} size="icon" />}
+          {isScreen && <ScreenHeaderActions owner={doc} shapeId={shapeId} />}
           {facts.kind === "motion" && hasFile && (
             <RenderButton shapeId={shapeId} />
           )}
@@ -1069,7 +1029,7 @@ export const ArtifactEditor = ({
                 )}
                 {screen === undefined && editOverlay}
               </div>
-              {screen !== undefined && <ScreenOverlay project={project} instance={screen.instance} pictured={pictureKeyOf(screen) !== undefined} />}
+              {screen !== undefined && <ScreenEditorOverlay project={project} screen={screen} />}
             </div>
           )}
         </div>
