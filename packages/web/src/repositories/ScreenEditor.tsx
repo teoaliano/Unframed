@@ -104,10 +104,16 @@ export const useScreenEditor = ({ doc, engine, project, shapeId, screen, chatCli
           chips: (elements) => elements.map((element) => screenChip(element, session().reports[element.elementId ?? ""] ?? {})),
           parameters: ({ title, railVisible }) => <ScreenParameters shapeId={shapeId} screen={screen} title={title} state={state} railVisible={railVisible} />,
           badge: <BranchChip owner={doc} shapeId={shapeId} />,
-          actions: <ScreenHeaderActions owner={doc} shapeId={shapeId} />,
+          actions: (
+            <>
+              <OpenInBrowser owner={doc} shapeId={shapeId} size="icon" />
+              <ResetScreen owner={doc} shapeId={shapeId} size="icon" />
+              <KeepScreenPage owner={doc} shapeId={shapeId} size="icon" />
+            </>
+          ),
           stage: ({ overlay, onEdit, onEditReady }) => ({
             frame: <ScreenPreview shapeId={shapeId} props={screen} edit={{ onEdit, onEditReady }} overlay={overlay} />,
-            cover: <ScreenEditorOverlay project={project} screen={screen} />,
+            cover: <ScreenOverlay project={project} instance={screen.instance} pictured={pictureKeyOf(screen) !== undefined} />,
           }),
         };
   return { onOverrides, onNewDocument, adapter };
@@ -148,15 +154,3 @@ const ScreenParameters = ({
     />
   );
 };
-
-const ScreenHeaderActions = ({ owner, shapeId }: { readonly owner: CanvasDoc; readonly shapeId: string }) => (
-  <>
-    <OpenInBrowser owner={owner} shapeId={shapeId} size="icon" />
-    <ResetScreen owner={owner} shapeId={shapeId} size="icon" />
-    <KeepScreenPage owner={owner} shapeId={shapeId} size="icon" />
-  </>
-);
-
-const ScreenEditorOverlay = ({ project, screen }: { readonly project: string; readonly screen: ScreenShapeProps }) => (
-  <ScreenOverlay project={project} instance={screen.instance} pictured={pictureKeyOf(screen) !== undefined} />
-);
