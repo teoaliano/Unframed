@@ -18,6 +18,8 @@ export const loopbackPagePort = (headers: { readonly origin?: string | undefined
   return origin !== undefined && headers.host !== undefined && loopbackHostPort(headers.host) === origin ? origin : undefined;
 };
 
+export const LOOPBACK_FRAME_ANCESTORS = "frame-ancestors http://localhost:* http://127.0.0.1:*";
+
 export const SAME_MACHINE_ONLY = "Unframed answers only same-machine requests.";
 export const LOCALHOST_ONLY = "Unframed answers only requests addressed to localhost.";
 export const OWN_PAGES_ONLY = "Unframed answers only its own pages.";

@@ -1,4 +1,4 @@
-import { loopbackOriginPort, loopbackPagePort } from "./loopbackGuard.ts";
+import { LOOPBACK_FRAME_ANCESTORS, loopbackOriginPort, loopbackPagePort } from "./loopbackGuard.ts";
 
 export const BRIDGE_PATH = "/__unframed/bridge.js";
 
@@ -20,8 +20,11 @@ const proxyPortOf = (headers: ProxyHeaders): number | undefined => loopbackPageP
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-const unsafeFromAnotherSite = (headers: ProxyHeaders, method: string): boolean =>
-  !SAFE_METHODS.has(method.toUpperCase()) && first(headers["sec-fetch-site"]) === "cross-site" && loopbackOriginPort(first(headers.origin) ?? "") === undefined;
+const laxWithholds = (headers: ProxyHeaders, method: string): boolean => {
+  if (first(headers["sec-fetch-site"]) !== "cross-site" || loopbackOriginPort(first(headers.origin) ?? "") !== undefined) return false;
+  const mode = first(headers["sec-fetch-mode"]);
+  return !SAFE_METHODS.has(method.toUpperCase()) || (mode !== undefined && mode !== "navigate");
+};
 
 const cookieName = (pair: string): string => pair.slice(0, Math.max(pair.indexOf("="), 0)).trim();
 
@@ -39,7 +42,7 @@ export const upstreamRequestHeaders = (
 ): Record<string, ProxyHeaderValue> => {
   const next: Record<string, ProxyHeaderValue> = { ...headers };
   const cookie = first(headers.cookie);
-  if (cookie !== undefined && unsafeFromAnotherSite(headers, input.method ?? "GET")) {
+  if (cookie !== undefined && laxWithholds(headers, input.method ?? "GET")) {
     const kept = keptCookies(cookie, input.crossSite ?? new Set());
     if (kept === undefined) delete next.cookie;
     else next.cookie = kept;
@@ -92,12 +95,9 @@ export const proxiedResponseHeaders = (
   delete next["x-frame-options"];
   let nonce: string | undefined;
   const policy = first(next["content-security-policy"]);
-  if (policy !== undefined) {
-    const kept = directives(policy).filter((directive) => !/^frame-ancestors(\s|$)/i.test(directive));
-    nonce = nonceOf(policy);
-    if (kept.length === 0) delete next["content-security-policy"];
-    else next["content-security-policy"] = kept.join("; ");
-  }
+  const kept = policy === undefined ? [] : directives(policy).filter((directive) => !/^frame-ancestors(\s|$)/i.test(directive));
+  if (policy !== undefined) nonce = nonceOf(policy);
+  next["content-security-policy"] = [...kept, LOOPBACK_FRAME_ANCESTORS].join("; ");
   const location = first(next.location);
   if (location !== undefined) next.location = rewriteLocation(location, input.upstreamPort, input.proxyOrigin);
   const cookies = next["set-cookie"] === undefined ? [] : typeof next["set-cookie"] === "string" ? [next["set-cookie"]] : next["set-cookie"];
