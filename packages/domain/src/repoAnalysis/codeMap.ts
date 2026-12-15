@@ -52,10 +52,12 @@ export const findFlags = (files: SourceFiles): CodeFlag[] => {
   return flags;
 };
 
+const byPath = (a: CodeRoute, b: CodeRoute): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
 export const codeMapOf = (files: SourceFiles): CodeMap => {
   const { stack, routes } = discoverRoutes(files);
   const views = queryViewsOf(files, routes);
-  return { version: 1, stack, routes: [...routes, ...views].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)), dialogs: findDialogs(files), flags: findFlags(files), features: [], notes: "" };
+  return { version: 1, stack, routes: [...routes, ...views].sort(byPath), dialogs: findDialogs(files), flags: findFlags(files), features: [], notes: "" };
 };
 
 const ANALYSED_SOURCES: ReadonlySet<string> = new Set(["files", "config", "query"]);
@@ -92,6 +94,6 @@ export const mergeCodeMap = (previous: CodeMap | undefined, next: CodeMap): Code
     ...next,
     features: previous.features,
     notes: previous.notes,
-    routes: [...merged, ...declared].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+    routes: [...merged, ...declared].sort(byPath),
   };
 };
