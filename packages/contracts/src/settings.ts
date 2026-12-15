@@ -21,10 +21,11 @@ export const Settings = Schema.Struct({
   previewPort: Schema.Number,
   ipadAccess: Schema.Boolean,
   ipadPort: Schema.Number,
+  nativeAccess: Schema.Boolean,
 });
 export type Settings = typeof Settings.Type;
 
-export const FEATURES = ["nodes", "element-editing"] as const;
+export const FEATURES = ["nodes", "element-editing", "native-app"] as const;
 export const Feature = Schema.Literals(FEATURES);
 export type Feature = typeof Feature.Type;
 
@@ -33,6 +34,10 @@ export const Health = Schema.Struct({
   ok: Schema.Literal(true),
   client: Schema.Literals(["mac", "device"]),
   features: Schema.Array(Feature),
+  apiLevel: Schema.Number,
+  machine: Schema.String,
+  kind: Schema.Literals(["mac", "linux"]),
+  desktop: Schema.Boolean,
 });
 export type Health = typeof Health.Type;
 
@@ -52,5 +57,6 @@ export const SettingsPatch = Schema.Struct({
   claudeConfigDir: Schema.optionalKey(Schema.String),
   ipadAccess: Schema.optionalKey(Schema.String),
   ipadPort: Schema.optionalKey(Schema.String),
+  nativeAccess: Schema.optionalKey(Schema.String),
 });
 export type SettingsPatch = typeof SettingsPatch.Type;

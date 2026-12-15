@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { startAgentEngine, UNFRAMED_TOOLS } from "./agent.ts";
 import { scriptedSession } from "./agentCanvas.ts";
 import { startEngine } from "./engineProcess.ts";
+import { fakeTailscale } from "./nativeClient.ts";
 
 const listTools = (token: string) => ({
   method: "POST",
@@ -27,7 +28,7 @@ describe("UNFRAMED_FEATURES", () => {
   it.each([
     [undefined, []],
     ["element-editing,teleport", ["element-editing"]],
-    ["all", ["nodes", "element-editing"]],
+    ["all", ["nodes", "element-editing", "native-app"]],
   ])("with UNFRAMED_FEATURES=%j, server.health reports %j", async (value, features) => {
     const engine = await startEngine({ env: { UNFRAMED_FEATURES: value } });
     expect((await (await engine.rpc()).call("server.health")).features).toEqual(features);
@@ -56,5 +57,23 @@ describe("UNFRAMED_FEATURES", () => {
     expect(await rpc.call("node.renders", { project, files: [] })).toEqual({ renders: {} });
     await expect(rpc.call("artifact.prepareEdit", { project, shapeId: "shape:p" })).rejects.toMatchObject(EDITING_OFF);
     await expect(rpc.call("artifact.edit", { project, shapeId: "shape:p", baseFile: "1-page.html", edits: [] })).rejects.toMatchObject(EDITING_OFF);
+  });
+
+  it("with native-app off, refuses every native call and never serves the device ports", async () => {
+    const tailscale = await fakeTailscale();
+    const engine = await startEngine({ dotenv: "NATIVE_ACCESS=on\n", env: { UNFRAMED_FEATURES: "nodes", UNFRAMED_TAILSCALE: tailscale.path } });
+    const rpc = await engine.rpc();
+    const off = { code: "unavailable", message: "The iPhone and iPad app is not available in this build." };
+    await expect(rpc.call("native.status")).rejects.toMatchObject(off);
+    await expect(rpc.call("native.pairStart")).rejects.toMatchObject(off);
+    await expect(rpc.call("native.devices")).rejects.toMatchObject(off);
+    await expect(rpc.call("native.revoke", { id: "x" })).rejects.toMatchObject(off);
+    await expect(rpc.call("native.setDials", { project: "p", shapeId: "shape:x", values: {} })).rejects.toMatchObject(off);
+    await expect(rpc.call("native.previewBase", { project: "p" })).rejects.toMatchObject(off);
+    const items = rpc.subscribe("native.items", { project: "p" });
+    await expect(items.ended()).resolves.toBeUndefined();
+    expect(items.values).toEqual([]);
+    expect((await tailscale.calls()).filter((args) => args[0] === "serve")).toEqual([]);
+    expect((await rpc.call("server.health")).features).not.toContain("native-app");
   });
 });

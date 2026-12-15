@@ -8,8 +8,26 @@ import { BRIDGE_FILE, EDIT_BRIDGE_FILE, ensureBridge, ensureComponentHelper, ens
 import { NOT_FOUND } from "./respond.ts";
 import { guardUpgrade, refuseUpgrade } from "./guard.ts";
 
-const PREVIEW_CSP =
-  "default-src 'none'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors http://localhost:* http://127.0.0.1:*";
+const PREVIEW_CSP_BASE =
+  "default-src 'none'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors";
+
+const PREVIEW_CSP = `${PREVIEW_CSP_BASE} http://localhost:* http://127.0.0.1:*`;
+
+export const previewCsp = (ancestors: ReadonlyArray<string>): string => `${PREVIEW_CSP_BASE} ${ancestors.join(" ")}`;
+
+export interface PreviewAccess {
+  readonly check: (req: http.IncomingMessage) => { readonly ok: true; readonly path: string } | { readonly ok: false; readonly status: 403 | 404; readonly body: string };
+  readonly csp: string;
+  readonly bridge?: () => string;
+}
+
+const loopbackAccess: PreviewAccess = {
+  check: (req) => {
+    const guard = loopbackGuard({ host: req.headers.host, origin: req.headers.origin });
+    return guard.allowed ? { ok: true, path: (req.url ?? "").split(/[?#]/, 1)[0] ?? "" } : { ok: false, status: 403, body: guard.error };
+  },
+  csp: PREVIEW_CSP,
+};
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   html: "text/html; charset=utf-8",
@@ -46,16 +64,11 @@ const decode = (segment: string): string | undefined => {
   }
 };
 
-const resolvePreview = (request: {
-  readonly method: string | undefined;
-  readonly url: string | undefined;
-  readonly host: string | undefined;
-  readonly origin: string | undefined;
-}): PreviewResolution => {
-  const guard = loopbackGuard({ host: request.host, origin: request.origin });
-  if (!guard.allowed) return { kind: "refused", status: 403, body: guard.error };
-  if (request.method !== "GET" && request.method !== "HEAD") return notFound;
-  const path = (request.url ?? "").split(/[?#]/, 1)[0] ?? "";
+const resolvePreview = (req: http.IncomingMessage, access: PreviewAccess): PreviewResolution => {
+  const checked = access.check(req);
+  if (!checked.ok) return { kind: "refused", status: checked.status, body: checked.body };
+  if (req.method !== "GET" && req.method !== "HEAD") return notFound;
+  const path = checked.path;
   const match = ROUTE.exec(path);
   if (!match) return notFound;
   const project = decode(match[1]!);
@@ -85,12 +98,26 @@ const etagOf = (size: number, mtimeMs: number) => `"${size.toString(16)}-${Math.
 
 const COMPILED_SUFFIX = ".component.js";
 
-const handler =
-  (outputDir: () => Promise<string>) =>
+export const previewHandler =
+  (outputDir: () => Promise<string>, access: PreviewAccess = loopbackAccess) =>
   async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     const head = req.method === "HEAD";
-    const resolved = resolvePreview({ method: req.method, url: req.url, host: req.headers.host, origin: req.headers.origin });
+    const resolved = resolvePreview(req, access);
     if (resolved.kind === "refused") return refuse(res, resolved.status, resolved.body, head);
+    if (access.bridge !== undefined && resolved.file === BRIDGE_FILE) {
+      const source = access.bridge();
+      res.writeHead(200, {
+        "content-security-policy": access.csp,
+        "cross-origin-resource-policy": "same-origin",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "cache-control": "no-cache",
+        "content-type": resolved.contentType,
+        "content-length": Buffer.byteLength(source),
+      });
+      res.end(head ? undefined : source);
+      return;
+    }
     let path: string;
     try {
       path = join(await outputDir(), resolved.project, resolved.file);
@@ -112,7 +139,7 @@ const handler =
     }
     const etag = etagOf(info.size, info.mtimeMs);
     const headers: http.OutgoingHttpHeaders = {
-      "content-security-policy": PREVIEW_CSP,
+      "content-security-policy": access.csp,
       "cross-origin-resource-policy": "same-origin",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
@@ -162,7 +189,7 @@ interface PreviewOrigin {
 export const startPreviewOrigin = async (outputDir: () => Promise<string>, wanted: number): Promise<PreviewOrigin> => {
   const make = () => {
     const server = http.createServer({ requireHostHeader: false }, (req, res) => {
-      void handler(outputDir)(req, res).catch(() => {
+      void previewHandler(outputDir)(req, res).catch(() => {
         if (!res.headersSent) refuse(res, 404, "not found", req.method === "HEAD");
         else res.destroy();
       });

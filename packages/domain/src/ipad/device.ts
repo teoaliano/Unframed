@@ -17,7 +17,7 @@ const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
 
 export const MAC_ONLY_PREFERENCES: ReadonlyArray<string> = ["project.tabs", "project.active"];
 
-export const MAC_ONLY_SETTINGS: ReadonlyArray<string> = ["ipadAccess", "ipadPort"];
+export const MAC_ONLY_SETTINGS: ReadonlyArray<string> = ["ipadAccess", "ipadPort", "nativeAccess"];
 
 export const allowedForDevice = (method: string, payload?: unknown): boolean => {
   if (MAC_ONLY_METHODS.has(method)) return false;

@@ -1,3 +1,4 @@
+import { socketBase } from "../native/device.ts";
 import { useSync } from "@tldraw/sync";
 import { canvasSchema } from "@unframed/contracts";
 import { shapeOfTab, UPLOAD_BODY_LIMIT } from "@unframed/domain";
@@ -74,8 +75,7 @@ const COMPONENTS: TLComponents = {
 };
 
 const syncUrl = (project: string, sessionId: string): string => {
-  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${window.location.host}/sync/${encodeURIComponent(project)}?sessionId=${encodeURIComponent(sessionId)}`;
+  return `${socketBase(window.location)}/sync/${encodeURIComponent(project)}?sessionId=${encodeURIComponent(sessionId)}`;
 };
 
 const fitToShapes = (editor: Editor) => {
