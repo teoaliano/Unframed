@@ -26,8 +26,10 @@ describe("graceful shutdown", () => {
 
   it.each(["SIGTERM", "SIGINT"] as const)("on %s right after ready, before the engine finishes starting, still shuts down and exits 0", async (signal) => {
     const engine = await startEngine({ env: { UNFRAMED_TEST_READY_DELAY_MS: "1000" } });
+    const socket = await openRawSocket(engine.socket());
     const exit = await engine.stop(signal);
     expect(exit).toEqual({ code: 0, signal: null });
+    expect(await socket.closed).toBe(1001);
   });
 
   it("abandons a shutdown hook that has not finished by 1.5 seconds and exits anyway", async () => {
