@@ -308,11 +308,11 @@ export function screenBridge(
     win.addEventListener("hashchange", report);
   }
 
-  const normal = (value: unknown) =>
+  const clean = (value: unknown) =>
     String(value ?? "")
       .replace(/\s+/g, " ")
-      .trim()
-      .toLowerCase();
+      .trim();
+  const normal = (value: unknown) => clean(value).toLowerCase();
   const visible = (element: any) => {
     if (typeof element.getClientRects !== "function" || element.getClientRects().length === 0) return false;
     const style = win.getComputedStyle(element);
@@ -340,29 +340,25 @@ export function screenBridge(
     cell: "td,[role=cell],[role=gridcell]",
     table: "table,[role=table]",
   };
-  const clean = (value: unknown) =>
-    String(value ?? "")
-      .replace(/\s+/g, " ")
-      .trim();
-  const textOf = (element: any, keep: (value: unknown) => string = normal) => keep(element.innerText !== undefined ? element.innerText : element.textContent);
-  const nameOf = (element: any, keep: (value: unknown) => string = normal) => {
+  const textOf = (element: any) => clean(element.innerText !== undefined ? element.innerText : element.textContent);
+  const nameOf = (element: any) => {
     const label = element.getAttribute("aria-label");
-    if (label) return keep(label);
+    if (label) return clean(label);
     const labelledBy = element.getAttribute("aria-labelledby");
     if (labelledBy) {
-      return keep(
+      return clean(
         labelledBy
           .split(/\s+/)
           .map((id: string) => win.document.getElementById(id)?.textContent ?? "")
           .join(" "),
       );
     }
-    if (element.labels && element.labels.length > 0) return keep(Array.from(element.labels as ArrayLike<any>, (item: any) => item.textContent).join(" "));
-    if (element.tagName === "IMG") return keep(element.getAttribute("alt"));
-    if (element.tagName === "INPUT" && /^(button|submit|reset)$/i.test(element.type)) return keep(element.value);
-    const text = textOf(element, keep);
+    if (element.labels && element.labels.length > 0) return clean(Array.from(element.labels as ArrayLike<any>, (item: any) => item.textContent).join(" "));
+    if (element.tagName === "IMG") return clean(element.getAttribute("alt"));
+    if (element.tagName === "INPUT" && /^(button|submit|reset)$/i.test(element.type)) return clean(element.value);
+    const text = textOf(element);
     if (text !== "") return text;
-    return keep(element.getAttribute("title") || element.getAttribute("placeholder"));
+    return clean(element.getAttribute("title") || element.getAttribute("placeholder"));
   };
   const candidates = (target: any): any[] => {
     const all = (selector: string) => Array.from(win.document.querySelectorAll(selector) as ArrayLike<any>).filter(visible);
@@ -371,8 +367,8 @@ export function screenBridge(
       const found = all(ROLES[role] ? `${ROLES[role]},[role=${role}]` : `[role=${role}]`);
       if (!target.name) return found;
       const wanted = normal(target.name);
-      const exact = found.filter((element) => nameOf(element) === wanted);
-      return exact.length > 0 ? exact : found.filter((element) => nameOf(element).indexOf(wanted) !== -1);
+      const exact = found.filter((element) => normal(nameOf(element)) === wanted);
+      return exact.length > 0 ? exact : found.filter((element) => normal(nameOf(element)).indexOf(wanted) !== -1);
     }
     if (target.text) {
       const wanted = normal(target.text);
@@ -380,8 +376,8 @@ export function screenBridge(
         const found = all("body *").filter(keep);
         return found.filter((element) => !found.some((other) => other !== element && element.contains(other)));
       };
-      const exact = deepest((element) => textOf(element) === wanted);
-      return exact.length > 0 ? exact : deepest((element) => textOf(element).indexOf(wanted) !== -1);
+      const exact = deepest((element) => normal(textOf(element)) === wanted);
+      return exact.length > 0 ? exact : deepest((element) => normal(textOf(element)).indexOf(wanted) !== -1);
     }
     return all(target.selector);
   };
@@ -497,9 +493,9 @@ export function screenBridge(
   };
   const targetOf = (element: any): any => {
     const role = roleOf(element);
-    const name = role === undefined ? "" : nameOf(element, clean);
+    const name = role === undefined ? "" : nameOf(element);
     if (role !== undefined && name !== "" && name.length <= 80 && firstFor({ role, name }) === element) return { role, name };
-    const text = textOf(element, clean);
+    const text = textOf(element);
     if (text !== "" && text.length <= 80) {
       const found = firstFor({ text });
       if (found !== undefined && (found === element || element.contains(found))) return { text };
