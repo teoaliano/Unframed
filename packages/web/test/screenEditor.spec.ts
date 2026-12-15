@@ -50,6 +50,7 @@ test("a Screen opens in the editor from its toolbar and by double-click, live th
     await expect(app(page).getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
 
     await app(page).locator("body").focus();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("Escape");
     await expect(editor(page)).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("IFRAME");
@@ -126,7 +127,20 @@ test("a Screen's editor header has its chrome and none of a page's own actions, 
 
     const popup = page.waitForEvent("popup");
     await header.getByRole("button", { name: "Open in browser" }).click();
-    expect((await popup).url()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/app$/);
+    const opened = await popup;
+    expect(opened.url()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/app$/);
+    await expect(opened.getByRole("heading", { name: "Fake app" })).toBeVisible();
+    await opened.evaluate(() => {
+      const heard: unknown[] = [];
+      (window as unknown as { heard: unknown[] }).heard = heard;
+      addEventListener("message", (event) => heard.push((event.data as { type?: unknown } | null)?.type ?? event.data));
+    });
+    for (const key of ["Escape", "v", "i"]) await opened.keyboard.press(key);
+    await opened.evaluate(() => new Promise<void>((done) => {
+      addEventListener("message", (event) => event.data === "probe" && done());
+      postMessage("probe", "*");
+    }));
+    expect(await opened.evaluate(() => (window as unknown as { heard: unknown[] }).heard)).toEqual(["probe"]);
   });
 });
 
@@ -171,6 +185,18 @@ test("a Screen's editor shows Parameters alone: no Design or Layers tabs, no Edi
     await expect(centreColumn(page).getByRole("group", { name: "Mode" })).toHaveCount(0);
     await app(page).getByRole("button", { name: "Menu" }).dispatchEvent("click");
     await expect(app(page).getByRole("menu")).toBeVisible();
+
+    await app(page).locator("body").evaluate(() =>
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") document.getElementById("menu")!.hidden = true;
+      }),
+    );
+    await app(page).getByRole("menuitem", { name: "Settings" }).focus();
+    for (const key of ["Escape", "v", "i"]) await page.keyboard.press(key);
+    await expect(app(page).getByRole("menu")).toBeHidden();
+    await app(page).getByRole("link", { name: "About" }).dispatchEvent("click");
+    await expect(centreColumn(page).getByRole("button", { name: "Keep this page", exact: true })).toBeEnabled();
+    await expect(editor(page)).toBeVisible();
   });
 });
 
