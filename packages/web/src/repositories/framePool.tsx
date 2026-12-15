@@ -318,6 +318,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
       host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale.x}, ${scale.y})`;
       host.style.clipPath = `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`;
       host.style.setProperty("--screen-ring", `${1 / scale.x}px`);
+      host.style.setProperty("--screen-scale", String(scale.x));
       host.style.visibility = visible ? "visible" : "hidden";
     });
   }
