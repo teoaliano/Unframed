@@ -57,8 +57,12 @@ export const installScreenDemand = (editor: Editor, engine: EngineConnection, pr
 export const installFramesDemand = (engine: EngineConnection, project: string, instances: () => ReadonlyArray<string>): (() => void) =>
   installDemand(engine, project, `${WINDOW_CLIENT}-frames`, () => [...new Set(instances())].sort());
 
-export const installEditorDemand = (engine: EngineConnection, project: string, instance: () => string | undefined): (() => void) =>
-  installDemand(engine, project, `${WINDOW_CLIENT}-editor`, () => {
+const installOneDemand = (engine: EngineConnection, project: string, client: string, instance: () => string | undefined): (() => void) =>
+  installDemand(engine, project, `${WINDOW_CLIENT}-${client}`, () => {
     const id = instance();
     return id === undefined ? NONE : [id];
   });
+
+export const installEditorDemand = (engine: EngineConnection, project: string, instance: () => string | undefined): (() => void) => installOneDemand(engine, project, "editor", instance);
+
+export const installFocusDemand = (engine: EngineConnection, project: string, instance: () => string | undefined): (() => void) => installOneDemand(engine, project, "focus", instance);

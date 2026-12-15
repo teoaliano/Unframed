@@ -9,7 +9,7 @@ import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
-import { installFramesDemand } from "./demand.ts";
+import { installFocusDemand, installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { notePictureTooBig, repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, placementOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
@@ -388,6 +388,15 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
           const entry = entries.get(shapeId);
           return entry === undefined ? [] : [(activeSlot(entry.slots.get()) ?? entry.last.current).props.instance];
         });
+      }),
+    [engine, project, pool, tiers],
+  );
+  useEffect(
+    () =>
+      installFocusDemand(engine, project, () => {
+        const active = tiers.get().active;
+        const entry = active === undefined ? undefined : pool.get().get(active);
+        return entry === undefined ? undefined : (activeSlot(entry.slots.get()) ?? entry.last.current).props.instance;
       }),
     [engine, project, pool, tiers],
   );
