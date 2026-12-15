@@ -122,6 +122,13 @@ describe("mock files", () => {
     });
   }
 
+  it("refuse a TypeScript module replacement on a Next dev server with the bundling reason, naming Next.js", { timeout: 60_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {}, { "package.json": JSON.stringify({ name: "bundled", private: true, scripts: { dev: "node server.js" }, dependencies: { next: "15" } }) });
+    const [module] = toolResults(await stateTurn(agent, [{ name: "mock_write", input: { file: "modules/src/lib/analytics.ts", content: "export const track = () => {};" } }]), "mock_write");
+    expect(module).toMatchObject({ status: "failed", result: { error: expect.stringMatching(/\(Next\.js\) bundles .*request/) } });
+    expect(existsSync(join(agent.instance.worktree, ".unframed/mocks/modules"))).toBe(false);
+  });
+
   it("take request log entries from the page's own origin and refuse another site's", { timeout: 60_000 }, async () => {
     const { agent, proxy } = await liveAgent();
     const post = (origin: string, url: string) =>
