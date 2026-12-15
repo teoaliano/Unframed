@@ -13,19 +13,18 @@ import { isAlive, killGroup } from "../lifeline.ts";
 
 export const chromeProfileRoot = (): string => join(tmpdir(), "unframed-headless-chrome");
 
-const ownedRoot = async (root: string): Promise<boolean> => {
+const refuseUnownedRoot = async (root: string): Promise<void> => {
   const info = await lstat(root).catch(() => undefined);
-  if (info === undefined) return false;
+  if (info === undefined) return;
   const uid = process.getuid?.();
   if (!info.isDirectory() || (uid !== undefined && info.uid !== uid)) throw new Error(`${root} is a link or belongs to another user, so headless Chrome does not use it`);
   if (uid !== undefined && (info.mode & 0o077) !== 0) await chmod(root, 0o700);
-  return true;
 };
 
 export const makeChromeProfile = async (purpose = ""): Promise<string> => {
   const root = chromeProfileRoot();
   await mkdir(root, { recursive: true, mode: 0o700 });
-  await ownedRoot(root);
+  await refuseUnownedRoot(root);
   return mkdtemp(join(root, `engine-${process.pid}-${purpose}`));
 };
 
@@ -58,7 +57,8 @@ const listProcesses = (): Promise<Array<{ pid: number; ppid: number; command: st
  * parent is already pid 1), then deletes the orphaned profiles. Answers what it removed.
  */
 export const sweepChromeProfiles = async (root = chromeProfileRoot()): Promise<{ killed: number[]; removed: string[] }> => {
-  const names = (await ownedRoot(root)) ? await readdir(root).catch(() => [] as string[]) : [];
+  await refuseUnownedRoot(root);
+  const names = await readdir(root).catch(() => [] as string[]);
   const killed: number[] = [];
   if (process.platform !== "win32") {
     const marker = `--user-data-dir=${root}/`;
