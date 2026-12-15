@@ -53,13 +53,14 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const withPage = <A>(chrome: HeadlessChrome, job: FreezeJob, run: (page: Page) => Promise<A>) =>
   chrome.use(async (browser) => {
-    const page = await browser.newPage();
+    const context = await browser.createBrowserContext();
     try {
+      const page = await context.newPage();
       await page.setViewport({ width: Math.max(1, Math.round(job.w)), height: Math.max(1, Math.round(job.h)), deviceScaleFactor: 1 });
       await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
       return await run(page);
     } finally {
-      await page.close().catch(() => undefined);
+      await context.close().catch(() => undefined);
     }
   });
 

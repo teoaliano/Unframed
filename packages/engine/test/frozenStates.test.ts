@@ -44,6 +44,18 @@ describe.skipIf(chrome === undefined)("a frozen state", () => {
     expect(bridge).not.toContain("signed-in");
   });
 
+  it("keeps only the cookies of the Screen it freezes, never ones an earlier freeze left in the headless browser", { timeout: 240_000 }, async () => {
+    const { agent } = await liveAgent();
+    const freezeAt = async (route: string, state: string) => {
+      const now = (await agent.records()).find((record) => record.id === agent.screen.id);
+      await agent.rpc.call("testCanvas.apply", { project: agent.project, change: { put: [{ ...now, props: { ...now.props, route, state } }], remove: [] }, origin: { kind: "server", id: "test" } });
+      const chat = await stateTurn(agent, [{ name: "state_freeze", input: { shapeId: agent.screen.id.replace(/^shape:/, "") } }]);
+      return toolResults(chat, "state_freeze").at(-1);
+    };
+    expect(await freezeAt("/login", "signed in")).toMatchObject({ status: "completed", result: { cookies: ["session"] } });
+    expect(await freezeAt("/", "signed out")).toMatchObject({ status: "completed", result: { cookies: [] } });
+  });
+
   it("saves the rows a Screen wrote and the text typed into it, and restores them before the app boots on every load", { timeout: 180_000 }, async () => {
     const { agent, proxy } = await liveAgent();
     await mkdir(join(agent.instance.worktree, ".unframed/mocks"), { recursive: true });
