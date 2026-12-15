@@ -1,4 +1,4 @@
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, rename, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { join } from "node:path";
 import WebSocket from "ws";
@@ -15,28 +15,23 @@ export interface FakeTailscaleState {
   readonly serveFails?: boolean;
 }
 
-const FAKE = `#!/usr/bin/env node
-const fs = require("node:fs");
-const dir = ${"__DIR__"};
-const args = process.argv.slice(2);
-fs.appendFileSync(dir + "/log.jsonl", JSON.stringify(args) + "\\n");
-const state = JSON.parse(fs.readFileSync(dir + "/state.json", "utf8"));
-if (args[0] === "status") {
-  process.stdout.write(JSON.stringify({ BackendState: state.backend ?? "Running", Self: { DNSName: (state.name ?? "") + "." } }));
-  process.exit(0);
-}
-if (args[0] === "serve" && args[1] === "status") {
-  const allow = {};
-  for (const hostPort of state.funnel ?? []) allow[hostPort] = true;
-  process.stdout.write(JSON.stringify({ AllowFunnel: allow }));
-  process.exit(0);
-}
-if (args[0] === "serve") {
-  if (state.serveFails) { process.stderr.write("Access denied: serve config denied\\n"); process.exit(1); }
-  process.exit(0);
-}
-process.exit(1);
+const FAKE = `#!/bin/sh
+dir=__DIR__
+(IFS="$(printf '\\t')"; printf '%s\\n' "$*") >> "$dir/log"
+case "$1" in
+  status) cat "$dir/status.json"; exit 0 ;;
+  serve)
+    if [ "$2" = status ]; then cat "$dir/serve-status.json"; exit 0; fi
+    if [ -f "$dir/serve-fails" ]; then echo "Access denied: serve config denied" >&2; exit 1; fi
+    exit 0 ;;
+esac
+exit 1
 `;
+
+const writeAtomic = async (path: string, text: string) => {
+  await writeFile(`${path}.next`, text);
+  await rename(`${path}.next`, path);
+};
 
 export interface FakeTailscale {
   readonly path: string;
@@ -47,18 +42,25 @@ export interface FakeTailscale {
 export const fakeTailscale = async (state: FakeTailscaleState = {}): Promise<FakeTailscale> => {
   const dir = await makeTempDir("unframed-tailscale-");
   const path = join(dir, "tailscale");
-  await writeFile(path, FAKE.replace("__DIR__", JSON.stringify(dir)));
+  await writeFile(path, FAKE.replace("__DIR__", `'${dir}'`));
   await chmod(path, 0o755);
-  const set = (next: FakeTailscaleState) => writeFile(join(dir, "state.json"), JSON.stringify({ name: MACHINE, ...next }));
+  const set = async (next: FakeTailscaleState) => {
+    const allow: Record<string, boolean> = {};
+    for (const hostPort of next.funnel ?? []) allow[hostPort] = true;
+    await writeAtomic(join(dir, "status.json"), JSON.stringify({ BackendState: next.backend ?? "Running", Self: { DNSName: `${next.name ?? MACHINE}.` } }));
+    await writeAtomic(join(dir, "serve-status.json"), JSON.stringify({ AllowFunnel: allow }));
+    if (next.serveFails === true) await writeFile(join(dir, "serve-fails"), "");
+    else await rm(join(dir, "serve-fails"), { force: true });
+  };
   await set(state);
   return {
     path,
     set,
     calls: async () =>
-      (await readFile(join(dir, "log.jsonl"), "utf8").catch(() => ""))
+      (await readFile(join(dir, "log"), "utf8").catch(() => ""))
         .split("\n")
         .filter((line) => line !== "")
-        .map((line) => JSON.parse(line) as string[]),
+        .map((line) => line.split("\t")),
   };
 };
 

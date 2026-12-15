@@ -136,7 +136,7 @@ private struct ThinkingDots: View {
             let time = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { index in
-                    let wave = reduceMotion ? 0.5 : max(sin(time * 2 * .pi / 1.1 - Double(index) * 0.8), 0)
+                    let wave = Self.wave(time: time, index: index, still: reduceMotion)
                     Circle()
                         .frame(width: 6, height: 6)
                         .offset(y: -wave * 4)
@@ -146,6 +146,12 @@ private struct ThinkingDots: View {
             .foregroundStyle(.secondary)
         }
         .frame(height: 14)
+    }
+
+    private static func wave(time: Double, index: Int, still: Bool) -> CGFloat {
+        if still { return 0.5 }
+        let phase: Double = time * 2 * Double.pi / 1.1 - Double(index) * 0.8
+        return CGFloat(max(sin(phase), 0))
     }
 }
 
@@ -1028,7 +1034,7 @@ struct AskAnywherePrototype: View {
         .frame(maxWidth: phase == .thinking ? 200 : .infinity, alignment: .leading)
         .glassPanel(cornerRadius: phase == .answered ? 28 : 24)
         .offset(y: cardDrag > 0 ? cardDrag : rubberBand(cardDrag, min: 0, max: 0, give: 30))
-        .opacity(1 - min(max(cardDrag, 0) / 500, 0.35))
+        .opacity(Double(1 - min(max(cardDrag, 0) / CGFloat(500), 0.35)))
         .gesture(cardGesture, including: phase == .answered ? .all : .subviews)
         .frame(maxWidth: .infinity, alignment: phase == .thinking ? .leading : .center)
     }
