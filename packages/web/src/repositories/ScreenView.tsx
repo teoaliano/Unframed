@@ -424,6 +424,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       route: props.route,
       steps: props.steps,
       mocks: props.mocks,
+      seed: props.seed,
       number: failure.step + 1,
       step: describeStep(step),
       reason: failure.reason,
