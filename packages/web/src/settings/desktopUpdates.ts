@@ -43,7 +43,7 @@ export type UpdateAction = keyof typeof UPDATE_URLS;
 export const askShell = (action: UpdateAction): void => void window.open(UPDATE_URLS[action]);
 
 export interface UpdateView {
-  readonly line: string;
+  readonly line: string | null;
   readonly action: { readonly kind: UpdateAction; readonly label: string } | null;
   readonly busy: boolean;
 }
@@ -56,7 +56,7 @@ export const updateView = (state: DesktopUpdateState): UpdateView => {
     case "disabled":
       return { line: "This build does not update itself.", action: null, busy: false };
     case "checking":
-      return { line: "Checking for updates…", action: check, busy: false };
+      return { line: null, action: check, busy: false };
     case "error":
       return { line: `Couldn't check for updates: ${state.message ?? "unknown error"}`, action: check, busy: false };
     case "available":

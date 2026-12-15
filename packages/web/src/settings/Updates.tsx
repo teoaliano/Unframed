@@ -14,10 +14,12 @@ export const Updates = () => {
       <p className="m-0 text-sm text-(--settings-dialog-foreground)" data-testid="app-version">
         Unframed {state.currentVersion}
       </p>
-      <p className="m-0 flex items-center gap-1.5 text-xs text-(--settings-dialog-description)" role="status" data-update-status={state.status}>
-        {view.busy && <Spinner size="xs" aria-hidden />}
-        {view.line}
-      </p>
+      {view.line && (
+        <p className="m-0 flex items-center gap-1.5 text-xs text-(--settings-dialog-description)" role="status" data-update-status={state.status}>
+          {view.busy && <Spinner size="xs" aria-hidden />}
+          {view.line}
+        </p>
+      )}
       {view.action && (
         <Button variant="outline" className="self-start" aria-busy={checking || undefined} disabled={checking} onClick={() => view.action && askShell(view.action.kind)}>
           {checking && <Spinner aria-hidden />}
