@@ -37,12 +37,20 @@ extension View {
 
     @ViewBuilder
     func glassPanel(cornerRadius: CGFloat) -> some View {
+        #if compiler(>=6.2)
         if #available(iOS 26, *) {
             glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         } else {
-            background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(Tokens.borderDefault))
+            materialPanel(cornerRadius: cornerRadius)
         }
+        #else
+        materialPanel(cornerRadius: cornerRadius)
+        #endif
+    }
+
+    private func materialPanel(cornerRadius: CGFloat) -> some View {
+        background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(Tokens.borderDefault))
     }
 }
 
