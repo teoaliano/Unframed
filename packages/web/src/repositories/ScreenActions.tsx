@@ -25,7 +25,7 @@ const updateScreen = (editor: Editor, shapeId: TLShapeId, patch: Partial<ScreenS
   editor.store.put([{ ...shape, props: { ...shape.props, ...patch } } as TLShape]);
 };
 
-export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
+export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
   const project = useCanvasProject();
   const url = useValue(
     "screen url",
@@ -38,31 +38,31 @@ export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm" }: { readonly o
   );
   return (
     <Tip label="Open in browser">
-      <Button variant="ghost" size={size} className="shrink-0" aria-label="Open in browser" disabled={url === undefined} onClick={() => url !== undefined && window.open(url, "_blank", "noopener,noreferrer")}>
+      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label="Open in browser" disabled={url === undefined} onClick={() => url !== undefined && window.open(url, "_blank", "noopener,noreferrer")}>
         <ExternalLink aria-hidden />
       </Button>
     </Tip>
   );
 };
 
-export const ResetScreen = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
+export const ResetScreen = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
   const project = useCanvasProject();
   const instance = useScreenInstance(owner, shapeId);
   return (
     <Tip label="Reset">
-      <Button variant="ghost" size={size} className="shrink-0" aria-label="Reset" disabled={instance?.state !== "live"} onClick={() => resetScreen(project, shapeId)}>
+      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label="Reset" disabled={instance?.state !== "live"} onClick={() => resetScreen(project, shapeId)}>
         <RotateCcw aria-hidden />
       </Button>
     </Tip>
   );
 };
 
-export const KeepScreenPage = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
+export const KeepScreenPage = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
   const project = useCanvasProject();
   const keepable = useValue("screen keepable page", () => keepablePage(project, shapeId, screenPropsOf(owner, shapeId)) !== undefined, [project, owner, shapeId]);
   return (
     <Tip label={KEEP_SCREEN_PAGE}>
-      <Button variant="ghost" size={size} className="shrink-0" aria-label={KEEP_SCREEN_PAGE} disabled={!keepable} onClick={() => keepScreenPage(project, shapeId)}>
+      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label={KEEP_SCREEN_PAGE} disabled={!keepable} onClick={() => keepScreenPage(project, shapeId)}>
         <Lock aria-hidden />
       </Button>
     </Tip>

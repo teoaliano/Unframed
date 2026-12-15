@@ -916,7 +916,7 @@ export const ArtifactEditor = ({
             </Popover>
           )}
           {adapter.previewable && (
-            <PreviewSizeControl size={adapter.size} onChange={adapter.resize} scale={scale} presets={adapter.presets} />
+            <PreviewSizeControl size={adapter.size} onChange={adapter.resize} scale={scale} presets={adapter.presets} hitArea={target === "screen"} />
           )}
           {adapter.actions}
           {facts.kind === "motion" && hasFile && (
