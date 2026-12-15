@@ -14,7 +14,7 @@ export const tiersOf = stores.of;
 
 export const dispatchTier = (project: string, event: TierEvent): void => {
   const store = tiersOf(project);
-  const before = store.get();
+  const before = store.__unsafe__getWithoutCapture();
   const next = reduceTiers(before, event);
   if (next === before) return;
   if (activityOn()) for (const change of frameChanges(before, next)) recordActivity("screen.tier", { project, shape: change.id, from: change.from, to: change.to, event: event.type });
@@ -78,8 +78,9 @@ export const screenView = (editor: Editor): ViewScreen[] => {
     const bounds = editor.getShapePageBounds(shape.id);
     if (bounds === undefined) continue;
     const near = bounds.maxX >= viewport.minX - padX && bounds.minX <= viewport.maxX + padX && bounds.maxY >= viewport.minY - padY && bounds.minY <= viewport.maxY + padY;
+    const visible = bounds.maxX > viewport.minX && bounds.minX < viewport.maxX && bounds.maxY > viewport.minY && bounds.minY < viewport.maxY;
     const props = shape.props as ScreenShapeProps;
-    screens.push({ id: shape.id, width: props.w * zoom, dpr, near, pictured: pictureKeyOf(props) !== undefined, distance: Math.round(Math.hypot(bounds.midX - viewport.midX, bounds.midY - viewport.midY)) });
+    screens.push({ id: shape.id, width: props.w * zoom, dpr, near, visible, pictured: pictureKeyOf(props) !== undefined, distance: Math.round(Math.hypot(bounds.midX - viewport.midX, bounds.midY - viewport.midY)) });
   }
   return screens;
 };

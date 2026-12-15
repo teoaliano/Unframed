@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
@@ -290,6 +292,30 @@ test("selecting a pictured Screen whose dev server is stopped keeps its picture 
     const badge = (await overlay.boundingBox())!;
     expect(badge.width * badge.height).toBeLessThan((box.width * box.height) / 10);
     await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+  });
+});
+
+test("an agent's edit to a Screen just out of view waits to warm it until it comes into view, then it goes live", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    const box = (await screen.boundingBox())!;
+    const viewport = page.viewportSize()!;
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    const shift = box.x + box.width + 40;
+    for (let moved = 0; moved < shift; moved += 100) await page.mouse.wheel(Math.min(100, shift - moved), 0);
+    await expect.poll(() => screen.boundingBox()).toBeNull();
+    const rpc = await engine.rpc();
+    const instance = await rpc.call("instances.status", { project, id: first.props.instance });
+    await rpc.close();
+    await writeFile(join(instance.worktree, "src", "pages", "pricing.html"), "<h1>Pricing</h1>\n");
+    await page.waitForTimeout(3000);
+    await expect(screen).toHaveAttribute("data-tier", /^(picture|snapshot)$/);
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCount(0);
+    for (let moved = 0; moved < shift; moved += 100) await page.mouse.wheel(-Math.min(100, shift - moved), 0);
+    await expect(screen).toHaveAttribute("data-tier", "live", { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-painted", "true");
   });
 });
 
