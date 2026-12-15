@@ -59,6 +59,10 @@ const watchPixelRatio = (): (() => void) => {
 
 const placedOf = perProject("screen camera placed", () => false).of;
 
+const placements = perProject("screen placement", () => 0);
+
+export const placementOf = placements.of;
+
 export const screenLevel = (editor: Editor, project: string, id: string, w: number): PictureLevel | undefined => {
   const entry = tierEntry(project, id);
   if (entry !== undefined) return entry.level;
@@ -116,6 +120,18 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
     }),
   );
   stops.push(react("screen tier counts", () => countTiers(tiersOf(project).get())));
+  stops.push(
+    react("screen placement", () => {
+      editor.getCamera();
+      editor.getViewportScreenBounds();
+      for (const shape of editor.getCurrentPageShapes()) {
+        if (shape.type !== "screen") continue;
+        editor.getShapePageBounds(shape.id);
+        editor.getShapeMask(shape.id);
+      }
+      unsafe__withoutCapture(() => placementOf(project).update((count) => count + 1));
+    }),
+  );
   if (options.live) {
     stops.push(
       react("screen activation", () => {

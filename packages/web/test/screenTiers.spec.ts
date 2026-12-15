@@ -319,6 +319,39 @@ test("an agent's edit to a Screen just out of view waits to warm it until it com
   });
 });
 
+test("the frame pool stops measuring Screens once nothing moves, and places the live Screen again when the camera pans", async ({ page }) => {
+  await page.addInitScript(() => {
+    const measure = Element.prototype.getBoundingClientRect;
+    (window as any).__slotReads = 0;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.hasAttribute("data-screen-slot")) (window as any).__slotReads++;
+      return measure.call(this);
+    };
+  });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await clickShape(page, first.id);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const reads = () => page.evaluate(() => (window as any).__slotReads as number);
+    await page.waitForTimeout(1000);
+    const before = await reads();
+    await page.waitForTimeout(1000);
+    expect(await reads()).toBe(before);
+    await page.mouse.move(20, 20);
+    for (let step = 0; step < 5; step++) await page.mouse.wheel(60, 0);
+    await expect.poll(reads).toBeGreaterThan(before);
+    const host = page.locator(`[data-screen-of="${first.id}"]`);
+    await expect
+      .poll(async () => {
+        const card = (await screen.boundingBox())!;
+        const placed = (await host.boundingBox())!;
+        return Math.abs(card.x - placed.x) <= 2 && Math.abs(card.y - placed.y) <= 2;
+      })
+      .toBe(true);
+  });
+});
+
 test("a live Screen inside a group is clipped to the group, as its card is", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

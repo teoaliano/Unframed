@@ -1,7 +1,7 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { atom, computed, useValue, type Atom } from "tldraw";
+import { atom, computed, react, useValue, type Atom } from "tldraw";
 import { captureFits } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
@@ -12,7 +12,7 @@ import { screenPropsOf } from "./BranchChip.tsx";
 import { installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
-import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { dispatchTier, forgetTiers, placementOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
@@ -277,7 +277,11 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   );
 };
 
-const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, entries: ReadonlyMap<string, PoolEntry>) => {
+const SETTLE_FRAMES = 20;
+
+const WAKE_EVENTS = ["resize", "wheel", "scroll", "transitionrun", "animationstart"] as const;
+
+const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, entries: ReadonlyMap<string, PoolEntry>, placed: Map<HTMLElement, string>): boolean => {
   let origin: DOMRect | undefined;
   const writes: Array<() => void> = [];
   for (const [shapeId, host] of hosts) {
@@ -288,6 +292,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
         writes.push(() => {
           host.style.visibility = "hidden";
         });
+      placed.delete(host);
       continue;
     }
     origin ??= layer.getBoundingClientRect();
@@ -304,6 +309,9 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     };
     const visible = inset.top + inset.bottom < h && inset.left + inset.right < w;
     const at = { x: rect.left - origin.left, y: rect.top - origin.top };
+    const key = `${w} ${h} ${at.x} ${at.y} ${scale.x} ${scale.y} ${inset.top} ${inset.right} ${inset.bottom} ${inset.left} ${visible}`;
+    if (placed.get(host) === key && host.style.visibility === (visible ? "visible" : "hidden")) continue;
+    placed.set(host, key);
     writes.push(() => {
       host.style.width = `${w}px`;
       host.style.height = `${h}px`;
@@ -314,6 +322,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     });
   }
   for (const write of writes) write();
+  return writes.length > 0;
 };
 
 const framedIds = (pool: Atom<ReadonlyMap<string, PoolEntry>>, tiers: Atom<TierState>): string[] => {
@@ -341,12 +350,31 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   const placing = entries.length > 0;
   useEffect(() => {
     if (!placing) return;
-    let frame = requestAnimationFrame(function tick() {
-      if (layer.current !== null) place(layer.current, hosts.current, pool.get());
-      frame = requestAnimationFrame(tick);
+    const placed = new Map<HTMLElement, string>();
+    let frame: number | undefined;
+    let quiet = 0;
+    const tick = () => {
+      frame = undefined;
+      quiet = layer.current !== null && place(layer.current, hosts.current, pool.get(), placed) ? 0 : quiet + 1;
+      if (quiet < SETTLE_FRAMES) frame = requestAnimationFrame(tick);
+    };
+    const wake = () => {
+      quiet = 0;
+      frame ??= requestAnimationFrame(tick);
+    };
+    const stop = react("screen placement", () => {
+      placementOf(project).get();
+      tiers.get();
+      for (const entry of pool.get().values()) entry.slots.get();
+      wake();
     });
-    return () => cancelAnimationFrame(frame);
-  }, [pool, placing]);
+    for (const name of WAKE_EVENTS) window.addEventListener(name, wake, { capture: true, passive: true });
+    return () => {
+      stop();
+      for (const name of WAKE_EVENTS) window.removeEventListener(name, wake, { capture: true });
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [project, pool, tiers, placing]);
   useEffect(
     () =>
       installFramesDemand(engine, project, () => {
