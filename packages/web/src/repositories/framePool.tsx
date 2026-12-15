@@ -153,8 +153,6 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const finals = useRef(0);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const recording = useValue("screen recording", () => recordings.of(project).get().has(shapeId), [project, shapeId]);
-  const recordingNow = useRef(recording);
-  recordingNow.current = recording;
   useEffect(() => {
     post.current?.({ type: "unframed:screen:record", on: recording });
   }, [recording]);
@@ -213,7 +211,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     parked,
     onReady: () => {
       dispatchTier(project, { type: "ready", id: shapeId });
-      if (recordingNow.current) post.current?.({ type: "unframed:screen:record", on: true });
+      if (recordedSteps(project, shapeId) !== undefined) post.current?.({ type: "unframed:screen:record", on: true });
     },
     onRecorded: (step) => noteRecorded(project, shapeId, step),
     onSnapshot: capture,
