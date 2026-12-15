@@ -110,11 +110,11 @@ describe("serving a live Instance through its proxy", () => {
     expect((await rawRequest(proxy, "/", { headers: { ...at(proxy), accept: "text/html" } })).text).toContain("<title>Fake app</title>");
   });
 
-  it("strips frame refusals, keeps the rest of the CSP and puts its nonce on the bridge tag", async () => {
+  it("swaps frame refusals for loopback-only frame-ancestors, keeps the rest of the CSP and puts its nonce on the bridge tag", async () => {
     const { proxy } = await liveInstance();
     const page = await rawRequest(proxy, "/deny", { headers: { ...at(proxy), accept: "text/html" } });
     expect(page.headers["x-frame-options"]).toBeUndefined();
-    expect(page.headers["content-security-policy"]).toBe("script-src 'self' 'nonce-fake123'");
+    expect(page.headers["content-security-policy"]).toBe("script-src 'self' 'nonce-fake123'; frame-ancestors http://localhost:* http://127.0.0.1:*");
     expect(page.text).toBe('<html><head><script src="/__unframed/bridge.js" nonce="fake123"></script><title>Deny</title></head><body>deny</body></html>');
   });
 
@@ -126,6 +126,17 @@ describe("serving a live Instance through its proxy", () => {
     expect(login.headers["set-cookie"]).toEqual(["session=signed-in; Path=/; HttpOnly; SameSite=None; Secure"]);
     const info = (await rawRequest(proxy, "/__fake/info", { headers: { ...at(proxy), cookie: "session=signed-in" } })).json();
     expect(info.cookie).toBe("session=signed-in");
+  });
+
+  it("withholds the app's Lax cookies from a subresource another site loads, sends them on a page it opens, and lets only this machine frame the page", { timeout: 30_000 }, async () => {
+    const { proxy } = await liveInstance();
+    await rawRequest(proxy, "/oauth/start", { headers: at(proxy) });
+    const sent = async (headers: Record<string, string>) => (await rawRequest(proxy, "/__fake/info", { headers: { ...at(proxy), cookie: "session=signed-in; state=abc", "sec-fetch-site": "cross-site", ...headers } })).json().cookie;
+    expect(await sent({ "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" })).toBe("state=abc");
+    expect(await sent({ "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", origin: "https://evil.example" })).toBe("state=abc");
+    expect(await sent({ "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" })).toBe("session=signed-in; state=abc");
+    const page = await rawRequest(proxy, "/", { headers: { ...at(proxy), accept: "text/html" } });
+    expect(page.headers["content-security-policy"]).toBe("frame-ancestors http://localhost:* http://127.0.0.1:*");
   });
 
   it("keeps the cookies the app set SameSite=None on a form_post from another site after the proxy restarts, in a file git does not see", { timeout: 30_000 }, async () => {

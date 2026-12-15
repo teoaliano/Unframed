@@ -1,3 +1,5 @@
+import { LOOPBACK_FRAME_ANCESTORS, loopbackOriginPort, loopbackPagePort } from "./loopbackGuard.ts";
+
 export const BRIDGE_PATH = "/__unframed/bridge.js";
 
 export type ProxyHeaderValue = string | ReadonlyArray<string> | undefined;
@@ -14,19 +16,13 @@ const first = (value: ProxyHeaderValue): string | undefined => (typeof value ===
 
 export const rewritesOrigin = (path: string, upgrade: boolean): boolean => upgrade || NEXT_DEV_PATH.test(path);
 
-const LOOPBACK_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)$/i;
-const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)$/i;
-
-const proxyPortOf = (headers: ProxyHeaders): string | undefined => {
-  const origin = LOOPBACK_ORIGIN.exec(first(headers.origin) ?? "");
-  const host = LOOPBACK_HOST.exec(first(headers.host) ?? "");
-  return origin !== null && host !== null && Number(origin[1]) === Number(host[1]) ? host[1] : undefined;
-};
-
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-const unsafeFromAnotherSite = (headers: ProxyHeaders, method: string): boolean =>
-  !SAFE_METHODS.has(method.toUpperCase()) && first(headers["sec-fetch-site"]) === "cross-site" && !LOOPBACK_ORIGIN.test(first(headers.origin) ?? "");
+const laxWithholds = (headers: ProxyHeaders, method: string): boolean => {
+  if (first(headers["sec-fetch-site"]) !== "cross-site" || loopbackOriginPort(first(headers.origin) ?? "") !== undefined) return false;
+  const mode = first(headers["sec-fetch-mode"]);
+  return !SAFE_METHODS.has(method.toUpperCase()) || (mode !== undefined && mode !== "navigate");
+};
 
 const cookieName = (pair: string): string => pair.slice(0, Math.max(pair.indexOf("="), 0)).trim();
 
@@ -44,12 +40,12 @@ export const upstreamRequestHeaders = (
 ): Record<string, ProxyHeaderValue> => {
   const next: Record<string, ProxyHeaderValue> = { ...headers };
   const cookie = first(headers.cookie);
-  if (cookie !== undefined && unsafeFromAnotherSite(headers, input.method ?? "GET")) {
+  if (cookie !== undefined && laxWithholds(headers, input.method ?? "GET")) {
     const kept = keptCookies(cookie, input.crossSite ?? new Set());
     if (kept === undefined) delete next.cookie;
     else next.cookie = kept;
   }
-  const proxyPort = rewritesOrigin(input.path, input.upgrade) ? proxyPortOf(headers) : undefined;
+  const proxyPort = rewritesOrigin(input.path, input.upgrade) ? loopbackPagePort({ origin: first(headers.origin), host: first(headers.host) }) : undefined;
   if (proxyPort !== undefined) {
     next.origin = `http://localhost:${proxyPort}`;
     if (input.upgrade) next.host = `localhost:${proxyPort}`;
@@ -95,20 +91,14 @@ export const proxiedResponseHeaders = (
 ): { readonly headers: Record<string, ProxyHeaderValue>; readonly nonce: string | undefined; readonly crossSite: ReadonlyMap<string, boolean> } => {
   const next: Record<string, ProxyHeaderValue> = { ...headers };
   delete next["x-frame-options"];
-  let nonce: string | undefined;
-  const policy = first(next["content-security-policy"]);
-  if (policy !== undefined) {
-    const kept = directives(policy).filter((directive) => !/^frame-ancestors(\s|$)/i.test(directive));
-    nonce = nonceOf(policy);
-    if (kept.length === 0) delete next["content-security-policy"];
-    else next["content-security-policy"] = kept.join("; ");
-  }
+  const policy = first(next["content-security-policy"]) ?? "";
+  next["content-security-policy"] = [...directives(policy).filter((directive) => !/^frame-ancestors(\s|$)/i.test(directive)), LOOPBACK_FRAME_ANCESTORS].join("; ");
   const location = first(next.location);
   if (location !== undefined) next.location = rewriteLocation(location, input.upstreamPort, input.proxyOrigin);
   const cookies = next["set-cookie"] === undefined ? [] : typeof next["set-cookie"] === "string" ? [next["set-cookie"]] : next["set-cookie"];
   if (cookies.length > 0) next["set-cookie"] = cookies.map(crossSiteCookie);
   const crossSite = new Map(cookies.map((cookie) => [cookieName(cookie.split(";")[0]!), SAME_SITE_NONE.test(cookie)] as const));
-  return { headers: next, nonce, crossSite };
+  return { headers: next, nonce: nonceOf(policy), crossSite };
 };
 
 const attribute = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");

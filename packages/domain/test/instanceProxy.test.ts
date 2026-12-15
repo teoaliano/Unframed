@@ -5,6 +5,7 @@ import {
   crossSiteCookieNames,
   nextCrossSite,
   htmlInjector,
+  loopbackGuard,
   proxiedResponseHeaders,
   rewriteLocation,
   screenBridgeSource,
@@ -49,6 +50,26 @@ describe("upstream request headers", () => {
     expect(upstreamRequestHeaders({ ...base, host: "localhost:4101", origin: "http://localhost:4101" }, { path, upgrade: true })).toEqual({ ...base, host: "localhost:4101", origin: "http://localhost:4101" });
   });
 
+  it.each([
+    ["http://localhost:4101", "localhost:4101", 4101],
+    ["https://localhost:4101", "localhost:4101", 4101],
+    ["http://127.0.0.1:4101", "localhost:4101", 4101],
+    ["http://[::1]:4101", "[::1]:4101", 4101],
+    ["HTTP://LocalHost:4101", "LOCALHOST:4101", 4101],
+    ["http://localhost", "localhost", 80],
+    ["https://localhost", "localhost:443", 443],
+    ["http://localhost:80", "127.0.0.1", 80],
+    ["http://localhost:4000", "localhost:4101", undefined],
+    ["https://localhost:4101", "localhost:443", undefined],
+    ["https://evil.example", "localhost:4101", undefined],
+    ["http://localhost:4101", "evil.example:4101", undefined],
+    ["null", "localhost:4101", undefined],
+  ])("readdresses Origin %s with Host %s to the proxy on localhost exactly when the loopback guard takes them for one page's", (origin, host, port) => {
+    const readdressed = port === undefined ? { origin, host } : { origin: `http://localhost:${port}`, host: `localhost:${port}` };
+    expect(upstreamRequestHeaders({ origin, host }, { path: "/_next/x", upgrade: true })).toEqual(readdressed);
+    expect(loopbackGuard({ origin, host }).allowed).toBe(port !== undefined);
+  });
+
   it("adds no Origin where the browser sent none, and leaves Host alone then", () => {
     const { origin: _origin, ...noOrigin } = base;
     expect(upstreamRequestHeaders(noOrigin, { path: "/_next/x", upgrade: true })).toEqual(noOrigin);
@@ -63,8 +84,30 @@ describe("upstream request headers", () => {
     expect(upstreamRequestHeaders({ ...posted, origin: "https://evil.example" }, { path: "/api", upgrade: false, method: "POST" }).cookie).toBeUndefined();
     expect(upstreamRequestHeaders({ ...posted, origin: undefined }, { path: "/api", upgrade: false, method: "POST" }).cookie).toBeUndefined();
     expect(upstreamRequestHeaders({ ...posted, origin: "http://127.0.0.1:4000" }, { path: "/api", upgrade: false, method: "POST" }).cookie).toBe("s=1");
-    expect(upstreamRequestHeaders({ ...posted, origin: "https://evil.example" }, { path: "/api", upgrade: false, method: "GET" }).cookie).toBe("s=1");
+    expect(upstreamRequestHeaders({ ...posted, origin: "https://evil.example", "sec-fetch-mode": "navigate" }, { path: "/api", upgrade: false, method: "GET" }).cookie).toBe("s=1");
     expect(upstreamRequestHeaders({ ...posted, "sec-fetch-site": "same-origin" }, { path: "/api", upgrade: false, method: "POST" }).cookie).toBe("s=1");
+  });
+
+  it.each([
+    ["an image", { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" }],
+    ["a script", { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "script" }],
+    ["a fetch", { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", origin: "https://evil.example" }],
+  ])("drops, on %s another site loads, the cookies the app did not set SameSite=None, the way SameSite=Lax would have", (_kind, fetched) => {
+    const { origin: _origin, ...noOrigin } = base;
+    const loaded = { ...noOrigin, cookie: "s=1; state=abc", "sec-fetch-site": "cross-site", ...fetched };
+    expect(upstreamRequestHeaders(loaded, { path: "/api/me", upgrade: false, method: "GET", crossSite: new Set(["state"]) }).cookie).toBe("state=abc");
+    expect(upstreamRequestHeaders(loaded, { path: "/api/me", upgrade: false, method: "GET" }).cookie).toBeUndefined();
+  });
+
+  it("keeps the cookies on a page another site opens, on the Screen's own loads, and on requests a browser did not label", () => {
+    const { origin: _origin, ...noOrigin } = base;
+    const crossSite = new Set<string>();
+    const opened = { ...noOrigin, cookie: "s=1", "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" };
+    expect(upstreamRequestHeaders(opened, { path: "/", upgrade: false, method: "GET", crossSite }).cookie).toBe("s=1");
+    expect(upstreamRequestHeaders({ ...opened, "sec-fetch-dest": "document" }, { path: "/callback", upgrade: false, method: "GET", crossSite }).cookie).toBe("s=1");
+    expect(upstreamRequestHeaders({ ...noOrigin, cookie: "s=1", "sec-fetch-site": "same-origin", "sec-fetch-mode": "no-cors" }, { path: "/a.png", upgrade: false, method: "GET", crossSite }).cookie).toBe("s=1");
+    expect(upstreamRequestHeaders({ ...base, cookie: "s=1", "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors" }, { path: "/api", upgrade: false, method: "GET", crossSite }).cookie).toBe("s=1");
+    expect(upstreamRequestHeaders({ ...noOrigin, cookie: "s=1" }, { path: "/api", upgrade: false, method: "GET", crossSite }).cookie).toBe("s=1");
   });
 
   it("keeps, on an unsafe request from another site, the cookies the app itself set SameSite=None", () => {
@@ -92,7 +135,7 @@ describe("upstream request headers", () => {
 });
 
 describe("proxied response headers", () => {
-  it("strips X-Frame-Options and frame-ancestors, keeps the rest of the CSP, and rewrites Location", () => {
+  it("swaps X-Frame-Options and the app's frame-ancestors for loopback-only frame-ancestors, keeps the rest of the CSP, and rewrites Location", () => {
     const answered = proxiedResponseHeaders(
       {
         "x-frame-options": "DENY",
@@ -103,7 +146,7 @@ describe("proxied response headers", () => {
       { upstreamPort: 3000, proxyOrigin },
     );
     expect(answered.headers).toEqual({
-      "content-security-policy": "script-src 'self'; img-src *",
+      "content-security-policy": "script-src 'self'; img-src *; frame-ancestors http://localhost:* http://127.0.0.1:*",
       location: "http://127.0.0.1:4101/",
       "set-cookie": ["a=1; SameSite=None; Secure"],
     });
@@ -115,8 +158,10 @@ describe("proxied response headers", () => {
     expect(proxiedResponseHeaders({ "set-cookie": ["a=1; Secure; SameSite=Lax", "b=2"] }, { upstreamPort: 3000, proxyOrigin }).headers["set-cookie"]).toEqual(["a=1; SameSite=None; Secure", "b=2; SameSite=None; Secure"]);
   });
 
-  it("drops a CSP that only held frame-ancestors", () => {
-    expect(proxiedResponseHeaders({ "content-security-policy": "frame-ancestors 'self'" }, { upstreamPort: 3000, proxyOrigin }).headers).toEqual({});
+  it("lets only a page on this machine frame the app, whether or not the app sent a CSP", () => {
+    const LOOPBACK_ONLY = "frame-ancestors http://localhost:* http://127.0.0.1:*";
+    expect(proxiedResponseHeaders({ "content-security-policy": "frame-ancestors 'self'" }, { upstreamPort: 3000, proxyOrigin }).headers).toEqual({ "content-security-policy": LOOPBACK_ONLY });
+    expect(proxiedResponseHeaders({ "content-type": "text/html" }, { upstreamPort: 3000, proxyOrigin }).headers).toEqual({ "content-type": "text/html", "content-security-policy": LOOPBACK_ONLY });
   });
 
   it("finds the script nonce so the injected tag can carry it", () => {
