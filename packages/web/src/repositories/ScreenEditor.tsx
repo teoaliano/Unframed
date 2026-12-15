@@ -1,12 +1,13 @@
-import type { ScreenShapeProps } from "@unframed/contracts";
+import type { Instance, ScreenShapeProps } from "@unframed/contracts";
 import {
   editorPreviewViewport,
   NO_BRIDGE,
   pictureKeyOf,
+  SCREEN_VIEWPORTS,
   screenChip,
   screenEditInstruction,
   screenLabel,
-  type ChipElement,
+  type DialsAnnouncement,
   type EditorKind,
   type EditorPreviewSize,
   type ScreenOverride,
@@ -16,19 +17,23 @@ import { useValue } from "tldraw";
 import type { ChatClient } from "../agent/store.ts";
 import { useCanvasDoc, type CanvasDoc } from "../canvas/doc.ts";
 import { screenInstructions } from "../artifacts/ParametersPanel.tsx";
+import type { EditorAdapter } from "../artifacts/editor/adapter.ts";
 import { chipDataFor } from "../artifacts/editor/chipData.ts";
 import type { EditSession } from "../artifacts/editor/editSession.ts";
 import { ParametersContent } from "../artifacts/editor/Parameters.tsx";
 import { draftScreenEdits, NO_SCREEN_DRAFT, type ScreenDraft } from "../artifacts/editor/tellAgent.ts";
 import { artifactsOf } from "../artifacts/state.ts";
 import type { EngineConnection } from "../rpc/engine.ts";
+import { BranchChip } from "./BranchChip.tsx";
 import { installEditorDemand } from "./demand.ts";
 import { KeepScreenPage, OpenInBrowser, ResetScreen } from "./ScreenActions.tsx";
+import { ScreenPreview } from "./ScreenPreview.tsx";
 import { ScreenOverlay } from "./ScreenView.tsx";
 import { repositoryState } from "./store.ts";
 
 export const screenEditorFacts = (props: ScreenShapeProps) => ({
   kind: "screen" as EditorKind,
+  target: "screen" as const,
   file: "",
   title: props.title,
   fileName: undefined,
@@ -38,16 +43,6 @@ export const screenEditorFacts = (props: ScreenShapeProps) => ({
   tag: "",
   screen: props,
 });
-
-export const screenEditorTitle = (screen: ScreenShapeProps): string => screenLabel({ branch: screen.title, route: screen.route, state: screen.state });
-
-export const screenEditorSize = (screen: ScreenShapeProps): EditorPreviewSize => ({
-  choice: "custom",
-  custom: { width: Math.round(screen.w), height: Math.round(screen.h) },
-});
-
-export const screenChips = (elements: ChipElement[], session: EditSession): ChipElement[] =>
-  elements.map((element) => screenChip(element, session.reports[element.elementId ?? ""] ?? {}));
 
 interface ScreenEditorInput {
   readonly doc: CanvasDoc;
@@ -94,12 +89,42 @@ export const useScreenEditor = ({ doc, engine, project, shapeId, screen, chatCli
     const chosen = editorPreviewViewport(next);
     if (chosen !== undefined) doc.update(shapeId, { w: chosen.width, h: chosen.height }, "screen viewport");
   };
-  return { instance, bridge, heard, onOverrides, onNewDocument, resize };
+  const state = { instance, bridge, heard };
+  const adapter: EditorAdapter | undefined =
+    screen === undefined
+      ? undefined
+      : {
+          title: screenLabel({ branch: screen.title, route: screen.route, state: screen.state }),
+          size: { choice: "custom", custom: { width: Math.round(screen.w), height: Math.round(screen.h) } },
+          resize,
+          presets: SCREEN_VIEWPORTS,
+          previewable: true,
+          announcement: heard,
+          chips: (elements) => elements.map((element) => screenChip(element, session().reports[element.elementId ?? ""] ?? {})),
+          parameters: ({ title, railVisible }) => <ScreenParameters shapeId={shapeId} screen={screen} title={title} state={state} railVisible={railVisible} />,
+          badge: <BranchChip owner={doc} shapeId={shapeId} />,
+          actions: (
+            <>
+              <OpenInBrowser owner={doc} shapeId={shapeId} size="icon" />
+              <ResetScreen owner={doc} shapeId={shapeId} size="icon" />
+              <KeepScreenPage owner={doc} shapeId={shapeId} size="icon" />
+            </>
+          ),
+          stage: ({ overlay, onEdit, onEditReady }) => ({
+            frame: <ScreenPreview shapeId={shapeId} props={screen} edit={{ onEdit, onEditReady }} overlay={overlay} />,
+            cover: <ScreenOverlay project={project} instance={screen.instance} pictured={pictureKeyOf(screen) !== undefined} />,
+          }),
+        };
+  return { onOverrides, onNewDocument, adapter };
 };
 
-export type ScreenEditorState = ReturnType<typeof useScreenEditor>;
+interface ScreenEditorState {
+  readonly instance: Instance | undefined;
+  readonly bridge: boolean | undefined;
+  readonly heard: DialsAnnouncement | undefined;
+}
 
-export const ScreenParameters = ({
+const ScreenParameters = ({
   shapeId,
   screen,
   title,
@@ -128,15 +153,3 @@ export const ScreenParameters = ({
     />
   );
 };
-
-export const ScreenHeaderActions = ({ owner, shapeId }: { readonly owner: CanvasDoc; readonly shapeId: string }) => (
-  <>
-    <OpenInBrowser owner={owner} shapeId={shapeId} size="icon" />
-    <ResetScreen owner={owner} shapeId={shapeId} size="icon" />
-    <KeepScreenPage owner={owner} shapeId={shapeId} size="icon" />
-  </>
-);
-
-export const ScreenEditorOverlay = ({ project, screen }: { readonly project: string; readonly screen: ScreenShapeProps }) => (
-  <ScreenOverlay project={project} instance={screen.instance} pictured={pictureKeyOf(screen) !== undefined} />
-);
