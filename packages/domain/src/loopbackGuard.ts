@@ -11,7 +11,7 @@ export const loopbackOriginPort = (origin: string): number | undefined => {
   return parts === null ? undefined : portOf(parts[2]!, parts[1]!.toLowerCase() === "https" ? 443 : 80);
 };
 
-export const loopbackHostPort = (host: string): number | undefined => portOf(host, 80);
+const loopbackHostPort = (host: string): number | undefined => portOf(host, 80);
 
 export const loopbackPagePort = (headers: { readonly origin?: string | undefined; readonly host?: string | undefined }): number | undefined => {
   const origin = headers.origin === undefined ? undefined : loopbackOriginPort(headers.origin);
