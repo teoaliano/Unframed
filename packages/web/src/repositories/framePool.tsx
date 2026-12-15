@@ -146,10 +146,6 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     }
     if (!final && sameCapture(sent.current, snapshot)) return;
     sent.current = snapshot;
-    if (!captureFits(snapshot.html, snapshot.parts)) {
-      if (final) dispatchTier(project, { type: "captureFailed", id: shapeId });
-      return;
-    }
     const upload = () => {
       uploadedAt.current = Date.now();
       return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts], lost: lostOf(snapshot.lost) }).then((answer) => {
@@ -161,11 +157,15 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     held.current = undefined;
     if (!final) {
       const send = () => {
-        if (tierEntry(project, shapeId)?.used !== true) upload().catch(() => undefined);
+        if (tierEntry(project, shapeId)?.used !== true && captureFits(snapshot.html, snapshot.parts)) upload().catch(() => undefined);
       };
       const wait = uploadedAt.current + LIVE_UPLOAD_GAP_MS - Date.now();
       if (wait > 0) held.current = setTimeout(send, wait);
       else send();
+      return;
+    }
+    if (!captureFits(snapshot.html, snapshot.parts)) {
+      dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
     }
     const stored = upload();
