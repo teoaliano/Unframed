@@ -110,6 +110,20 @@ describe("serving a live Instance through its proxy", () => {
     expect((await rawRequest(proxy, "/", { headers: { ...at(proxy), accept: "text/html" } })).text).toContain("<title>Fake app</title>");
   });
 
+  it("keeps serving when the browser closes a page before the dev server answers it", async () => {
+    const { proxy } = await liveInstance();
+    await new Promise<void>((resolve) => {
+      const request = http.get({ host: "127.0.0.1", port: proxy, path: "/slow?ms=300", headers: { ...at(proxy), accept: "text/html" } });
+      request.on("error", () => resolve());
+      setTimeout(() => {
+        request.destroy();
+        resolve();
+      }, 50);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect((await rawRequest(proxy, "/", { headers: { ...at(proxy), accept: "text/html" } })).text).toContain("<title>Fake app</title>");
+  });
+
   it("swaps frame refusals for loopback-only frame-ancestors, keeps the rest of the CSP and puts its nonce on the bridge tag", async () => {
     const { proxy } = await liveInstance();
     const page = await rawRequest(proxy, "/deny", { headers: { ...at(proxy), accept: "text/html" } });
