@@ -505,6 +505,22 @@ describe("the edit bridge in a Screen, which stamps the app's elements on demand
     expect(posted).toEqual([{ message: { type: "unframed:edit:ready" }, targetOrigin: "http://127.0.0.1:5001" }]);
   });
 
+  it("posts no scroll and no key until a parent names itself, and talks to the parent that says hello", () => {
+    const { document, fire, flush, send, posted, win } = app();
+    win.scrollY = 120;
+    fire("scroll");
+    flush();
+    for (const key of ["Escape", "v", "i"]) document.fire("keydown", null, { key });
+    expect(posted).toEqual([]);
+    send({ type: "unframed:edit:hello" }, { origin: "http://localhost:8787" });
+    fire("scroll");
+    flush();
+    expect(posted.map((entry) => [entry.message.type, entry.targetOrigin])).toEqual([
+      ["unframed:edit:ready", "http://localhost:8787"],
+      ["unframed:edit:scroll", "http://localhost:8787"],
+    ]);
+  });
+
   it("stamps an element the first time it is picked, and reports a path and a name that do not use the stamp", () => {
     const { document, first, second, titled, mode, messages } = app();
     mode("edit");

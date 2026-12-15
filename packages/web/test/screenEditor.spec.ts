@@ -126,7 +126,20 @@ test("a Screen's editor header has its chrome and none of a page's own actions, 
 
     const popup = page.waitForEvent("popup");
     await header.getByRole("button", { name: "Open in browser" }).click();
-    expect((await popup).url()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/app$/);
+    const opened = await popup;
+    expect(opened.url()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/app$/);
+    await expect(opened.getByRole("heading", { name: "Fake app" })).toBeVisible();
+    await opened.evaluate(() => {
+      const heard: unknown[] = [];
+      (window as unknown as { heard: unknown[] }).heard = heard;
+      addEventListener("message", (event) => heard.push((event.data as { type?: unknown } | null)?.type ?? event.data));
+    });
+    for (const key of ["Escape", "v", "i"]) await opened.keyboard.press(key);
+    await opened.evaluate(() => new Promise<void>((done) => {
+      addEventListener("message", (event) => event.data === "probe" && done());
+      postMessage("probe", "*");
+    }));
+    expect(await opened.evaluate(() => (window as unknown as { heard: unknown[] }).heard)).toEqual(["probe"]);
   });
 });
 
