@@ -122,88 +122,83 @@ const matchAppearance = async (page: Page, appearance: AppearanceSource): Promis
   if (scheme !== undefined) await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
 };
 
+const inOwnContext = <A>(chrome: HeadlessChrome, run: (page: Page) => Promise<A>): Promise<A | undefined> =>
+  chrome.use(async (browser) => {
+    const context = await browser.createBrowserContext();
+    try {
+      return await run(await context.newPage());
+    } finally {
+      await context.close().catch(() => undefined);
+    }
+  });
+
 export const chromeScreenRenderer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): ScreenRenderer =>
   (job) =>
-    chrome.use(async (browser) => {
-      const page = await browser.newPage();
-      try {
-        await matchAppearance(page, appearance);
-        const viewport = viewportOf(job.w, job.h);
-        await page.setViewport(viewport);
-        await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
-        if (job.steps !== undefined) {
-          await page
-            .waitForFunction("window.__unframedStateResult !== undefined || window.__unframedScreenBridge !== true", { timeout: job.steps * (STEP_TIMEOUT_MS + 1000) + LOAD_TIMEOUT_MS })
-            .catch(() => undefined);
-        }
-        if (job.dials !== undefined && Object.keys(job.dials).length > 0) {
-          await page.evaluate(`window.postMessage({ type: "unframed:dials:set", values: ${JSON.stringify(job.dials)} }, window.location.origin)`);
-        }
-        await sleep(SETTLE_MS);
-        const snapshot = await Promise.race([
-          page.evaluate("window.__unframedSnapshot ? window.__unframedSnapshot() : null").catch(() => null),
-          sleep(SNAPSHOT_TIMEOUT_MS).then(() => null),
-        ]);
-        const rasters = await rastersOf(page);
-        return isPageCopy(snapshot) ? { ...rasters, snapshot } : rasters;
-      } finally {
-        await page.close().catch(() => undefined);
+    inOwnContext(chrome, async (page) => {
+      await matchAppearance(page, appearance);
+      const viewport = viewportOf(job.w, job.h);
+      await page.setViewport(viewport);
+      await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+      if (job.steps !== undefined) {
+        await page
+          .waitForFunction("window.__unframedStateResult !== undefined || window.__unframedScreenBridge !== true", { timeout: job.steps * (STEP_TIMEOUT_MS + 1000) + LOAD_TIMEOUT_MS })
+          .catch(() => undefined);
       }
+      if (job.dials !== undefined && Object.keys(job.dials).length > 0) {
+        await page.evaluate(`window.postMessage({ type: "unframed:dials:set", values: ${JSON.stringify(job.dials)} }, window.location.origin)`);
+      }
+      await sleep(SETTLE_MS);
+      const snapshot = await Promise.race([
+        page.evaluate("window.__unframedSnapshot ? window.__unframedSnapshot() : null").catch(() => null),
+        sleep(SNAPSHOT_TIMEOUT_MS).then(() => null),
+      ]);
+      const rasters = await rastersOf(page);
+      return isPageCopy(snapshot) ? { ...rasters, snapshot } : rasters;
     });
 
 export const chromeScreenRasterizer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): ScreenRasterizer =>
   (job) =>
-    chrome.use(async (browser) => {
-      const page = await browser.newPage();
-      try {
-        await matchAppearance(page, appearance);
-        const viewport = viewportOf(job.w, job.h);
-        await page.setViewport(viewport);
-        await page.setJavaScriptEnabled(false);
-        await page.setRequestInterception(true);
-        page.on("request", (request) => {
-          const url = request.url();
-          if (url.startsWith("data:")) return void request.continue().catch(() => undefined);
-          if (url === PICTURE_PAGE) return void request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: job.html }).catch(() => undefined);
-          const name = url.startsWith(`${PICTURE_ORIGIN}/parts/`) ? url.slice(`${PICTURE_ORIGIN}/parts/`.length) : undefined;
-          if (name === undefined || pictureFileName(`parts/${name}`) === undefined) return void request.abort("blockedbyclient").catch(() => undefined);
-          void job.part(name).then(
-            (bytes) =>
-              bytes === undefined
-                ? request.abort("blockedbyclient")
-                : request.respond({ status: 200, contentType: pictureContentType(name), body: bytes }),
-            () => request.abort("blockedbyclient"),
-          ).catch(() => undefined);
-        });
-        await page.goto(PICTURE_PAGE, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
-        await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined);
-        return await rastersOf(page);
-      } finally {
-        await page.close().catch(() => undefined);
-      }
+    inOwnContext(chrome, async (page) => {
+      await matchAppearance(page, appearance);
+      const viewport = viewportOf(job.w, job.h);
+      await page.setViewport(viewport);
+      await page.setJavaScriptEnabled(false);
+      await page.setRequestInterception(true);
+      page.on("request", (request) => {
+        const url = request.url();
+        if (url.startsWith("data:")) return void request.continue().catch(() => undefined);
+        if (url === PICTURE_PAGE) return void request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: job.html }).catch(() => undefined);
+        const name = url.startsWith(`${PICTURE_ORIGIN}/parts/`) ? url.slice(`${PICTURE_ORIGIN}/parts/`.length) : undefined;
+        if (name === undefined || pictureFileName(`parts/${name}`) === undefined) return void request.abort("blockedbyclient").catch(() => undefined);
+        void job.part(name).then(
+          (bytes) =>
+            bytes === undefined
+              ? request.abort("blockedbyclient")
+              : request.respond({ status: 200, contentType: pictureContentType(name), body: bytes }),
+          () => request.abort("blockedbyclient"),
+        ).catch(() => undefined);
+      });
+      await page.goto(PICTURE_PAGE, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+      await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined);
+      return await rastersOf(page);
     });
 
 export const chromeFrameRenderer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): FrameRenderer =>
   (job) =>
-    chrome.use(async (browser) => {
-      const page = await browser.newPage();
+    inOwnContext(chrome, async (page) => {
       const timer = sleep(FRAME_TIMEOUT_MS).then(() => undefined);
-      try {
-        const drawn = (async () => {
-          await matchAppearance(page, appearance);
-          await page.setViewport(viewportOf(job.w, job.h));
-          await page.goto(job.url, { waitUntil: "load", timeout: FRAME_TIMEOUT_MS });
-          await sleep(FRAME_SETTLE_MS);
-          return Buffer.from(await page.screenshot({ type: "png" }));
-        })();
-        drawn.catch(() => undefined);
-        return await Promise.race([drawn, timer]);
-      } finally {
-        await page.close().catch(() => undefined);
-      }
+      const drawn = (async () => {
+        await matchAppearance(page, appearance);
+        await page.setViewport(viewportOf(job.w, job.h));
+        await page.goto(job.url, { waitUntil: "load", timeout: FRAME_TIMEOUT_MS });
+        await sleep(FRAME_SETTLE_MS);
+        return Buffer.from(await page.screenshot({ type: "png" }));
+      })();
+      drawn.catch(() => undefined);
+      return await Promise.race([drawn, timer]);
     });
 
 interface ScreenSnapshotDeps {

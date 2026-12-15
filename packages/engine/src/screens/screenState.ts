@@ -22,8 +22,9 @@ export const chromeStateProver =
   (chrome: HeadlessChrome): StateProver =>
   (job) =>
     chrome.use(async (browser) => {
-      const page = await browser.newPage();
+      const context = await browser.createBrowserContext();
       try {
+        const page = await context.newPage();
         await page.setViewport({ width: Math.max(1, Math.round(job.w)), height: Math.max(1, Math.round(job.h)), deviceScaleFactor: 1 });
         await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
         const shot = async () => Buffer.from(await page.screenshot({ type: "png" }));
@@ -34,7 +35,7 @@ export const chromeStateProver =
         const png = await shot();
         return result.ok === true ? { ok: true, png } : { ok: false, step: typeof result.step === "number" ? result.step : undefined, reason: result.reason ?? "the step failed", png };
       } finally {
-        await page.close().catch(() => undefined);
+        await context.close().catch(() => undefined);
       }
     });
 
