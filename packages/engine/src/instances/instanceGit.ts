@@ -27,10 +27,10 @@ import { errorText } from "../log.ts";
 import { LoginShell, runCommand } from "../loginShell.ts";
 import { Config } from "../services.ts";
 import { ProjectDatabase } from "../projectDatabase.ts";
-import { gitFailure, gitOutput, gitStdout, makeGit } from "../repositories/git.ts";
+import { changedPaths, gitFailure, gitOutput, gitStdout, makeGit } from "../repositories/git.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { Instances } from "./layer.ts";
-import { changedFileCount, instancePatch, mergeBaseOf, resolveInstanceTarget, stagedDiff, type InstancePatch, type InstanceTarget } from "./instancePatch.ts";
+import { instancePatch, mergeBaseOf, resolveInstanceTarget, stagedDiff, type InstancePatch, type InstanceTarget } from "./instancePatch.ts";
 
 export class InstanceGit extends Context.Service<
   InstanceGit,
@@ -67,7 +67,8 @@ export const instanceGitLayer = Layer.effect(
     const count = (project: string, id: string) =>
       Effect.gen(function* () {
         const at = yield* target(project, id);
-        return yield* changedFileCount(git, { worktree: at.worktree, base: yield* mergeBaseOf(git, at), pathspec: at.pathspec });
+        const base = yield* mergeBaseOf(git, at);
+        return (yield* changedPaths(git, at.worktree, base, at.pathspec)).length;
       });
 
     const refused = (message: string) => unframedError("bad_request", message);

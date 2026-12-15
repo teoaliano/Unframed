@@ -48,3 +48,16 @@ export const excludeFromGit = (gitCommonDir: string, files: ReadonlyArray<string
 };
 
 export const gitFailure = (what: string, ran: { readonly kind: string; readonly output?: string }) => unframedError("internal", `${what}: ${ran.output?.trim() || ran.kind}`);
+
+export const nulList = (text: string | undefined): string[] => (text ?? "").split("\0").filter((name) => name !== "");
+
+export const changedPaths = (git: Git, worktree: string, base: string, pathspec: ReadonlyArray<string> = []) =>
+  Effect.gen(function* () {
+    const tracked = yield* git(worktree, ["diff", "--no-renames", "--name-only", "-z", base, ...pathspec]);
+    const untracked = yield* git(worktree, ["ls-files", "--others", "--exclude-standard", "-z", ...pathspec]);
+    const trackedText = gitStdout(tracked);
+    const untrackedText = gitStdout(untracked);
+    if (trackedText === undefined) return yield* gitFailure("Could not list the changed files", tracked);
+    if (untrackedText === undefined) return yield* gitFailure("Could not list the changed files", untracked);
+    return [...new Set([...nulList(trackedText), ...nulList(untrackedText)])].sort();
+  });

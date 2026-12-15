@@ -102,19 +102,6 @@ export const stagedDiff = (git: Git, at: { readonly worktree: string; readonly b
     }),
   );
 
-const paths = (text: string): ReadonlyArray<string> => text.split("\0").filter((path) => path !== "");
-
-export const changedFileCount = (git: Git, at: { readonly worktree: string; readonly base: string; readonly pathspec: ReadonlyArray<string> }) =>
-  Effect.gen(function* () {
-    const tracked = yield* git(at.worktree, ["diff", "--no-renames", "--name-only", "-z", at.base, ...at.pathspec]);
-    const untracked = yield* git(at.worktree, ["ls-files", "--others", "--exclude-standard", "-z", ...at.pathspec]);
-    const trackedText = gitStdout(tracked);
-    const untrackedText = gitStdout(untracked);
-    if (trackedText === undefined) return yield* gitFailure("Could not count the Instance's changes", tracked);
-    if (untrackedText === undefined) return yield* gitFailure("Could not count the Instance's changes", untracked);
-    return new Set([...paths(trackedText), ...paths(untrackedText)]).size;
-  });
-
 export const instancePatch = (git: Git, at: InstanceTarget) =>
   Effect.gen(function* () {
     const base = yield* mergeBaseOf(git, at);
