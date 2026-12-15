@@ -75,6 +75,7 @@ interface EditWindow {
   clearTimeout(timer: unknown): void;
   getSelection?(): { removeAllRanges(): void; addRange(range: unknown): void } | null;
   unframedEditPeer?: unknown;
+  unframedEditBridge?: boolean;
   __timelines?: unknown;
   __player?: { getTime?: () => number; seek?: (time: number) => void };
   unframedDialsApplied?: () => void;
@@ -1140,6 +1141,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
     }
   });
 
+  win.unframedEditBridge = true;
   doc.addEventListener("keydown", onKey, true);
   post({ type: "unframed:edit:ready" });
 }

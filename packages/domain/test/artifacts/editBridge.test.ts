@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { gsap } from "gsap";
-import { editBridgeSource } from "../../src/index.ts";
+import { dialsBridgeSource, editBridgeSource } from "../../src/index.ts";
 
 type Listener = (event: any) => void;
 
@@ -79,6 +79,8 @@ class FakeElement {
 
 class FakeDocument {
   readonly body = new FakeElement("body");
+  readonly loaded: FakeElement[] = [];
+  readonly head = { appendChild: (node: FakeElement) => this.loaded.push(node) };
   visibilityState = "visible";
   readyState = "complete";
   hit: FakeElement | null = null;
@@ -120,7 +122,7 @@ class FakeDocument {
 
 const ORIGIN = "http://localhost:18787";
 
-const stubEditWindow = (options: { peer?: string; timelines?: unknown; loading?: boolean; stamp?: boolean } = {}) => {
+const stubEditWindow = (options: { peer?: string; timelines?: unknown; loading?: boolean; stamp?: boolean; dials?: boolean } = {}) => {
   const posted: Array<{ message: any; targetOrigin: string }> = [];
   const errors: unknown[][] = [];
   const listeners: Listener[] = [];
@@ -160,6 +162,7 @@ const stubEditWindow = (options: { peer?: string; timelines?: unknown; loading?:
     ...(options.peer === undefined ? {} : { unframedEditPeer: options.peer }),
     ...(options.timelines === undefined ? {} : { __timelines: options.timelines }),
   };
+  if (options.dials === true) new Function("window", dialsBridgeSource())(win);
   new Function("window", editBridgeSource(options.stamp === true ? { stamp: true } : {}))(win);
   const send = (data: unknown, from: { source?: unknown; origin?: string } = {}) => {
     for (const listener of listeners) listener({ source: from.source ?? parent, origin: from.origin ?? "http://127.0.0.1:5001", data });
@@ -538,6 +541,14 @@ describe("the edit bridge in a Screen, which stamps the app's elements on demand
     mode("edit");
     document.fire("keydown", null, { key: "i" });
     expect(messages("unframed:edit:key")).toEqual([{ type: "unframed:edit:key", key: "i", shift: false, meta: false, ctrl: false }]);
+  });
+
+  it("loads no unframed-edit.js from the app on an edit hello, since the bridge is already in the page", () => {
+    const { document, send, messages } = stubEditWindow({ stamp: true, peer: "http://127.0.0.1:5001", dials: true });
+    send({ type: "unframed:edit:hello" }, { origin: "http://127.0.0.1:5001" });
+    send({ type: "unframed:edit:hello" }, { origin: "http://127.0.0.1:5001" });
+    expect(document.loaded).toEqual([]);
+    expect(messages("unframed:edit:ready")).toHaveLength(3);
   });
 
   it("stamps an element the first time it is picked, and reports a path and a name that do not use the stamp", () => {
