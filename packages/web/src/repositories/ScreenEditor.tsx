@@ -38,7 +38,7 @@ export const screenEditorFacts = (props: ScreenShapeProps) => ({
   title: props.title,
   fileName: undefined,
   dials: props.dials,
-  mode: undefined as string | undefined,
+  mode: undefined,
   locked: [] as string[],
   tag: "",
   screen: props,
