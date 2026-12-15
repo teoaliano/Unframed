@@ -290,7 +290,10 @@ test("selecting a pictured Screen whose dev server is stopped keeps its picture 
     await expect(screenOf(page, a).locator("img[data-testid=screen-snapshot]")).toBeVisible();
     const box = (await screenOf(page, a).boundingBox())!;
     const badge = (await overlay.boundingBox())!;
-    expect(badge.width * badge.height).toBeLessThan((box.width * box.height) / 10);
+    expect(badge.x).toBeGreaterThanOrEqual(box.x);
+    expect(badge.x + badge.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(badge.y).toBeGreaterThanOrEqual(box.y);
+    expect(badge.y + badge.height).toBeLessThan(box.y + box.height / 2);
     await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
   });
 });

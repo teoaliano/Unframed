@@ -177,13 +177,13 @@ const useSetupChat = (project: string): SetupChatState | undefined => {
 
 export const ScreenProgressBadge = ({ label, testId, overlay }: { readonly label: string; readonly testId: string; readonly overlay?: string }) => (
   <div
-    className="pointer-events-none absolute top-2 right-2 flex origin-top-right items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm [scale:max(1,calc(1/var(--screen-scale,var(--tl-zoom,1))))]"
+    className="pointer-events-none absolute top-2 right-2 flex max-w-[calc((100%-(--spacing(4)))/var(--badge-scale))] origin-top-right items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm [--badge-scale:max(1,calc(1/var(--screen-scale,var(--tl-zoom,1))))] [scale:var(--badge-scale)]"
     data-testid={testId}
     data-overlay={overlay}
     data-compact="true"
   >
     <Spinner size="sm" tone="muted" />
-    <span>{label}</span>
+    <span className="min-w-0 truncate">{label}</span>
   </div>
 );
 

@@ -38,10 +38,12 @@ test("a loading Screen's badge keeps its text at least its own size on screen wh
     const [first] = await screenShapes(engine, project);
     const far = { id: "shape:far-group", typeName: "shape", type: "frame", x: first.x + 3600, y: first.y, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 400, h: 300, name: "far", color: "black" }, meta: {} };
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/modules?key=slow&ms=8000" } }, far]);
-    await page.mouse.click(5, 300);
-    await page.keyboard.press("Shift+1");
     const screen = page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`);
-    await expect.poll(async () => (await screen.boundingBox())?.width ?? Infinity).toBeLessThan(first.props.w * 0.4);
+    await expect(async () => {
+      await page.mouse.click(5, 300);
+      await page.keyboard.press("Shift+1");
+      await expect.poll(async () => (await screen.boundingBox())?.width ?? Infinity, { timeout: 3_000 }).toBeLessThan(first.props.w * 0.4);
+    }).toPass({ timeout: 20_000 });
     await clickShape(page, first.id);
     const badge = loadingOf(page, first.id);
     await expect(badge).toHaveText("Loading the page…", { timeout: 10_000 });
