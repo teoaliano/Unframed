@@ -115,8 +115,6 @@ const linksIn = (file: string, source: string): Site[] => {
 
 const isView = (value: string): boolean => VALUE.test(value) && !SWITCHES.has(value.toLowerCase());
 
-const withQuery = (base: string, param: string, value: string): string => `${base}?${param}=${value}`;
-
 export const queryViewsOf = (files: SourceFiles, routes: ReadonlyArray<CodeRoute>): CodeRoute[] => {
   const statics = routes.filter((route) => route.params.length === 0 && !/[?#]/.test(route.path));
   const closures = new Map<string, ReadonlySet<string>>();
@@ -152,7 +150,7 @@ export const queryViewsOf = (files: SourceFiles, routes: ReadonlyArray<CodeRoute
     const owner = site.base === undefined ? ownerOf(site.file) : (statics.find((route) => route.path === site.base) ?? ownerOf(site.file));
     const base = site.base ?? owner?.path;
     if (base === undefined) continue;
-    const path = withQuery(base, site.param, site.value);
+    const path = `${base}?${site.param}=${site.value}`;
     if (views.has(path)) continue;
     views.set(path, {
       path,
