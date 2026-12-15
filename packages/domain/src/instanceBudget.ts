@@ -46,7 +46,7 @@ export const parseProcessTable = (output: string): ProcessRow[] =>
     return match === null ? [] : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]) }];
   });
 
-export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): number => {
+const processTree = (rows: ReadonlyArray<ProcessRow>, root: number): ReadonlySet<number> => {
   const members = new Set(rows.filter((row) => row.pid === root || row.pgid === root).map((row) => row.pid));
   for (let grew = true; grew; ) {
     grew = false;
@@ -57,7 +57,20 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
       }
     }
   }
+  return members;
+};
+
+export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): number => {
+  const members = processTree(rows, root);
   return rows.reduce((sum, row) => (members.has(row.pid) ? sum + row.rssKb * 1024 : sum), 0);
+};
+
+export type PortHolder = "own" | "other" | "unknown";
+
+export const portHolder = (rows: ReadonlyArray<ProcessRow>, root: number, listeners: ReadonlyArray<number>): PortHolder => {
+  if (listeners.length === 0) return "unknown";
+  const members = processTree(rows, root);
+  return listeners.some((pid) => members.has(pid)) ? "own" : "other";
 };
 
 const NOT_SOURCE = new Set([".git", "node_modules", ".next", ".turbo", ".svelte-kit", ".vite", ".nuxt", ".output", ".astro", ".vercel", ".cache", ".parcel-cache", "dist", "build", "coverage"]);

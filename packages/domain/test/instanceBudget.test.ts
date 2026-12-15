@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessTable, processTreeRss } from "../src/index.ts";
+import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessTable, portHolder, processTreeRss } from "../src/index.ts";
 
 const GB = 1024 ** 3;
 
@@ -78,5 +78,13 @@ describe("process tree memory", () => {
     expect(processTreeRss(table, 100)).toBe((1000 + 2000 + 500 + 250) * 1024);
     expect(processTreeRss(table, 200)).toBe(9999 * 1024);
     expect(processTreeRss(table, 999)).toBe(0);
+  });
+
+  it("names a port's listener the dev server's own when it is in the server's process tree, another program's when not, and unknown when nothing is listed", () => {
+    expect(portHolder(table, 100, [102])).toBe("own");
+    expect(portHolder(table, 100, [103])).toBe("own");
+    expect(portHolder(table, 100, [200, 101])).toBe("own");
+    expect(portHolder(table, 100, [200])).toBe("other");
+    expect(portHolder(table, 100, [])).toBe("unknown");
   });
 });

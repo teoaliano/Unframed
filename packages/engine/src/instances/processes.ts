@@ -1,7 +1,8 @@
-import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
+import { parseProcessTable, portHolder, type PortHolder } from "@unframed/domain";
 import { isAlive, killGroup, spawnReaper, type Reaper } from "../lifeline.ts";
 import { atLowPriority } from "../lowPriority.ts";
 
@@ -10,6 +11,7 @@ const REAPER_GRACE_MS = 2_000;
 const EXIT_FLUSH_MS = 200;
 const PROBE_TIMEOUT_MS = 300;
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1"] as const;
+const LOOKUP_TIMEOUT_MS = 5_000;
 
 export interface Tracked {
   readonly child: ChildProcess;
@@ -159,3 +161,22 @@ export const listeningHost = async (port: number): Promise<string | undefined> =
 };
 
 export const answers = async (port: number): Promise<boolean> => (await listeningHost(port)) !== undefined;
+
+const output = (file: string, args: ReadonlyArray<string>): Promise<string> =>
+  new Promise((resolve) => {
+    if (!unix) return resolve("");
+    execFile(file, args, { maxBuffer: 16 * 1024 * 1024, timeout: LOOKUP_TIMEOUT_MS }, (_error, stdout) => resolve(typeof stdout === "string" ? stdout : ""));
+  });
+
+export const processTable = (): Promise<string> => output("ps", ["-A", "-o", "pid=,ppid=,pgid=,rss="]);
+
+const listenerPids = async (port: number): Promise<number[]> =>
+  (await output("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"])).split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
+
+export const holderOf = async (port: number, tracked: Tracked): Promise<PortHolder> => {
+  const root = tracked.child.pid;
+  if (root === undefined) return "unknown";
+  const listeners = await listenerPids(port);
+  if (listeners.length === 0) return "unknown";
+  return portHolder(parseProcessTable(await processTable()), root, listeners);
+};
