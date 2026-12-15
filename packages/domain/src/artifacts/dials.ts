@@ -29,9 +29,10 @@ interface DialRules {
   readonly hidden: (schema: DialSchema, values: unknown) => ReadonlyArray<string>;
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 export function dialRules(): DialRules {
-  const isObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
   const COLOUR = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
   const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -254,7 +255,6 @@ export const changedDialValues = (schema: DialSchema, values: unknown): Record<s
 };
 
 export const withoutDialPaths = (values: unknown, applied: Readonly<Record<string, unknown>>): DialValues => {
-  const isObject = (value: unknown): value is DialValues => typeof value === "object" && value !== null && !Array.isArray(value);
   const prune = (level: DialValues, prefix: string): DialValues => {
     const kept: DialValues = {};
     for (const key of Object.keys(level)) {
