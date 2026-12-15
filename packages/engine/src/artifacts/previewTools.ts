@@ -164,12 +164,8 @@ export class PreviewTools {
     return { artifact: { shapeId: agentShapeId(shape.id), kind: shape.type, title: artifactTitle(shape.props), file } };
   }
 
-  private liveInstance(project: string, id: string): Promise<Instance> {
-    return untilLive(() => this.deps.screen!(project, id), () => this.deps.instance!(project, id));
-  }
-
   private async showScreen(tab: Tab, target: { readonly screen: ScreenTarget; readonly w: number; readonly h: number }) {
-    const instance = await this.liveInstance(tab.project, target.screen.instance);
+    const instance = await untilLive(() => this.deps.screen!(tab.project, target.screen.instance), () => this.deps.instance!(tab.project, target.screen.instance));
     const url = screenUrl(instance.proxyPort!, target.screen.route);
     await this.act(tab, `open ${target.screen.shapeId}`, async () => {
       tab.artifact = undefined;
