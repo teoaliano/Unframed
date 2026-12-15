@@ -597,7 +597,7 @@ export function installEditBridge(win: EditWindow, properties: readonly string[]
 
   const onKey = (event: EditEvent) => {
     if (!listening) {
-      if (KEYS_FORWARDED.includes(event.key) && !typingIn(event)) post({ type: "unframed:edit:key", key: event.key, shift: event.shiftKey === true, meta: event.metaKey === true, ctrl: event.ctrlKey === true });
+      if (!stamp && KEYS_FORWARDED.includes(event.key) && !typingIn(event)) post({ type: "unframed:edit:key", key: event.key, shift: event.shiftKey === true, meta: event.metaKey === true, ctrl: event.ctrlKey === true });
       return;
     }
     if (editing === null && pendingText !== null) {

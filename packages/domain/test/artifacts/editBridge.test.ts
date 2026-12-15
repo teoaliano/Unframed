@@ -371,6 +371,14 @@ describe("the built edit bridge", () => {
     expect(messages("unframed:edit:key")).toEqual([{ type: "unframed:edit:key", key: "v", shift: false, meta: false, ctrl: false }]);
   });
 
+  it("forwards V, I and Esc from a page in Interact mode, except while typing in a field", () => {
+    const { document, messages } = stubEditWindow();
+    document.fire("keydown", null, { key: "Escape" });
+    document.fire("keydown", new FakeElement("input"), { key: "v" });
+    document.fire("keydown", null, { key: "I" });
+    expect(messages("unframed:edit:key").map((message) => message.key)).toEqual(["Escape", "I"]);
+  });
+
   it("forwards V, I, Esc, Shift+Enter and the undo keys, and keeps every other key from the page", () => {
     const { document, mode, messages } = stubEditWindow();
     mode("edit");
@@ -519,6 +527,17 @@ describe("the edit bridge in a Screen, which stamps the app's elements on demand
       ["unframed:edit:ready", "http://localhost:8787"],
       ["unframed:edit:scroll", "http://localhost:8787"],
     ]);
+  });
+
+  it("leaves Escape, V and I with the app in Interact mode, and forwards them in Edit mode", () => {
+    const { document, mode, messages } = stubEditWindow({ stamp: true, peer: "http://127.0.0.1:5001" });
+    for (const key of ["Escape", "v", "V", "i", "I"]) expect(document.fire("keydown", null, { key })).toBe(false);
+    mode("interact");
+    for (const key of ["Escape", "v", "i"]) document.fire("keydown", null, { key });
+    expect(messages("unframed:edit:key")).toEqual([]);
+    mode("edit");
+    document.fire("keydown", null, { key: "i" });
+    expect(messages("unframed:edit:key")).toEqual([{ type: "unframed:edit:key", key: "i", shift: false, meta: false, ctrl: false }]);
   });
 
   it("stamps an element the first time it is picked, and reports a path and a name that do not use the stamp", () => {
