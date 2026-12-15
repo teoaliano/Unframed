@@ -353,7 +353,7 @@ export function screenBridge(
           .join(" "),
       );
     }
-    if (element.labels && element.labels.length > 0) return clean(Array.from(element.labels as ArrayLike<any>, (item: any) => item.textContent).join(" "));
+    if (element.labels && (element.id !== "" || element.closest("label") !== null) && element.labels.length > 0) return clean(Array.from(element.labels as ArrayLike<any>, (item: any) => item.textContent).join(" "));
     if (element.tagName === "IMG") return clean(element.getAttribute("alt"));
     if (element.tagName === "INPUT" && /^(button|submit|reset)$/i.test(element.type)) return clean(element.value);
     const text = textOf(element);
