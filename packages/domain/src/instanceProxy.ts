@@ -93,17 +93,14 @@ export const proxiedResponseHeaders = (
 ): { readonly headers: Record<string, ProxyHeaderValue>; readonly nonce: string | undefined; readonly crossSite: ReadonlyMap<string, boolean> } => {
   const next: Record<string, ProxyHeaderValue> = { ...headers };
   delete next["x-frame-options"];
-  let nonce: string | undefined;
-  const policy = first(next["content-security-policy"]);
-  const kept = policy === undefined ? [] : directives(policy).filter((directive) => !/^frame-ancestors(\s|$)/i.test(directive));
-  if (policy !== undefined) nonce = nonceOf(policy);
-  next["content-security-policy"] = [...kept, LOOPBACK_FRAME_ANCESTORS].join("; ");
+  const policy = first(next["content-security-policy"]) ?? "";
+  next["content-security-policy"] = [...directives(policy).filter((directive) => !/^frame-ancestors(\s|$)/i.test(directive)), LOOPBACK_FRAME_ANCESTORS].join("; ");
   const location = first(next.location);
   if (location !== undefined) next.location = rewriteLocation(location, input.upstreamPort, input.proxyOrigin);
   const cookies = next["set-cookie"] === undefined ? [] : typeof next["set-cookie"] === "string" ? [next["set-cookie"]] : next["set-cookie"];
   if (cookies.length > 0) next["set-cookie"] = cookies.map(crossSiteCookie);
   const crossSite = new Map(cookies.map((cookie) => [cookieName(cookie.split(";")[0]!), SAME_SITE_NONE.test(cookie)] as const));
-  return { headers: next, nonce, crossSite };
+  return { headers: next, nonce: nonceOf(policy), crossSite };
 };
 
 const attribute = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
