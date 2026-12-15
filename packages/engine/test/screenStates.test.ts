@@ -14,6 +14,11 @@ const page = async (proxy: number, path: string) => (await fetch(`http://127.0.0
 
 const bridgeOf = (html: string) => /<script src="(\/__unframed\/bridge\.js[^"]*)"/.exec(html)?.[1];
 
+const stateOf = (html: string) => {
+  const block = /<script type="application\/json" id="__unframed_state">([^<]*)<\/script>/.exec(html)?.[1];
+  return block === undefined ? undefined : JSON.parse(block);
+};
+
 describe("a Screen's mocks reach its page through a per-load token", () => {
   it("issues a token per Screen that the proxy turns into that Screen's mocks inlined with the bridge, once, and keeps the token from the dev server", { timeout: 60_000 }, async () => {
     const { agent, proxy } = await liveAgent();
@@ -33,20 +38,53 @@ describe("a Screen's mocks reach its page through a per-load token", () => {
     expect(first).toEqual(expect.any(String));
     expect(failing).not.toBe(first);
     expect(await token("shape:plain")).toBeNull();
+    await expect(agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [{ action: "teleport" }], mocks: [EMPTY] })).rejects.toMatchObject({
+      code: "bad_request",
+      message: expect.stringMatching(/^This Screen's saved state does not hold up, so it is not shown: Step 1: /),
+      details: { reason: "broken-state" },
+    });
+    await expect(agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps, mocks: [{ url: 7 }] })).rejects.toMatchObject({ code: "bad_request", details: { reason: "broken-state" } });
 
     const html = await page(proxy, `/settings?tab=2&__unframed_state=${first}`);
     expect(html).toContain('<p id="search">?tab=2</p>');
-    const bridge = bridgeOf(html)!;
-    expect(bridge).toMatch(/\?state=/);
-    const script = await page(proxy, bridge);
-    expect(script).toContain(`window.__unframedScreenState = ${JSON.stringify({ steps, mocks: [{ url: "/api/items", status: 200, headers: { "content-type": "application/json" }, body: "[]", delay: 0 }] })};`);
-    expect(await page(proxy, bridge)).not.toContain("__unframedScreenState =");
+    expect(stateOf(html)).toEqual({ steps, mocks: [{ url: "/api/items", status: 200, headers: { "content-type": "application/json" }, body: "[]", delay: 0 }] });
+    expect(html).toContain('<script type="application/json" id="__unframed_state">');
+    expect(bridgeOf(html)).toBe("/__unframed/bridge.js");
+    const script = await page(proxy, "/__unframed/bridge.js");
+    expect(script).not.toContain("__unframedScreenState = {");
+    expect(script.startsWith("(function readStateBlock(")).toBe(true);
 
     const again = await page(proxy, `/app?__unframed_state=${first}`);
+    expect(stateOf(again)).toBeUndefined();
     expect(bridgeOf(again)).toBe("/__unframed/bridge.js");
 
-    const other = await page(proxy, bridgeOf(await page(proxy, `/app?__unframed_state=${failing}`))!);
-    expect(other).toContain(`window.__unframedScreenState = ${JSON.stringify({ steps: [], mocks: [{ url: "/api/items", fail: true }] })};`);
+    expect(stateOf(await page(proxy, `/app?__unframed_state=${failing}`))).toEqual({ steps: [], mocks: [{ url: "/api/items", fail: true }] });
+  });
+
+  it("keeps a mock body that closes a script inside the state's data block", { timeout: 60_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const body = '</script><script>window.planted = 1</script><!--';
+    const { token } = await agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [], mocks: [{ url: "/api/items", body }] });
+    const html = await page(proxy, `/app?__unframed_state=${token}`);
+    expect(html).not.toContain("<script>window.planted = 1</script>");
+    expect(html.match(/<script type="application\/json" id="__unframed_state">[^<]*<\/script><script src="\/__unframed\/bridge\.js"><\/script>/)).not.toBeNull();
+    expect(stateOf(html)).toMatchObject({ mocks: [{ url: "/api/items", body }] });
+  });
+
+  it("carries a state token across a redirect inside the app, and never to another site", { timeout: 60_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const tokenFor = async () => (await agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [], mocks: [FAILED] })).token as string;
+    const redirect = async (path: string) => (await fetch(`http://127.0.0.1:${proxy}${path}`, { redirect: "manual" })).headers.get("location");
+
+    const relative = await tokenFor();
+    expect(await redirect(`/go-app?__unframed_state=${relative}`)).toBe(`/app?from=go&__unframed_state=${relative}`);
+    expect(stateOf(await page(proxy, `/go-app?__unframed_state=${relative}`))).toEqual({ steps: [], mocks: [FAILED] });
+
+    const absolute = await tokenFor();
+    expect(await redirect(`/login?__unframed_state=${absolute}`)).toBe(`http://127.0.0.1:${proxy}/?__unframed_state=${absolute}`);
+
+    const away = await tokenFor();
+    expect(await redirect(`/go-away?__unframed_state=${away}`)).toBe("https://example.com/elsewhere");
   });
 });
 

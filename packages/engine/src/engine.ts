@@ -205,6 +205,7 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
   }
   host.send?.({ type: "ready", port: apiPort, previewPort });
   activity("engine.start", { version: ENGINE_VERSION, port: apiPort, previewPort, hosted: config.clientDist !== undefined, features: featureList(config.features) });
+  if (config.testReadyDelayMs !== undefined) await new Promise((resolve) => setTimeout(resolve, config.testReadyDelayMs));
 
   const stop = async () => {
     const startedAt = Date.now();

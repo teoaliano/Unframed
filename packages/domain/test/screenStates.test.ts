@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchChip, followNavigation, checkMocks, checkSteps, describeStep, matchMock, NO_TARGET, screenBridgeSource, screenLabel, screenLabelParts, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import { branchChip, carryStateParam, checkSavedState, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, screenLabelParts, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -41,6 +41,27 @@ describe("a Screen's steps", () => {
     expect(describeStep({ action: "hover", target: { text: "Settings" } })).toBe('hover "Settings"');
     expect(describeStep({ action: "wait", target: { selector: "#menu" } })).toBe("wait for #menu");
     expect(describeStep({ action: "scroll", target: { role: "dialog" } })).toBe("scroll to dialog");
+  });
+});
+
+describe("a Screen's saved state", () => {
+  it("is refused whole when its stored steps or mocks fail the checks, never shown with the bad list dropped", () => {
+    const steps = [{ action: "click", target: { role: "button", name: "Menu" } }];
+    const mocks = [{ url: "/api/items", fail: true }];
+    expect(checkSavedState({ steps, mocks })).toEqual({ state: { steps, mocks: [{ url: "/api/items", fail: true }] } });
+    expect(checkSavedState({})).toEqual({ state: undefined });
+    expect(checkSavedState({ steps: [{ action: "teleport" }], mocks })).toEqual({ error: expect.stringMatching(/^This Screen's saved state does not hold up, so it is not shown: Step 1: the action is one of /) });
+    expect(checkSavedState({ steps, mocks: "everything" })).toEqual({ error: "This Screen's saved state does not hold up, so it is not shown: Mocks are a list." });
+  });
+});
+
+describe("a failed step's reason", () => {
+  it("is cut to a few lines and kept on one line, since the page under test writes it", () => {
+    const steps = [{ action: "click" as const, target: { role: "button", name: "Menu" } }];
+    expect(stepFailure(steps, 0, "nothing  matched\n\nhere")).toBe("Step 1, click button Menu, failed: nothing matched here");
+    const long = stepFailure(steps, 0, "y".repeat(5000));
+    expect(long.length).toBe("Step 1, click button Menu, failed: ".length + STEP_REASON_MAX);
+    expect(long.endsWith("…")).toBe(true);
   });
 });
 
@@ -149,5 +170,23 @@ describe("a state token in a Screen's route", () => {
       new Function("window", screenBridgeSource())(win);
       expect(replaced).toEqual([route]);
     }
+  });
+});
+
+describe("a state token in a redirect", () => {
+  const from = "http://127.0.0.1:4101/";
+
+  it("follows the dev server to another page of the app, relative or absolute, replacing any token already there", () => {
+    expect(carryStateParam("/en", from, "t0k")).toBe("/en?__unframed_state=t0k");
+    expect(carryStateParam("en?x=1#top", `${from}docs/`, "t0k")).toBe("en?x=1&__unframed_state=t0k#top");
+    expect(carryStateParam("http://127.0.0.1:4101/login?next=%2F", from, "t0k")).toBe("http://127.0.0.1:4101/login?next=%2F&__unframed_state=t0k");
+    expect(carryStateParam("/en?__unframed_state=old", from, "t0k")).toBe("/en?__unframed_state=t0k");
+  });
+
+  it("stays behind when the redirect leaves the app", () => {
+    expect(carryStateParam("https://accounts.example.com/sign-in", from, "t0k")).toBe("https://accounts.example.com/sign-in");
+    expect(carryStateParam("//cdn.example.com/x", from, "t0k")).toBe("//cdn.example.com/x");
+    expect(carryStateParam("http://127.0.0.1:4102/", from, "t0k")).toBe("http://127.0.0.1:4102/");
+    expect(carryStateParam("http://[bad", from, "t0k")).toBe("http://[bad");
   });
 });

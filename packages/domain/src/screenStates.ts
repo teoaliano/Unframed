@@ -127,9 +127,26 @@ export const describeTarget = (target: ScreenTarget): string => {
   return target.selector ?? "";
 };
 
+export const STEP_REASON_MAX = 300;
+
+export const stepReason = (reason: string): string => {
+  const text = reason.replace(/\s+/g, " ").trim();
+  return text.length <= STEP_REASON_MAX ? text : `${text.slice(0, STEP_REASON_MAX - 1).trimEnd()}…`;
+};
+
 export const stepFailure = (steps: ReadonlyArray<ScreenStep>, index: number, reason: string): string => {
   const step = steps[index];
-  return `Step ${index + 1}${step === undefined ? "" : `, ${describeStep(step)}`}, failed: ${reason}`;
+  return `Step ${index + 1}${step === undefined ? "" : `, ${describeStep(step)}`}, failed: ${stepReason(reason)}`;
+};
+
+export const BROKEN_STATE = "This Screen's saved state does not hold up, so it is not shown:";
+
+export const checkSavedState = (props: { readonly steps?: unknown; readonly mocks?: unknown }): { readonly state: { readonly steps: ReadonlyArray<ScreenStep>; readonly mocks: ReadonlyArray<ScreenMock> } | undefined } | { readonly error: string } => {
+  const steps = checkSteps(props.steps);
+  if ("error" in steps) return { error: `${BROKEN_STATE} ${steps.error}` };
+  const mocks = checkMocks(props.mocks);
+  if ("error" in mocks) return { error: `${BROKEN_STATE} ${mocks.error}` };
+  return { state: steps.steps.length === 0 && mocks.mocks.length === 0 ? undefined : { steps: steps.steps, mocks: mocks.mocks } };
 };
 
 export const describeStep = (step: ScreenStep): string => {

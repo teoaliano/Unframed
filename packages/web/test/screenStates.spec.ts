@@ -244,6 +244,19 @@ test("a Screen whose steps no longer work says Couldn't reach this state with th
   });
 });
 
+test("a Screen whose saved steps fail the checks shows why instead of its route without them, and offers no fix the agent cannot make from a step", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", state: "an empty list", steps: [{ action: "teleport" }], mocks: [{ url: "/api/items", body: [] }] } }]);
+    await clickShape(page, first.id);
+    const failed = page.locator(`[data-screen-of="${first.id}"] [data-testid=screen-state-failed]`);
+    await expect(failed).toContainText("Couldn't reach this state", { timeout: 30_000 });
+    await expect(failed.getByTestId("screen-state-failed-step")).toHaveText(/^This Screen's saved state does not hold up, so it is not shown: Step 1: the action is one of /);
+    await expect(failed.getByRole("button", { name: "Ask the agent to fix it" })).toHaveCount(0);
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveCount(0);
+  });
+});
+
 test("a selected Screen replaying its steps takes no keyboard focus from the page around it; it takes input once its state is reached", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
