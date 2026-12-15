@@ -27,6 +27,35 @@ describe.skipIf(chrome === undefined)("a frozen state", () => {
     expect((await agent.records()).find((record) => record.id === agent.screen.id).props.steps).toEqual([{ action: "teleport" }]);
   });
 
+  it("keeps the cookies the Screen was signed in with, sets them again with every restored load, and never hands them to the page's script", { timeout: 180_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    await agent.rpc.call("testCanvas.apply", { project: agent.project, change: { put: [{ ...agent.screen, props: { ...agent.screen.props, route: "/login", state: "signed in" } }], remove: [] }, origin: { kind: "server", id: "test" } });
+    const chat = await stateTurn(agent, [{ name: "state_freeze", input: { shapeId: agent.screen.id.replace(/^shape:/, "") } }]);
+    const [frozen] = toolResults(chat, "state_freeze");
+    expect(frozen).toMatchObject({ status: "completed", result: { route: expect.stringMatching(/^\/\?__unframed_restore=s_[0-9a-f]{32}$/), cookies: ["session"] } });
+    const id = (frozen!.result.route as string).split("=")[1]!;
+
+    const restored = await fetch(`http://127.0.0.1:${proxy}/whoami?__unframed_restore=${id}`);
+    expect(await restored.text()).toContain('<p id="who">session=signed-in</p>');
+    expect(restored.headers.getSetCookie()).toEqual(["session=signed-in; Path=/; HttpOnly; SameSite=None; Secure"]);
+    expect(await (await fetch(`http://127.0.0.1:${proxy}/whoami`)).text()).toContain('<p id="who">nobody</p>');
+    const bridge = await (await fetch(`http://127.0.0.1:${proxy}/__unframed/bridge.js?restore=${id}`)).text();
+    expect(bridge).toContain("__unframedRestore =");
+    expect(bridge).not.toContain("signed-in");
+  });
+
+  it("keeps only the cookies of the Screen it freezes, never ones an earlier freeze left in the headless browser", { timeout: 240_000 }, async () => {
+    const { agent } = await liveAgent();
+    const freezeAt = async (route: string, state: string) => {
+      const now = (await agent.records()).find((record) => record.id === agent.screen.id);
+      await agent.rpc.call("testCanvas.apply", { project: agent.project, change: { put: [{ ...now, props: { ...now.props, route, state } }], remove: [] }, origin: { kind: "server", id: "test" } });
+      const chat = await stateTurn(agent, [{ name: "state_freeze", input: { shapeId: agent.screen.id.replace(/^shape:/, "") } }]);
+      return toolResults(chat, "state_freeze").at(-1);
+    };
+    expect(await freezeAt("/login", "signed in")).toMatchObject({ status: "completed", result: { cookies: ["session"] } });
+    expect(await freezeAt("/", "signed out")).toMatchObject({ status: "completed", result: { cookies: [] } });
+  });
+
   it("saves the rows a Screen wrote and the text typed into it, and restores them before the app boots on every load", { timeout: 180_000 }, async () => {
     const { agent, proxy } = await liveAgent();
     await mkdir(join(agent.instance.worktree, ".unframed/mocks"), { recursive: true });

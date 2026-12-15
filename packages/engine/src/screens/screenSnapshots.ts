@@ -373,6 +373,7 @@ export class ScreenSnapshots {
       route: shape.props.route,
       steps: Array.isArray(shape.props.steps) ? shape.props.steps : [],
       mocks: Array.isArray(shape.props.mocks) ? shape.props.mocks : [],
+      seed: shape.props.seed,
       w: shape.props.w,
       h: shape.props.h,
       dials: shape.props.dials ?? null,

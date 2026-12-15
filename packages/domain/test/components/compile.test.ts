@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compiledFileName, compileComponent, readComponentSheet } from "../../src/index.ts";
+import { compiledFileName, compileComponent, readComponentSheet, scriptJson } from "../../src/index.ts";
 
 const SHEET = `<!doctype html><html><head>
 <script type="application/json" data-uf-component>{"tag":"uf-chip","variants":{"tone":["calm","loud"]},"props":{"label":"text"},"slots":[""]}</script>
@@ -22,10 +22,9 @@ describe("compileComponent", () => {
   it("carries the declaration, style and template as literals", () => {
     const sheet = readComponentSheet(SHEET);
     if (!sheet.ok) throw new Error(sheet.refusal);
-    const literal = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
-    expect(compiled).toContain(literal(sheet.sheet.declaration));
-    expect(compiled).toContain(literal(sheet.sheet.style));
-    expect(compiled).toContain(literal(sheet.sheet.template));
+    expect(compiled).toContain(scriptJson(sheet.sheet.declaration));
+    expect(compiled).toContain(scriptJson(sheet.sheet.style));
+    expect(compiled).toContain(scriptJson(sheet.sheet.template));
   });
 
   it("carries the component runtime and calls it once", () => {

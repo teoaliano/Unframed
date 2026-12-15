@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
-import type { ScreenMock, ScreenStep } from "@unframed/contracts";
+import type { ScreenMock, ScreenSeed, ScreenStep } from "@unframed/contracts";
 
 export interface ScreenStatePayload {
   readonly steps: ReadonlyArray<ScreenStep>;
   readonly mocks: ReadonlyArray<ScreenMock>;
+  readonly seed?: ScreenSeed | undefined;
 }
 
 const TOKEN_TTL_MS = 60_000;
@@ -21,6 +22,11 @@ export class StateTokens {
     const token = randomBytes(16).toString("hex");
     this.pages.set(token, { payload, until: Date.now() + TOKEN_TTL_MS });
     return token;
+  }
+
+  peek(token: string): ScreenStatePayload | undefined {
+    this.sweep();
+    return this.pages.get(token)?.payload;
   }
 
   take(token: string): ScreenStatePayload | undefined {

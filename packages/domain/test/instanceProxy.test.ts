@@ -9,6 +9,8 @@ import {
   proxiedResponseHeaders,
   rewriteLocation,
   screenBridgeSource,
+  seededCookieHeader,
+  seededSetCookies,
   stateBlock,
   stateReaderSource,
   upstreamRequestHeaders,
@@ -197,6 +199,25 @@ describe("a Screen's state in the page", () => {
     expect(read(null)).toBeUndefined();
     expect(bridgeTag(undefined, "frozen-1")).toBe(`<script src="${BRIDGE_PATH}?restore=frozen-1"></script>`);
   });
+
+  it("writes the state's seeded localStorage keys before the app's own scripts run, and survives storage the page may not use", () => {
+    const seeded = (state: unknown, storage: unknown) => {
+      const block = stateBlock(state);
+      const inner = block.slice(block.indexOf(">") + 1, block.lastIndexOf("</script>"));
+      const win = { localStorage: storage, document: { currentScript: { previousElementSibling: { id: "__unframed_state", type: "application/json", textContent: inner, remove: () => undefined } } } };
+      new Function("window", stateReaderSource())(win);
+    };
+    const kept = new Map<string, string>([["theme", "light"], ["other", "kept"]]);
+    seeded({ steps: [], mocks: [], seed: { local: { theme: "dark", "user:1": '{"name":"Ada"}' }, cookies: { session: "x" } } }, { setItem: (key: string, value: string) => void kept.set(key, value) });
+    expect(Object.fromEntries(kept)).toEqual({ theme: "dark", other: "kept", "user:1": '{"name":"Ada"}' });
+    expect(() =>
+      seeded({ steps: [], mocks: [], seed: { local: { theme: "dark" } } }, {
+        setItem: () => {
+          throw new Error("QuotaExceededError");
+        },
+      }),
+    ).not.toThrow();
+  });
 });
 
 describe("HTML injection over a stream", () => {
@@ -325,5 +346,19 @@ describe("the Screen bridge", () => {
     for (const listener of listeners.DOMContentLoaded ?? []) listener({});
     while (frames.length > 0) frames.shift()!();
     expect(posted).toEqual([]);
+  });
+});
+
+describe("cookies a Screen state seeds", () => {
+  it("join the cookies the browser sent, replacing one of the same name", () => {
+    expect(seededCookieHeader(undefined, [{ name: "session", value: "seeded" }])).toBe("session=seeded");
+    expect(seededCookieHeader("theme=dark; session=old", [{ name: "session", value: "seeded" }, { name: "consent", value: "yes" }])).toBe("theme=dark; session=seeded; consent=yes");
+    expect(seededCookieHeader("theme=dark", [])).toBe("theme=dark");
+  });
+
+  it("are set on the page's answer for the whole app, as cookies a framed Screen keeps, HttpOnly when the cookie they restore was", () => {
+    expect(seededSetCookies([{ name: "session", value: "seeded" }])).toEqual(["session=seeded; Path=/; SameSite=None; Secure"]);
+    expect(seededSetCookies([{ name: "session", value: "kept", httpOnly: true }])).toEqual(["session=kept; Path=/; HttpOnly; SameSite=None; Secure"]);
+    expect(seededSetCookies([])).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { branchChip, carryStateParam, checkSavedState, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import type { ScreenStep } from "@unframed/contracts";
+import { branchChip, newRecording, recordingLabel, recordStep, RECORDING_FULL, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -52,6 +53,31 @@ describe("a Screen's saved state", () => {
     expect(checkSavedState({})).toEqual({ state: undefined });
     expect(checkSavedState({ steps: [{ action: "teleport" }], mocks })).toEqual({ error: expect.stringMatching(/^This Screen's saved state does not hold up, so it is not shown: Step 1: the action is one of /) });
     expect(checkSavedState({ steps, mocks: "everything" })).toEqual({ error: "This Screen's saved state does not hold up, so it is not shown: Mocks are a list." });
+  });
+
+  it("holds a seed on its own, and is refused whole when the seed fails the checks", () => {
+    const seed = { local: { theme: "dark" }, cookies: { session: "signed-in" } };
+    expect(checkSavedState({ seed })).toEqual({ state: { steps: [], mocks: [], seed } });
+    expect(checkSavedState({ seed: { cookies: { "bad name": "x" } } })).toEqual({ error: expect.stringMatching(/^This Screen's saved state does not hold up, so it is not shown: The cookie "bad name" /) });
+  });
+});
+
+describe("a Screen state's seed", () => {
+  it("takes the localStorage keys and the cookies to set before the page loads, and drops an empty one", () => {
+    expect(checkSeed({ local: { theme: "dark", "user:1": '{"name":"Ada"}' }, cookies: { session: "abc.123", consent: "" } })).toEqual({ seed: { local: { theme: "dark", "user:1": '{"name":"Ada"}' }, cookies: { session: "abc.123", consent: "" } } });
+    expect(checkSeed({ local: { theme: "dark" } })).toEqual({ seed: { local: { theme: "dark" } } });
+    expect(checkSeed({ local: {}, cookies: {} })).toEqual({ seed: undefined });
+    expect(checkSeed(undefined)).toEqual({ seed: undefined });
+  });
+
+  it("refuses a cookie a browser would not take, a value that is not text, too many entries, and anything but the two lists", () => {
+    expect(checkSeed({ cookies: { "a;b": "x" } })).toEqual({ error: expect.stringMatching(/^The cookie "a;b" /) });
+    expect(checkSeed({ cookies: { session: "a; Path=/admin" } })).toEqual({ error: expect.stringMatching(/^The cookie "session" /) });
+    expect(checkSeed({ local: { theme: 1 } })).toEqual({ error: 'The localStorage key "theme" takes text.' });
+    expect(checkSeed({ local: { "": "x" } })).toEqual({ error: "A localStorage key is a name." });
+    expect("error" in checkSeed({ cookies: Object.fromEntries(Array.from({ length: SCREEN_SEED_MAX + 1 }, (_, at) => [`c${at}`, "x"])) })).toBe(true);
+    expect(checkSeed("theme=dark")).toEqual({ error: 'The seed is {"local"?: {"key": "value"}, "cookies"?: {"name": "value"}}.' });
+    expect(checkSeed({ session: { a: "b" } })).toEqual({ error: 'The seed is {"local"?: {"key": "value"}, "cookies"?: {"name": "value"}}.' });
   });
 });
 
@@ -122,7 +148,7 @@ describe("the branch chip", () => {
 });
 
 describe("a person navigating inside a Screen", () => {
-  const props = { w: 1280, h: 800, instance: "abc", route: "/app", title: "trunk", dials: { accent: "#f00" }, state: "the menu open", steps: [{ action: "press", key: "Escape" }], mocks: [{ url: "/api/items" }] };
+  const props = { w: 1280, h: 800, instance: "abc", route: "/app", title: "trunk", dials: { accent: "#f00" }, state: "the menu open", steps: [{ action: "press", key: "Escape" }], mocks: [{ url: "/api/items" }], seed: { local: { theme: "dark" } } };
 
   it("moves the Screen to the new route as a plain page, keeping its size and Parameters", () => {
     expect(followNavigation(props, "/app/about")).toEqual({ w: 1280, h: 800, instance: "abc", route: "/app/about", title: "trunk", dials: { accent: "#f00" } });
@@ -167,20 +193,59 @@ describe("a state token in a Screen's route", () => {
   });
 });
 
-describe("a state token in a redirect", () => {
+describe("a Screen's own parameters in a redirect", () => {
   const from = "http://127.0.0.1:4101/";
+  const RESTORE = `__unframed_restore=s_${"a".repeat(32)}`;
+  const asked = `/old?tab=1&__unframed_state=t0k&${RESTORE}&__unframed_switch=items%3Aempty#top`;
 
-  it("follows the dev server to another page of the app, relative or absolute, replacing any token already there", () => {
-    expect(carryStateParam("/en", from, "t0k")).toBe("/en?__unframed_state=t0k");
-    expect(carryStateParam("en?x=1#top", `${from}docs/`, "t0k")).toBe("en?x=1&__unframed_state=t0k#top");
-    expect(carryStateParam("http://127.0.0.1:4101/login?next=%2F", from, "t0k")).toBe("http://127.0.0.1:4101/login?next=%2F&__unframed_state=t0k");
-    expect(carryStateParam("/en?__unframed_state=old", from, "t0k")).toBe("/en?__unframed_state=t0k");
+  it("follows the dev server to another page of the app, relative or absolute, replacing any already there", () => {
+    expect(carryUnframedParams("/en", from, "/old?__unframed_state=t0k")).toBe("/en?__unframed_state=t0k");
+    expect(carryUnframedParams("en?x=1#top", `${from}docs/`, "/old?__unframed_state=t0k")).toBe("en?x=1&__unframed_state=t0k#top");
+    expect(carryUnframedParams("http://127.0.0.1:4101/login?next=%2F", from, "/old?__unframed_state=t0k")).toBe("http://127.0.0.1:4101/login?next=%2F&__unframed_state=t0k");
+    expect(carryUnframedParams("/en?__unframed_state=old", from, "/old?__unframed_state=t0k")).toBe("/en?__unframed_state=t0k");
+  });
+
+  it("carries a frozen state's restore id and the mock switch beside the token, and alone", () => {
+    expect(carryUnframedParams("/en?x=1", from, asked)).toBe(`/en?x=1&__unframed_state=t0k&${RESTORE}&__unframed_switch=items%3Aempty`);
+    expect(carryUnframedParams("/en", from, `/old?${RESTORE}`)).toBe(`/en?${RESTORE}`);
+    expect(carryUnframedParams(`/en?__unframed_restore=s_${"b".repeat(32)}`, from, `/old?${RESTORE}`)).toBe(`/en?${RESTORE}`);
+    expect(carryUnframedParams("/en", from, "/old?tab=1")).toBe("/en");
   });
 
   it("stays behind when the redirect leaves the app", () => {
-    expect(carryStateParam("https://accounts.example.com/sign-in", from, "t0k")).toBe("https://accounts.example.com/sign-in");
-    expect(carryStateParam("//cdn.example.com/x", from, "t0k")).toBe("//cdn.example.com/x");
-    expect(carryStateParam("http://127.0.0.1:4102/", from, "t0k")).toBe("http://127.0.0.1:4102/");
-    expect(carryStateParam("http://[bad", from, "t0k")).toBe("http://[bad");
+    expect(carryUnframedParams("https://accounts.example.com/sign-in", from, asked)).toBe("https://accounts.example.com/sign-in");
+    expect(carryUnframedParams("//cdn.example.com/x", from, asked)).toBe("//cdn.example.com/x");
+    expect(carryUnframedParams("http://127.0.0.1:4102/", from, asked)).toBe("http://127.0.0.1:4102/");
+    expect(carryUnframedParams("http://[bad", from, asked)).toBe("http://[bad");
+  });
+});
+
+describe("a recording of steps by hand", () => {
+  const click = (name: string): ScreenStep => ({ action: "click", target: { role: "button", name } });
+  const recordMany = (existing: number, count: number) => Array.from({ length: count }, (_, at) => click(`Step ${at}`)).reduce(recordStep, newRecording(existing));
+
+  it("counts the Screen's own steps and the recorded ones against the limit a state takes", () => {
+    expect(recordingLabel(newRecording(0))).toBe(`0 of ${SCREEN_STEPS_MAX} steps`);
+    expect(recordingLabel(recordMany(0, 1))).toBe(`1 of ${SCREEN_STEPS_MAX} steps`);
+    expect(recordingLabel(recordMany(4, 3))).toBe(`7 of ${SCREEN_STEPS_MAX} steps`);
+  });
+
+  it("stops keeping steps once the state is full, and says the later ones were not kept", () => {
+    const short = recordMany(0, 3);
+    expect(short.steps).toHaveLength(3);
+    expect(short.dropped).toBe(false);
+    const full = recordMany(0, SCREEN_STEPS_MAX + 2);
+    expect(full.steps).toHaveLength(SCREEN_STEPS_MAX);
+    expect(full.steps.at(-1)).toEqual(click(`Step ${SCREEN_STEPS_MAX - 1}`));
+    expect(full.dropped).toBe(true);
+    expect(recordingLabel(full)).toBe(`${SCREEN_STEPS_MAX} of ${SCREEN_STEPS_MAX} steps`);
+    const carried = recordMany(SCREEN_STEPS_MAX - 2, 5);
+    expect(carried.steps).toHaveLength(2);
+    expect(carried.dropped).toBe(true);
+    expect(recordingLabel(carried)).toBe(`${SCREEN_STEPS_MAX} of ${SCREEN_STEPS_MAX} steps`);
+    const already = recordStep(newRecording(SCREEN_STEPS_MAX), click("Menu"));
+    expect(already.steps).toEqual([]);
+    expect(already.dropped).toBe(true);
+    expect(RECORDING_FULL).toContain(`${SCREEN_STEPS_MAX} steps`);
   });
 });

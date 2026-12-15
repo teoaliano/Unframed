@@ -1,3 +1,4 @@
+import { scriptJson } from "./scriptJson.ts";
 import { LOOPBACK_FRAME_ANCESTORS, loopbackOriginPort, loopbackPagePort } from "./loopbackGuard.ts";
 
 export const BRIDGE_PATH = "/__unframed/bridge.js";
@@ -83,6 +84,28 @@ export const nextCrossSite = (current: ReadonlySet<string>, seen: ReadonlyMap<st
   return next.size === current.size && [...next].every((name) => current.has(name)) ? undefined : next;
 };
 
+const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const COOKIE_VALUE = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/;
+
+export const settableCookie = (name: string, value: unknown): value is string => COOKIE_NAME.test(name) && typeof value === "string" && COOKIE_VALUE.test(value);
+
+export interface SeededCookie {
+  readonly name: string;
+  readonly value: string;
+  readonly httpOnly?: boolean;
+}
+
+export const seededCookieHeader = (header: ProxyHeaderValue, cookies: ReadonlyArray<SeededCookie>): string => {
+  const seeded = new Set(cookies.map((cookie) => cookie.name));
+  const sent = (first(header) ?? "")
+    .split(";")
+    .map((pair) => pair.trim())
+    .filter((pair) => pair !== "" && !seeded.has(cookieName(pair)));
+  return [...sent, ...cookies.map((cookie) => `${cookie.name}=${cookie.value}`)].join("; ");
+};
+
+export const seededSetCookies = (cookies: ReadonlyArray<SeededCookie>): ReadonlyArray<string> => cookies.map((cookie) => crossSiteCookie(`${cookie.name}=${cookie.value}; Path=/${cookie.httpOnly === true ? "; HttpOnly" : ""}`));
+
 export const crossSiteCookie = (cookie: string): string => `${cookie.replace(/;\s*(?:samesite(?:=[^;]*)?|secure)\s*(?=;|$)/gi, "")}; SameSite=None; Secure`;
 
 export const proxiedResponseHeaders = (
@@ -110,7 +133,7 @@ export const bridgeTag = (nonce: string | undefined, restore?: string): string =
 
 export const STATE_BLOCK_ID = "__unframed_state";
 
-export const stateBlock = (state: unknown): string => `<script type="application/json" id="${STATE_BLOCK_ID}">${JSON.stringify(state).replace(/</g, "\\u003c")}</script>`;
+export const stateBlock = (state: unknown): string => `<script type="application/json" id="${STATE_BLOCK_ID}">${scriptJson(state)}</script>`;
 
 function readStateBlock(win: any, id: string): void {
   const block = win.document.currentScript?.previousElementSibling;
@@ -118,6 +141,13 @@ function readStateBlock(win: any, id: string): void {
   block.remove();
   try {
     win.__unframedScreenState = JSON.parse(block.textContent ?? "");
+  } catch {
+    return;
+  }
+  const local = win.__unframedScreenState?.seed?.local;
+  if (local === null || typeof local !== "object") return;
+  try {
+    for (const key of Object.keys(local)) win.localStorage.setItem(key, String(local[key]));
   } catch {
     return;
   }

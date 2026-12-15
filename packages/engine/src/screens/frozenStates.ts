@@ -53,13 +53,14 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const withPage = <A>(chrome: HeadlessChrome, job: FreezeJob, run: (page: Page) => Promise<A>) =>
   chrome.use(async (browser) => {
-    const page = await browser.newPage();
+    const context = await browser.createBrowserContext();
     try {
+      const page = await context.newPage();
       await page.setViewport({ width: Math.max(1, Math.round(job.w)), height: Math.max(1, Math.round(job.h)), deviceScaleFactor: 1 });
       await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
       return await run(page);
     } finally {
-      await page.close().catch(() => undefined);
+      await context.close().catch(() => undefined);
     }
   });
 
@@ -74,7 +75,9 @@ export const chromeFreezer =
         if (result.ok !== true) return { ok: false, reason: result.reason ?? "a step failed" };
       }
       await sleep(QUIET_MS);
-      const state = frozenState(await page.evaluate("window.__unframedFreeze()"));
+      const shown = await page.evaluate("window.__unframedFreeze()");
+      const cookies = (await page.cookies()).map((cookie) => ({ name: cookie.name, value: cookie.value, httpOnly: cookie.httpOnly }));
+      const state = frozenState(typeof shown === "object" && shown !== null ? { ...shown, cookies } : shown);
       return state === undefined ? { ok: false, reason: "the page gave no state to freeze" } : { ok: true, state };
     });
 
