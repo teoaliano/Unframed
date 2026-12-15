@@ -249,6 +249,7 @@ test("a Repository whose folder moved says so on its Screens, and Locate Reposit
     await page.getByRole("menuitem", { name: "Locate Repository…" }).click();
     await expect(page.getByText(`Found the Repository at ${moved}.`)).toBeVisible();
     await expect(screen.locator("[data-testid=screen-overlay]")).toHaveCount(0);
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await clickShape(page, (await screenShapes(engine, "my-app"))[0].id);
     await expect(page.frameLocator("[data-screen-of] iframe[data-screen-frame]").getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "All projects" }).click();
