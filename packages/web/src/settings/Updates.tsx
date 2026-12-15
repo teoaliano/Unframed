@@ -7,6 +7,7 @@ export const Updates = () => {
   const state = useDesktopUpdates();
   if (!state) return null;
   const view = updateView(state);
+  const checking = state.status === "checking";
   return (
     <section className="flex flex-col gap-2 border-t border-(--settings-dialog-divider) pt-4" aria-label="Updates">
       <SectionHeading>Updates</SectionHeading>
@@ -14,11 +15,12 @@ export const Updates = () => {
         Unframed {state.currentVersion}
       </p>
       <p className="m-0 flex items-center gap-1.5 text-xs text-(--settings-dialog-description)" role="status" data-update-status={state.status}>
-        {view.busy && <Spinner aria-hidden />}
+        {view.busy && <Spinner size="xs" aria-hidden />}
         {view.line}
       </p>
       {view.action && (
-        <Button variant="outline" className="self-start" disabled={state.status === "checking"} onClick={() => view.action && askShell(view.action.kind)}>
+        <Button variant="outline" className="self-start" aria-busy={checking || undefined} disabled={checking} onClick={() => view.action && askShell(view.action.kind)}>
+          {checking && <Spinner aria-hidden />}
           {view.action.label}
         </Button>
       )}

@@ -61,6 +61,8 @@ test("General shows the version and the shell's update state, and its button ask
     await paint(page, stateAfter(enabled, { type: "check-started" }));
     await expect(status).toHaveText("Checking for updates…");
     await expect(updates.getByRole("button", { name: "Check for updates" })).toBeDisabled();
+    await expect(updates.getByRole("button", { name: "Check for updates" })).toHaveAttribute("aria-busy", "true");
+    await expect(status.locator("svg")).toHaveCount(0);
 
     const at = new Date(2026, 11, 15, 16, 41).getTime();
     await paint(page, stateAfter(enabled, { type: "check-started" }, { type: "not-available", at }));

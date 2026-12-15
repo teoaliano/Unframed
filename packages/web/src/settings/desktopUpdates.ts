@@ -56,7 +56,7 @@ export const updateView = (state: DesktopUpdateState): UpdateView => {
     case "disabled":
       return { line: "This build does not update itself.", action: null, busy: false };
     case "checking":
-      return { line: "Checking for updates…", action: check, busy: true };
+      return { line: "Checking for updates…", action: check, busy: false };
     case "error":
       return { line: `Couldn't check for updates: ${state.message ?? "unknown error"}`, action: check, busy: false };
     case "available":
