@@ -215,4 +215,14 @@ describe("an Instance's changes count", () => {
     git(instance.worktree, "checkout", "-q", "--", "src/pages/index.html");
     await until(1);
   });
+
+  it("counts without writing a new file's contents into the repository", { timeout: 60_000 }, async () => {
+    const { rpc, project, instance } = await addRepository();
+    expect(await rpc.call("instances.start", { project, id: instance.id })).toMatchObject({ state: "live", changes: 0 });
+    const draft = join(instance.worktree, "src", "pages", "draft.html");
+    await writeFile(draft, `<h1>Draft ${instance.id}</h1>\n`);
+    await expect.poll(async () => (await rpc.call("instances.status", { project, id: instance.id })).changes, { timeout: 15_000 }).toBe(1);
+    const blob = git(instance.worktree, "hash-object", draft).trim();
+    expect(() => git(instance.worktree, "cat-file", "-e", blob)).toThrow();
+  });
 });
