@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
@@ -22,8 +21,6 @@ import {
   copiedEnvFiles,
   countsAsChange,
   defaultInstanceBranch,
-  evictionsOverBudget,
-  idleToStop,
   instanceMemoryBudget,
   mayPrestart,
   exitedBeforeListening,
@@ -34,12 +31,10 @@ import {
   neverListened,
   proxyFailed,
   packageScripts,
-  parseProcessTable,
   prestartFinished,
   prestartWanted,
   portInUse,
   portTakenRetry,
-  processTreeRss,
   projectSlug,
   serverExited,
   setupFailed,
@@ -51,8 +46,6 @@ import {
   setupRunRefused,
   shapeRunCommand,
   singlePortMoved,
-  stoppedForBudget,
-  stoppedWhenIdle,
   uncommittedWork,
   unknownBase,
   unsavedWork,
@@ -80,6 +73,7 @@ import { readFrozen } from "../screens/frozenStates.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
 import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readInstances, type StoredInstance } from "./tables.ts";
 import { sweepStaleIndexes } from "./instancePatch.ts";
+import { instanceScheduler } from "./scheduler.ts";
 
 const LOG_TAIL_CHARS = 16_000;
 const LOG_PUBLISH_MS = 500;
@@ -707,7 +701,7 @@ export const instancesLayer = Layer.effect(
           return view(live);
         }
         setState(live, "installing");
-        void enqueue(live, runSetup(live, setup.setupCommand)).then(kick);
+        void enqueue(live, runSetup(live, setup.setupCommand)).then(() => scheduler.kick());
         return view(live);
       });
 
@@ -797,154 +791,33 @@ export const instancesLayer = Layer.effect(
         return view(live);
       });
 
-    const idleMs = config.testInstanceIdleMs ?? INSTANCE_IDLE_MS;
-    const sampleMs = config.testInstanceSampleMs ?? SAMPLE_EVERY_MS;
     const budget = config.testInstanceBudgetBytes ?? instanceMemoryBudget(totalmem());
-    const demands = new Map<string, Map<string, ReadonlySet<string>>>();
-    let demandCounter = 0;
-    let scheduled: Promise<void> = Promise.resolve();
-
-    const demandedIn = (slug: string): Set<string> => new Set([...(demands.get(slug)?.values() ?? [])].flatMap((ids) => [...ids]));
-
-    const isDemanded = (live: Live) => demandedIn(live.project).has(live.stored.id);
-
-    const schedule = (run: () => Promise<void>): Promise<void> => {
-      scheduled = scheduled.then(run).catch(() => undefined);
-      return scheduled;
-    };
-
-    const processTable = (): Promise<string> =>
-      new Promise((resolve) => {
-        if (process.platform === "win32") return resolve("");
-        execFile("ps", ["-A", "-o", "pid=,ppid=,pgid=,rss="], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => resolve(error === null ? stdout : ""));
-      });
-
-    const running = () => [...lives.values()].filter((live) => live.state === "live" && live.process?.child.pid !== undefined);
-
-    const measure = async () => {
-      const live = running();
-      if (live.length === 0) return;
-      const rows = parseProcessTable(await processTable());
-      for (const instance of live) instance.rss = processTreeRss(rows, instance.process!.child.pid!);
-    };
-
-    const enforceBudget = async () => {
-      await measure();
-      const live = running();
-      const byKey = new Map(live.map((instance) => [keyOf(instance.project, instance.stored.id), instance]));
-      const evicted = evictionsOverBudget(
-        live.map((instance) => ({ id: keyOf(instance.project, instance.stored.id), rss: instance.rss, lastDemandedAt: instance.demandOrder, demanded: isDemanded(instance) })),
-        budget,
-      );
-      for (const key of evicted) {
-        const instance = byKey.get(key)!;
-        if (isDemanded(instance)) instance.suppressed = true;
-        await stopNow(instance, "budget", stoppedForBudget);
-      }
-    };
-
-    const stopIdle = async () => {
-      const now = Date.now();
-      for (const instance of running()) {
-        if (idleToStop({ demanded: isDemanded(instance), lastDemandedAt: instance.lastDemandedAt, lastChangeAt: instance.lastChangeAt, now, idleMs })) {
-          await stopNow(instance, "idle", stoppedWhenIdle);
-        }
-      }
-    };
-
-    const reconcile = async () => {
-      const pending: Array<{ readonly context: RepositoryContext; readonly live: Live }> = [];
-      for (const slug of demands.keys()) {
-        const wanted = demandedIn(slug);
-        if (wanted.size === 0) continue;
-        const found = await Effect.runPromise(Effect.result(repositoryOf(slug)));
-        if (found._tag === "Failure") continue;
-        const context = found.success;
-        const candidates = [...wanted]
-          .flatMap((id) => {
-            const live = lives.get(keyOf(slug, id));
-            return live === undefined || isRemoved(live) || live.suppressed ? [] : [live];
-          })
-          .sort((a, b) => b.demandOrder - a.demandOrder);
-        for (const live of singlePort(context) ? candidates.slice(0, 1) : candidates) {
-          if (live.state === "stopped" || (live.state === "failed" && live.retry)) pending.push({ context, live });
-        }
-      }
-      pending.sort((a, b) => b.live.demandOrder - a.live.demandOrder);
-      for (const { context, live } of pending) {
-        live.retry = false;
-        if (!isDemanded(live) || live.suppressed || (live.state !== "stopped" && live.state !== "failed")) continue;
-        const refused = await startInstance(context, live).catch(() => undefined);
-        if (refused !== undefined && !isRemoved(live)) setState(live, "failed", { error: refused.message });
-        await enforceBudget();
-      }
-    };
-
-    const kick = () => void schedule(reconcile);
-
-    const clientKey = (connection: string | undefined, client: string) => (connection === undefined ? client : `${connection}\n${client}`);
-
-    const setDemand = (slug: string, key: string, ids: ReadonlyArray<string>) => {
-      const before = demandedIn(slug);
-      const clients = demands.get(slug) ?? new Map<string, ReadonlySet<string>>();
-      const wanted = [...new Set(ids)].filter((id) => lives.has(keyOf(slug, id)));
-      if (wanted.length === 0) clients.delete(key);
-      else clients.set(key, new Set(wanted));
-      if (clients.size === 0) demands.delete(slug);
-      else demands.set(slug, clients);
-      return { before, wanted };
-    };
-
-    const settleDemand = (slug: string, before: ReadonlySet<string>, wanted: ReadonlyArray<string>) => {
-      const after = demandedIn(slug);
-      const now = Date.now();
-      recordUse(slug, [...new Set([...before, ...after])].filter((id) => before.has(id) !== after.has(id)), now);
-      for (const id of before) {
-        if (after.has(id)) continue;
-        const live = lives.get(keyOf(slug, id))!;
-        live.demandOrder = ++demandCounter;
-        live.lastDemandedAt = now;
-      }
-      for (const id of [...wanted].reverse()) {
-        if (before.has(id)) continue;
-        const live = lives.get(keyOf(slug, id))!;
-        live.demandOrder = ++demandCounter;
-        live.suppressed = false;
-        live.retry = true;
-      }
-      for (const id of after) lives.get(keyOf(slug, id))!.lastDemandedAt = now;
-      const added = [...after].filter((id) => !before.has(id));
-      const removed = [...before].filter((id) => !after.has(id));
-      if (added.length > 0 || removed.length > 0) activity("instance.demand", { project: slug, added, removed, demanded: [...after] });
-      kick();
-      return after;
-    };
-
-    const demand = (project: string, client: string, ids: ReadonlyArray<string>, connection?: string) =>
-      Effect.gen(function* () {
-        const { slug } = yield* repositoryOf(project);
-        const { before, wanted } = setDemand(slug, clientKey(connection, client), ids);
-        const after = settleDemand(slug, before, wanted);
-        return [...after].map((id) => view(lives.get(keyOf(slug, id))!));
-      });
-
-    const release = (connection: string) =>
-      Effect.sync(() => {
-        for (const [slug, clients] of [...demands]) {
-          const keys = [...clients.keys()].filter((key) => key.startsWith(`${connection}\n`));
-          if (keys.length === 0) continue;
-          const before = demandedIn(slug);
-          for (const key of keys) clients.delete(key);
-          if (clients.size === 0) demands.delete(slug);
-          settleDemand(slug, before, []);
-        }
-      });
 
     const recordUse = (slug: string, ids: ReadonlyArray<string>, at: number) => {
       if (ids.length === 0) return;
       const stamp = new Date(at).toISOString();
       void Effect.runPromise(Effect.ignore(writeDb(slug, (db) => ids.forEach((id) => markUsed(db, id, stamp)))));
     };
+
+    const scheduler = instanceScheduler<Live, RepositoryContext>({
+      lives,
+      keyOf,
+      contextOf: (slug) => Effect.runPromise(Effect.result(repositoryOf(slug))).then((found) => (found._tag === "Failure" ? undefined : found.success)),
+      singlePort,
+      start: startInstance,
+      fail: (live, error) => setState(live, "failed", { error }),
+      stop: (live, reason, note) => stopNow(live, reason, note),
+      recordUse,
+      idleMs: config.testInstanceIdleMs ?? INSTANCE_IDLE_MS,
+      sampleMs: config.testInstanceSampleMs ?? SAMPLE_EVERY_MS,
+      budget,
+    });
+    const { isDemanded, running } = scheduler;
+
+    const demand = (project: string, client: string, ids: ReadonlyArray<string>, connection?: string) =>
+      Effect.map(repositoryOf(project), ({ slug }) => [...scheduler.demand(slug, client, ids, connection)].map((id) => view(lives.get(keyOf(slug, id))!)));
+
+    const release = (connection: string) => Effect.sync(() => scheduler.release(connection));
 
     let prestarts: PrestartQueue = NO_PRESTART;
 
@@ -1007,14 +880,6 @@ export const instancesLayer = Layer.effect(
         return { instance: live.stored.id };
       });
 
-    const ticker = setInterval(() => {
-      void schedule(async () => {
-        await enforceBudget();
-        await stopIdle();
-      });
-    }, sampleMs);
-    ticker.unref();
-
     const changes = (project: string) =>
       Stream.unwrap(
         Effect.gen(function* () {
@@ -1031,7 +896,7 @@ export const instancesLayer = Layer.effect(
     yield* shutdown.register(
       "dev servers",
       Effect.promise(() => {
-        clearInterval(ticker);
+        scheduler.close();
         return Promise.all(
           [...lives.values()].map(async (live) => {
             live.stopping = true;
