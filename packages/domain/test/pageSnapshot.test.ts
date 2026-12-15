@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+import v8 from "node:v8";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import {
@@ -240,6 +242,38 @@ describe("the page copy in the Screen bridge", () => {
     expect(posted.filter((entry) => entry.message.type === "unframed:snapshot")).toEqual([
       { message: { type: "unframed:snapshot", href: "http://127.0.0.1:4101/", final: true, snapshot: { html: "<p>", w: 1, h: 2, parts: [] }, restless: false }, to: "http://127.0.0.1:8787" },
     ]);
+  });
+});
+
+describe("shadow roots in the Screen bridge", () => {
+  const collected = async (roots: Array<WeakRef<object>>): Promise<number> => {
+    v8.setFlagsFromString("--expose-gc");
+    const collect = runInNewContext("gc") as () => void;
+    for (let round = 0; round < 5; round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      collect();
+    }
+    return roots.filter((root) => root.deref() === undefined).length;
+  };
+
+  it("does not keep a page's removed shadow roots alive", async () => {
+    function Element() {}
+    Element.prototype.attachShadow = function (this: object) {
+      return { host: this };
+    };
+    const win: any = {
+      parent: { postMessage: () => undefined },
+      location: { origin: "http://127.0.0.1:4101", href: "http://127.0.0.1:4101/", pathname: "/", search: "", hash: "", ancestorOrigins: ["http://127.0.0.1:8787"] },
+      document: { readyState: "loading", referrer: "", head: { appendChild: () => undefined }, createElement: () => ({ src: "" }), addEventListener: () => undefined, querySelector: () => null },
+      console: { error: () => undefined },
+      addEventListener: () => undefined,
+      requestAnimationFrame: () => undefined,
+      Element,
+    };
+    new Function("window", screenBridgeSource())(win);
+    const created: Array<WeakRef<object>> = [];
+    for (let index = 0; index < 2000; index += 1) created.push(new WeakRef(new (Element as any)().attachShadow({ mode: "open" })));
+    expect(await collected(created)).toBe(2000);
   });
 });
 

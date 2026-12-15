@@ -575,12 +575,18 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
   let again = false;
   let posted: { html: string; parts: Array<{ url: string; type: string; data: string | null }> } | undefined;
   const WATCHED = { subtree: true, childList: true, attributes: true, characterData: true };
-  const shadowRoots = new Set<any>();
+  const shadowRoots = new Set<WeakRef<any>>();
+  let compactAt = 256;
+  const forgetFreed = () => {
+    for (const ref of shadowRoots) if (ref.deref() === undefined) shadowRoots.delete(ref);
+    compactAt = Math.max(256, shadowRoots.size * 2);
+  };
   const attach = win.Element?.prototype?.attachShadow;
   if (typeof attach === "function") {
     win.Element.prototype.attachShadow = function (this: unknown) {
       const root = attach.apply(this, arguments as any);
-      shadowRoots.add(root);
+      shadowRoots.add(new WeakRef(root));
+      if (shadowRoots.size > compactAt) forgetFreed();
       observer?.observe(root, WATCHED);
       return root;
     };
@@ -650,8 +656,9 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
           changed();
         });
         observer.observe(win.document, WATCHED);
-        for (const root of Array.from(shadowRoots)) {
-          if (root.host?.isConnected === false) shadowRoots.delete(root);
+        for (const ref of Array.from(shadowRoots)) {
+          const root = ref.deref();
+          if (root === undefined || root.host?.isConnected === false) shadowRoots.delete(ref);
           else observer.observe(root, WATCHED);
         }
       }
