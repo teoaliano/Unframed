@@ -1,6 +1,7 @@
 import type { CodeRoute, SourceFiles } from "./types.ts";
 import { importClosure } from "./imports.ts";
-import { lineAt, sortedPaths, titleCase } from "./text.ts";
+import { routeOf } from "./routes.ts";
+import { lineAt, sortedPaths } from "./text.ts";
 
 const CODE = /\.(?:tsx|jsx|ts|js|mjs|vue|svelte)$/;
 const VALUE = /^[A-Za-z][\w-]*$/;
@@ -152,17 +153,8 @@ export const queryViewsOf = (files: SourceFiles, routes: ReadonlyArray<CodeRoute
     if (base === undefined) continue;
     const path = `${base}?${site.param}=${site.value}`;
     if (views.has(path)) continue;
-    views.set(path, {
-      path,
-      file: site.file,
-      line: site.line,
-      params: [],
-      group: owner?.group ?? (base.split("/").filter((part) => part !== "")[0] ?? "home"),
-      name: titleCase(site.value),
-      source: "query",
-      layouts: owner?.layouts ?? [],
-      ...(owner === undefined ? {} : { entry: owner.entry ?? owner.file }),
-    });
+    const route = routeOf({ path, file: site.file, line: site.line, source: "query", ...(owner === undefined ? {} : { layouts: owner.layouts, entry: owner.entry ?? owner.file }) });
+    views.set(path, { ...route, group: owner?.group ?? route.group });
   }
   return [...views.values()];
 };
