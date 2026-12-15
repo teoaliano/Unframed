@@ -65,6 +65,15 @@ test("Cmd+W closes the active tab onto its neighbour, and Cmd+Shift+T reopens it
   await expect(active(page)).toHaveText("beta");
 });
 
+test("the close button of a background tab, shown on hover, closes that tab and leaves the active one on screen", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await openInTab(page, engine, "beta");
+  await page.getByRole("tab", { name: "default", exact: true }).hover();
+  await page.getByRole("button", { name: "Close default" }).click();
+  await expect(tabs(page)).toHaveText(["beta"]);
+  await expect(active(page)).toHaveText("beta");
+});
+
 test("closing the last tab shows the start state, and the window stays open; Open project opens the list", async ({ page, engine }) => {
   await openCanvas(page, engine, "default");
   await page.getByRole("button", { name: "Close default" }).click();

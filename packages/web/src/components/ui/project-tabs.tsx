@@ -73,7 +73,7 @@ function ProjectTab({ className, children, status, onClose, closeLabel = "Close 
       <Button
         variant="ghost-muted"
         size="icon-tiny"
-        className="absolute end-2 top-1/2 size-3.5 -translate-y-1/2 opacity-0 group-hover/tab:opacity-100 peer-not-data-active:pointer-events-none group-hover/tab:pointer-events-auto peer-data-active:opacity-100"
+        className="absolute end-2 top-1/2 size-3.5 -translate-y-1/2 pointer-events-none opacity-0 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 peer-data-active:pointer-events-auto peer-data-active:opacity-100"
         aria-label={closeLabel}
         data-close=""
         onClick={onClose}
