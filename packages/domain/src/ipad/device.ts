@@ -11,6 +11,7 @@ const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
   "settings.pickFolder",
   "repositories.pickFolder",
   "repositories.add",
+  "repositories.locate",
   "oauth.start",
   "oauth.cancel",
   "agentConnections.create",

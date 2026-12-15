@@ -25,6 +25,8 @@ export const mergePath = (processPath: string | undefined, shellPath: string | u
 
 export const LOGIN_SHELL_ARGS: ReadonlyArray<string> = ["-ilc", 'echo "$PATH"'];
 
+export const PLAIN_LOGIN_SHELL_ARGS: ReadonlyArray<string> = ["-lc", 'echo "$PATH"'];
+
 const ENGINE_ONLY_VARIABLES: ReadonlySet<string> = new Set(["ESBUILD_BINARY_PATH", "ELECTRON_RUN_AS_NODE", "OUTPUT_DIR", "PORT"]);
 
 const AGENT_SESSION_VARIABLES: ReadonlySet<string> = new Set([

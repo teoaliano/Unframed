@@ -1,4 +1,4 @@
-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -191,6 +191,26 @@ describe("an Instance's git actions", () => {
   });
 });
 
+describe("an Instance's temporary indexes", () => {
+  it("are swept from its git folder when it starts once they are stale, and a fresh one is kept", { timeout: 60_000 }, async () => {
+    const { rpc, project, instance } = await addRepository();
+    const gitDir = git(instance.worktree, "rev-parse", "--absolute-git-dir").trim();
+    const stale = ["unframed-index-0a1b2c3d4e5f", "unframed-index-0a1b2c3d4e5f.lock", "unframed-index-ffffffffffff"];
+    const fresh = "unframed-index-123456abcdef";
+    const hour = new Date(Date.now() - 60 * 60_000);
+    for (const name of stale) {
+      await writeFile(join(gitDir, name), "stale");
+      await utimes(join(gitDir, name), hour, hour);
+    }
+    await writeFile(join(gitDir, fresh), "in use");
+    await writeFile(join(gitDir, "unframed-notes"), "not ours");
+    await utimes(join(gitDir, "unframed-notes"), hour, hour);
+    expect(await rpc.call("instances.start", { project, id: instance.id })).toMatchObject({ state: "live" });
+    const left = (await readdir(gitDir)).filter((name) => name.startsWith("unframed-"));
+    expect(left.sort()).toEqual([fresh, "unframed-notes"]);
+  });
+});
+
 describe("an Instance's changes count", () => {
   it("follows edits in its worktree, counting files as the diff does and leaving Setup's files out, and reaches subscribers", { timeout: 60_000 }, async () => {
     const { root, rpc, project, instance } = await addRepository();
@@ -214,5 +234,15 @@ describe("an Instance's changes count", () => {
     git(instance.worktree, "clean", "-fdq", "src");
     git(instance.worktree, "checkout", "-q", "--", "src/pages/index.html");
     await until(1);
+  });
+
+  it("counts without writing a new file's contents into the repository", { timeout: 60_000 }, async () => {
+    const { rpc, project, instance } = await addRepository();
+    expect(await rpc.call("instances.start", { project, id: instance.id })).toMatchObject({ state: "live", changes: 0 });
+    const draft = join(instance.worktree, "src", "pages", "draft.html");
+    await writeFile(draft, `<h1>Draft ${instance.id}</h1>\n`);
+    await expect.poll(async () => (await rpc.call("instances.status", { project, id: instance.id })).changes, { timeout: 15_000 }).toBe(1);
+    const blob = git(instance.worktree, "hash-object", draft).trim();
+    expect(() => git(instance.worktree, "cat-file", "-e", blob)).toThrow();
   });
 });
