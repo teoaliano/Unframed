@@ -74,7 +74,7 @@ export const keepScreenPage = (project: string, shapeId: string): void => {
   const entry = pools.get(project)?.get().get(shapeId);
   const page = entry?.page.get();
   if (entry === undefined || page === undefined) return;
-  const slot = activeSlot(entry.slots.get()) ?? entry.last.current;
+  const slot = slotOf(entry);
   const props = screenPropsOf(slot.owner, shapeId);
   const next = props === undefined ? undefined : followNavigation(props, page);
   if (next !== undefined) slot.write(next);
@@ -87,6 +87,8 @@ export const pruneScreenFrames = (project: string, shapeIds: ReadonlySet<string>
 };
 
 const activeSlot = (slots: ReadonlyArray<{ readonly slot: ScreenSlot }>): ScreenSlot | undefined => (slots.find((each) => each.slot.editor) ?? slots[0])?.slot;
+
+const slotOf = (entry: PoolEntry): ScreenSlot => activeSlot(entry.slots.get()) ?? entry.last.current;
 
 export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus => {
   const [token] = useState(() => ({}));
@@ -386,7 +388,7 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
         const entries = pool.get();
         return framedIds(pool, tiers).flatMap((shapeId) => {
           const entry = entries.get(shapeId);
-          return entry === undefined ? [] : [(activeSlot(entry.slots.get()) ?? entry.last.current).props.instance];
+          return entry === undefined ? [] : [slotOf(entry).props.instance];
         });
       }),
     [engine, project, pool, tiers],
@@ -396,7 +398,7 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
       installFocusDemand(engine, project, () => {
         const active = tiers.get().active;
         const entry = active === undefined ? undefined : pool.get().get(active);
-        return entry === undefined ? undefined : (activeSlot(entry.slots.get()) ?? entry.last.current).props.instance;
+        return entry === undefined ? undefined : slotOf(entry).props.instance;
       }),
     [engine, project, pool, tiers],
   );
