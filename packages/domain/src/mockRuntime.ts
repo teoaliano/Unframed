@@ -1,3 +1,5 @@
+import { scriptJson } from "./scriptJson.ts";
+
 export const RESTORE_PARAM = "__unframed_restore";
 export const SWITCH_PARAM = "__unframed_switch";
 export const MOCKS_FOLDER = ".unframed/mocks";
@@ -695,7 +697,7 @@ export const mockRuntimeSource = (files: ReadonlyArray<MockSourceFile>): string 
     "",
   ].join("\n");
 
-export const restorePrefix = (state: FrozenState): string => `window.__unframedRestore = ${JSON.stringify(state).replace(/</g, "\\u003c")};\n`;
+export const restorePrefix = (state: FrozenState): string => `window.__unframedRestore = ${scriptJson(state)};\n`;
 
 export const frozenState = (value: unknown): FrozenState | undefined => {
   if (typeof value !== "object" || value === null) return undefined;

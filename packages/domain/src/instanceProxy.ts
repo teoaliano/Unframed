@@ -1,3 +1,4 @@
+import { scriptJson } from "./scriptJson.ts";
 import { LOOPBACK_FRAME_ANCESTORS, loopbackOriginPort, loopbackPagePort } from "./loopbackGuard.ts";
 
 export const BRIDGE_PATH = "/__unframed/bridge.js";
@@ -110,7 +111,7 @@ export const bridgeTag = (nonce: string | undefined, restore?: string): string =
 
 export const STATE_BLOCK_ID = "__unframed_state";
 
-export const stateBlock = (state: unknown): string => `<script type="application/json" id="${STATE_BLOCK_ID}">${JSON.stringify(state).replace(/</g, "\\u003c")}</script>`;
+export const stateBlock = (state: unknown): string => `<script type="application/json" id="${STATE_BLOCK_ID}">${scriptJson(state)}</script>`;
 
 function readStateBlock(win: any, id: string): void {
   const block = win.document.currentScript?.previousElementSibling;
