@@ -148,7 +148,6 @@ export const ArtifactEditor = ({
       return {
         kind: shape.type as EditorKind,
         target: "file" as const,
-        authored: true,
         file: props.file,
         title: props.title,
         fileName: props.fileName,
@@ -161,7 +160,8 @@ export const ArtifactEditor = ({
     },
     [doc, shapeId, repositories],
   );
-  const authored = facts?.authored ?? true;
+  const target = facts?.target ?? "file";
+  const authored = target === "file";
   const kit = authored ? projectKit : null;
   const screenEditor = useScreenEditor({ doc, engine, project, shapeId, screen: facts?.screen, chatClient, session: () => sessionRef.current });
   const uses = useValue(
@@ -190,7 +190,7 @@ export const ArtifactEditor = ({
     locked: facts?.locked ?? [],
     kit,
     editing,
-    target: facts?.target ?? "file",
+    target,
     onOverrides: screenEditor.onOverrides,
     onNewDocument: screenEditor.onNewDocument,
   });

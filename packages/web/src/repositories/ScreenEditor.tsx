@@ -34,7 +34,6 @@ import { repositoryState } from "./store.ts";
 export const screenEditorFacts = (props: ScreenShapeProps) => ({
   kind: "screen" as EditorKind,
   target: "screen" as const,
-  authored: false,
   file: "",
   title: props.title,
   fileName: undefined,
