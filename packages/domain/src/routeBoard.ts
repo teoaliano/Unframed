@@ -83,7 +83,7 @@ export const placeableRoutes = (
     else if (options.shown.has(withoutRestore(route.path))) skipped.push({ path: route.path, reason: "already on the canvas" });
     else if (!candidates.some((candidate) => candidate.path === route.path)) candidates.push(route);
   }
-  const chosen = options.asked === undefined && candidates.length > most ? breadthFirst(candidates, most) : new Set(candidates.slice(0, most));
+  const chosen = options.asked === undefined ? breadthFirst(candidates, most) : new Set(candidates.slice(0, most));
   for (const route of candidates) {
     if (chosen.has(route)) place.push(route);
     else skipped.push({ path: route.path, reason: `more than ${most} Screens in one call` });
