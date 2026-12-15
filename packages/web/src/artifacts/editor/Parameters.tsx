@@ -1,4 +1,4 @@
-import { addParameterInstruction, applyParametersInstruction, continuableChat, DEFAULT_RUNTIME_MODE, type ArtifactKind, type DialsAnnouncement } from "@unframed/domain";
+import { addParameterInstruction, applyParametersInstruction, changedDialValues, continuableChat, DEFAULT_RUNTIME_MODE, normaliseDials, withoutDialPaths, type ArtifactKind, type DialsAnnouncement } from "@unframed/domain";
 import { Check, RotateCcw, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -10,6 +10,7 @@ import { latestCompletedTool } from "../../agent/queue.tsx";
 import { createChat, sendMessage } from "../../agent/send.ts";
 import { messageOf, NEW_CHAT, useChatClient, useProviders } from "../../agent/store.ts";
 import { Tip } from "../../chrome/ui.tsx";
+import { useCanvasDoc } from "../../canvas/doc.ts";
 import { useCanvasProject, useEngine } from "../../context.ts";
 import { DialControls, type DialChrome } from "../DialControls.tsx";
 
@@ -29,6 +30,7 @@ interface ParametersProps {
   readonly saved: Readonly<Record<string, unknown>> | undefined;
   readonly post: (values: unknown) => void;
   readonly onWrite?: (values: Readonly<Record<string, unknown>>) => void;
+  readonly beforeApply?: () => Promise<void>;
   readonly place: Place;
   readonly railVisible?: boolean;
 }
@@ -235,31 +237,36 @@ const ResetButton = ({ onReset, disabled }: { readonly onReset: () => void; read
   );
 };
 
-const ApplyButton = ({ onApply, sending, busy }: { readonly onApply: () => Promise<boolean>; readonly sending: boolean; readonly busy: boolean }) => {
+type Applied = "applied" | "sent" | "none";
+
+const DONE_MS = 1500;
+const LAG_RETRY_MS = 300;
+const LAG_RETRIES = 12;
+
+const ApplyButton = ({ onApply, applying, done, disabled }: { readonly onApply: () => void; readonly applying: boolean; readonly done: Applied; readonly disabled: boolean }) => {
   const button = useRef<HTMLButtonElement>(null);
-  const [sent, setSent] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  useNativeClick(button, () => {
-    void onApply().then((done) => {
-      if (!done) return;
-      setSent(true);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setSent(false), 1500);
-    });
-  });
+  useNativeClick(button, onApply);
   return (
-    <Tip label="Send these values to the agent">
-      <Button ref={button} size="sm" className="h-8 sm:h-8" disabled={busy}>
-        {sent && !sending ? <Check aria-hidden /> : null}
-        {sending ? "Applying…" : sent ? "Sent" : "Apply"}
+    <Tip label="Make these values the defaults">
+      <Button ref={button} size="sm" className="h-8 sm:h-8" disabled={disabled}>
+        {done !== "none" && !applying ? <Check aria-hidden /> : null}
+        {applying ? "Applying…" : done === "applied" ? "Applied" : done === "sent" ? "Sent" : "Apply"}
       </Button>
     </Tip>
   );
 };
 
-export const ParametersContent = ({ shapeId, kind, title, announcement, saved, post, onWrite, place, railVisible = true }: ParametersProps) => {
+export const ParametersContent = ({ shapeId, kind, title, announcement, saved, post, onWrite, beforeApply, place, railVisible = true }: ParametersProps) => {
   const chat = useArtifactChat(shapeId, place, railVisible);
+  const engine = useEngine();
+  const project = useCanvasProject();
+  const doc = useCanvasDoc();
+  const applyingNow = useRef(false);
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string>();
+  const [done, setDone] = useState<Applied>("none");
+  const doneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(doneTimer.current), []);
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
   const [chrome, setChrome] = useState<DialChrome>();
@@ -278,6 +285,8 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
     setDraft("");
   };
   const hasParameters = announcement !== undefined && Object.keys(announcement.schema ?? {}).length > 0;
+  const declared = announcement === undefined ? undefined : normaliseDials(announcement.config, announcement.descriptions, announcement.conditions);
+  const savedDiffers = declared?.ok === true && Object.keys(changedDialValues(declared.schema, saved)).length > 0;
   const busy = chat.sending !== undefined;
 
   const toggle = () => {
@@ -290,10 +299,64 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
     if (result.sent) fold(!result.openedRail);
     return result.sent;
   };
-  const apply = async () => {
-    if (!chrome || kind === "component") return false;
-    const values = chrome.values();
-    return (await chat.send("apply", applyParametersInstruction({ name: announcement?.name || "Parameters", kind, title, values }), true)).sent;
+  const sendDials = async (values: Readonly<Record<string, string | number | boolean>>) => {
+    for (let attempt = 0; ; attempt++) {
+      const base = (doc.shape(shapeId)?.props as { file?: unknown } | undefined)?.file;
+      if (typeof base !== "string" || base === "") return undefined;
+      try {
+        return { base, answer: await engine.call("artifact.applyDials", { project, shapeId, baseFile: base, values }) };
+      } catch (failure) {
+        const code = (failure as { code?: unknown }).code;
+        const reason = (failure as { details?: { reason?: unknown } }).details?.reason;
+        if (code !== "conflict" || reason === "agent" || attempt >= LAG_RETRIES) throw failure;
+        await new Promise((resolve) => setTimeout(resolve, LAG_RETRY_MS));
+      }
+    }
+  };
+  const runApply = () => {
+    void apply().then((outcome) => {
+      if (outcome === "none") return;
+      setDone(outcome);
+      clearTimeout(doneTimer.current);
+      doneTimer.current = setTimeout(() => setDone("none"), DONE_MS);
+    });
+  };
+  const apply = async (): Promise<Applied> => {
+    if (!chrome || kind === "component" || announcement === undefined || applyingNow.current || busy) return "none";
+    const normalised = normaliseDials(announcement.config, announcement.descriptions, announcement.conditions);
+    if (!normalised.ok) return "none";
+    applyingNow.current = true;
+    setApplying(true);
+    setApplyError(undefined);
+    chat.clearError();
+    try {
+      await beforeApply?.();
+      chrome.flush();
+      const values = changedDialValues(normalised.schema, chrome.values());
+      if (Object.keys(values).length === 0) return "none";
+      const sent = await sendDials(values);
+      if (sent === undefined) return "none";
+      const { base, answer } = sent;
+      if (answer.written.length > 0) {
+        const shape = doc.shape(shapeId);
+        const props = shape?.props as { file?: unknown; dials?: unknown } | undefined;
+        if (props?.file !== base) {
+          setApplyError(`This ${kind} changed while you were applying. Try again.`);
+          return "none";
+        }
+        doc.update(shapeId, { file: answer.file, dials: withoutDialPaths(props.dials, answer.written) }, "apply parameters");
+      }
+      if (answer.skipped.length === 0) return "applied";
+      const rest = Object.fromEntries(answer.skipped.map((entry) => [entry.path, values[entry.path]]));
+      return (await chat.send("apply", applyParametersInstruction({ name: announcement.name || "Parameters", kind, title, values: rest }), true)).sent ? "sent" : "none";
+    } catch (failure) {
+      const code = (failure as { code?: unknown }).code;
+      setApplyError(code === "conflict" ? `This ${kind} changed while you were applying. Try again.` : messageOf(failure));
+      return "none";
+    } finally {
+      applyingNow.current = false;
+      setApplying(false);
+    }
   };
 
   const composer = composing && (
@@ -331,7 +394,7 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
           <>
             {toggler}
             <ResetButton onReset={chrome.reset} disabled={!changed} />
-            {kind !== "component" && <ApplyButton onApply={apply} sending={chat.sending === "apply"} busy={busy} />}
+            {kind !== "component" && <ApplyButton onApply={runApply} applying={applying || chat.sending === "apply"} done={done} disabled={busy || applying || !(changed || savedDiffers)} />}
           </>,
           chrome.toolbar,
         )}
@@ -339,9 +402,9 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
         createPortal(
           <>
             {composer}
-            {chat.error?.by === "apply" && (
+            {(applyError !== undefined || chat.error?.by === "apply") && (
               <div className="pb-2.5">
-                <Failure error={chat.error.text} />
+                <Failure error={applyError ?? chat.error?.text} />
               </div>
             )}
           </>,

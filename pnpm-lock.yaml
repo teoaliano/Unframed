@@ -57,6 +57,9 @@ importers:
       '@unframed/contracts':
         specifier: workspace:*
         version: link:../contracts
+      acorn:
+        specifier: 8.18.0
+        version: 8.18.0
       linkedom:
         specifier: 0.18.13
         version: 0.18.13

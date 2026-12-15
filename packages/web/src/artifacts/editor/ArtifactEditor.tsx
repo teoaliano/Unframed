@@ -621,6 +621,7 @@ export const ArtifactEditor = ({
             onWrite={(values) =>
               session.releaseDials(values as Record<string, unknown>)
             }
+            beforeApply={() => session.commit()}
             post={(values) => post.current?.(values)}
             place="editor"
             railVisible={!railFolded || sheet === "agent"}

@@ -1,9 +1,9 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
-import { isBareFileName, unframedError, type ArtifactImage, type OffTokenFound, type SourceEdit, type SourceTreeElement } from "@unframed/contracts";
+import { isBareFileName, unframedError, type ArtifactImage, type DialSkip, type OffTokenFound, type SourceEdit, type SourceTreeElement } from "@unframed/contracts";
 import { ARTIFACT_SIZE_LIMIT, artifactTitle, compiledFileName, projectSlug, readComponentSheet, shapeKind, sidecarFileName, type ArtifactKind } from "@unframed/domain";
-import { applySourceEdits, offTokenValues, ruleLockHit, sourceTreeOf, stampElementIds } from "@unframed/domain/html";
+import { applyDialDefaults, applySourceEdits, offTokenValues, summaryLines, ruleLockHit, sourceTreeOf, stampElementIds } from "@unframed/domain/html";
 import { isMotionEdit } from "@unframed/domain/motion";
 import type { CommittedChange } from "../canvas/rooms.ts";
 import { byteSize, isHtmlFileName, prepareArtifactHtml, prepareComponentHtml, tooLargeMessage } from "./artifactHtml.ts";
@@ -57,6 +57,13 @@ const kindOfFile = (records: ReadonlyArray<TLRecord>, file: string): ArtifactKin
 export const artifactEditService = (deps: EditServiceDeps) => {
   const fileOrigins = new Map<string, Origin>();
   const keyOf = (project: string, shapeId: string) => `${projectSlug(project)}\u0000${shapeId}`;
+
+  const stillOn = (project: string, shapeId: string, kind: ArtifactKind, file: unknown, baseFile: string): void => {
+    if (file === baseFile) return;
+    const origin = fileOrigins.get(keyOf(project, shapeId));
+    const reason = origin?.kind === "server" && origin.id.startsWith("chat:") ? "agent" : "elsewhere";
+    throw unframedError("conflict", `This ${kind} changed while you were editing it.`, { reason });
+  };
 
   return {
   committed: (project: string, change: CommittedChange): void => {
@@ -123,11 +130,7 @@ export const artifactEditService = (deps: EditServiceDeps) => {
     const dir = await folderOf(deps, project);
     const records = await deps.read(project);
     const { kind, props } = artifactShape(records, shapeId);
-    if (props.file !== baseFile) {
-      const origin = fileOrigins.get(keyOf(project, shapeId));
-      const reason = origin?.kind === "server" && origin.id.startsWith("chat:") ? "agent" : "elsewhere";
-      throw unframedError("conflict", `This ${kind} changed while you were editing it.`, { reason });
-    }
+    stillOn(project, shapeId, kind, props.file, baseFile);
     if (edits.length === 0) throw unframedError("bad_request", "There is nothing to save.");
     const html = await readFile(join(dir, baseFile), "utf8").catch(() => {
       throw unframedError("not_found", `No file ${baseFile} in this project.`);
@@ -178,6 +181,27 @@ export const artifactEditService = (deps: EditServiceDeps) => {
     await (kind === "motion" ? ensureLibrary(dir) : kind === "component" ? ensureComponentLibrary(dir) : ensureBridge(dir));
     const written = await writeEditArtifact(dir, { kind, html: prepared, title: artifactTitle(props), of: baseFile, shapeId, edits: result.summary, tag });
     return { file: written.file, summary: result.summary };
+  },
+
+  applyDials: async (project: string, shapeId: string, baseFile: string, values: Readonly<Record<string, string | number | boolean>>): Promise<{ file: string; written: string[]; skipped: DialSkip[] }> => {
+    const dir = await folderOf(deps, project);
+    const records = await deps.read(project);
+    const { kind, props } = artifactShape(records, shapeId);
+    if (kind === "component") throw unframedError("bad_request", "A component's parameters are set where it is used.");
+    stillOn(project, shapeId, kind, props.file, baseFile);
+    if (Object.keys(values).length === 0) throw unframedError("bad_request", "There is nothing to apply.");
+    const html = await readFile(join(dir, baseFile), "utf8").catch(() => {
+      throw unframedError("not_found", `No file ${baseFile} in this project.`);
+    });
+    const result = applyDialDefaults(html, values);
+    if (!result.ok) throw unframedError("bad_request", result.refusal);
+    if (result.written.length === 0) return { file: baseFile, written: [], skipped: result.skipped };
+    const prepared = (await pinComponents(dir, records, prepareArtifactHtml(result.html, kind))).html;
+    if (byteSize(prepared) > ARTIFACT_SIZE_LIMIT) throw unframedError("bad_request", tooLargeMessage(kind, byteSize(prepared)));
+    await (kind === "motion" ? ensureLibrary(dir) : ensureBridge(dir));
+    const summary = summaryLines(result.written.map((path) => `Applied ${path}`));
+    const written = await writeEditArtifact(dir, { kind, html: prepared, title: artifactTitle(props), of: baseFile, shapeId, edits: summary });
+    return { file: written.file, written: result.written, skipped: result.skipped };
   },
 
   images: async (project: string, originalNames: boolean): Promise<{ images: ArtifactImage[] }> => {

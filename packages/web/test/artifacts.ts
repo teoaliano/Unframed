@@ -82,3 +82,11 @@ unframed.dials("Look", ${JSON.stringify(config)}, function (v) {
   if (typeof v.accent === "string") document.body.style.background = v.accent;
 });
 </script></body></html>`;
+
+export const expressionPage = (config: string) => `<!doctype html><html><head><style>body{margin:0;font:14px sans-serif}</style>${BRIDGE_TAG}</head><body><pre id="values">none</pre>
+<script>
+var base = 12;
+unframed.dials("Look", ${config}, function (v) {
+  document.getElementById("values").textContent = JSON.stringify(v);
+});
+</script></body></html>`;

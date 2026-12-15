@@ -31,7 +31,7 @@ import { LegacyImportMarkSeen, LegacyImportReport, LegacyImportRetry, LegacyImpo
 import { AgentConnectionsCreate, AgentConnectionsCreateAnswer, AgentConnectionsListAnswer, AgentConnectionsRevoke, AgentConnectionsSetSpendLimit } from "./agentConnections.ts";
 import { SelectionApply, SelectionReport, SelectionSnapshotResult, SelectionSubscribe } from "./selection.ts";
 import { IpadDevicesAnswer, IpadExportProfileAnswer, IpadPairStartAnswer, IpadRevoke, IpadSetAvailability, IpadStatus } from "./ipad.ts";
-import { ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
+import { ArtifactApplyDials, ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
 
 const Empty = Schema.Struct({});
 
@@ -417,6 +417,7 @@ export const UnframedRpcs = RpcGroup.make(
   ArtifactSourceTree,
   ArtifactPrepareEdit,
   ArtifactEdit,
+  ArtifactApplyDials,
   ArtifactImages,
   NodeRun,
   ChainRun,
