@@ -136,6 +136,38 @@ describe("views a query parameter chooses", () => {
     expect(without.routes.map((route) => route.path)).toEqual(["/", "/list", "/list?sort=newest", "/reports"]);
   });
 
+  it("reads a router's query but not a data-fetching result that happens to be called query", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15","@tanstack/react-query":"5"}}',
+        "pages/index.tsx": [
+          "export default function Home() {",
+          "  const query = useQuery({ queryKey: [\"todos\"], queryFn });",
+          '  if (query.status === "pending") return null;',
+          "  const { data, status } = queryResult;",
+          '  if (status === "loading") return null;',
+          "  const router = useRouter();",
+          '  return router.query.tab === "archive" ? <Archive /> : <List />;',
+          "}",
+        ].join("\n"),
+      }),
+    );
+    expect(map.routes.map((route) => route.path)).toEqual(["/", "/?tab=archive"]);
+  });
+
+  it("scans a file of pathological identifiers and unclosed calls quickly", () => {
+    const started = performance.now();
+    codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"react":"19"},"devDependencies":{"vite":"6"}}',
+        "src/App.tsx": "query$".repeat(4000),
+        "src/b.ts": "new URLSearchParams(" + "a".repeat(64_000),
+        "src/c.ts": Array.from({ length: 3000 }, (_, at) => `const v${at} = params.get("p${at}");`).join("\n"),
+      }),
+    );
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
   it("names a route an agent declares with a query after the view it picks", () => {
     const merged = mergeCodeMap({ ...codeMapOf(tree(viteApp)), routes: [{ path: "/?panel=agent-rail" }] as never }, codeMapOf(tree(viteApp)));
     expect(merged.routes.find((route) => route.path === "/?panel=agent-rail")).toMatchObject({ source: "agent", name: "Agent Rail", group: "home", params: [] });

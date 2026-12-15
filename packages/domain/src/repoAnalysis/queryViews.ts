@@ -7,15 +7,20 @@ const VALUE = /^[A-Za-z][\w-]*$/;
 const SWITCHES = new Set(["true", "false", "yes", "no", "on", "off"]);
 const SWITCH_REACH = 60;
 const MAX_VIEWS = 48;
+const MAX_LOCALS = 64;
 const QUOTE = "['\"`]";
-const NAME = "([A-Za-z_$][\\w$-]*)";
+const NAME = "(?<param>[A-Za-z_$][\\w$-]*)";
+const GET = `\\.get\\(\\s*${QUOTE}${NAME}${QUOTE}\\s*\\)`;
+const SEARCH_HOLDER = /[Ss]earch|[Qq]uery|[Pp]arams/;
 const READS: ReadonlyArray<RegExp> = [
-  new RegExp(`\\bURLSearchParams\\([^()]*(?:\\([^()]*\\))?[^()]*\\)\\s*\\.get\\(\\s*${QUOTE}${NAME}${QUOTE}\\s*\\)`, "g"),
-  new RegExp(`\\b[\\w$]*(?:[Ss]earch|[Qq]uery|[Pp]arams)[\\w$]*\\??\\.get\\(\\s*${QUOTE}${NAME}${QUOTE}\\s*\\)`, "g"),
-  /\b(?:searchParams|query)\??\.(?!get\b|has\b|getAll\b|toString\b|entries\b|keys\b|values\b|forEach\b|then\b)([A-Za-z_$][\w$]*)\b(?!\s*\()/g,
+  new RegExp(`\\bURLSearchParams\\([^()]*(?:\\([^()]*\\)[^()]*)?\\)\\s*${GET}`, "g"),
+  new RegExp(`(?<![\\w$])(?<holder>[\\w$]+)\\??${GET}`, "g"),
+  /(?:(?<![\w$.])searchParams|(?<=\.)query)\??\.(?!get\b|has\b|getAll\b|toString\b|entries\b|keys\b|values\b|forEach\b|then\b)(?<param>[A-Za-z_$][\w$]*)\b(?!\s*\()/g,
 ];
-const COMPARED = new RegExp(`^\\s*\\)?\\s*[!=]==?\\s*${QUOTE}([^'"\`]*)${QUOTE}`);
-const DEFAULTED = new RegExp(`^\\s*(?:\\?\\?|\\|\\|)\\s*${QUOTE}([^'"\`]*)${QUOTE}`);
+const DESTRUCTURED = /\{([^{}]+)\}\s*=\s*(?:await\s+)?(?:(?:[\w$]+(?:\(\))?\??\.)+query|(?:[\w$]+\??\.)*searchParams|useSearchParams\(\)|useSearch\([^)]*\))(?![\w$])/g;
+const COMPARED = new RegExp(`\\s*\\)?\\s*[!=]==?\\s*${QUOTE}([^'"\`]*)${QUOTE}`, "y");
+const DEFAULTED = new RegExp(`\\s*(?:\\?\\?|\\|\\|)\\s*${QUOTE}([^'"\`]*)${QUOTE}`, "y");
+const ASSIGNED = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+|new\s+)?$/;
 
 interface Site {
   readonly param: string;
@@ -27,18 +32,20 @@ interface Site {
 
 const escape = (text: string): string => text.replace(/[$]/g, "\\$");
 
-const comparedWith = (source: string, name: string): Array<{ readonly value: string; readonly line: number }> => {
+const SWITCH = /\bswitch\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/;
+const CASE = new RegExp(`\\bcase\\s+${QUOTE}([^'"\`]*)${QUOTE}`, "g");
+
+const comparedWith = (source: string, lines: ReadonlyArray<string>, name: string): Array<{ readonly value: string; readonly line: number }> => {
   const word = escape(name);
   const found: Array<{ readonly value: string; readonly line: number }> = [];
   for (const match of source.matchAll(new RegExp(`(?<![\\w$.])${word}\\s*[!=]==?\\s*${QUOTE}([^'"\`]*)${QUOTE}`, "g"))) found.push({ value: match[1]!, line: lineAt(source, match.index) });
   for (const match of source.matchAll(new RegExp(`${QUOTE}([^'"\`]*)${QUOTE}\\s*[!=]==?\\s*${word}(?![\\w$])`, "g"))) found.push({ value: match[1]!, line: lineAt(source, match.index) });
-  const lines = source.split("\n");
   lines.forEach((line, index) => {
-    if (!new RegExp(`\\bswitch\\s*\\(\\s*${word}\\s*\\)`).test(line)) return;
+    if (SWITCH.exec(line)?.[1] !== name) return;
     let depth = 0;
     for (let at = index; at < Math.min(lines.length, index + SWITCH_REACH); at++) {
       const text = lines[at]!;
-      for (const kase of text.matchAll(new RegExp(`\\bcase\\s+${QUOTE}([^'"\`]*)${QUOTE}`, "g"))) found.push({ value: kase[1]!, line: at + 1 });
+      for (const kase of text.matchAll(CASE)) found.push({ value: kase[1]!, line: at + 1 });
       depth += (text.match(/\{/g) ?? []).length - (text.match(/\}/g) ?? []).length;
       if (at > index && depth <= 0) break;
     }
@@ -46,31 +53,47 @@ const comparedWith = (source: string, name: string): Array<{ readonly value: str
   return found;
 };
 
+const stickyAt = (pattern: RegExp, source: string, at: number): RegExpExecArray | null => {
+  pattern.lastIndex = at;
+  return pattern.exec(source);
+};
+
 const sitesIn = (file: string, source: string): { readonly sites: Site[]; readonly read: ReadonlySet<string> } => {
   const sites: Site[] = [];
   const read = new Set<string>();
   const defaults = new Set<string>();
+  const lines = source.split("\n");
+  const locals = new Map<string, Array<{ readonly value: string; readonly line: number }>>();
+  const comparedOnce = (name: string) => {
+    const known = locals.get(name);
+    if (known !== undefined) return known;
+    const found = locals.size < MAX_LOCALS ? comparedWith(source, lines, name) : [];
+    locals.set(name, found);
+    return found;
+  };
   const add = (param: string, value: string, line: number) => sites.push({ param, value, file, line });
   for (const pattern of READS) {
     for (const match of source.matchAll(pattern)) {
-      const param = match[1]!;
+      const holder = match.groups?.holder;
+      if (holder !== undefined && !SEARCH_HOLDER.test(holder)) continue;
+      const param = match.groups!.param!;
       read.add(param);
-      const after = source.slice(match.index + match[0].length);
-      const direct = COMPARED.exec(after);
+      const end = match.index + match[0].length;
+      const direct = stickyAt(COMPARED, source, end);
       if (direct !== null) add(param, direct[1]!, lineAt(source, match.index));
-      const fallback = DEFAULTED.exec(after);
+      const fallback = stickyAt(DEFAULTED, source, end);
       if (fallback !== null) defaults.add(`${param}=${fallback[1]}`);
-      const assigned = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+|new\s+)?$/.exec(source.slice(Math.max(0, match.index - 80), match.index));
-      if (assigned !== null) for (const compared of comparedWith(source, assigned[1]!)) add(param, compared.value, compared.line);
+      const assigned = ASSIGNED.exec(source.slice(Math.max(0, match.index - 80), match.index));
+      if (assigned !== null) for (const compared of comparedOnce(assigned[1]!)) add(param, compared.value, compared.line);
     }
   }
-  for (const match of source.matchAll(/\{([^{}]+)\}\s*=\s*(?:await\s+)?(?:[\w$]+\??\.)*(?:searchParams|query|useSearchParams\(\)|useSearch\([^)]*\))/g)) {
+  for (const match of source.matchAll(DESTRUCTURED)) {
     for (const part of match[1]!.split(",")) {
       const [key, alias] = part.split(/[:=]/).map((piece) => piece.trim());
       if (key === undefined || !/^[A-Za-z_$][\w$]*$/.test(key)) continue;
       read.add(key);
       const local = alias !== undefined && /^[A-Za-z_$][\w$]*$/.test(alias) ? alias : key;
-      for (const compared of comparedWith(source, local)) add(key, compared.value, compared.line);
+      for (const compared of comparedOnce(local)) add(key, compared.value, compared.line);
     }
   }
   return { sites: sites.filter((site) => !defaults.has(`${site.param}=${site.value}`)), read };
