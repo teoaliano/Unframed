@@ -322,9 +322,7 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
     });
   };
   const apply = async (): Promise<Applied> => {
-    if (!chrome || kind === "component" || announcement === undefined || applyingNow.current || busy) return "none";
-    const normalised = normaliseDials(announcement.config, announcement.descriptions, announcement.conditions);
-    if (!normalised.ok) return "none";
+    if (!chrome || kind === "component" || announcement === undefined || declared?.ok !== true || applyingNow.current || busy) return "none";
     applyingNow.current = true;
     setApplying(true);
     setApplyError(undefined);
@@ -332,7 +330,7 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
     try {
       await beforeApply?.();
       chrome.flush();
-      const values = changedDialValues(normalised.schema, chrome.values());
+      const values = changedDialValues(declared.schema, chrome.values());
       if (Object.keys(values).length === 0) return "none";
       const sent = await sendDials(values);
       if (sent === undefined) return "none";
