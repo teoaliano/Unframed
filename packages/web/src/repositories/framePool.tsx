@@ -152,15 +152,16 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     }
     const upload = () => {
       uploadedAt.current = Date.now();
-      const lost = lostOf(snapshot.lost);
-      return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts], lost: { ...lost, sheets: [...lost.sheets] } });
+      return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts], lost: lostOf(snapshot.lost) }).then((answer) => {
+        notePictureLost(project, answer.key, answer.lost);
+        return answer;
+      });
     };
     clearTimeout(held.current);
     held.current = undefined;
     if (!final) {
       const send = () => {
-        held.current = undefined;
-        if (tierEntry(project, shapeId)?.used !== true) upload().then(({ key, lost }) => notePictureLost(project, key, lost), () => undefined);
+        if (tierEntry(project, shapeId)?.used !== true) upload().catch(() => undefined);
       };
       const wait = uploadedAt.current + LIVE_UPLOAD_GAP_MS - Date.now();
       if (wait > 0) held.current = setTimeout(send, wait);
@@ -171,8 +172,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     const seq = ++finals.current;
     setLanded(undefined);
     stored.then(
-      ({ key, lost }) => {
-        notePictureLost(project, key, lost);
+      ({ key }) => {
         if (seq === finals.current) setLanded({ key });
       },
       () => dispatchTier(project, { type: "captureFailed", id: shapeId }),
