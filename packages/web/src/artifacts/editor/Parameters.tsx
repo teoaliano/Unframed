@@ -243,19 +243,9 @@ const DONE_MS = 1500;
 const LAG_RETRY_MS = 300;
 const LAG_RETRIES = 12;
 
-const ApplyButton = ({ onApply, applying, disabled }: { readonly onApply: () => Promise<Applied>; readonly applying: boolean; readonly disabled: boolean }) => {
+const ApplyButton = ({ onApply, applying, done, disabled }: { readonly onApply: () => void; readonly applying: boolean; readonly done: Applied; readonly disabled: boolean }) => {
   const button = useRef<HTMLButtonElement>(null);
-  const [done, setDone] = useState<Applied>("none");
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  useNativeClick(button, () => {
-    void onApply().then((outcome) => {
-      if (outcome === "none") return;
-      setDone(outcome);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setDone("none"), DONE_MS);
-    });
-  });
+  useNativeClick(button, onApply);
   return (
     <Tip label="Make these values the defaults">
       <Button ref={button} size="sm" className="h-8 sm:h-8" disabled={disabled}>
@@ -274,6 +264,9 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
   const applyingNow = useRef(false);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string>();
+  const [done, setDone] = useState<Applied>("none");
+  const doneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(doneTimer.current), []);
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
   const [chrome, setChrome] = useState<DialChrome>();
@@ -319,6 +312,14 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
         await new Promise((resolve) => setTimeout(resolve, LAG_RETRY_MS));
       }
     }
+  };
+  const runApply = () => {
+    void apply().then((outcome) => {
+      if (outcome === "none") return;
+      setDone(outcome);
+      clearTimeout(doneTimer.current);
+      doneTimer.current = setTimeout(() => setDone("none"), DONE_MS);
+    });
   };
   const apply = async (): Promise<Applied> => {
     if (!chrome || kind === "component" || announcement === undefined || declared?.ok !== true || applyingNow.current || busy) return "none";
@@ -391,7 +392,7 @@ export const ParametersContent = ({ shapeId, kind, title, announcement, saved, p
           <>
             {toggler}
             <ResetButton onReset={chrome.reset} disabled={!changed} />
-            {kind !== "component" && <ApplyButton onApply={apply} applying={applying || chat.sending === "apply"} disabled={busy || applying || !(changed || savedDiffers)} />}
+            {kind !== "component" && <ApplyButton onApply={runApply} applying={applying || chat.sending === "apply"} done={done} disabled={busy || applying || !(changed || savedDiffers)} />}
           </>,
           chrome.toolbar,
         )}
