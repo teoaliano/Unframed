@@ -1,3 +1,4 @@
+import type { PictureLost } from "./screenPictures.ts";
 import { stableHash } from "./stableHash.ts";
 
 export interface PageSnapshot {
@@ -5,7 +6,7 @@ export interface PageSnapshot {
   readonly w: number;
   readonly h: number;
   readonly parts: ReadonlyArray<string>;
-  readonly lost: { readonly sheets: ReadonlyArray<string>; readonly canvases: number; readonly videos: number; readonly frames: number };
+  readonly lost: PictureLost;
 }
 
 export interface SnapshotHelpers {
@@ -487,7 +488,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
       if (sheet.media && !matches(sheet.media.mediaText)) continue;
       const list = readable(sheet);
       if (!list) {
-        if (typeof sheet.href === "string" && sheet.href !== "" && !lost.sheets.includes(sheet.href)) lost.sheets.push(sheet.href);
+        if (sheet.href) lost.sheets.push(sheet.href);
         continue;
       }
       out += rulesText(list, sheet.href || doc.baseURI);
