@@ -2,7 +2,7 @@ import type { ScreenShapeProps } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, followNavigation, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, useValue, type Atom } from "tldraw";
-import { captureFits } from "@unframed/domain";
+import { captureFits, sameCapture } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
@@ -122,7 +122,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const demoting = tier?.frame === "demoting";
   const self = useRef<HTMLDivElement | null>(null);
   const post = useRef<FramePost | undefined>(undefined);
-  const sent = useRef<string | undefined>(undefined);
+  const sent = useRef<PageSnapshotMessage | undefined>(undefined);
   const finals = useRef(0);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
@@ -140,8 +140,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       }
       return;
     }
-    if (!final && snapshot.html === sent.current) return;
-    sent.current = snapshot.html;
+    if (!final && sameCapture(sent.current, snapshot)) return;
+    sent.current = snapshot;
     if (!captureFits(snapshot.html, snapshot.parts)) {
       if (final) dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;

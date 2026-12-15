@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPTURE_MAX_BYTES, captureFits, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
+import { CAPTURE_MAX_BYTES, captureFits, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, sameCapture, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
@@ -72,6 +72,21 @@ describe("resolvePictureParts", () => {
   it("points numbered parts at the stored parts and empties the ones that were not stored", () => {
     const html = '<img src="uf-part:0"><style>a { background: url(uf-part:1) } b { background: url("uf-part:12") }</style>';
     expect(resolvePictureParts(html, [`${KEY}.png`, undefined])).toBe(`<img src="parts/${KEY}.png"><style>a { background: url(data:,) } b { background: url("data:,") }</style>`);
+  });
+});
+
+describe("comparing two live captures", () => {
+  const part = (data: string | null) => ({ url: "data:image/png;base64,x", type: "image/png", data });
+
+  it("compares the HTML and every part's bytes, so a canvas that changes colour behind the same HTML is a new capture", () => {
+    const html = '<img src="uf-part:0">';
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("red")] })).toBe(true);
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("blue")] })).toBe(false);
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part(null)] })).toBe(false);
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [{ ...part("red"), url: "http://x/a.png" }] })).toBe(false);
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("red"), part("red")] })).toBe(false);
+    expect(sameCapture({ html, parts: [] }, { html: `${html} `, parts: [] })).toBe(false);
+    expect(sameCapture(undefined, { html, parts: [] })).toBe(false);
   });
 });
 

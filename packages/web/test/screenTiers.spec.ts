@@ -108,6 +108,51 @@ test("leaving a live Screen keeps its frame in view until the picture of what it
   });
 });
 
+const canvasColour = (page: Page, project: string, html: string) =>
+  page.evaluate(
+    async ({ project, html }) => {
+      const src = new DOMParser().parseFromString(html, "text/html").querySelector('img[data-uf-stand-in="canvas"]')?.getAttribute("src");
+      if (src === null || src === undefined) return undefined;
+      const bitmap = await createImageBitmap(await (await fetch(`/api/pictures/${encodeURIComponent(project)}/${src}`)).blob());
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      return Array.from(context.getImageData(Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1).data.slice(0, 3));
+    },
+    { project, html },
+  );
+
+test("a live Screen keeps its picture current when its page changes inside a shadow root and on a canvas, with no Escape", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a], () => "/shadow-canvas");
+    await clickShape(page, a);
+    await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const copy = async () => {
+      const key = await screenOf(page, a).getAttribute("data-picture");
+      return key === null ? "" : pageCopyText(page, project, key);
+    };
+    await expect.poll(copy, { timeout: 15_000 }).toContain("Count 0");
+    expect(await canvasColour(page, project, await copy())).toEqual([255, 0, 0]);
+    await page.frameLocator(`[data-screen-of="${a}"] iframe[data-screen-frame]`).locator("body").evaluate(() => (document.getElementById("bump") as HTMLButtonElement).click());
+    await expect.poll(copy, { timeout: 15_000 }).toContain("Count 1");
+    expect(await canvasColour(page, project, await copy())).toEqual([0, 0, 255]);
+    const frame = page.frameLocator(`[data-screen-of="${a}"] iframe[data-screen-frame]`).locator("body");
+    const drawn = async () => (await canvasColour(page, project, await copy())) ?? [];
+    await frame.evaluate(() => {
+      (window as any).paint("rgb(0, 255, 0)");
+      window.dispatchEvent(new Event("resize"));
+    });
+    await expect.poll(drawn, { timeout: 15_000 }).toEqual([0, 255, 0]);
+    await frame.evaluate(() => {
+      (window as any).paint("rgb(255, 255, 0)");
+      document.fonts.dispatchEvent(new Event("loadingdone"));
+    });
+    await expect.poll(drawn, { timeout: 15_000 }).toEqual([255, 255, 0]);
+    await expect(screenOf(page, a)).toHaveAttribute("data-tier", "live");
+  });
+});
+
 test("a live Screen whose page never stops moving keeps its picture when it is let go, so the canvas doesn't swap in a frozen moment of it", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];

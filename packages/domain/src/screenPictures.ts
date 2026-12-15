@@ -86,6 +86,19 @@ export const resolvePictureParts = (html: string, names: ReadonlyArray<string | 
     return name === undefined ? "data:," : `parts/${name}`;
   });
 
+export interface CaptureContent {
+  readonly html: string;
+  readonly parts: ReadonlyArray<{ readonly url: string; readonly type: string; readonly data: string | null }>;
+}
+
+export function sameCapture(before: CaptureContent | undefined, after: CaptureContent): boolean {
+  if (before === undefined || before.html !== after.html || before.parts.length !== after.parts.length) return false;
+  return before.parts.every((part, index) => {
+    const other = after.parts[index]!;
+    return part.url === other.url && part.type === other.type && part.data === other.data;
+  });
+}
+
 export const CAPTURE_MAX_BYTES = 48 * 1_048_576;
 
 const CAPTURE_OVERHEAD_BYTES = 1024;
