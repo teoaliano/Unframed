@@ -72,6 +72,8 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
   editing.current = edit;
   const posting = useRef(onPost);
   posting.current = onPost;
+  const modals = useRef(false);
+  modals.current = interactive && !parked;
   const target = new URL(url).origin;
   const post = (message: unknown) => {
     try {
@@ -99,6 +101,7 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
         handlers.current.onBridge(true);
         handlers.current.onReady(typeof data.route === "string" ? data.route : undefined, data.state === true, again);
         post({ type: "unframed:dials:hello" });
+        post({ type: "unframed:screen:modals", allowed: modals.current });
       } else if (data.type === "unframed:screen:paint") handlers.current.onPainted();
       else if (data.type === "unframed:screen:route" && typeof data.route === "string") handlers.current.onRoute(data.route, data.replaying === true);
       else if (data.type === "unframed:screen:input") handlers.current.onInput();
@@ -130,6 +133,10 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       post({ type: "unframed:edit:reset" });
     };
   }, [editReady]);
+  const allowed = interactive && !parked;
+  useEffect(() => {
+    post({ type: "unframed:screen:modals", allowed });
+  }, [allowed]);
   const serialised = JSON.stringify(dials ?? null);
   useEffect(() => {
     if (nonEmpty(dials)) post({ type: "unframed:dials:set", values: dials });
