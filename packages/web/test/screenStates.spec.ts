@@ -589,6 +589,27 @@ test("Record steps keeps keyboard focus in the toolbar: on the recording control
   });
 });
 
+test("at 1280 by 800 a selected Screen's toolbar keeps clear of the Screen's title, idle and while recording", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const toolbar = page.getByTestId("selection-toolbar");
+    const title = page.locator(`.tl-shape[data-shape-id="${first.id}"] [data-shape-label]`);
+    await clickShape(page, first.id);
+    const record = toolbar.getByRole("button", { name: "Record steps" });
+    await expect(record).toBeEnabled({ timeout: 60_000 });
+    const apart = async () => {
+      const [bar, label] = await Promise.all([toolbar.boundingBox(), title.boundingBox()]);
+      return bar!.x >= label!.x + label!.width || bar!.x + bar!.width <= label!.x || bar!.y >= label!.y + label!.height || bar!.y + bar!.height <= label!.y;
+    };
+    await expect(title).toBeVisible();
+    await expect.poll(apart).toBe(true);
+    await record.click();
+    await expect(toolbar.getByTestId("screen-recording")).toHaveText("0 of 50 steps");
+    await expect.poll(apart).toBe(true);
+  });
+});
+
 test("Record steps counts the Screen's own steps against the 50 a state takes, keeps no step past it, and still saves the 50 it kept", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

@@ -17,6 +17,7 @@ export interface CanvasRoom {
   /** tldraw's style panel, when it is showing: it sits above floating UI, so floating UI moves clear of it. */
   readonly panel?: ScreenBox | undefined;
   readonly parameters?: ScreenBox | undefined;
+  readonly label?: ScreenBox | undefined;
 }
 
 export interface FloatingPlace {
@@ -49,7 +50,14 @@ export const placeFloating = (target: ScreenBox, size: { readonly w: number; rea
   }
   const below = target.y + target.h + GAP;
   if (below + size.h <= canvas.h - MARGIN) return { ...clearOfCard({ left, top: below }, size, canvas), side: "below" };
-  return { ...clearOfCard({ left, top: MARGIN }, size, canvas), side: "pinned" };
+  return { ...clearOfCard({ left, top: MARGIN }, size, canvas, clearOfLabel), side: "pinned" };
+};
+
+const clearOfLabel = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom): { readonly left: number; readonly top: number } => {
+  const label = canvas.label;
+  if (!label || !overlapsBox(place, size, label)) return place;
+  const right = label.x + label.w + MARGIN;
+  return right + size.w <= canvas.w - MARGIN ? { left: right, top: place.top } : { left: place.left, top: label.y + label.h + MARGIN };
 };
 
 /**
@@ -75,13 +83,16 @@ const overlapsBox = (place: { readonly left: number; readonly top: number }, siz
  * right when it fits there, else below the band. A box then left under either panel moves to the
  * panel's left when it fits there. The panel rule runs last, so the band move cannot put it back under the panel.
  */
-const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom): { readonly left: number; readonly top: number } => {
+type Clear = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom) => { readonly left: number; readonly top: number };
+
+const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom, then: Clear = (at) => at): { readonly left: number; readonly top: number } => {
   let at = place;
   const card = canvas.card;
   if (card && overlapsBox(at, size, card)) {
     const right = card.x + card.w + MARGIN;
     at = right + size.w <= canvas.w - MARGIN ? { left: right, top: at.top } : { left: at.left, top: card.y + card.h + MARGIN };
   }
+  at = then(at, size, canvas);
   for (const panel of [canvas.panel, canvas.parameters]) {
     if (panel && overlapsBox(at, size, panel)) {
       const left = panel.x - MARGIN - size.w;
@@ -106,6 +117,9 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
   const panelRect = doc.querySelector<HTMLElement>("[data-unframed-design-panel]")?.getBoundingClientRect();
   const parametersPanel = container.querySelector<HTMLElement>("[data-unframed-parameters-panel]");
   const parametersRect = parametersPanel?.dataset.shown === "dock" ? new DOMRect(bounds.x + bounds.w - parametersPanel.offsetWidth, bounds.y + parametersPanel.offsetTop, parametersPanel.offsetWidth, parametersPanel.offsetHeight) : parametersPanel?.getBoundingClientRect();
+  const selected = editor.getOnlySelectedShape();
+  const labelElement = selected?.type === "screen" ? container.querySelector<HTMLElement>(`.tl-shape[data-shape-id="${CSS.escape(selected.id)}"] [data-shape-label]`) : null;
+  const labelRect = labelElement?.checkVisibility({ visibilityProperty: true }) ? labelElement.getBoundingClientRect() : undefined;
   const covered = [...doc.querySelectorAll<HTMLElement>("[data-slot='sidebar'], [data-slot='sidebar-panel'][data-state='open']")].reduce(
     (edge, element) => Math.max(edge, element.getBoundingClientRect().right - bounds.x),
     0,
@@ -121,5 +135,6 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
     card: band.length > 0 ? { x: left - bounds.x, y: top - bounds.y, w: right - left, h: bottom - top } : undefined,
     panel: panelRect === undefined ? undefined : { x: panelRect.left - bounds.x, y: panelRect.top - bounds.y, w: panelRect.width, h: panelRect.height },
     parameters: parametersRect === undefined ? undefined : { x: parametersRect.left - bounds.x, y: parametersRect.top - bounds.y, w: parametersRect.width, h: parametersRect.height },
+    label: labelRect === undefined || labelRect.width === 0 ? undefined : { x: labelRect.left - bounds.x, y: labelRect.top - bounds.y, w: labelRect.width, h: labelRect.height },
   };
 };
