@@ -96,9 +96,10 @@ struct ItemScreen: View {
         guard status == .authorized || status == .limited else { return }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(item.title)
         try? data.write(to: file)
+        let video = item.kind == .video
         do {
-            try await PHPhotoLibrary.shared().performChanges {
-                if item.kind == .video {
+            try await PHPhotoLibrary.shared().performChanges { @Sendable in
+                if video {
                     PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: file)
                 } else {
                     PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
