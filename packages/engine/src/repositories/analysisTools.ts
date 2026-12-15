@@ -5,6 +5,7 @@ import {
   agentShapeId,
   ANALYSIS_TOOL_TEXT,
   checkMocks,
+  checkSavedState,
   checkSteps,
   isMockFileName,
   MOCK_MODULES_FOLDER,
@@ -293,10 +294,10 @@ export class AnalysisTools {
     if (shapeId === undefined) throw new Refused("name the Screen to freeze with shapeId");
     if (this.deps.freeze === undefined || this.deps.proveRestore === undefined) throw new Refused(NO_CHROME_PREVIEW_MESSAGE);
     const screen = await this.screenNamed(binding.project, shapeId);
-    const steps = checkSteps(screen.props.steps);
-    const mocks = checkMocks(screen.props.mocks);
-    const allSteps: ReadonlyArray<ScreenStep> = "steps" in steps ? steps.steps : [];
-    const screenMocks: ReadonlyArray<ScreenMock> = "mocks" in mocks ? mocks.mocks : [];
+    const saved = checkSavedState(screen.props);
+    if ("error" in saved) throw new Refused(saved.error);
+    const allSteps: ReadonlyArray<ScreenStep> = saved.state?.steps ?? [];
+    const screenMocks: ReadonlyArray<ScreenMock> = saved.state?.mocks ?? [];
     const keepAsked = args.keep === undefined ? [] : args.keep;
     if (!Array.isArray(keepAsked) || keepAsked.some((value) => typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > allSteps.length)) {
       throw new Refused(`keep is a list of step numbers from 1 to ${allSteps.length}`);
