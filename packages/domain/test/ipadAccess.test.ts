@@ -134,6 +134,7 @@ describe("allowedForDevice", () => {
     "settings.pickFolder",
     "repositories.pickFolder",
     "repositories.add",
+    "repositories.locate",
     "oauth.start",
     "oauth.cancel",
     "agentConnections.create",

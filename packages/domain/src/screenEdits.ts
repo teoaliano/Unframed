@@ -1,6 +1,7 @@
 import type { SourceEdit, SourceTreeElement } from "@unframed/contracts";
 import { artifactTitle, isArtifactKind, type EditorKind } from "./artifacts/artifactRules.ts";
 import type { ChipElement } from "./elementChips.ts";
+import { fillTemplate } from "./fillTemplate.ts";
 import { screenLabel } from "./screenStates.ts";
 
 export const SCREEN_EDITS_TEMPLATE =
@@ -120,11 +121,7 @@ export const screenEditInstruction = (input: {
   readonly worktree: string;
   readonly overrides: ReadonlyArray<ScreenOverride>;
 }): string =>
-  SCREEN_EDITS_TEMPLATE.replace("<shape>", () => input.shape)
-    .replace("<branch>", () => input.branch)
-    .replace("<state>", () => input.state)
-    .replace("<worktree>", () => input.worktree)
-    .replace("<changes>", () => screenEditLines(input.overrides).join("\n"));
+  fillTemplate(SCREEN_EDITS_TEMPLATE, { shape: input.shape, branch: input.branch, state: input.state, worktree: input.worktree, changes: screenEditLines(input.overrides).join("\n") });
 
 export const screenChip = (chip: ChipElement, element: { readonly path?: string | undefined; readonly name?: string | undefined }): ChipElement => ({
   ...chip,

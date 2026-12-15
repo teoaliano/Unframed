@@ -139,6 +139,7 @@ describe("what only the Mac may do", () => {
     ["files.reveal", { fileNames: [] }],
     ["files.path", { project: "default", fileName: "a.png" }],
     ["settings.pickFolder", {}],
+    ["repositories.locate", { project: "default", path: "/tmp" }],
     ["oauth.start", {}],
     ["oauth.cancel", {}],
     ["agentConnections.create", { name: "x", client: "other" }],

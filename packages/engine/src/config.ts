@@ -52,6 +52,7 @@ export interface EngineConfig {
   readonly pickFolderAnswer: string | undefined;
   /** `UNFRAMED_TEST_SHUTDOWN_HOOK_MS`: one extra shutdown hook that takes this long. */
   readonly testShutdownHookMs: number | undefined;
+  readonly testReadyDelayMs: number | undefined;
   /** `UNFRAMED_TEST_MIGRATION`: SQL run as one extra migration at the end of the list. */
   readonly testMigrationSql: string | undefined;
   /** `UNFRAMED_TEST_CANVAS=1`: the testCanvas.* RPC methods answer instead of refusing. */
@@ -134,6 +135,7 @@ export const loadConfig = (
       nativeLogPath: nativeLogPath === undefined ? undefined : resolve(nativeLogPath),
       pickFolderAnswer: nativeLogPath === undefined ? undefined : env.UNFRAMED_TEST_PICK_FOLDER,
       testShutdownHookMs: shutdownHook !== undefined && /^\d+$/.test(shutdownHook) ? Number(shutdownHook) : undefined,
+      testReadyDelayMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_READY_DELAY_MS)),
       testMigrationSql: nonEmpty(env.UNFRAMED_TEST_MIGRATION),
       testCanvasRpc: nonEmpty(env.UNFRAMED_TEST_CANVAS) === "1",
       testTunnel: tunnel === "loopback" || tunnel === "never" ? tunnel : undefined,

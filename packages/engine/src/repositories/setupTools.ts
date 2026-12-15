@@ -4,8 +4,8 @@ import { agentShapeId, SETUP_FIRST_SAVE_NEEDS, SETUP_LOGIN_REQUESTED, SETUP_LOGI
 import type { TLRecord } from "@tldraw/tlschema";
 import * as Schema from "effect/Schema";
 import { refusal, type McpBinding, type McpTool, type ToolAnswer } from "../agent/mcp.ts";
-import { NotLive, untilLive } from "../instances/liveInstance.ts";
-import { errorText } from "../log.ts";
+import { answerOrRefusal, Refused, toolSchema } from "../agent/toolRefusals.ts";
+import { untilLive } from "../instances/liveInstance.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
 import type { ScreenRenderer } from "../screens/screenSnapshots.ts";
 
@@ -25,8 +25,6 @@ export interface SetupToolDeps {
   readonly saved: (project: string) => Promise<RepositorySetup | null>;
   readonly loginWaitMs?: number;
 }
-
-class Refused extends Error {}
 
 const isPackageManager = Schema.is(PackageManager);
 
@@ -147,25 +145,16 @@ export class SetupTools {
     return { value: { saved: true, files: setup.files, copiedInto: stored.copiedInto } };
   }
 
-  private async call(binding: McpBinding, name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
-    try {
-      if (name === "ask_login") return await this.askLogin(binding, args);
-      if (name === "screen_snapshot") return await this.snapshot(binding, args);
-      if (name === "setup_read") return await this.read(binding);
-      if (name === "setup_save") return await this.save(binding, args);
-      return refusal(`no such Setup tool ${name}`);
-    } catch (error) {
-      return refusal(error instanceof Refused || error instanceof NotLive ? error.message : errorText(error));
-    }
+  private async run(binding: McpBinding, name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
+    if (name === "ask_login") return this.askLogin(binding, args);
+    if (name === "screen_snapshot") return this.snapshot(binding, args);
+    if (name === "setup_read") return this.read(binding);
+    if (name === "setup_save") return this.save(binding, args);
+    return refusal(`no such Setup tool ${name}`);
   }
 
   tools(): McpTool[] {
-    const schema = (name: string, properties: Record<string, Record<string, unknown>>, required: string[] = []) => ({
-      type: "object",
-      properties: Object.fromEntries(Object.entries(properties).map(([key, shape]) => [key, { ...shape, description: text(name).arguments[key] ?? "" }])),
-      ...(required.length === 0 ? {} : { required }),
-      additionalProperties: false,
-    });
+    const schema = (name: string, properties: Record<string, Record<string, unknown>>, required: string[] = []) => toolSchema(properties, text(name).arguments, required);
     const string = { type: "string" };
     const list = { type: "array", items: { type: "string" } };
     const definitions: Array<[string, Record<string, unknown>]> = [
@@ -191,7 +180,7 @@ export class SetupTools {
       description: text(name).description,
       inputSchema,
       scope: "setup" as const,
-      call: (binding, args) => this.call(binding, name, args),
+      call: (binding, args) => answerOrRefusal(() => this.run(binding, name, args)),
     }));
   }
 }
