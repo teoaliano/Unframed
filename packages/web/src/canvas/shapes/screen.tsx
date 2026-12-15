@@ -190,7 +190,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
         {tooBig && !revealed && (
           <div className="pointer-events-none absolute bottom-2 left-2 flex w-[calc((100%-(--spacing(4)))/var(--note-scale))] origin-bottom-left [--note-scale:max(1,calc(1/var(--tl-zoom,1)))] [scale:var(--note-scale)]">
             <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid="screen-picture-note">
-              <span className="truncate">{PICTURE_TOO_BIG}</span>
+              <span className="truncate leading-normal">{PICTURE_TOO_BIG}</span>
             </Badge>
           </div>
         )}
