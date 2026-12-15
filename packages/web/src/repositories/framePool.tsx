@@ -11,7 +11,7 @@ import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
 import { installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
-import { repositoryState } from "./store.ts";
+import { notePictureTooBig, repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, placementOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 import { recordActivity } from "../activity.ts";
 
@@ -143,7 +143,10 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     if (!final && snapshot.html === sent.current) return;
     sent.current = snapshot.html;
     if (!captureFits(snapshot.html, snapshot.parts)) {
-      if (final) dispatchTier(project, { type: "captureFailed", id: shapeId });
+      if (!final) return;
+      recordActivity("screen.capture.tooBig", { project, shape: shapeId });
+      notePictureTooBig(project, shapeId, true);
+      dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
     }
     const stored = engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts] });
@@ -155,6 +158,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     setLanded(undefined);
     stored.then(
       ({ key }) => {
+        notePictureTooBig(project, shapeId, false);
         if (seq === finals.current) setLanded({ key });
       },
       () => dispatchTier(project, { type: "captureFailed", id: shapeId }),

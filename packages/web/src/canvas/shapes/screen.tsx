@@ -1,5 +1,5 @@
 import type { ScreenMock, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
-import { openSetupWarnings, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabelParts, tierOf } from "@unframed/domain";
+import { openSetupWarnings, PICTURE_TOO_BIG, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabelParts, tierOf } from "@unframed/domain";
 import { useEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
@@ -10,9 +10,10 @@ import { mountPageCopy, preparePageCopy } from "../../repositories/pageCopy.ts";
 import { schedulePageBuild } from "../../repositories/pageBuilds.ts";
 import { ScreenPicture } from "../../repositories/ScreenPicture.tsx";
 import { forgetScreenFrame, useScreenSlot } from "../../repositories/framePool.tsx";
-import { useRepositorySetup } from "../../repositories/store.ts";
+import { repositoryState, useRepositorySetup } from "../../repositories/store.ts";
 import { dispatchTier, screenLevel, tierEntry } from "../../repositories/tiers.ts";
 import { ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
+import { Badge } from "~/components/ui/badge";
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
@@ -162,6 +163,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     dispatchTier(project, { type: "picture", id: shape.id });
   }, [key, project, shape.id]);
   const revealed = tier === "live" && status.settled;
+  const tooBig = useValue("screen picture too big", () => repositoryState(project).tooBig.get().has(shape.id), [project, shape.id]);
   const showPage = repositories && key !== undefined && level === "page" && (entry?.page === "loading" || entry?.page === "built");
   const size = level === "tiny" ? "tiny" : level === "small" ? "small" : !repositories || entry?.page === "missing" ? "full" : "small";
   const branch = useScreenBranch(project, props);
@@ -185,6 +187,13 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
+        {tooBig && !revealed && (
+          <div className="pointer-events-none absolute inset-x-2 bottom-2 flex">
+            <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid="screen-picture-note">
+              <span className="truncate">{PICTURE_TOO_BIG}</span>
+            </Badge>
+          </div>
+        )}
       </div>
     </HTMLContainer>
   );

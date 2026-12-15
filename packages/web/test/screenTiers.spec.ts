@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { SCREEN_GAP } from "@unframed/domain";
+import { PICTURE_TOO_BIG, SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
@@ -349,6 +349,22 @@ test("the frame pool stops measuring Screens once nothing moves, and places the 
         return Math.abs(card.x - placed.x) <= 2 && Math.abs(card.y - placed.y) <= 2;
       })
       .toBe(true);
+  });
+});
+
+test("a Screen whose page is too big to picture says so on its card when it is let go, until a picture lands again", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/huge", w: 640, h: 400 } }]);
+    await clickShape(page, first.id);
+    await expect(page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).locator("#huge")).toHaveText("Huge page", { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(screen.getByTestId("screen-picture-note")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(screen.getByTestId("screen-picture-note")).toHaveText(PICTURE_TOO_BIG, { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-tier", "parked");
   });
 });
 

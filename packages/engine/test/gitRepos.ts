@@ -253,6 +253,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "image/png" });
     return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64"));
   }
+  if (url.pathname === "/huge") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Huge</title></head><body><h1 id=\\"huge\\">Huge page</h1><script>document.getElementById('huge').setAttribute('data-filler', 'x'.repeat(52 * 1024 * 1024));</script></body></html>");
+  }
   if (url.pathname === "/busy") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([
