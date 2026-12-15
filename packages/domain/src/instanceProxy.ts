@@ -16,8 +16,6 @@ const first = (value: ProxyHeaderValue): string | undefined => (typeof value ===
 
 export const rewritesOrigin = (path: string, upgrade: boolean): boolean => upgrade || NEXT_DEV_PATH.test(path);
 
-const proxyPortOf = (headers: ProxyHeaders): number | undefined => loopbackPagePort({ origin: first(headers.origin), host: first(headers.host) });
-
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const laxWithholds = (headers: ProxyHeaders, method: string): boolean => {
@@ -47,7 +45,7 @@ export const upstreamRequestHeaders = (
     if (kept === undefined) delete next.cookie;
     else next.cookie = kept;
   }
-  const proxyPort = rewritesOrigin(input.path, input.upgrade) ? proxyPortOf(headers) : undefined;
+  const proxyPort = rewritesOrigin(input.path, input.upgrade) ? loopbackPagePort({ origin: first(headers.origin), host: first(headers.host) }) : undefined;
   if (proxyPort !== undefined) {
     next.origin = `http://localhost:${proxyPort}`;
     if (input.upgrade) next.host = `localhost:${proxyPort}`;
