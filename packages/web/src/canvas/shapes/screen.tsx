@@ -1,5 +1,5 @@
 import type { ScreenMock, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
-import { openSetupWarnings, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabel, tierOf } from "@unframed/domain";
+import { openSetupWarnings, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabelParts, tierOf } from "@unframed/domain";
 import { useEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
@@ -165,7 +165,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
   const showPage = repositories && key !== undefined && level === "page" && (entry?.page === "loading" || entry?.page === "built");
   const size = level === "tiny" ? "tiny" : level === "small" ? "small" : !repositories || entry?.page === "missing" ? "full" : "small";
   const branch = useScreenBranch(project, props);
-  const label = screenLabel({ branch, route: props.route, state: props.state, warnings: setupWarnings });
+  const label = screenLabelParts({ branch, route: props.route, state: props.state, warnings: setupWarnings });
   return (
     <HTMLContainer
       id={shape.id}
@@ -180,7 +180,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       data-painted={revealed ? "true" : undefined}
       style={{ width: props.w, height: props.h }}
     >
-      <ShapeLabel shapeId={shape.id} kind="screen" width={props.w} text={label} />
+      <ShapeLabel shapeId={shape.id} kind="screen" width={props.w} text={label.lead === "" ? label.rest : label.lead} detail={label.lead === "" ? undefined : label.rest} />
       <div ref={element} className="absolute inset-0 overflow-hidden" style={{ contain: "strict" }} data-screen-slot="">
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}

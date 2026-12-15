@@ -132,7 +132,7 @@ test("a Screen tags mocks and lists warnings from Setup, and says when its Insta
     const screen = page.locator("[data-testid=screen]");
     saveSetup(engine, project, { mocks: ["mock user", "fixtures"], warnings: ["Payments are stubbed."] });
     await page.reload();
-    await expect(page.locator("[data-label-kind=screen] [data-label-text]")).toContainText("⚠ 1");
+    await expect(page.locator("[data-label-kind=screen]")).toContainText("⚠ 1");
     await expect(screen.getByTestId("screen-warnings-badge")).toHaveCount(0);
     await clickShape(page, (await screenShapes(engine, project))[0].id);
     const notes = page.getByTestId("screen-setup-notes");
@@ -160,7 +160,7 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
     const OAUTH = "OAuth only works on localhost:3000";
     saveSetup(engine, project, { mocks: ["mock user"], notes: ["Each Instance needs two free ports."], warnings: [] });
     await page.reload();
-    const label = page.locator("[data-label-kind=screen] [data-label-text]");
+    const label = page.locator("[data-label-kind=screen]");
     await expect(label).not.toContainText("⚠");
     const [first] = await screenShapes(engine, project);
     await clickShape(page, first.id);
@@ -190,7 +190,7 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
     await expect(notes).toHaveAttribute("aria-label", "From Setup");
     await expect(label).not.toContainText("⚠");
     await page.reload();
-    await expect(page.locator("[data-label-kind=screen] [data-label-text]")).not.toContainText("⚠");
+    await expect(page.locator("[data-label-kind=screen]")).not.toContainText("⚠");
     await clickShape(page, first.id);
     await expect(page.getByTestId("screen-setup-notes")).toHaveAttribute("aria-label", "From Setup");
   });

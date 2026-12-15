@@ -147,11 +147,23 @@ export const describeStep = (step: ScreenStep): string => {
   }
 };
 
-export const screenLabel = (input: { readonly branch: string; readonly route: string; readonly state?: string | undefined; readonly warnings?: number }): string => {
+interface ScreenLabelInput {
+  readonly branch: string;
+  readonly route: string;
+  readonly state?: string | undefined;
+  readonly warnings?: number;
+}
+
+export const screenLabelParts = (input: ScreenLabelInput): { readonly lead: string; readonly rest: string } => {
   const where = input.state?.trim() || input.route;
-  const label = input.branch === "" ? where : `${input.branch} · ${where}`;
   const warnings = input.warnings ?? 0;
-  return warnings === 0 ? label : `${label} · ⚠ ${warnings}`;
+  const tail = warnings === 0 ? where : `${where} · ⚠ ${warnings}`;
+  return input.branch === "" ? { lead: "", rest: tail } : { lead: input.branch, rest: `· ${tail}` };
+};
+
+export const screenLabel = (input: ScreenLabelInput): string => {
+  const { lead, rest } = screenLabelParts(input);
+  return lead === "" ? rest : `${lead} ${rest}`;
 };
 
 const changeCount = new Intl.NumberFormat("en-US");

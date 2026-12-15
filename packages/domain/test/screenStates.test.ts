@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchChip, followNavigation, checkMocks, checkSteps, describeStep, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import { branchChip, followNavigation, checkMocks, checkSteps, describeStep, matchMock, NO_TARGET, screenBridgeSource, screenLabel, screenLabelParts, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -88,6 +88,12 @@ describe("a Screen's label", () => {
     expect(screenLabel({ branch: "", route: "/settings" })).toBe("/settings");
     expect(screenLabel({ branch: "trunk", route: "/", warnings: 2 })).toBe("trunk · / · ⚠ 2");
     expect(screenLabel({ branch: "trunk", route: "/", warnings: 0 })).toBe("trunk · /");
+  });
+
+  it("splits into the branch, which gives way first, and what tells two Screens on one branch apart", () => {
+    expect(screenLabelParts({ branch: "feature/pricing", route: "/pricing", state: "the plan picker open" })).toEqual({ lead: "feature/pricing", rest: "· the plan picker open" });
+    expect(screenLabelParts({ branch: "trunk", route: "/", warnings: 2 })).toEqual({ lead: "trunk", rest: "· / · ⚠ 2" });
+    expect(screenLabelParts({ branch: "", route: "/settings" })).toEqual({ lead: "", rest: "/settings" });
   });
 });
 
