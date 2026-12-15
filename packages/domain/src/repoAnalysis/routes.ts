@@ -316,6 +316,7 @@ const frameworkOf = (deps: Dependencies): string => {
   if (deps.has("astro")) return "astro";
   if (deps.has("react-scripts")) return "create-react-app";
   if (deps.has("vite")) return "vite";
+  if (deps.has("webpack") || deps.has("webpack-dev-server") || deps.has("@rspack/core")) return "webpack";
   if (deps.has("vue")) return "vue";
   return "unknown";
 };
@@ -357,6 +358,10 @@ const routerOf = (deps: Dependencies, framework: string, next: { readonly app: b
   if (deps.has("wouter")) return "wouter";
   return "none";
 };
+
+const BUNDLING_FRAMEWORKS: ReadonlySet<string> = new Set(["next", "create-react-app", "webpack"]);
+
+export const bundlesModules = (stack: Pick<CodeStack, "framework">): boolean => BUNDLING_FRAMEWORKS.has(stack.framework);
 
 export const discoverRoutes = (files: SourceFiles): { readonly stack: CodeStack; readonly routes: CodeRoute[] } => {
   const deps = dependenciesOf(files);

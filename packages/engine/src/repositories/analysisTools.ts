@@ -4,6 +4,7 @@ import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
 import {
   agentShapeId,
   ANALYSIS_TOOL_TEXT,
+  bundlesModules,
   checkMocks,
   checkSteps,
   isMockFileName,
@@ -204,6 +205,10 @@ export class AnalysisTools {
     const { instance } = await this.target(binding.project, args);
     const file = mockPath(typeof args.file === "string" ? args.file : "");
     if (typeof args.content !== "string") throw new Refused("content is the whole file");
+    if (file.startsWith("modules/")) {
+      const { stack } = (await this.analysisOf(binding.project, instance)).codeMap;
+      if (bundlesModules(stack)) throw new Refused(`this app's dev server (${stack.framework}) bundles its modules instead of serving each source file by its path, so a module replacement would never load. Mock the requests that module makes with a .mock.js file instead.`);
+    }
     const path = `${MOCKS_FOLDER}/${file}`;
     await mkdir(dirname(join(instance.worktree, path)), { recursive: true });
     await writeFile(join(instance.worktree, path), args.content);

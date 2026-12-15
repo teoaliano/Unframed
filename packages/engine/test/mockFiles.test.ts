@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,7 +7,7 @@ import { chromeOnMachine as chrome } from "./chrome.ts";
 import { git } from "./gitRepos.ts";
 import { makeTempDir, rawRequest } from "./harness.ts";
 import { mockFilesOf } from "../src/instances/mockFiles.ts";
-import { liveAgent, stateTurn, type RepositoryAgent } from "./repositoryAgent.ts";
+import { liveAgent, startRepositoryAgent, stateTurn, type RepositoryAgent } from "./repositoryAgent.ts";
 
 if (chrome === undefined) console.log("  mock file tests in a browser skipped: no Chrome, Chromium, Edge or Brave on this machine");
 
@@ -106,6 +107,20 @@ describe("mock files", () => {
       expect.objectContaining({ file: "todos.mock.js", handlers: [{ method: "GET", pattern: "/api/todos" }, { method: "POST", pattern: "/api/todos" }] }),
     ]);
   });
+
+  for (const [framework, dependencies] of [["Next", { next: "15" }], ["webpack", { webpack: "5", "webpack-dev-server": "5" }]] as const) {
+    it(`refuse a module replacement on a ${framework} dev server, which bundles modules instead of serving them by path, and still take a request mock`, { timeout: 60_000 }, async () => {
+      const agent = await startRepositoryAgent({}, {}, { "package.json": JSON.stringify({ name: "bundled", private: true, scripts: { dev: "node server.js" }, dependencies }) });
+      const chat = await stateTurn(agent, [
+        { name: "mock_write", input: { file: "modules/src/api/client.js", content: "export const client = {};" } },
+        { name: "mock_write", input: { file: "todos.mock.js", content: TODOS } },
+      ]);
+      const [module, mock] = toolResults(chat, "mock_write");
+      expect(module).toMatchObject({ status: "failed", result: { error: expect.stringMatching(/bundles .*request/) } });
+      expect(mock).toMatchObject({ status: "completed", result: { file: ".unframed/mocks/todos.mock.js" } });
+      expect(existsSync(join(agent.instance.worktree, ".unframed/mocks/modules"))).toBe(false);
+    });
+  }
 
   it("take request log entries from the page's own origin and refuse another site's", { timeout: 60_000 }, async () => {
     const { agent, proxy } = await liveAgent();
