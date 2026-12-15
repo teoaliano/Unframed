@@ -152,9 +152,11 @@ export const joinPath = (dir: string, relative: string): string => normalisePath
 
 export const sortedPaths = (files: ReadonlyMap<string, string>): string[] => [...files.keys()].sort();
 
+const ACRONYMS: ReadonlySet<string> = new Set(["ai", "api", "cli", "csv", "faq", "html", "id", "json", "otp", "pdf", "sdk", "seo", "sms", "sso", "ui", "url"]);
+
 export const titleCase = (words: string): string =>
   words
     .split(/[-_\s]+/)
     .filter((word) => word !== "")
-    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .map((word) => (ACRONYMS.has(word.toLowerCase()) ? word.toUpperCase() : word[0]!.toUpperCase() + word.slice(1)))
     .join(" ");
