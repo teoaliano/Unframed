@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
 import { git } from "./gitRepos.ts";
-import { ROUTER_APP } from "./routerApp.ts";
+import { QUERY_APP, ROUTER_APP } from "./routerApp.ts";
 import { outsideLink } from "./outsideCalls.ts";
 import { makeTempDir } from "./harness.ts";
 import { startRepositoryAgent, stateTurn, type RepositoryAgent } from "./repositoryAgent.ts";
@@ -108,6 +108,41 @@ describe("repository analysis", () => {
     await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
     const routes = screensOf(await agent.records()).map((screen) => screen.props.route).sort();
     expect(routes).toEqual(["/", "/app", "/posts"]);
+  });
+});
+
+describe("Setup on an app whose views a query parameter picks", () => {
+  it("finds each view in the Code map and places a Screen for each when the person confirms Setup", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {}, QUERY_APP);
+    const [analysed] = toolResults(await stateTurn(agent, [{ name: "repo_analyse", input: {} }]), "repo_analyse");
+    expect(analysed!.result.routes.map((route: any) => [route.path, route.name])).toEqual([
+      ["/", "Home"],
+      ["/?view=reports", "Reports"],
+      ["/?view=settings", "Settings"],
+    ]);
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    const records = await agent.records();
+    const home = records.find((record) => record.type === "frame" && record.props.name === "Home");
+    expect(screensOf(records).filter((screen) => screen.parentId === home.id).map((screen) => [screen.props.route, screen.props.title])).toEqual([
+      ["/?view=reports", "Reports"],
+      ["/?view=settings", "Settings"],
+    ]);
+  });
+});
+
+describe.skipIf(chrome === undefined)("Setup filling an empty app", () => {
+  it("seeds data with a mock Collection that every Screen it places shows, the views a query parameter picks included", { timeout: 150_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {}, QUERY_APP);
+    const seed = 'unframed.mock(({ http, data }) => {\n  const items = data("items", [{ id: 1, name: "Milk" }, { id: 2, name: "Bread" }]);\n  http.get("/api/items", () => items.all());\n});\n';
+    await stateTurn(agent, [{ name: "mock_write", input: { file: "items.mock.js", content: seed } }]);
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    const reports = screensOf(await agent.records()).find((screen) => screen.props.route === "/?view=reports");
+    const chat = await stateTurn(
+      agent,
+      [{ name: "screen_state", input: { shapeId: reports.id.replace(/^shape:/, ""), route: "/?view=reports", state: "seeded reports", steps: [{ action: "wait", target: { text: "Reports" } }, { action: "wait", target: { text: "2 items" } }] } }],
+      [reports.id],
+    );
+    expect(toolResults(chat, "screen_state")[0]).toMatchObject({ status: "completed" });
   });
 });
 

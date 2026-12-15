@@ -3,7 +3,7 @@
 ## repo_analyse
 
 ```text
-Analyse an Instance's code and write the Code map, the Design-system index and the States index under .unframed/analysis/ in its worktree, excluded from git. It finds the stack and the routes from the router config or file-system routing, dialogs, flags, the app's components with their props, variants and how often they are used, its design tokens, and for each route the visible cases in its import closure (loading, error, empty, role, status, auth, dialog, first run). Running it again keeps what you added to the Code map (features, notes, a route's example, name and group) and every route's prepared states. It answers the stack, the routes and the counts. Run it after the app runs, and again after the code changes a lot.
+Analyse an Instance's code and write the Code map, the Design-system index and the States index under .unframed/analysis/ in its worktree, excluded from git. It finds the stack and the routes from the router config or file-system routing, the views a query parameter picks (such as /?view=settings, where the code compares the parameter with a value or links to it), dialogs, flags, the app's components with their props, variants and how often they are used, its design tokens, and for each route the visible cases in its import closure (loading, error, empty, role, status, auth, dialog, first run). Running it again keeps what you added to the Code map (features, notes, a route's example, name and group) and every route's prepared states. It answers the stack, the routes and the counts. Run it after the app runs, and again after the code changes a lot.
 ```
 
 - `shapeId`: A Screen whose Instance to analyse. Omit for the Repository's first Instance.
@@ -11,7 +11,7 @@ Analyse an Instance's code and write the Code map, the Design-system index and t
 ## code_map_read
 
 ```text
-Read the Code map of an Instance: the stack, the routes (path pattern, file and line, params, layouts, group, name and the example a dynamic route is placed with), dialogs, flags, and the features and notes you added. It runs the analysis first when there is none. Add judgement by editing .unframed/analysis/code-map.json with your own file tools: features ({"name", "files", "routes"}), notes, and for each dynamic route an "example" path with real values, such as /posts/1, so Unframed can place a Screen for it.
+Read the Code map of an Instance: the stack, the routes (path pattern, file and line, params, layouts, group, name and the example a dynamic route is placed with), dialogs, flags, and the features and notes you added. It runs the analysis first when there is none. Add judgement by editing .unframed/analysis/code-map.json with your own file tools: features ({"name", "files", "routes"}), notes, for each dynamic route an "example" path with real values, such as /posts/1, so Unframed can place a Screen for it, and a route the analysis missed, with its query when a query parameter picks the view, such as {"path": "/?tab=billing"}.
 ```
 
 - `shapeId`: A Screen whose Instance to read. Omit for the Repository's first Instance.

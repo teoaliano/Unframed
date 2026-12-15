@@ -81,3 +81,63 @@ describe("merging a fresh code map with the last one", () => {
     ]);
   });
 });
+
+describe("views a query parameter chooses", () => {
+  const viteApp = {
+    "package.json": '{"dependencies":{"react":"19"},"devDependencies":{"vite":"6"}}',
+    "src/main.tsx": 'import { App } from "./App";\nif (new URLSearchParams(window.location.search).get("fps") === "1") meter();\nconst cached = cache.get("mode") === "dark";',
+    "src/App.tsx": [
+      'import { Nav } from "./Nav";',
+      "export function App() {",
+      '  const view = new URLSearchParams(location.search).get("view") ?? "home";',
+      '  if (view === "settings") return <Settings />;',
+      "  switch (view) {",
+      '    case "reports":',
+      "      return <Reports />;",
+      '    case "home":',
+      "      return <Home />;",
+      "  }",
+      "}",
+    ].join("\n"),
+    "src/Nav.tsx": 'export const Nav = () => <nav><a href="?view=billing-history">Billing</a><a href="?view=${x}">x</a></nav>;',
+  };
+
+  it("adds a route for each value the app compares or links a view parameter to, on the route whose code reads it, and leaves out the default and on-off switches", () => {
+    const map = codeMapOf(tree(viteApp));
+    expect(map.routes.map((route) => [route.path, route.source, route.name, route.group])).toEqual([
+      ["/", "files", "Home", "home"],
+      ["/?view=billing-history", "query", "Billing History", "home"],
+      ["/?view=reports", "query", "Reports", "home"],
+      ["/?view=settings", "query", "Settings", "home"],
+    ]);
+    expect(map.routes.find((route) => route.path === "/?view=settings")).toMatchObject({ file: "src/App.tsx", line: 4, params: [] });
+  });
+
+  it("reads Next search params on the page that owns them, and drops the views the code no longer has", () => {
+    const files = tree({
+      "package.json": '{"dependencies":{"next":"15"}}',
+      "app/page.tsx": "export default function Home() { return null; }",
+      "app/reports/page.tsx": [
+        "export default async function Reports({ searchParams }) {",
+        '  if (searchParams.tab === "billing") return <Billing />;',
+        "  const { range } = await searchParams;",
+        '  return range === "week" ? <Week /> : <Month />;',
+        "}",
+      ].join("\n"),
+      "app/list/page.tsx": 'export default function List() { const params = useSearchParams(); return params.get("sort") === "newest" ? <A /> : <B />; }',
+    });
+    const map = codeMapOf(files);
+    expect(map.routes.filter((route) => route.source === "query").map((route) => [route.path, route.group, route.name])).toEqual([
+      ["/list?sort=newest", "list", "Newest"],
+      ["/reports?range=week", "reports", "Week"],
+      ["/reports?tab=billing", "reports", "Billing"],
+    ]);
+    const without = mergeCodeMap(map, codeMapOf(new Map([...files, ["app/reports/page.tsx", "export default function Reports() { return null; }"]])));
+    expect(without.routes.map((route) => route.path)).toEqual(["/", "/list", "/list?sort=newest", "/reports"]);
+  });
+
+  it("names a route an agent declares with a query after the view it picks", () => {
+    const merged = mergeCodeMap({ ...codeMapOf(tree(viteApp)), routes: [{ path: "/?panel=agent-rail" }] as never }, codeMapOf(tree(viteApp)));
+    expect(merged.routes.find((route) => route.path === "/?panel=agent-rail")).toMatchObject({ source: "agent", name: "Agent Rail", group: "home", params: [] });
+  });
+});

@@ -1,4 +1,5 @@
 import type { CodeDialog, CodeFlag, CodeMap, CodeRoute, SourceFiles } from "./types.ts";
+import { queryViewsOf } from "./queryViews.ts";
 import { discoverRoutes, routeOf } from "./routes.ts";
 import { lineAt, sortedPaths } from "./text.ts";
 
@@ -53,10 +54,11 @@ export const findFlags = (files: SourceFiles): CodeFlag[] => {
 
 export const codeMapOf = (files: SourceFiles): CodeMap => {
   const { stack, routes } = discoverRoutes(files);
-  return { version: 1, stack, routes, dialogs: findDialogs(files), flags: findFlags(files), features: [], notes: "" };
+  const views = queryViewsOf(files, routes);
+  return { version: 1, stack, routes: [...routes, ...views].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)), dialogs: findDialogs(files), flags: findFlags(files), features: [], notes: "" };
 };
 
-const ANALYSED_SOURCES: ReadonlySet<string> = new Set(["files", "config"]);
+const ANALYSED_SOURCES: ReadonlySet<string> = new Set(["files", "config", "query"]);
 
 const declaredRoute = (route: Partial<CodeRoute>): CodeRoute | undefined => {
   if (typeof route.path !== "string" || !route.path.startsWith("/") || ANALYSED_SOURCES.has(String(route.source))) return undefined;

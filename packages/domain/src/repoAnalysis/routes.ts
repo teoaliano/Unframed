@@ -26,8 +26,16 @@ export const routePath = (segments: ReadonlyArray<string>): string => {
 
 type RouteDraft = Pick<CodeRoute, "path" | "file" | "line" | "source"> & { readonly layouts?: ReadonlyArray<string>; readonly entry?: string };
 
+const viewOf = (path: string): string | undefined => {
+  const query = path.split("#")[0]!.split("?")[1];
+  if (query === undefined) return undefined;
+  const values = query.split("&").map((pair) => pair.split("=")[1] ?? "").filter((value) => value !== "");
+  return values.at(-1);
+};
+
 export const routeOf = (draft: RouteDraft): CodeRoute => {
-  const segments = draft.path.split("/").filter((segment) => segment !== "");
+  const segments = draft.path.split(/[?#]/)[0]!.split("/").filter((segment) => segment !== "");
+  const view = viewOf(draft.path);
   const params = segments.filter((segment) => segment.startsWith(":")).map((segment) => segment.slice(1).replace(/[*?]$/, ""));
   const fixed = segments.filter((segment) => !segment.startsWith(":"));
   return {
@@ -36,7 +44,7 @@ export const routeOf = (draft: RouteDraft): CodeRoute => {
     line: draft.line,
     params,
     group: fixed[0] ?? "home",
-    name: fixed.length === 0 ? "Home" : titleCase(fixed.at(-1)!),
+    name: view !== undefined ? titleCase(view) : fixed.length === 0 ? "Home" : titleCase(fixed.at(-1)!),
     source: draft.source,
     layouts: draft.layouts ?? [],
     ...(draft.entry === undefined ? {} : { entry: draft.entry }),
