@@ -89,5 +89,5 @@ export const fixStateInstruction = (input: {
     steps: JSON.stringify(input.steps ?? []),
     mocks: JSON.stringify(input.mocks ?? []),
   };
-  return FIX_STATE_TEMPLATE.replace(/<(shape|branch|state|number|step|reason|route|steps|mocks)>/g, (_match, name: string) => values[name]!);
+  return FIX_STATE_TEMPLATE.replace(/<(\w+)>/g, (placeholder, name: string) => values[name] ?? placeholder);
 };
