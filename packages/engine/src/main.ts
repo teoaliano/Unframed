@@ -54,7 +54,6 @@ const send =
 let stopRequested = false;
 const onStopSignal = () => {
   if (engine !== undefined) return shutdown(0);
-  if (stopRequested) return;
   stopRequested = true;
   setTimeout(() => process.exit(0), EXIT_DEADLINE_MS).unref();
 };
