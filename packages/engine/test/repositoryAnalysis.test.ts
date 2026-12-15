@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { SETUP_PLACED } from "@unframed/domain";
+import { PLACED_NONE_TO_OPEN, SETUP_PLACED } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
@@ -157,6 +157,20 @@ describe("Setup on a large app", () => {
       tone: "info",
       summary: "Placed 24 Screens, one in each of 24 sections. 2 sections have none yet: Section 25 and Section 26. Ask Setup to place them.",
     });
+  });
+});
+
+describe("Setup on an app whose routes all need a value", () => {
+  it("says in the Setup chat that Looks right placed no Screen, and why", { timeout: 90_000 }, async () => {
+    const agent = await startRepositoryAgent({}, {}, { "package.json": JSON.stringify({ name: "dynamic", private: true, scripts: { dev: "node server.js" }, dependencies: { next: "15" } }), "app/[team]/page.tsx": "export default function Team() { return null; }", "app/[team]/[project]/page.tsx": "export default function Project() { return null; }" });
+    const chatId = (await agent.rpc.call("repositories.read", { project: agent.project })).repository!.setupChat!;
+    const before = screensOf(await agent.records()).length;
+    await agent.rpc.call("repositories.setupVerdict", { project: agent.project, accepted: true });
+    expect(screensOf(await agent.records())).toHaveLength(before);
+    const watched = await agent.watch(chatId);
+    const chat = await watched.until((seen) => seen.activities.some((activity) => activity.kind === SETUP_PLACED), "the placement note");
+    await watched.close();
+    expect(chat.activities.find((activity) => activity.kind === SETUP_PLACED)).toMatchObject({ tone: "info", summary: PLACED_NONE_TO_OPEN });
   });
 });
 

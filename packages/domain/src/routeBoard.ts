@@ -8,6 +8,7 @@ import { titleCase } from "./repoAnalysis/text.ts";
 export const PLACE_MAX_SCREENS = 24;
 
 const OVER_CAP = "more than ";
+const ON_CANVAS = "already on the canvas";
 
 export interface RouteToPlace {
   readonly path: string;
@@ -78,7 +79,7 @@ export const placeableRoutes = (
   for (const route of wanted) {
     if (!route.path.startsWith("/")) skipped.push({ path: route.path, reason: "not a path in the app" });
     else if (routeSegments(route.path).some((part) => part.startsWith(":"))) skipped.push({ path: route.path, reason: "a dynamic route with no example" });
-    else if (options.shown.has(withoutRestore(route.path))) skipped.push({ path: route.path, reason: "already on the canvas" });
+    else if (options.shown.has(withoutRestore(route.path))) skipped.push({ path: route.path, reason: ON_CANVAS });
     else if (!candidates.some((candidate) => candidate.path === route.path)) candidates.push(route);
   }
   const chosen = options.asked === undefined ? breadthFirst(candidates, most) : new Set(candidates.slice(0, most));
@@ -149,7 +150,11 @@ const listed = (names: ReadonlyArray<string>): string => (names.length === 1 ? n
 
 const naturally = new Intl.Collator("en", { numeric: true });
 
+export const PLACED_NO_ROUTES = "Placed no Screen: Setup found no page in the code. Ask Setup to place the pages you want to see.";
+export const PLACED_NONE_TO_OPEN = "Placed no Screen: no route Setup found has a full path to open, such as /projects/1 for /projects/:id. Ask Setup to place the pages you want to see.";
+
 export const placementNote = (placed: ReadonlyArray<string>, skipped: ReadonlyArray<SkippedRoute>): string | undefined => {
+  if (placed.length === 0) return skipped.length === 0 ? PLACED_NO_ROUTES : skipped.some((route) => route.reason === ON_CANVAS) ? undefined : PLACED_NONE_TO_OPEN;
   const covered = new Set(placed.map(groupOf));
   const missing = [...new Set(skipped.filter((route) => route.reason.startsWith(OVER_CAP)).map((route) => groupOf(route.path)))].filter((group) => !covered.has(group));
   if (missing.length === 0) return undefined;
