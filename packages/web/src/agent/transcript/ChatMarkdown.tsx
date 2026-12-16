@@ -142,13 +142,13 @@ const htmlAsText = () => (tree: MarkdownNode) => {
   walk(tree);
 };
 
-const BREAK_AFTER_RUN = /[^\s/-][/-]+(?=[^/-])/g;
+const BREAK_POINT = /[^\s/_-][/_-]+(?=[^/_-])|(?<=[A-Za-z\d])[a-z](?=[A-Z])/g;
 
 const breakable = (text: MarkdownNode): MarkdownNode[] => {
   const value = text.value ?? "";
   const nodes: MarkdownNode[] = [];
   let from = 0;
-  for (const match of value.matchAll(BREAK_AFTER_RUN)) {
+  for (const match of value.matchAll(BREAK_POINT)) {
     const at = match.index + match[0].length;
     nodes.push({ type: "text", value: value.slice(from, at) }, { type: "element", tagName: "wbr", properties: {}, children: [] });
     from = at;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPTURE_MAX_BYTES, captureFits, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
+import { CAPTURE_MAX_BYTES, captureFits, lostOf, lostDetail, lostSomething, lostWords, NOTHING_LOST, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, sameCapture, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
@@ -72,6 +72,45 @@ describe("resolvePictureParts", () => {
   it("points numbered parts at the stored parts and empties the ones that were not stored", () => {
     const html = '<img src="uf-part:0"><style>a { background: url(uf-part:1) } b { background: url("uf-part:12") }</style>';
     expect(resolvePictureParts(html, [`${KEY}.png`, undefined])).toBe(`<img src="parts/${KEY}.png"><style>a { background: url(data:,) } b { background: url("data:,") }</style>`);
+  });
+});
+
+describe("what a picture lost", () => {
+  it("reads a reported loss from anything a page sends, keeping whole counts and up to twenty distinct stylesheet addresses", () => {
+    expect(lostOf(undefined)).toEqual(NOTHING_LOST);
+    expect(lostOf("lost")).toEqual(NOTHING_LOST);
+    expect(lostOf({ sheets: ["a", "a", 3, "", "x".repeat(3000)], canvases: 2.7, videos: -1, frames: Number.NaN })).toEqual({ sheets: ["a"], canvases: 2, videos: 0, frames: 0 });
+    expect(lostOf({ sheets: Array.from({ length: 30 }, (_, index) => `s${index}`) }).sheets).toHaveLength(20);
+    expect(lostSomething(NOTHING_LOST)).toBe(false);
+    expect(lostSomething({ ...NOTHING_LOST, frames: 1 })).toBe(true);
+  });
+
+  it("names what was lost in plain words", () => {
+    expect(lostWords(NOTHING_LOST)).toBe("");
+    expect(lostWords({ ...NOTHING_LOST, sheets: ["https://cdn.example.com/theme.css?v=2"] })).toBe("This picture is missing 1 stylesheet.");
+    expect(lostWords({ sheets: [], canvases: 2, videos: 1, frames: 1 })).toBe("This picture is missing 2 canvases, 1 video and 1 embedded page.");
+    expect(lostWords({ sheets: ["https://a.example.com/a.css", "https://b.example.com/b.css"], canvases: 12, videos: 3, frames: 2 })).toBe("This picture is missing 2 stylesheets, 12 canvases, 3 videos and 2 embedded pages.");
+  });
+
+  it("adds the stylesheets it could not read after the counts", () => {
+    expect(lostDetail(NOTHING_LOST)).toBe("");
+    expect(lostDetail({ sheets: [], canvases: 1, videos: 0, frames: 0 })).toBe("This picture is missing 1 canvas.");
+    expect(lostDetail({ sheets: ["https://cdn.example.com/theme.css?v=2", "https://fonts.example.com/css2?family=Brand"], canvases: 1, videos: 0, frames: 0 })).toBe("This picture is missing 2 stylesheets and 1 canvas. Stylesheets it could not read: cdn.example.com/theme.css, fonts.example.com/css2.");
+  });
+});
+
+describe("comparing two live captures", () => {
+  const part = (data: string | null) => ({ url: "data:image/png;base64,x", type: "image/png", data });
+
+  it("compares the HTML and every part's bytes, so a canvas that changes colour behind the same HTML is a new capture", () => {
+    const html = '<img src="uf-part:0">';
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("red")] })).toBe(true);
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("blue")] })).toBe(false);
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part(null)] })).toBe(false);
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [{ ...part("red"), url: "http://x/a.png" }] })).toBe(false);
+    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("red"), part("red")] })).toBe(false);
+    expect(sameCapture({ html, parts: [] }, { html: `${html} `, parts: [] })).toBe(false);
+    expect(sameCapture(undefined, { html, parts: [] })).toBe(false);
   });
 });
 

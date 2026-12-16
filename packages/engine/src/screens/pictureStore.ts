@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { PICTURE_KEY, partExtension, pictureFile, pictureFileName } from "@unframed/domain";
+import { lostOf, PICTURE_KEY, partExtension, pictureFile, pictureFileName, type PictureLost } from "@unframed/domain";
 
 export const PICTURE_FOLDER = join(".cache", "pictures");
 export const PART_LIMIT = 8 * 1_048_576;
@@ -97,6 +97,50 @@ export class PictureStore {
       .catch(() => undefined)
       .finally(() => drawing.delete(at));
     drawing.set(at, pending);
+  }
+
+  async remove(project: string, key: string): Promise<void> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return;
+    await drawing.get(join(dir, key));
+    await Promise.all([...(["html", "full", "w384", "w128"] as const).map((variant) => pictureFile(key, variant)), `${key}.lost.json`].map((name) => rm(join(dir, name), { force: true })));
+  }
+
+  async putLost(project: string, key: string, lost: PictureLost): Promise<void> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return;
+    await writeOnce(join(dir, `${key}.lost.json`), JSON.stringify(lost));
+  }
+
+  async lost(project: string, key: string): Promise<PictureLost | undefined> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return undefined;
+    const text = await readFile(join(dir, `${key}.lost.json`), "utf8").catch(() => undefined);
+    if (text === undefined) return undefined;
+    try {
+      return lostOf(JSON.parse(text));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async stored(project: string, key: string): Promise<boolean> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return false;
+    const found = await Promise.all((["html", "full"] as const).map((variant) => exists(join(dir, pictureFile(key, variant)))));
+    return found.some(Boolean);
+  }
+
+  async drawn(project: string, key: string, waitMs: number): Promise<boolean> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return false;
+    const pending = drawing.get(join(dir, key));
+    if (pending !== undefined) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([pending, new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)))]);
+      clearTimeout(timer);
+    }
+    return this.has(project, key);
   }
 
   async has(project: string, key: string): Promise<boolean> {

@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+import v8 from "node:v8";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import {
@@ -243,6 +245,38 @@ describe("the page copy in the Screen bridge", () => {
   });
 });
 
+describe("shadow roots in the Screen bridge", () => {
+  const collected = async (roots: Array<WeakRef<object>>): Promise<number> => {
+    v8.setFlagsFromString("--expose-gc");
+    const collect = runInNewContext("gc") as () => void;
+    for (let round = 0; round < 5; round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      collect();
+    }
+    return roots.filter((root) => root.deref() === undefined).length;
+  };
+
+  it("does not keep a page's removed shadow roots alive", async () => {
+    function Element() {}
+    Element.prototype.attachShadow = function (this: object) {
+      return { host: this };
+    };
+    const win: any = {
+      parent: { postMessage: () => undefined },
+      location: { origin: "http://127.0.0.1:4101", href: "http://127.0.0.1:4101/", pathname: "/", search: "", hash: "", ancestorOrigins: ["http://127.0.0.1:8787"] },
+      document: { readyState: "loading", referrer: "", head: { appendChild: () => undefined }, createElement: () => ({ src: "" }), addEventListener: () => undefined, querySelector: () => null },
+      console: { error: () => undefined },
+      addEventListener: () => undefined,
+      requestAnimationFrame: () => undefined,
+      Element,
+    };
+    new Function("window", screenBridgeSource())(win);
+    const created: Array<WeakRef<object>> = [];
+    for (let index = 0; index < 2000; index += 1) created.push(new WeakRef(new (Element as any)().attachShadow({ mode: "open" })));
+    expect(await collected(created)).toBe(2000);
+  });
+});
+
 describe("WebGL canvases in a Screen", () => {
   const canvasWindow = (framed: boolean, webdriver: boolean) => {
     const asked: Array<{ type: string; options: unknown }> = [];
@@ -284,6 +318,41 @@ describe("WebGL canvases in a Screen", () => {
 
   it("runs first in the bridge, before the app can ask for a context", () => {
     expect(screenBridgeSource().startsWith(`(${readableCanvases.toString()})(window);`)).toBe(true);
+  });
+});
+
+describe("what a page copy could not keep", () => {
+  const pageWindow = (body: string, sheets: unknown[]): any => {
+    const { window, document } = parseHTML(`<!doctype html><html><head></head><body>${body}</body></html>`, { location: { href: "http://127.0.0.1:4101/app/" } } as any);
+    for (const [name, value] of Object.entries({ scrollTop: 0, scrollLeft: 0, clientWidth: 100, clientHeight: 50 })) Object.defineProperty((window as any).HTMLElement.prototype, name, { configurable: true, get: () => value });
+    Object.defineProperty(document, "styleSheets", { configurable: true, value: sheets });
+    const style = { fontSize: "16px", backgroundColor: "rgb(255, 255, 255)", backgroundImage: "none", objectFit: "fill" };
+    return { document, URL, innerWidth: 1280, innerHeight: 800, scrollX: 0, scrollY: 0, getComputedStyle: () => style, matchMedia: () => ({ matches: true }) };
+  };
+  const unreadable = (href: string) => ({
+    href,
+    media: { mediaText: "" },
+    get cssRules(): never {
+      throw new Error("SecurityError");
+    },
+  });
+
+  it("lists the stylesheets it could not read and counts the canvases and videos it could not read", () => {
+    const sheets = [unreadable("https://fonts.example.com/css?family=Brand"), { href: null, media: { mediaText: "" }, cssRules: [] }, unreadable("https://cdn.example.com/theme.css")];
+    const page = snapshotPage(pageWindow('<canvas id="tainted"></canvas><canvas id="fine"></canvas><video src="/clip.mp4"></video>', sheets), {
+      units: inlineViewportUnits,
+      urls: rewriteCssUrls,
+      selectors: renameSelectors,
+      standIns: STAND_INS,
+      blank: blankPixels,
+      canvas: (_win, canvas) => (canvas.id === "tainted" ? undefined : "data:image/png;base64,AAAA"),
+    });
+    expect(page.lost).toEqual({ sheets: ["https://fonts.example.com/css?family=Brand", "https://cdn.example.com/theme.css"], canvases: 1, videos: 1, frames: 0 });
+  });
+
+  it("reports nothing lost for a page it kept whole", () => {
+    const page = snapshotPage(pageWindow("<p>Whole</p>", []), { units: inlineViewportUnits, urls: rewriteCssUrls, selectors: renameSelectors, standIns: STAND_INS, blank: blankPixels, canvas: readCanvas });
+    expect(page.lost).toEqual({ sheets: [], canvases: 0, videos: 0, frames: 0 });
   });
 });
 
@@ -335,6 +404,15 @@ describe("font families in a page copy", () => {
     expect(scopeFontShorthand("var(--weight) 16px 'Brand Sans', -apple-system", scoped)).toBe('var(--weight) 16px "uf1-1", "uf1-0"');
     expect(scopeFontShorthand("var(--font, italic 16px var(--family, Brand Sans, serif))", scoped)).toBe('var(--font, italic 16px var(--family, "uf1-1", serif))');
     expect(scopeFontShorthand("var(--size) Arial, sans-serif", scoped)).toBe("var(--size) Arial, sans-serif");
+  });
+
+  it("scopes a deeply nested var() fallback quickly, renaming the outer family and keeping the deep fallback as written", () => {
+    const nested = `${"var(--a, ".repeat(1000)}'Brand Sans'${")".repeat(1000)}`;
+    const started = performance.now();
+    expect(scopeFontShorthand(`16px 'Brand Sans', ${nested}`, scoped)).toBe(`16px "uf1-1", ${nested}`);
+    expect(scopeFontFamilies(`'Brand Sans', ${nested}`, scoped)).toBe(`"uf1-1", ${nested}`);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(scopeFontShorthand("var(--a, var(--b, var(--c, 16px 'Brand Sans')))", scoped)).toBe('var(--a, var(--b, var(--c, 16px "uf1-1")))');
   });
 
   it("reads quotes, escapes and brackets in a font shorthand the same way as in a family list", () => {

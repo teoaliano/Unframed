@@ -406,6 +406,14 @@ code {
   color: var(--chat-markdown-blockquote-foreground);
 }
 
+.chat-markdown:has(:not(pre) > code) {
+  padding-inline-end: calc(var(--spacing) * 2);
+}
+
+.chat-markdown:has(:not(pre) > code) :is(.chat-markdown-codeblock, .chat-markdown-table-container) {
+  margin-inline-end: calc(var(--spacing) * -2);
+}
+
 .chat-markdown :not(pre) > code {
   border: 1px solid var(--chat-markdown-inline-code-border);
   border-radius: var(--radius-sm);
