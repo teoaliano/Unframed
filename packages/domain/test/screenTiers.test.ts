@@ -171,10 +171,16 @@ describe("reduceTiers", () => {
   });
 
   it("goes live for an agent's edit only when no Screen is active", () => {
-    let state = run([board(3), { type: "edited", id: "s2" }]);
+    let state = run([board(3), { type: "edited", id: "s2", running: true }]);
     expect(tiers(state).s2).toBe("warming");
-    state = run([{ type: "ready", id: "s2" }, { type: "edited", id: "s1" }], state);
+    state = run([{ type: "ready", id: "s2" }, { type: "edited", id: "s1", running: true }], state);
     expect(tiers(state)).toMatchObject({ s1: "picture", s2: "live" });
+  });
+
+  it("never goes live for an agent's edit while its Instance's server is not running, so an edit starts no server", () => {
+    const state = run([board(3), { type: "edited", id: "s2", running: false }]);
+    expect(tiers(state).s2).toBe("picture");
+    expect(state.active).toBeUndefined();
   });
 
   it("drops a frame that failed to load", () => {
@@ -308,7 +314,7 @@ describe("reduceTiers", () => {
   });
 
   it("warms an agent's edited Screen out of view only once it comes into view", () => {
-    let state = run([view(screen("s0", { visible: false })), { type: "edited", id: "s0" }]);
+    let state = run([view(screen("s0", { visible: false })), { type: "edited", id: "s0", running: true }]);
     expect(tiers(state).s0).toBe("picture");
     state = reduceTiers(state, view(screen("s0")));
     expect(tiers(state).s0).toBe("warming");

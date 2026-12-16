@@ -36,7 +36,7 @@ export type TierEvent =
   | { readonly type: "view"; readonly screens: ReadonlyArray<ViewScreen> }
   | { readonly type: "camera"; readonly moving: boolean }
   | { readonly type: "activate"; readonly id: string }
-  | { readonly type: "edited"; readonly id: string }
+  | { readonly type: "edited"; readonly id: string; readonly running: boolean }
   | { readonly type: "deactivate" }
   | { readonly type: "hold"; readonly id: string | undefined }
   | { readonly type: "ready"; readonly id: string }
@@ -234,7 +234,7 @@ export const reduceTiers = (state: TierState, event: TierEvent): TierState => {
       if (draft.held === undefined) activate(draft, event.id, false);
       break;
     case "edited":
-      if (draft.active === undefined) activate(draft, event.id, false);
+      if (draft.active === undefined && event.running) activate(draft, event.id, false);
       break;
     case "deactivate":
       if (draft.held === undefined) deactivate(draft);

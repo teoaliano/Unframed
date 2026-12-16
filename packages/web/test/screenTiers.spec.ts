@@ -322,6 +322,47 @@ test("an agent's edit to a Screen just out of view waits to warm it until it com
   });
 });
 
+test("an agent's change in a worktree whose server the memory budget stopped leaves that server stopped, and selecting its Screen starts it again", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok", UNFRAMED_TEST_INSTANCE_BUDGET_BYTES: "1", UNFRAMED_TEST_INSTANCE_SAMPLE_MS: "200" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await expect(screenOf(page, first.id)).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    const rpc = await engine.rpc();
+    try {
+      const made = await rpc.call("instances.create", { project, branch: "try/other" });
+      const other = { ...first, id: "shape:other", x: first.x + first.props.w + 80, props: { ...first.props, instance: made.id, title: made.branch } };
+      await putShapes(engine, project, [other]);
+      const state = async (id: string) => (await rpc.call("instances.status", { project, id })).state;
+      await expect(screenOf(page, other.id)).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 60_000 });
+      await page.mouse.click(60, 300);
+      await page.keyboard.press("Shift+1");
+      for (const id of [first.id, other.id]) await expect(screenOf(page, id)).toBeInViewport({ ratio: 1 });
+      await clickShape(page, first.id);
+      await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+      await page.keyboard.press("Escape");
+      await clickShape(page, other.id);
+      await expect(screenOf(page, other.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+      await expect.poll(() => state(first.props.instance), { timeout: 30_000 }).toBe("stopped");
+      await page.keyboard.press("Escape");
+      await expect(screenOf(page, other.id)).toHaveAttribute("data-tier", "parked");
+
+      const worktree = (await rpc.call("instances.status", { project, id: first.props.instance })).worktree;
+      await writeFile(join(worktree, "src", "pages", "agent.html"), "<h1>Written by an agent</h1>\n");
+      await rpc.call("instances.gitAction", { project, id: first.props.instance, action: "commit" });
+      await expect.poll(async () => (await rpc.call("instances.status", { project, id: first.props.instance })).changes).toBeGreaterThan(0);
+      await page.waitForTimeout(3000);
+      expect(await state(first.props.instance)).toBe("stopped");
+      expect(await state(made.id)).toBe("live");
+      await expect(screenOf(page, first.id)).not.toHaveAttribute("data-tier", /^(live|warming)$/);
+
+      await clickShape(page, first.id);
+      await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+      expect(await state(first.props.instance)).toBe("live");
+    } finally {
+      await rpc.close();
+    }
+  });
+});
+
 test("the frame pool stops measuring Screens once nothing moves, and places the live Screen again when the camera pans", async ({ page }) => {
   await page.addInitScript(() => {
     const measure = Element.prototype.getBoundingClientRect;
