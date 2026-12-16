@@ -675,10 +675,22 @@ test("a live Screen in a group that turns keeps its picture on its card while it
     await expect(picture).toBeVisible();
     await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
 
+    await page.evaluate((id) => {
+      const blank: number[] = [];
+      Object.assign(window, { blankScreenFrames: blank });
+      const watch = (time: number) => {
+        const shown = document.querySelector<HTMLElement>(`[data-screen-of="${id}"]`)?.style.visibility === "visible";
+        const image = document.querySelector<HTMLImageElement>(`[data-shape-id="${id}"] img[data-testid=screen-snapshot]`);
+        if (!shown && !(image?.complete === true && image.naturalWidth > 0)) blank.push(time);
+        requestAnimationFrame(watch);
+      };
+      requestAnimationFrame(watch);
+    }, first.id);
     await putShapes(engine, project, [{ ...group, rotation: 0 }]);
     await expect(screen).toHaveAttribute("data-painted", "true");
     await expect(host).toHaveCSS("visibility", "visible");
     await expect(picture).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { blankScreenFrames: number[] }).blankScreenFrames)).toEqual([]);
   });
 });
 

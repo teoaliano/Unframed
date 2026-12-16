@@ -31,6 +31,7 @@ interface ScreenSlot {
 interface PoolEntry {
   readonly slots: Atom<ReadonlyArray<{ readonly token: object; readonly slot: ScreenSlot }>>;
   readonly status: Atom<FrameStatus>;
+  readonly shown: Atom<boolean>;
   readonly resets: Atom<number>;
   readonly page: Atom<string | undefined>;
   readonly last: { current: ScreenSlot };
@@ -43,7 +44,7 @@ const pools = perProject<ReadonlyMap<string, PoolEntry>>("screen frames", () => 
 const poolOf = pools.of;
 
 const entryOf = (project: string, shapeId: string, slot: ScreenSlot): PoolEntry =>
-  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), resets: atom(`screen resets ${shapeId}`, 0), page: atom(`screen page ${shapeId}`, undefined), last: { current: slot } };
+  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), shown: atom(`screen shown ${shapeId}`, false), resets: atom(`screen resets ${shapeId}`, 0), page: atom(`screen page ${shapeId}`, undefined), last: { current: slot } };
 
 const register = (project: string, shapeId: string, entry: PoolEntry): void => {
   const pool = poolOf(project);
@@ -126,7 +127,7 @@ const slotOf = (entry: PoolEntry): ScreenSlot => activeSlot(entry.slots.get()) ?
 
 const upright = (slot: ScreenSlot): boolean => slot.upright?.() !== false;
 
-export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus & { readonly upright: boolean } => {
+export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus & { readonly upright: boolean; readonly shown: boolean } => {
   const [token] = useState(() => ({}));
   const entry = useMemo(() => entryOf(project, shapeId, slot), [project, shapeId]);
   useLayoutEffect(() => {
@@ -147,7 +148,8 @@ export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot
   );
   const status = useValue("screen frame status", () => entry.status.get(), [entry]);
   const standing = useValue("screen slot upright", () => upright(slot), [slot.upright]);
-  return { ...status, upright: standing };
+  const shown = useValue("screen frame shown", () => entry.shown.get(), [entry]);
+  return { ...status, upright: standing, shown };
 };
 
 const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: string; readonly shapeId: string; readonly entry: PoolEntry; readonly host: (shapeId: string, element: HTMLDivElement | null) => void }) => {
@@ -312,6 +314,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   useEffect(
     () => () => {
       entry.status.set(NOT_LOADED);
+      entry.shown.set(false);
     },
     [entry],
   );
@@ -346,13 +349,15 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
   let origin: DOMRect | undefined;
   const writes: Array<() => void> = [];
   for (const [shapeId, host] of hosts) {
-    const slot = activeSlot(entries.get(shapeId)?.slots.get() ?? []);
+    const entry = entries.get(shapeId);
+    const slot = activeSlot(entry?.slots.get() ?? []);
     const element = slot?.element.current;
     if (slot === undefined || !element || element.offsetWidth === 0 || host.dataset.parked === "true" || !upright(slot)) {
       if (host.style.visibility !== "hidden")
         writes.push(() => {
           host.style.visibility = "hidden";
         });
+      entry?.shown.set(false);
       placed.delete(host);
       continue;
     }
@@ -377,7 +382,10 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
         ? `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`
         : `polygon(${outline.map((point) => `${(point.x - rect.left) / scale.x}px ${(point.y - rect.top) / scale.y}px`).join(", ")})`;
     const key = `${w} ${h} ${at.x} ${at.y} ${scale.x} ${scale.y} ${clipPath} ${visible}`;
-    if (placed.get(host) === key && host.style.visibility === (visible ? "visible" : "hidden")) continue;
+    if (placed.get(host) === key && host.style.visibility === (visible ? "visible" : "hidden")) {
+      entry?.shown.set(visible);
+      continue;
+    }
     placed.set(host, key);
     writes.push(() => {
       host.style.width = `${w}px`;
@@ -386,6 +394,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
       host.style.clipPath = clipPath;
       host.style.setProperty("--screen-scale", String(scale.x));
       host.style.visibility = visible ? "visible" : "hidden";
+      entry?.shown.set(visible);
     });
   }
   for (const write of writes) write();
