@@ -33,6 +33,8 @@ const PACKAGE_MANAGERS: ReadonlyArray<PackageManager> = ["npm", "pnpm", "yarn", 
 const DOUBLE_DASH_MANAGERS: ReadonlyArray<string> = ["npm", "bun"];
 const VITE_FAMILY = /(^|[\s/;&|])(vite|react-router\s+dev|remix\s+vite:dev|svelte-kit\s+dev)(\s|$)/;
 const PORT_FROM_ENV_ONLY = /(^|[\s/;&|])react-scripts\s+start(\s|$)/;
+const NEXT_DEV = /(^|[\s/;&|])next\s+dev(\s|$)/;
+const NAMES_HOST = /(^|\s)(-H|--hostname)(\s|=|$)/;
 
 const scriptNameOf = (words: ReadonlyArray<string>): string | undefined => {
   const [manager, second, third] = words;
@@ -52,7 +54,8 @@ export const shapeRunCommand = (input: { readonly command: string; readonly port
   const scriptName = scriptNameOf(words);
   const body = scriptName === undefined ? command : (input.scripts[scriptName] ?? "");
   if (PORT_FROM_ENV_ONLY.test(body)) return { command, env };
-  const flags = ["--port", String(input.port), ...(VITE_FAMILY.test(body) ? ["--strictPort"] : [])];
+  const loopback = NEXT_DEV.test(body) && !NAMES_HOST.test(body) && !NAMES_HOST.test(command) ? ["--hostname", "127.0.0.1"] : [];
+  const flags = ["--port", String(input.port), ...(VITE_FAMILY.test(body) ? ["--strictPort"] : []), ...loopback];
   const separator = scriptName !== undefined && DOUBLE_DASH_MANAGERS.includes(words[0]!) && !words.includes("--") ? ["--"] : [];
   return { command: [command, ...separator, ...flags].join(" "), env };
 };

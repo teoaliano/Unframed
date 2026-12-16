@@ -4,6 +4,7 @@ import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
 import {
   agentShapeId,
   ANALYSIS_TOOL_TEXT,
+  bundlesModules,
   checkMocks,
   checkSavedState,
   checkSeed,
@@ -16,6 +17,7 @@ import {
   NO_CHROME_PREVIEW_MESSAGE,
   normaliseRoute,
   placeableRoutes,
+  placementNote,
   restoreRoute,
   roomShapeId,
   routeFor,
@@ -66,6 +68,8 @@ export interface AnalysisToolDeps {
 const optionalString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined);
 
 const text = (name: string) => ANALYSIS_TOOL_TEXT[name]!;
+
+const FRAMEWORK_NAMES: Readonly<Record<string, string>> = { next: "Next.js", "create-react-app": "Create React App", webpack: "webpack" };
 
 const mockPath = (file: string): string => {
   const path = file.trim().replace(/^\.unframed\/mocks\//, "").replace(/^\/+/, "");
@@ -205,7 +209,12 @@ export class AnalysisTools {
 
   private async mockWrite(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {
     const { instance } = await this.target(binding.project, args);
-    const file = mockPath(typeof args.file === "string" ? args.file : "");
+    const requested = typeof args.file === "string" ? args.file : "";
+    if (/^(?:\.unframed\/mocks\/)?\/*modules\//.test(requested.trim())) {
+      const { stack } = (await this.analysisOf(binding.project, instance)).codeMap;
+      if (bundlesModules(stack)) throw new Refused(`this app's dev server (${FRAMEWORK_NAMES[stack.framework] ?? stack.framework}) bundles its modules instead of serving each source file by its path, so a module replacement would never load. Mock the requests that module makes with a .mock.js file instead.`);
+    }
+    const file = mockPath(requested);
     if (typeof args.content !== "string") throw new Refused("content is the whole file");
     const path = `${MOCKS_FOLDER}/${file}`;
     await mkdir(dirname(join(instance.worktree, path)), { recursive: true });
@@ -224,14 +233,14 @@ export class AnalysisTools {
     return { placed: chosen.place.map((route) => route.path), skipped: chosen.skipped, frames: placed.frames.map(agentShapeId), screens: placed.screens.map(agentShapeId) };
   }
 
-  async placeAfterSetup(project: string): Promise<number> {
+  async placeAfterSetup(project: string): Promise<string | undefined> {
     const live = (await this.deps.list(project)).filter((instance) => instance.state !== "removed");
     const records = await this.deps.read(project);
     const screen = records.filter(isScreenShape).find((candidate) => live.some((instance) => instance.id === candidate.props.instance));
     const instance = live.find((candidate) => candidate.id === screen?.props.instance) ?? live[0];
-    if (instance === undefined) return 0;
+    if (instance === undefined) return undefined;
     const placed = await this.placeRoutes(project, { kind: "server", id: "setup" }, { instance, ...(screen === undefined ? {} : { screen }) });
-    return placed.screens.length;
+    return placementNote(placed.placed, placed.skipped);
   }
 
   private async screensPlace(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {

@@ -24,8 +24,8 @@ const fitting = (room: number, margins: number, size: number): number => Math.ma
 export const flowCapacity = (w: number, h: number): number =>
   Math.min(FLOW_MAX_STATES, fitting(GROUP_MAX.w, 2 * GROUP_SIDE_MARGIN, w) * fitting(GROUP_MAX.h, GROUP_TOP_MARGIN + GROUP_SIDE_MARGIN, h));
 
-export const flowLayout = (input: { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly count: number }): FlowLayout => {
-  const columns = Math.min(input.count, fitting(GROUP_MAX.w, 2 * GROUP_SIDE_MARGIN, input.w));
+export const flowLayout = (input: { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly count: number; readonly columns?: number }): FlowLayout => {
+  const columns = Math.min(input.count, input.columns ?? fitting(GROUP_MAX.w, 2 * GROUP_SIDE_MARGIN, input.w));
   const rows = Math.ceil(input.count / columns);
   const screens = Array.from({ length: input.count }, (_, index) => ({
     x: GROUP_SIDE_MARGIN + (index % columns) * (input.w + SCREEN_GAP),
