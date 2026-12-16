@@ -126,7 +126,7 @@ const slotOf = (entry: PoolEntry): ScreenSlot => activeSlot(entry.slots.get()) ?
 
 const upright = (slot: ScreenSlot): boolean => slot.upright?.() !== false;
 
-export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus => {
+export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus & { readonly upright: boolean } => {
   const [token] = useState(() => ({}));
   const entry = useMemo(() => entryOf(project, shapeId, slot), [project, shapeId]);
   useLayoutEffect(() => {
@@ -145,7 +145,9 @@ export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot
     },
     [entry, token],
   );
-  return useValue("screen frame status", () => entry.status.get(), [entry]);
+  const status = useValue("screen frame status", () => entry.status.get(), [entry]);
+  const standing = useValue("screen slot upright", () => upright(slot), [slot.upright]);
+  return { ...status, upright: standing };
 };
 
 const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: string; readonly shapeId: string; readonly entry: PoolEntry; readonly host: (shapeId: string, element: HTMLDivElement | null) => void }) => {
