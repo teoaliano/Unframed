@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { PICTURE_TOO_BIG, SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
-import { putShapes, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
+import { putShapes, quickZoomIn, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
 
 const IDS = ["shape:tier-a", "shape:tier-b", "shape:tier-c"];
 const MORE = [...IDS, "shape:tier-d", "shape:tier-e"];
@@ -278,33 +278,7 @@ test("a quick zoom in raises small Screens to their larger picture before the ca
     await expect(page.locator(`[data-canvas-project="${project}"] .tl-canvas`)).toBeVisible();
     for (const id of IDS) await expect(screenOf(page, id)).toHaveAttribute("data-level", "tiny", { timeout: 10_000 });
     await page.waitForTimeout(500);
-    const box = (await screenOf(page, IDS[0]!).boundingBox())!;
-    const seen = await page.evaluate(
-      ({ x, y }) =>
-        new Promise<{ raised: number | undefined; last: number; levels: string[] }>((resolve) => {
-          const canvas = document.querySelector(".tl-canvas")!;
-          const screens = () => [...document.querySelectorAll<HTMLElement>("[data-testid=screen]")];
-          let raised: number | undefined;
-          const watch = new MutationObserver(() => {
-            if (raised === undefined && screens().some((screen) => screen.dataset.level !== "tiny")) raised = performance.now();
-          });
-          watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-level"] });
-          let sent = 0;
-          let last = 0;
-          const step = () => {
-            canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -4, ctrlKey: true, clientX: x, clientY: y, bubbles: true, cancelable: true }));
-            last = performance.now();
-            if (++sent < 30) requestAnimationFrame(step);
-            else
-              setTimeout(() => {
-                watch.disconnect();
-                resolve({ raised, last, levels: screens().map((screen) => screen.dataset.level ?? "") });
-              }, 1000);
-          };
-          requestAnimationFrame(step);
-        }),
-      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
-    );
+    const seen = await quickZoomIn(page, screenOf(page, IDS[0]!));
     expect(seen.levels.some((level) => level !== "tiny")).toBe(true);
     expect(seen.raised).toBeDefined();
     expect(seen.raised!).toBeLessThan(seen.last);

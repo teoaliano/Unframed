@@ -128,7 +128,7 @@ const nearestOf = (editor: Editor, state: TierState, instance: string): string |
   return best?.id;
 };
 
-export const installScreenTiers = (editor: Editor, project: string, options: { readonly live: boolean }): (() => void) => {
+export const installScreenTiers = (editor: Editor, project: string, options: { readonly live: boolean; readonly predict: boolean }): (() => void) => {
   const stops: Array<() => void> = [watchPixelRatio()];
   screenCanvasOf(project).set(editor);
   stops.push(react("screen camera", () => dispatchTier(project, { type: "camera", moving: editor.getCameraState() === "moving" })));
@@ -138,7 +138,7 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
       dispatchTier(project, { type: "view", screens: screenView(editor) });
     }),
   );
-  stops.push(watchZoomPrediction(editor, project));
+  if (options.predict) stops.push(watchZoomPrediction(editor, project));
   stops.push(react("screen tier counts", () => countTiers(tiersOf(project).get())));
   if (options.live) {
     stops.push(
