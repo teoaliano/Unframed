@@ -135,8 +135,8 @@ const leftOn = (found: Scan): AfterStop | undefined => {
   return undefined;
 };
 
-const signalAll = (pids: Iterable<number>, signal: NodeJS.Signals): void => {
-  for (const pid of pids) {
+const signalAll = (rows: Iterable<ProcessRow>, signal: NodeJS.Signals): void => {
+  for (const { pid } of rows) {
     try {
       process.kill(pid, signal);
     } catch {
@@ -215,10 +215,7 @@ export const spawnTracked = (input: {
       if (unix && pid !== undefined) killGroup(pid);
       const leftovers = claimed || !unix || pid === undefined ? Promise.resolve([]) : scan(mark, markFile.path, ports, undefined, []).then((found) => outsideGroup(found, pid));
       void leftovers.then((rows) => {
-        signalAll(
-          rows.map((row) => row.pid),
-          "SIGKILL",
-        );
+        signalAll(rows, "SIGKILL");
         rmSync(input.pidFile, { force: true });
         if (!claimed) forgetMark(markFile.path);
         reaper?.dismiss();
@@ -250,10 +247,10 @@ const forgetMark = (markFile: string | undefined): void => {
   if (markFile !== undefined) rmSync(markFile, { force: true });
 };
 
-const allGone = async (pids: ReadonlyArray<number>, until: Promise<"late">): Promise<void> => {
+const allGone = async (rows: ReadonlyArray<ProcessRow>, until: Promise<"late">): Promise<void> => {
   let late = false;
   void until.then(() => (late = true));
-  while (!late && pids.some(isAlive)) await new Promise((resolve) => setTimeout(resolve, DAEMON_POLL_MS));
+  while (!late && rows.some((row) => isAlive(row.pid))) await new Promise((resolve) => setTimeout(resolve, DAEMON_POLL_MS));
 };
 
 export const stopTracked = async (tracked: Tracked, graceMs: number, otherRoots: ReadonlyArray<number> = []): Promise<AfterStop | undefined> => {
@@ -274,22 +271,10 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
   const look = (alive: boolean) => scan(tracked.mark, tracked.markFile, tracked.ports, alive ? root : undefined, otherRoots);
   const daemons = unix && root !== undefined ? outsideGroup(await look(true), root) : [];
   signalGroup(tracked.child, "SIGTERM");
-  signalAll(
-    daemons.map((row) => row.pid),
-    "SIGTERM",
-  );
+  signalAll(daemons, "SIGTERM");
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), graceMs)));
-  const outcome = await Promise.race([
-    Promise.all([
-      tracked.exited,
-      allGone(
-        daemons.map((row) => row.pid),
-        late,
-      ),
-    ]),
-    late,
-  ]);
+  const outcome = await Promise.race([Promise.all([tracked.exited, allGone(daemons, late)]), late]);
   clearTimeout(timer);
   if (outcome === "late") signalGroup(tracked.child, "SIGKILL");
   await tracked.exited;
@@ -299,10 +284,7 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
   const leftovers = outsideGroup(after, root);
   const stopped = [...new Map([...lingering, ...leftovers].map((row) => [row.pid, row])).values()];
   if (daemons.length === 0 && stopped.length === 0) return leftOn(after);
-  signalAll(
-    stopped.map((row) => row.pid),
-    "SIGKILL",
-  );
+  signalAll(stopped, "SIGKILL");
   await new Promise((resolve) => setTimeout(resolve, RESTART_SETTLE_MS));
   const settled = await look(false);
   const restarter = restartedBy(
@@ -342,10 +324,7 @@ export const sweepLeftovers = async (pidDir: string): Promise<void> => {
         listeners,
       });
       if (same) killGroup(pid);
-      signalAll(
-        [...own].filter((each) => each !== process.pid),
-        "SIGKILL",
-      );
+      signalAll(rows.filter((row) => own.has(row.pid) && row.pid !== process.pid), "SIGKILL");
     }
   } finally {
     await Promise.all(names.map((name) => rm(join(pidDir, name), { force: true })));
