@@ -262,7 +262,7 @@ const server = http.createServer((req, res) => {
     return res.end("<!doctype html><html><head><title>Ticking</title></head><body><p id=\\"tick\\">Tick 0</p><script>var n = 0; setInterval(function () { n++; document.getElementById('tick').textContent = 'Tick ' + n; }, 400);</script></body></html>");
   }
   if (url.pathname === "/lossy") {
-    var other = url.searchParams.get("from") || "";
+    var other = url.searchParams.get("assets") || "";
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([
       "<!doctype html><html><head><title>Lossy</title><link rel=\\"stylesheet\\" href=\\"" + other + "/theme.css\\"></head><body style=\\"margin: 0\\"><p>Lossy</p><canvas id=\\"tainted\\" width=\\"40\\" height=\\"40\\"></canvas><script>",

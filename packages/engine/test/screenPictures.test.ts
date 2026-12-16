@@ -711,7 +711,7 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
       const other = `http://localhost:${(server.address() as AddressInfo).port}`;
-      await put(rpc, project, [{ ...screen, props: { ...screen.props, route: `/lossy?from=${encodeURIComponent(other)}`, w: 400, h: 300 } }]);
+      await put(rpc, project, [{ ...screen, props: { ...screen.props, route: `/lossy?assets=${encodeURIComponent(other)}`, w: 400, h: 300 } }]);
       await goLive(rpc, project, instance);
       const key = await pictureOf(rpc, project, screen.id);
       expect(await rpc.call("screens.pictureLost", { project, key })).toEqual({ lost: { sheets: [`${other}/theme.css`], canvases: 1, videos: 0, frames: 0 } });
