@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { git, makeRepo, repoEngineEnv } from "../../engine/test/gitRepos.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas } from "./canvas.ts";
-import { firstScreenId, putShapes, saveSetup, screenShapes, withRepository } from "./screenHarness.ts";
+import { firstScreenId, putScreens, putShapes, saveSetup, screenShapes, withRepository } from "./screenHarness.ts";
 import { clickShape } from "./generation.ts";
 import { expect, startHostedEngine, test } from "./fixtures.ts";
 import { engineChat, engineChats, FIXTURES, openRail, promptBox, scriptFolder, tabs } from "./agent.ts";
@@ -335,7 +335,7 @@ test("a selected Screen's branch chip counts its changes, lists them and commits
 test("Screens of one Instance keep their own Parameters through the bridge, and Apply asks the agent to write them in that Instance's worktree", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: FIXTURES }, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
-    await putShapes(engine, project, [
+    await putScreens(page, engine, project, [
       { ...first, props: { ...first.props, route: "/dials", dials: { accent: "#00ff00" } } },
       { ...first, id: "shape:second", x: first.x, y: first.y + 900, props: { ...first.props, route: "/dials", dials: { accent: "#0000ff" } } },
     ]);
@@ -368,7 +368,7 @@ test("Screens of one Instance keep their own Parameters through the bridge, and 
 test("a Screen whose page did not load the bridge says in one line why it has no Parameters", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
-    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/headless" } }]);
+    await putScreens(page, engine, project, [{ ...first, props: { ...first.props, route: "/headless" } }]);
     const screen = page.locator("[data-testid=screen]");
     await clickShape(page, first.id);
     await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
@@ -380,7 +380,7 @@ test("a Screen whose page did not load the bridge says in one line why it has no
 test("Suggest parameters on a Screen whose page has none asks the agent to choose them, in a chat tagged with that Screen", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: FIXTURES }, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
-    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/plain" } }]);
+    await putScreens(page, engine, project, [{ ...first, props: { ...first.props, route: "/plain" } }]);
     await clickShape(page, first.id);
     await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
@@ -405,7 +405,7 @@ test("Suggest parameters on a Screen whose page has none asks the agent to choos
 test("a page that declares an empty set of Parameters offers Suggest parameters, as a page without any does", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
-    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dials-empty" } }]);
+    await putScreens(page, engine, project, [{ ...first, props: { ...first.props, route: "/dials-empty" } }]);
     await clickShape(page, first.id);
     await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();
@@ -424,7 +424,7 @@ test("the Parameters panel, floating or docked, never covers the Screen's toolba
   await page.setViewportSize({ width: 1440, height: 900 });
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
-    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dials-many" } }]);
+    await putScreens(page, engine, project, [{ ...first, props: { ...first.props, route: "/dials-many" } }]);
     await clickShape(page, first.id);
     await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     const toolbar = page.getByTestId("selection-toolbar");
@@ -452,7 +452,7 @@ test("docking Parameters beside a low right-hand Screen moves its toolbar left, 
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
     const low = { ...first, id: "shape:low", x: first.x + first.props.w + 160, y: first.y + first.props.h + 200, props: { ...first.props, route: "/plain" } };
-    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/plain" } }, low]);
+    await putScreens(page, engine, project, [{ ...first, props: { ...first.props, route: "/plain" } }, low]);
     const lowShape = page.locator("[data-shape-id='shape:low']");
     await expect(lowShape).toBeAttached();
     await page.keyboard.press("Shift+1");
@@ -489,7 +489,7 @@ test("docking Parameters beside a low right-hand Screen moves its toolbar left, 
 test("a page that disposes its Parameters on leaving takes them out of the panel, which offers Suggest parameters again", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
-    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dials-leave" } }]);
+    await putScreens(page, engine, project, [{ ...first, props: { ...first.props, route: "/dials-leave" } }]);
     await clickShape(page, first.id);
     await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     await page.getByTestId("selection-toolbar").getByRole("button", { name: "Parameters" }).click();

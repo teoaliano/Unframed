@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { centre, shapeOnScreen } from "./canvas.ts";
 import { expect, test } from "./fixtures.ts";
 import { clickShape, settled } from "./generation.ts";
-import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
+import { putScreens, putShapes, screenShapes, withRepository } from "./screenHarness.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 
 const editor = (page: Page) => page.getByTestId("artifact-editor");
@@ -16,8 +16,7 @@ const editorTab = (page: Page) => page.locator("[data-slot=top-bar] [role=tab][d
 
 const onRoute = async (page: Page, engine: TestEngine, project: string, route: string) => {
   const [first] = await screenShapes(engine, project);
-  await putShapes(engine, project, [{ ...first, props: { ...first.props, route } }]);
-  await expect(page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`)).toHaveAttribute("data-route", route);
+  await putScreens(page, engine, project, [{ ...first, props: { ...first.props, route } }]);
   return first as { id: string; props: { title: string } };
 };
 
