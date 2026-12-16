@@ -24,6 +24,8 @@ export const portHeldBy = (port: number, holder: string, seconds: number): strin
   `The dev server did not listen on port ${port} within ${seconds} seconds. ${holder}, a program its run command did not start, answers on that port. Stop it, then start the dev server again.`;
 export const portInUse = (port: number): string =>
   `Something else is already listening on port ${port}, the fixed port this Repository runs on. Stop it, then start the dev server again.`;
+export const restartedAfterStop = (supervisor: string, app: string): string =>
+  `Unframed stopped the dev server, but ${supervisor}, a program that was already running, started ${app} again, so it can still hold the port. Stop ${app} from ${supervisor}, then start the dev server again.`;
 export const singlePortMoved = (expected: number, actual: number): string =>
   `The dev server listened on port ${actual} instead of ${expected}. Unframed now runs this Repository on port ${actual}.`;
 export const stoppedForBudget = "Unframed stopped this branch's dev server to stay within the memory budget.";

@@ -90,6 +90,15 @@ const withDaemons = async (port: number, run: () => Promise<void>) => {
   }
 };
 
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const info = async (port: number) => JSON.parse((await rawRequest(port, "/__fake/info")).text) as { argv: string[]; envPort: string; cwd: string; pid: number };
 
 describe("creating an Instance", () => {
@@ -368,6 +377,68 @@ describe("running an Instance", () => {
       await next.rpc();
       await eventually(() => answers(live.upstreamPort!), (answering) => !answering, 10_000);
     });
+  });
+
+  it.skipIf(process.platform === "win32")("leaves running a server its run command did not start when the Instance stops, even one that started after the command on the same port", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-bystander-"));
+    const reported = join(signals, "given");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_REPORT_PORT: reported, FAKE_DEV_LISTEN_DELAY_MS: "1500", UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const given = Number(await eventually(() => readFile(reported, "utf8").catch(() => ""), (text) => text !== ""));
+    const bystander = spawn(process.execPath, ["-e", `require("node:http").createServer((req, res) => res.end("bystander")).listen(${given}, "::1")`], { detached: true, stdio: "ignore" });
+    try {
+      const live = await starting;
+      expect(live).toMatchObject({ state: "live", upstreamPort: given });
+      expect(execFileSync("lsof", ["-nP", "-t", `-iTCP:${given}`, "-sTCP:LISTEN"], { encoding: "utf8" }).split(/\s+/)).toContain(String(bystander.pid));
+      await rpc.call("instances.stop", { project, id: first.id });
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      expect(isAlive(bystander.pid!)).toBe(true);
+    } finally {
+      bystander.kill("SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launched while the Instance is still starting", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-starting-"));
+    const served = join(signals, "pid");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_AWAIT: join(signals, "never"), UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const daemon = Number(await eventually(() => readFile(served, "utf8").catch(() => ""), (text) => text !== ""));
+    try {
+      expect((await rpc.call("instances.status", { project, id: first.id })).state).toBe("starting");
+      expect((await rpc.call("instances.stop", { project, id: first.id })).state).toBe("stopped");
+      await starting;
+      await eventually(async () => isAlive(daemon), (alive) => !alive, 10_000);
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("names the program that started its app again after a stop, and never stops that program or its other apps", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-supervisor-"));
+    const supervisorBinary = join(signals, "supervisor");
+    await copyFile(process.execPath, supervisorBinary, constants.COPYFILE_FICLONE);
+    const otherPort = await freePort();
+    const supervise = `const fs = require("node:fs"); const { spawn } = require("node:child_process");
+require("node:http").createServer((req, res) => res.end("other app")).listen(${otherPort}, "127.0.0.1");
+const request = ${JSON.stringify(join(signals, "request.json"))};
+const run = (app) => spawn(app.node, app.argv, { cwd: app.cwd, env: app.env, stdio: "ignore" }).once("exit", () => setTimeout(() => run(app), 100));
+const poll = () => { if (fs.existsSync(request)) { const app = JSON.parse(fs.readFileSync(request, "utf8")); fs.rmSync(request); run(app); } setTimeout(poll, 50); };
+poll();`;
+    const supervisor = spawn(supervisorBinary, ["-e", supervise], { detached: true, stdio: "ignore" });
+    try {
+      await eventually(() => answers(otherPort), (answering) => answering);
+      const { rpc, project, first } = await addRepository({ FAKE_DEV_SUPERVISOR: signals, UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+      const live = await rpc.call("instances.start", { project, id: first.id });
+      expect(live).toMatchObject({ state: "live", error: null });
+      const stopped = await rpc.call("instances.stop", { project, id: first.id });
+      expect(stopped).toMatchObject({ state: "stopped", error: "Unframed stopped the dev server, but supervisor, a program that was already running, started node again, so it can still hold the port. Stop node from supervisor, then start the dev server again." });
+      expect(stopped.log).toContain("started node again");
+      expect(isAlive(supervisor.pid!)).toBe(true);
+      expect(await answers(otherPort)).toBe(true);
+    } finally {
+      process.kill(-supervisor.pid!, "SIGKILL");
+    }
   });
 
   it.skipIf(process.platform === "win32")("goes live on a port a container runtime's forwarder answers for the run command, as a Compose setup publishes it", async () => {

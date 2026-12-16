@@ -24,6 +24,13 @@ if (process.env.FAKE_DEV_EXIT_CODE) {
   console.error("fake dev server: giving up");
   process.exit(Number(process.env.FAKE_DEV_EXIT_CODE));
 }
+if (process.env.FAKE_DEV_SUPERVISOR) {
+  const request = { node: process.execPath, argv: [__filename, ...args], cwd: process.cwd(), env: { ...process.env, FAKE_DEV_SUPERVISOR: "" } };
+  require("node:fs").writeFileSync(require("node:path").join(process.env.FAKE_DEV_SUPERVISOR, "request.json"), JSON.stringify(request));
+  setInterval(() => undefined, 1000);
+  process.on("SIGTERM", () => process.exit(0));
+  return;
+}
 if (process.env.FAKE_DEV_DAEMON === "launch") {
   require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "hop", FAKE_DEV_DETACHED: process.env.FAKE_DEV_ORPHAN ? "" : String(process.pid) } }).unref();
   if (process.env.FAKE_DEV_LAUNCHER_PID) require("node:fs").writeFileSync(process.env.FAKE_DEV_LAUNCHER_PID, String(process.pid));
@@ -46,6 +53,7 @@ if (process.env.FAKE_DEV_LINGER_MS && !process.env.FAKE_DEV_DETACHED) {
 const flag = args.indexOf("--port");
 const given = flag >= 0 ? args[flag + 1] : process.env.PORT;
 if (process.env.FAKE_DEV_REPORT_PORT) require("node:fs").writeFileSync(process.env.FAKE_DEV_REPORT_PORT, String(given));
+if (process.env.FAKE_DEV_SERVED_PID) require("node:fs").writeFileSync(process.env.FAKE_DEV_SERVED_PID, String(process.pid));
 const port = Number(process.env.FAKE_DEV_LISTEN_PORT || given || 3000);
 const host = process.env.FAKE_DEV_HOST || "127.0.0.1";
 if (process.env.FAKE_DEV_TAKEN_TIMES) {
