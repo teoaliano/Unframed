@@ -78,12 +78,15 @@ export const quickZoomIn = async (page: Page, screen: Locator) => {
   const box = (await screen.boundingBox())!;
   return page.evaluate(
     ({ x, y }) =>
-      new Promise<{ raised: number | undefined; last: number; levels: string[] }>((resolve) => {
+      new Promise<{ raised: number | undefined; last: number; quiet: number | undefined; levels: string[] }>((resolve) => {
         const canvas = document.querySelector(".tl-canvas")!;
         const screens = () => [...document.querySelectorAll<HTMLElement>("[data-testid=screen]")];
         let raised: number | undefined;
+        let quiet: number | undefined;
         const watch = new MutationObserver(() => {
-          if (raised === undefined && screens().some((each) => each.dataset.level !== "tiny")) raised = performance.now();
+          if (raised !== undefined || !screens().some((each) => each.dataset.level !== "tiny")) return;
+          raised = performance.now();
+          quiet = raised - last;
         });
         watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-level"] });
         let sent = 0;
@@ -95,7 +98,7 @@ export const quickZoomIn = async (page: Page, screen: Locator) => {
           else
             setTimeout(() => {
               watch.disconnect();
-              resolve({ raised, last, levels: screens().map((each) => each.dataset.level ?? "") });
+              resolve({ raised, last, quiet, levels: screens().map((each) => each.dataset.level ?? "") });
             }, 1000);
         };
         requestAnimationFrame(step);
