@@ -142,6 +142,15 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       const mask = editor.getShapeMask(shape.id);
       return mask === undefined ? rect : maskedRect(editor, rect, mask);
     },
+    outline: () => {
+      const mask = editor.getShapeMask(shape.id);
+      if (mask === undefined || canvas.current === null) return undefined;
+      const rect = canvas.current.getBoundingClientRect();
+      return mask.map((point) => {
+        const at = editor.pageToViewport(point);
+        return { x: rect.left + at.x, y: rect.top + at.y };
+      });
+    },
     upright: () => editor.getShapePageTransform(shape.id).rotation() === 0,
     owner: editor,
     props,
