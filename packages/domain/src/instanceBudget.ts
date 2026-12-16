@@ -88,12 +88,20 @@ const SHORTEST_CUT_NAME = 15;
 
 const isPortForwarder = (name: string): boolean => PORT_FORWARDERS.some((forwarder) => forwarder === name || (name.length >= SHORTEST_CUT_NAME && forwarder.startsWith(name)));
 
-export const portHolder = (rows: ReadonlyArray<ProcessRow>, root: number, listeners: ReadonlyArray<number>, details: ReadonlyArray<ProcessDetail>): string | undefined => {
+export const portHolder = (
+  rows: ReadonlyArray<ProcessRow>,
+  root: number,
+  listeners: ReadonlyArray<number>,
+  details: ReadonlyArray<ProcessDetail>,
+  otherRoots: ReadonlyArray<number> = [],
+): string | undefined => {
   if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return undefined;
   const members = processTree(rows, root);
+  const others = new Set(otherRoots.filter((other) => other !== root).flatMap((other) => [...processTree(rows, other)]));
   const detail = (pid: number) => details.find((each) => each.pid === pid);
   const rootAge = detail(root)?.ageSeconds;
   const own = (pid: number) => {
+    if (others.has(pid)) return false;
     if (members.has(pid)) return true;
     const listener = detail(pid);
     return listener !== undefined && (isPortForwarder(listener.name) || (rootAge !== undefined && listener.ageSeconds <= rootAge));

@@ -99,6 +99,14 @@ describe("process tree memory", () => {
     expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300    00:06 /usr/local/bin/node"))).toBe("node");
   });
 
+  it("names a listener inside another Instance's run command as the holder, however young it is", () => {
+    const rows = [...table, { pid: 400, ppid: 1, pgid: 400, rssKb: 10 }, { pid: 401, ppid: 400, pgid: 400, rssKb: 10 }];
+    const details = parseProcessDetails("  100    00:05 /bin/sh\n  400    00:03 /bin/sh\n  401    00:02 /usr/local/bin/node");
+    expect(portHolder(rows, 100, [401], details)).toBeUndefined();
+    expect(portHolder(rows, 100, [401], details, [400])).toBe("node");
+    expect(portHolder(rows, 100, [102], details, [400])).toBeUndefined();
+  });
+
   it("takes a container runtime's port forwarder for the run command's own, whenever it started, even with its name cut short", () => {
     const rows = [...table, { pid: 300, ppid: 1, pgid: 300, rssKb: 10 }];
     for (const name of ["/Applications/Docker.app/Contents/MacOS/com.docker.backend", "com.docker.backe", "docker-proxy", "rootlesskit", "gvproxy"]) {

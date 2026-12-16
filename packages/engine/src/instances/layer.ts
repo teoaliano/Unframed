@@ -363,13 +363,15 @@ export const instancesLayer = Layer.effect(
       return undefined;
     };
 
+    const othersRunning = (live: Live): Tracked[] => [...lives.values()].flatMap((other) => (other === live || other.process === undefined ? [] : [other.process]));
+
     const awaitListening = async (live: Live, tracked: Tracked, port: number, output: () => string, keepMoved: boolean): Promise<Verdict> => {
       const deadline = Date.now() + startTimeoutMs;
       let elsewhereSince: number | undefined;
       for (;;) {
         if (live.stopping || live.state === "removed") return { kind: "stopped" };
         if (tracked.hasExited()) return { kind: "failed", error: exitedBeforeListening(await tracked.exited, port), portTaken: mentionsTakenPort(output()) };
-        const holder = (await answers(port)) ? await heldByOther(port, tracked) : null;
+        const holder = (await answers(port)) ? await heldByOther(port, tracked, othersRunning(live)) : null;
         if (holder === undefined) return { kind: "live", port };
         const other = await answeringElsewhere(port, output());
         if (other === undefined) elsewhereSince = undefined;
