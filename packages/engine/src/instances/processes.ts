@@ -50,6 +50,12 @@ const signalDaemon = (daemon: Daemon, signal: NodeJS.Signals): void => {
   }
 };
 
+const killDaemons = (daemons: ReadonlyArray<Daemon>): void => {
+  for (const daemon of daemons) if (sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
+};
+
+const validPid = (pid: number): boolean => Number.isInteger(pid) && pid > 1;
+
 const signalGroup = (child: ChildProcess, signal: NodeJS.Signals): void => {
   if (unix && child.pid !== undefined) {
     try {
@@ -99,7 +105,7 @@ export const spawnTracked = (input: {
       if (done) return;
       done = true;
       if (unix && pid !== undefined) killGroup(pid);
-      for (const daemon of daemons) if (sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
+      killDaemons(daemons);
       daemons = [];
       rmSync(input.pidFile, { force: true });
       reaper?.dismiss();
@@ -120,7 +126,7 @@ export const spawnTracked = (input: {
   });
   const adopt = (found: ReadonlyArray<Daemon>) => {
     if (done) {
-      for (const daemon of found) if (sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
+      killDaemons(found);
       return;
     }
     daemons = found;
@@ -151,7 +157,7 @@ export const stopTracked = async (tracked: Tracked, graceMs: number): Promise<vo
   clearTimeout(timer);
   if (outcome === "late") {
     signalGroup(tracked.child, "SIGKILL");
-    for (const daemon of daemons) if (sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
+    killDaemons(daemons);
   }
   await tracked.exited;
 };
@@ -167,8 +173,8 @@ export const sweepLeftovers = (pidDir: string): void => {
     const path = join(pidDir, name);
     try {
       const { pid, started, daemons = [] } = JSON.parse(readFileSync(path, "utf8")) as { pid: number; started: string; daemons?: Daemon[] };
-      if (Number.isInteger(pid) && pid > 1 && isAlive(pid) && startTimeOf(pid) === started) killGroup(pid);
-      for (const daemon of daemons) if ((daemon.pgid === undefined || (Number.isInteger(daemon.pgid) && daemon.pgid > 1)) && Number.isInteger(daemon.pid) && daemon.pid > 1 && isAlive(daemon.pid) && sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
+      if (validPid(pid) && isAlive(pid) && startTimeOf(pid) === started) killGroup(pid);
+      killDaemons(daemons.filter((daemon) => validPid(daemon.pid) && isAlive(daemon.pid) && (daemon.pgid === undefined || validPid(daemon.pgid))));
     } catch {
       continue;
     } finally {
