@@ -1,4 +1,4 @@
-import { emptyTiers, frameChanges, pictureKeyOf, pictureLevel, reduceTiers, tierOf, type PictureLevel, type ScreenTier, type TierEntry, type TierEvent, type TierState, type ViewScreen } from "@unframed/domain";
+import { emptyTiers, frameChanges, pictureKeyOf, pictureLevel, PREDICT_AHEAD_MS, PREDICT_WINDOW_MS, predictZoom, reduceTiers, tierOf, type PictureLevel, type PredictedScreen, type ScreenTier, type TierEntry, type TierEvent, type TierState, type ViewScreen, type ZoomSample } from "@unframed/domain";
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { atom, react, unsafe__withoutCapture, type Editor, type TLShapeId } from "tldraw";
 import { setTierCounts } from "../fps/screens.ts";
@@ -57,16 +57,12 @@ const watchPixelRatio = (): (() => void) => {
   return () => query?.removeEventListener("change", changed);
 };
 
-const placedOf = perProject("screen camera placed", () => false).of;
-
-const placements = perProject("screen placement", () => 0);
-
-export const placementOf = placements.of;
+export const screenCanvasOf = perProject<Editor | undefined>("screen canvas", () => undefined).of;
 
 export const screenLevel = (editor: Editor, project: string, id: string, w: number): PictureLevel | undefined => {
   const entry = tierEntry(project, id);
   if (entry !== undefined) return entry.level;
-  if (!placedOf(project).get()) return undefined;
+  if (screenCanvasOf(project).get() === undefined) return undefined;
   return unsafe__withoutCapture(() => pictureLevel(w * editor.getZoomLevel(), pixelRatio.get()));
 };
 
@@ -89,6 +85,29 @@ export const screenView = (editor: Editor): ViewScreen[] => {
   return screens;
 };
 
+const predictedScreens = (editor: Editor, zoom: number): PredictedScreen[] => {
+  const dpr = pixelRatio.get();
+  const screens: PredictedScreen[] = [];
+  for (const shape of editor.getCurrentPageShapes()) if (shape.type === "screen") screens.push({ id: shape.id, width: (shape.props as ScreenShapeProps).w * zoom, dpr });
+  return screens;
+};
+
+const watchZoomPrediction = (editor: Editor, project: string): (() => void) => {
+  const samples: ZoomSample[] = [];
+  return react("screen zoom prediction", () => {
+    const { z } = editor.getCamera();
+    if (editor.getCameraState() !== "moving") {
+      samples.length = 0;
+      return;
+    }
+    const at = performance.now();
+    while (samples.length > 0 && at - samples[0]!.at > PREDICT_WINDOW_MS) samples.shift();
+    samples.push({ at, z });
+    const zoom = predictZoom(samples, PREDICT_AHEAD_MS);
+    if (zoom !== undefined && zoom > z) dispatchTier(project, { type: "predict", screens: unsafe__withoutCapture(() => predictedScreens(editor, zoom)) });
+  });
+};
+
 const countTiers = (state: TierState) => {
   const counts: Record<Exclude<ScreenTier, "demoting">, number> = { live: 0, warming: 0, parked: 0, snapshot: 0, picture: 0 };
   for (const entry of state.entries.values()) {
@@ -109,9 +128,9 @@ const nearestOf = (editor: Editor, state: TierState, instance: string): string |
   return best?.id;
 };
 
-export const installScreenTiers = (editor: Editor, project: string, options: { readonly live: boolean }): (() => void) => {
+export const installScreenTiers = (editor: Editor, project: string, options: { readonly live: boolean; readonly predict: boolean }): (() => void) => {
   const stops: Array<() => void> = [watchPixelRatio()];
-  placedOf(project).set(true);
+  screenCanvasOf(project).set(editor);
   stops.push(react("screen camera", () => dispatchTier(project, { type: "camera", moving: editor.getCameraState() === "moving" })));
   stops.push(
     react("screen view", () => {
@@ -119,19 +138,8 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
       dispatchTier(project, { type: "view", screens: screenView(editor) });
     }),
   );
+  if (options.predict) stops.push(watchZoomPrediction(editor, project));
   stops.push(react("screen tier counts", () => countTiers(tiersOf(project).get())));
-  stops.push(
-    react("screen placement", () => {
-      editor.getCamera();
-      editor.getViewportScreenBounds();
-      for (const shape of editor.getCurrentPageShapes()) {
-        if (shape.type !== "screen") continue;
-        editor.getShapePageBounds(shape.id);
-        editor.getShapeMask(shape.id);
-      }
-      unsafe__withoutCapture(() => placementOf(project).update((count) => count + 1));
-    }),
-  );
   if (options.live) {
     stops.push(
       react("screen activation", () => {
@@ -149,14 +157,14 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
           changes.set(instance.id, instance.changes);
           if (before === undefined || before === instance.changes) continue;
           const id = nearestOf(editor, tiersOf(project).__unsafe__getWithoutCapture(), instance.id);
-          if (id !== undefined) dispatchTier(project, { type: "edited", id });
+          if (id !== undefined) dispatchTier(project, { type: "edited", id, running: instance.state === "live" || instance.state === "starting" });
         }
       }),
     );
   }
   return () => {
     for (const stop of stops) stop();
-    placedOf(project).set(false);
+    if (screenCanvasOf(project).get() === editor) screenCanvasOf(project).set(undefined);
     dispatchTier(project, { type: "camera", moving: false });
   };
 };

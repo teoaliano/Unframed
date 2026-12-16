@@ -1,7 +1,7 @@
 import type { ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, followNavigation, listening, newRecording, recordStep, type Recording, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { atom, computed, react, useValue, type Atom } from "tldraw";
+import { atom, computed, react, useValue, type Atom, type Editor } from "tldraw";
 import { captureFits } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
@@ -12,7 +12,7 @@ import { screenPropsOf } from "./BranchChip.tsx";
 import { installFocusDemand, installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { notePictureTooBig, repositoryState } from "./store.ts";
-import { dispatchTier, forgetTiers, placementOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { dispatchTier, forgetTiers, screenCanvasOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
@@ -165,8 +165,10 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const recording = useValue("screen recording", () => recordings.of(project).get().has(shapeId), [project, shapeId]);
   const reloaded = useRef(false);
+  const outdated = useRef(false);
   useEffect(() => {
     reloaded.current = false;
+    outdated.current = recording;
     post.current?.({ type: "unframed:screen:record", on: recording });
   }, [recording]);
   const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
@@ -228,7 +230,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     parked,
     onReady: () => {
       dispatchTier(project, { type: "ready", id: shapeId });
-      if (recordingOf(project, shapeId) === undefined) return;
+      if (recordingOf(project, shapeId) === undefined || outdated.current) return;
       reloaded.current = true;
       post.current?.({ type: "unframed:screen:record", on: true });
     },
@@ -239,6 +241,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     onSnapshot: capture,
     onPost: (next) => {
       post.current = next;
+      if (next !== undefined) outdated.current = false;
     },
     onPage: (route) => entry.page.set(route),
     onUsed: (used) => dispatchTier(project, { type: "used", id: shapeId, used }),
@@ -387,6 +390,16 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
   return writes.length > 0;
 };
 
+const readPlacement = (editor: Editor): void => {
+  editor.getCamera();
+  editor.getViewportScreenBounds();
+  for (const shape of editor.getCurrentPageShapes()) {
+    if (shape.type !== "screen") continue;
+    editor.getShapePageBounds(shape.id);
+    editor.getShapeMask(shape.id);
+  }
+};
+
 export const shownFrames = (project: string): string[] => {
   const framed = tiersOf(project).get().entries;
   return [...poolOf(project).get()].flatMap(([shapeId, entry]) => {
@@ -434,7 +447,8 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
       frame ??= requestAnimationFrame(tick);
     };
     const stop = react("screen placement", () => {
-      placementOf(project).get();
+      const editor = screenCanvasOf(project).get();
+      if (editor !== undefined) readPlacement(editor);
       tiers.get();
       for (const entry of pool.get().values()) entry.slots.get();
       wake();

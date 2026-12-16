@@ -38,12 +38,35 @@ export interface ProcessRow {
   readonly ppid: number;
   readonly pgid: number;
   readonly rssKb: number;
+  readonly ageSeconds: number;
+  readonly name: string;
 }
+
+const elapsedSeconds = (etime: string): number => {
+  const [days, clock] = etime.includes("-") ? etime.split("-") : ["0", etime];
+  return Number(days) * 86_400 + clock!.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+};
+
+const PORT_FORWARDERS = ["com.docker.backend", "com.docker.vpnkit", "vpnkit-bridge", "docker-proxy", "rootlesskit", "gvproxy", "OrbStack Helper"];
+
+const runsProgram = (command: string, program: string): boolean => {
+  if (command === program || command.startsWith(`${program} `)) return true;
+  const inside = command.indexOf(`/${program} `);
+  const at = inside >= 0 ? inside : command.endsWith(`/${program}`) ? command.length - program.length - 1 : -1;
+  return at >= 0 && command.startsWith("/") && !command.slice(0, at).replace(/\/[^/]*\.app\//g, "/").includes(" ");
+};
+
+const programName = (command: string): string =>
+  PORT_FORWARDERS.find((forwarder) => runsProgram(command, forwarder)) ??
+  /\/([^/]+)\.app\/Contents\/MacOS\//.exec(command)?.[1] ??
+  command.split(" ")[0]!.split("/").at(-1)!;
 
 export const parseProcessTable = (output: string): ProcessRow[] =>
   output.split(/\r?\n/).flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(line);
-    return match === null ? [] : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]) }];
+    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+(.+?)\s*$/.exec(line);
+    return match === null
+      ? []
+      : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]), ageSeconds: elapsedSeconds(match[5]!), name: programName(match[6]!) }];
   });
 
 const processTree = (rows: ReadonlyArray<ProcessRow>, root: number): ReadonlySet<number> => {
@@ -65,10 +88,25 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
   return rows.reduce((sum, row) => (members.has(row.pid) ? sum + row.rssKb * 1024 : sum), 0);
 };
 
-export const portHeldByOther = (rows: ReadonlyArray<ProcessRow>, root: number, listeners: ReadonlyArray<number>): boolean => {
-  if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return false;
+export const portHolder = (
+  rows: ReadonlyArray<ProcessRow>,
+  root: number,
+  listeners: ReadonlyArray<number>,
+  otherRoots: ReadonlyArray<number> = [],
+): string | undefined => {
+  const self = rows.find((row) => row.pid === root);
+  if (listeners.length === 0 || self === undefined) return undefined;
   const members = processTree(rows, root);
-  return !listeners.some((pid) => members.has(pid));
+  const others = new Set(otherRoots.flatMap((other) => [...processTree(rows, other)]));
+  const row = (pid: number) => rows.find((each) => each.pid === pid);
+  const own = (pid: number) => {
+    if (others.has(pid)) return false;
+    if (members.has(pid)) return true;
+    const listener = row(pid);
+    return listener !== undefined && (PORT_FORWARDERS.includes(listener.name) || listener.ageSeconds <= self.ageSeconds);
+  };
+  if (listeners.some(own)) return undefined;
+  return row(listeners[0]!)?.name ?? `process ${listeners[0]}`;
 };
 
 const NOT_SOURCE = new Set([".git", "node_modules", ".next", ".turbo", ".svelte-kit", ".vite", ".nuxt", ".output", ".astro", ".vercel", ".cache", ".parcel-cache", "dist", "build", "coverage"]);

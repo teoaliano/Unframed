@@ -1,6 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { constants, existsSync } from "node:fs";
+import { copyFile, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
 import { getPriority, tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -289,6 +289,49 @@ describe("running an Instance", () => {
       expect(failed.error).toMatch(new RegExp(`^The dev server listened on port \\d+, never on port ${given}, the port Unframed gave it\\.`));
     } finally {
       await new Promise((resolve) => squatter.close(resolve));
+    }
+  });
+
+  it("names the program holding the port it gave the dev server when the server never answers there itself", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-port-"));
+    const reported = join(signals, "given");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_REPORT_PORT: reported, FAKE_DEV_AWAIT: join(signals, "never"), UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "3000" });
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const given = Number(await eventually(() => readFile(reported, "utf8").catch(() => ""), (text) => text !== ""));
+    const squatter = net.createServer((socket) => socket.end());
+    await new Promise<void>((resolve) => squatter.listen(given, "127.0.0.1", resolve));
+    try {
+      const failed = await starting;
+      expect(failed.state).toBe("failed");
+      expect(failed.error).toBe(`The dev server did not listen on port ${given} within 3 seconds. node, a program its run command did not start, answers on that port. Stop it, then start the dev server again.`);
+    } finally {
+      await new Promise((resolve) => squatter.close(resolve));
+    }
+  });
+
+  it("goes live on a dev server its run command launched as a daemon, outside the command's own processes", async () => {
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const live = await rpc.call("instances.start", { project, id: first.id });
+    expect(live).toMatchObject({ state: "live", error: null });
+    expect(await info(live.upstreamPort!)).toMatchObject({ envPort: String(live.upstreamPort) });
+    await rpc.call("instances.stop", { project, id: first.id });
+    await eventually(() => answers(live.upstreamPort!), (answering) => !answering);
+  });
+
+  it.skipIf(process.platform === "win32")("goes live on a port a container runtime's forwarder answers for the run command, as a Compose setup publishes it", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-port-"));
+    const reported = join(signals, "given");
+    const forwarder = join(signals, "docker-proxy");
+    await copyFile(process.execPath, forwarder, constants.COPYFILE_FICLONE);
+    const publish = `const fs = require("node:fs"); const wait = () => { const port = Number(fs.existsSync(${JSON.stringify(reported)}) ? fs.readFileSync(${JSON.stringify(reported)}, "utf8") : 0); if (port > 0) require("node:http").createServer((req, res) => res.end("published")).listen(port, "127.0.0.1"); else setTimeout(wait, 50); }; wait();`;
+    const runtime = spawn(forwarder, ["-e", publish], { stdio: "ignore" });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      const { rpc, project, first } = await addRepository({ FAKE_DEV_REPORT_PORT: reported, FAKE_DEV_AWAIT: join(signals, "never"), UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+      const live = await rpc.call("instances.start", { project, id: first.id });
+      expect(live).toMatchObject({ state: "live", error: null, upstreamPort: Number(await readFile(reported, "utf8")) });
+    } finally {
+      runtime.kill("SIGKILL");
     }
   });
 

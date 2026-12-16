@@ -21,15 +21,59 @@ function ProjectTabs({ className, onValueChange, ...props }: TabsPrimitive.Root.
   );
 }
 
+const watchOverflow = (element: HTMLElement): (() => void) => {
+  const measure = () => {
+    element.toggleAttribute("data-overflow-start", element.scrollLeft > 0);
+    element.toggleAttribute("data-overflow-end", element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
+  };
+  const onWheel = (event: WheelEvent) => {
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (delta === 0 || element.scrollWidth <= element.clientWidth) return;
+    event.preventDefault();
+    element.scrollLeft += delta;
+  };
+  const resized = new ResizeObserver(measure);
+  resized.observe(element);
+  const changed = new MutationObserver(measure);
+  changed.observe(element, { childList: true, subtree: true, characterData: true });
+  element.addEventListener("scroll", measure, { passive: true });
+  element.addEventListener("wheel", onWheel, { passive: false });
+  measure();
+  return () => {
+    resized.disconnect();
+    changed.disconnect();
+    element.removeEventListener("scroll", measure);
+    element.removeEventListener("wheel", onWheel);
+  };
+};
+
 /** The row of tabs, with a divider before the first tab. One click handler serves every tab, so a tab adds no listener. */
-function ProjectTabsList({ className, onClick, ...props }: TabsPrimitive.List.Props) {
+function ProjectTabsList({ className, onClick, ref, ...props }: TabsPrimitive.List.Props) {
   const change = React.use(ChangeContext);
+  const own = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => (own.current === null ? undefined : watchOverflow(own.current)), []);
+  const setRef = (element: HTMLDivElement | null) => {
+    own.current = element;
+    if (typeof ref === "function") ref(element);
+    else if (ref) ref.current = element;
+  };
   const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     onClick?.(event as never);
     const tab = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-tab-value]") : null;
     if (tab !== null && change !== undefined) change(tab.dataset.tabValue as never, undefined as never);
   };
-  return <TabsPrimitive.List className={cn("relative flex h-full max-w-full items-stretch overflow-hidden border-s border-(--project-tab-divider)", className)} data-slot="project-tabs-list" onClick={handleClick} {...props} />;
+  return (
+    <TabsPrimitive.List
+      ref={setRef}
+      className={cn(
+        "relative flex h-full max-w-full items-stretch overflow-hidden border-s border-(--project-tab-divider) data-overflow-end:mask-r-from-[calc(100%-(--spacing(6)))] data-overflow-start:mask-l-from-[calc(100%-(--spacing(6)))]",
+        className,
+      )}
+      data-slot="project-tabs-list"
+      onClick={handleClick}
+      {...props}
+    />
+  );
 }
 
 interface ProjectTabProps extends TabsPrimitive.Tab.Props {
@@ -54,7 +98,7 @@ function ProjectTab({ className, children, status, onClose, closeLabel = "Close 
     >
       <TabsPrimitive.Tab
         className={cn(
-          "peer relative inline-flex h-full min-w-24 max-w-40 shrink-0 cursor-pointer select-none items-center justify-start gap-1 whitespace-nowrap ps-2 pe-7 text-xs font-normal text-(--project-tab-foreground) outline-none transition-colors hover:text-(--project-tab-foreground-hover) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--project-tab-ring-focus) data-active:bg-(--project-tab-active-surface) data-active:font-medium data-active:text-(--project-tab-foreground-active) [&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_[data-slot=tabs-status][data-status=running]]:text-(--project-tab-status-running)",
+          "peer relative inline-flex h-full min-w-24 max-w-40 shrink-0 scroll-mx-6 cursor-pointer select-none items-center justify-start gap-1 whitespace-nowrap ps-2 pe-7 text-xs font-normal text-(--project-tab-foreground) outline-none transition-colors hover:text-(--project-tab-foreground-hover) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--project-tab-ring-focus) data-active:bg-(--project-tab-active-surface) data-active:font-medium data-active:text-(--project-tab-foreground-active) [&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_[data-slot=tabs-status][data-status=running]]:text-(--project-tab-status-running)",
           className,
         )}
         data-slot="project-tab"

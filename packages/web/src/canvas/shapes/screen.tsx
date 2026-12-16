@@ -1,12 +1,12 @@
 import type { ScreenMock, ScreenSeed, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { openSetupWarnings, PICTURE_TOO_BIG, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabelParts, tierOf } from "@unframed/domain";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
 import { useCanvasProject } from "../../context.ts";
 import { useFeature } from "../../features.ts";
 import { noteRender } from "../../fps/renders.ts";
-import { mountPageCopy, preparePageCopy } from "../../repositories/pageCopy.ts";
+import { mountPageCopy, preparedPageCopy, preparePageCopy } from "../../repositories/pageCopy.ts";
 import { schedulePageBuild } from "../../repositories/pageBuilds.ts";
 import { ScreenPicture } from "../../repositories/ScreenPicture.tsx";
 import { forgetScreenFrame, useScreenSlot } from "../../repositories/framePool.tsx";
@@ -47,15 +47,23 @@ const screenProps: RecordProps<ScreenShape> = {
 const PageCopy = ({ editor, project, shapeId, pictureKey, w, h }: { readonly editor: Editor; readonly project: string; readonly shapeId: TLShapeId; readonly pictureKey: string; readonly w: number; readonly h: number }) => {
   const host = useRef<HTMLDivElement>(null);
   const [built, setBuilt] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = host.current;
     if (element === null) return;
+    const url = pictureUrl(project, pictureKey, "html");
+    const entry = tierEntry(project, shapeId);
+    const shown = entry?.page === "built" && entry.visible ? preparedPageCopy(url) : undefined;
+    if (shown !== undefined) {
+      const unmountShown = mountPageCopy(element, shown, { w, h });
+      setBuilt(true);
+      return unmountShown;
+    }
     let cancelled = false;
     let unmount: (() => void) | undefined;
     let cancelBuild: (() => void) | undefined;
     setBuilt(false);
     const rank = () => tierEntry(project, shapeId)?.distance ?? Number.POSITIVE_INFINITY;
-    preparePageCopy(pictureUrl(project, pictureKey, "html"), picturePartsUrl(project), (run) => void schedulePageBuild(editor, rank, run)).then(
+    preparePageCopy(url, picturePartsUrl(project), (run) => void schedulePageBuild(editor, rank, run)).then(
       (copy) => {
         if (cancelled) return;
         cancelBuild = schedulePageBuild(

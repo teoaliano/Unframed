@@ -293,16 +293,11 @@ export const nodeRunsLayer = Layer.effect(
       if (config.testRenderer === "ok") bytes = Buffer.from(`capture of ${file} ${pageHash}`);
       else if (config.testRenderer === undefined) {
         const url = artifactUrl({ appHostname: "localhost", previewPort: (await runPromise(settings.view)).previewPort, project, file, kind: "page" });
-        bytes = await artifacts.chrome.use(async (browser) => {
-          const page = await browser.newPage();
-          try {
-            await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
-            await page.goto(url, { waitUntil: "load", timeout: 20_000 });
-            await sleep(500);
-            return Buffer.from(await page.screenshot({ type: "png" }));
-          } finally {
-            await page.close().catch(() => undefined);
-          }
+        bytes = await artifacts.chrome.inOwnContext(async (page) => {
+          await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+          await page.goto(url, { waitUntil: "load", timeout: 20_000 });
+          await sleep(500);
+          return Buffer.from(await page.screenshot({ type: "png" }));
         });
       }
       if (bytes === undefined) return { error: NO_CHROME_RENDER_MESSAGE };
