@@ -128,11 +128,19 @@ jobs:
 
       # One invocation per project, so the clipboard and isolated projects keep their one-worker
       # rule: each project's own config runs them alone.
-      - run: pnpm exec playwright test --project=canvas --shard=${{ matrix.shard }}/6
+      - run: pnpm exec playwright test --project=canvas --shard=${{ matrix.shard }}/6 --output=test-results/canvas
 
-      - run: pnpm exec playwright test --project=clipboard --shard=${{ matrix.shard }}/6
+      - run: pnpm exec playwright test --project=clipboard --shard=${{ matrix.shard }}/6 --output=test-results/clipboard
 
-      - run: pnpm exec playwright test --project=isolated --shard=${{ matrix.shard }}/6
+      - run: pnpm exec playwright test --project=isolated --shard=${{ matrix.shard }}/6 --output=test-results/isolated
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-traces-${{ matrix.shard }}
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 14
 
   test:
     name: test

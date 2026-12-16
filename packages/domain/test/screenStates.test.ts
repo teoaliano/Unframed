@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScreenStep } from "@unframed/contracts";
-import { branchChip, listening, newRecording, recordingLabel, recordStep, RECORDING_FULL, RECORDING_STARTING, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import { branchChip, listening, newRecording, recordingLabel, recordStep, RECORDING_FULL, RECORDING_STARTING, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, screenLabelParts, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -135,6 +135,12 @@ describe("a Screen's label", () => {
     expect(screenLabel({ branch: "", route: "/settings" })).toBe("/settings");
     expect(screenLabel({ branch: "trunk", route: "/", warnings: 2 })).toBe("trunk · / · ⚠ 2");
     expect(screenLabel({ branch: "trunk", route: "/", warnings: 0 })).toBe("trunk · /");
+  });
+
+  it("splits into the branch, which gives way first, and what tells two Screens on one branch apart", () => {
+    expect(screenLabelParts({ branch: "feature/pricing", route: "/pricing", state: "the plan picker open" })).toEqual({ text: "feature/pricing", detail: "· the plan picker open" });
+    expect(screenLabelParts({ branch: "trunk", route: "/", warnings: 2 })).toEqual({ text: "trunk", detail: "· / · ⚠ 2" });
+    expect(screenLabelParts({ branch: "", route: "/settings" })).toEqual({ text: "/settings" });
   });
 });
 

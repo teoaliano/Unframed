@@ -1,5 +1,7 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { SCREEN_GAP } from "@unframed/domain";
+import { PICTURE_TOO_BIG, SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
@@ -288,8 +290,91 @@ test("selecting a pictured Screen whose dev server is stopped keeps its picture 
     await expect(screenOf(page, a).locator("img[data-testid=screen-snapshot]")).toBeVisible();
     const box = (await screenOf(page, a).boundingBox())!;
     const badge = (await overlay.boundingBox())!;
-    expect(badge.width * badge.height).toBeLessThan((box.width * box.height) / 10);
+    expect(badge.x).toBeGreaterThanOrEqual(box.x);
+    expect(badge.x + badge.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(badge.y).toBeGreaterThanOrEqual(box.y);
+    expect(badge.y + badge.height).toBeLessThan(box.y + box.height / 2);
     await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+  });
+});
+
+test("an agent's edit to a Screen just out of view waits to warm it until it comes into view, then it goes live", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    const box = (await screen.boundingBox())!;
+    const viewport = page.viewportSize()!;
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    const shift = box.x + box.width + 40;
+    for (let moved = 0; moved < shift; moved += 100) await page.mouse.wheel(Math.min(100, shift - moved), 0);
+    await expect.poll(() => screen.boundingBox()).toBeNull();
+    const rpc = await engine.rpc();
+    const instance = await rpc.call("instances.status", { project, id: first.props.instance });
+    await rpc.close();
+    await writeFile(join(instance.worktree, "src", "pages", "pricing.html"), "<h1>Pricing</h1>\n");
+    await page.waitForTimeout(3000);
+    await expect(screen).toHaveAttribute("data-tier", /^(picture|snapshot)$/);
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCount(0);
+    for (let moved = 0; moved < shift; moved += 100) await page.mouse.wheel(-Math.min(100, shift - moved), 0);
+    await expect(screen).toHaveAttribute("data-tier", "live", { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-painted", "true");
+  });
+});
+
+test("the frame pool stops measuring Screens once nothing moves, and places the live Screen again when the camera pans", async ({ page }) => {
+  await page.addInitScript(() => {
+    const measure = Element.prototype.getBoundingClientRect;
+    (window as any).__slotReads = 0;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.hasAttribute("data-screen-slot")) (window as any).__slotReads++;
+      return measure.call(this);
+    };
+  });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await clickShape(page, first.id);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const reads = () => page.evaluate(() => (window as any).__slotReads as number);
+    await page.waitForTimeout(1000);
+    const before = await reads();
+    await page.waitForTimeout(1000);
+    expect(await reads()).toBe(before);
+    await page.mouse.move(20, 20);
+    for (let step = 0; step < 5; step++) await page.mouse.wheel(60, 0);
+    await expect.poll(reads).toBeGreaterThan(before);
+    const host = page.locator(`[data-screen-of="${first.id}"]`);
+    await expect
+      .poll(async () => {
+        const card = (await screen.boundingBox())!;
+        const placed = (await host.boundingBox())!;
+        return Math.abs(card.x - placed.x) <= 2 && Math.abs(card.y - placed.y) <= 2;
+      })
+      .toBe(true);
+  });
+});
+
+test("a Screen whose page is too big to picture says so on its card when it is let go, until a picture lands again", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/huge", w: 640, h: 400 } }]);
+    await clickShape(page, first.id);
+    await expect(page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).locator("#huge")).toHaveText("Huge page", { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(screen.getByTestId("screen-picture-note")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(screen.getByTestId("screen-picture-note")).toHaveText(PICTURE_TOO_BIG, { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-tier", "parked");
+    await page.keyboard.press("Minus");
+    await page.keyboard.press("Minus");
+    await expect.poll(async () => (await screen.boundingBox())?.width ?? Infinity).toBeLessThan(640 * 0.6);
+    await expect.poll(async () => (await screen.getByTestId("screen-picture-note").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(16);
+    const note = (await screen.getByTestId("screen-picture-note").boundingBox())!;
+    const card = (await screen.boundingBox())!;
+    expect(note.x + note.width).toBeLessThanOrEqual(card.x + card.width);
   });
 });
 

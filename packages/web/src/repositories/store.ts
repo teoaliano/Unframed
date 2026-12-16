@@ -7,6 +7,7 @@ export interface RepositoryState {
   readonly instances: Atom<ReadonlyMap<string, Instance>>;
   readonly loaded: Atom<boolean>;
   readonly bridges: Atom<ReadonlyMap<string, boolean>>;
+  readonly tooBig: Atom<ReadonlySet<string>>;
 }
 
 const states = new Map<string, RepositoryState>();
@@ -19,6 +20,7 @@ export const repositoryState = (project: string): RepositoryState => {
       instances: atom(`instances ${project}`, new Map()),
       loaded: atom(`instances loaded ${project}`, false),
       bridges: atom(`screen bridges ${project}`, new Map()),
+      tooBig: atom(`screen pictures too big ${project}`, new Set()),
     };
     states.set(project, found);
   }
@@ -61,4 +63,13 @@ export const noteBridge = (project: string, shapeId: string, bridge: boolean): v
   const { bridges } = repositoryState(project);
   if (bridges.get().get(shapeId) === bridge) return;
   bridges.set(new Map(bridges.get()).set(shapeId, bridge));
+};
+
+export const notePictureTooBig = (project: string, shapeId: string, tooBig: boolean): void => {
+  const state = repositoryState(project);
+  if (state.tooBig.get().has(shapeId) === tooBig) return;
+  const next = new Set(state.tooBig.get());
+  if (tooBig) next.add(shapeId);
+  else next.delete(shapeId);
+  state.tooBig.set(next);
 };
