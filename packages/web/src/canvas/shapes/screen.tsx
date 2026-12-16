@@ -12,8 +12,7 @@ import { ScreenPicture } from "../../repositories/ScreenPicture.tsx";
 import { forgetScreenFrame, useScreenSlot } from "../../repositories/framePool.tsx";
 import { repositoryState, useRepositorySetup } from "../../repositories/store.ts";
 import { dispatchTier, screenLevel, tierEntry } from "../../repositories/tiers.ts";
-import { ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
-import { Badge } from "~/components/ui/badge";
+import { ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
@@ -22,11 +21,10 @@ type ScreenShape = TLShape<"screen">;
 
 const SCREEN_MIN = { w: 240, h: 160 };
 
-const maskedRect = (editor: Editor, rect: DOMRect, mask: ReadonlyArray<{ readonly x: number; readonly y: number }>): DOMRect => {
-  if (mask.length === 0) return new DOMRect(rect.left, rect.top, 0, 0);
-  const points = mask.map((point) => editor.pageToViewport(point));
-  const xs = points.map((point) => rect.left + point.x);
-  const ys = points.map((point) => rect.top + point.y);
+const maskedRect = (rect: DOMRect, outline: ReadonlyArray<{ readonly x: number; readonly y: number }>): DOMRect => {
+  if (outline.length === 0) return new DOMRect(rect.left, rect.top, 0, 0);
+  const xs = outline.map((point) => point.x);
+  const ys = outline.map((point) => point.y);
   const left = Math.max(rect.left, Math.min(...xs));
   const top = Math.max(rect.top, Math.min(...ys));
   return new DOMRect(left, top, Math.max(0, Math.min(rect.right, Math.max(...xs)) - left), Math.max(0, Math.min(rect.bottom, Math.max(...ys)) - top));
@@ -140,7 +138,12 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       if (canvas.current === null) return null;
       const rect = canvas.current.getBoundingClientRect();
       const mask = editor.getShapeMask(shape.id);
-      return mask === undefined ? rect : maskedRect(editor, rect, mask);
+      if (mask === undefined) return { rect };
+      const outline = mask.map((point) => {
+        const at = editor.pageToViewport(point);
+        return { x: rect.left + at.x, y: rect.top + at.y };
+      });
+      return { rect: maskedRect(rect, outline), outline };
     },
     upright: () => editor.getShapePageTransform(shape.id).rotation() === 0,
     owner: editor,
@@ -188,13 +191,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
-        {tooBig && !revealed && (
-          <div className="pointer-events-none absolute bottom-2 left-2 flex w-[calc((100%-(--spacing(4)))/var(--note-scale))] origin-bottom-left [--note-scale:max(1,calc(1/var(--tl-zoom,1)))] [scale:var(--note-scale)]">
-            <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid="screen-picture-note">
-              <span className="truncate leading-normal">{PICTURE_TOO_BIG}</span>
-            </Badge>
-          </div>
-        )}
+        {tooBig && !revealed && <ScreenNote text={PICTURE_TOO_BIG} testId="screen-picture-note" />}
       </div>
     </HTMLContainer>
   );
