@@ -20,8 +20,19 @@ export const FAKE_DEV_SERVER = `const http = require("node:http");
 const crypto = require("node:crypto");
 const args = process.argv.slice(2);
 if (process.env.FAKE_DEV_EXIT_CODE) {
+  if (process.env.FAKE_DEV_EXIT_LINE) console.error(process.env.FAKE_DEV_EXIT_LINE);
   console.error("fake dev server: giving up");
   process.exit(Number(process.env.FAKE_DEV_EXIT_CODE));
+}
+if (process.env.FAKE_DEV_DAEMON === "launch") {
+  require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "hop", FAKE_DEV_DETACHED: String(process.pid) } }).unref();
+  setInterval(() => undefined, 1000);
+  process.on("SIGTERM", () => process.exit(0));
+  return;
+}
+if (process.env.FAKE_DEV_DAEMON === "hop") {
+  require("node:child_process").spawn(process.execPath, [__filename, ...args], { stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "served" } }).unref();
+  process.exit(0);
 }
 if (process.env.FAKE_DEV_LINGER_MS && !process.env.FAKE_DEV_DETACHED) {
   const child = require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "inherit", env: { ...process.env, FAKE_DEV_DETACHED: String(process.pid) } });
@@ -32,7 +43,9 @@ if (process.env.FAKE_DEV_LINGER_MS && !process.env.FAKE_DEV_DETACHED) {
   return;
 }
 const flag = args.indexOf("--port");
-const port = Number(process.env.FAKE_DEV_LISTEN_PORT || (flag >= 0 ? args[flag + 1] : process.env.PORT) || 3000);
+const given = flag >= 0 ? args[flag + 1] : process.env.PORT;
+if (process.env.FAKE_DEV_REPORT_PORT) require("node:fs").writeFileSync(process.env.FAKE_DEV_REPORT_PORT, String(given));
+const port = Number(process.env.FAKE_DEV_LISTEN_PORT || given || 3000);
 const host = process.env.FAKE_DEV_HOST || "127.0.0.1";
 if (process.env.FAKE_DEV_TAKEN_TIMES) {
   const fs = require("node:fs");
@@ -284,6 +297,18 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "image/png" });
     return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64"));
   }
+  if (url.pathname === "/dialog") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Dialog</title></head><body><h1>Dialog page</h1><button id=\\"ask\\" onclick=\\"document.getElementById('answer').textContent = String(confirm('Delete it?'))\\">Ask</button><p id=\\"answer\\"></p><p id=\\"early\\"></p><script>document.getElementById('early').textContent = String(confirm('Asked on load'));</script></body></html>");
+  }
+  if (url.pathname === "/nested-dialog") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Nested dialog</title></head><body><h1>Nested dialog page</h1><iframe id=\\"inner\\" src=\\"/dialog\\" width=\\"600\\" height=\\"300\\"></iframe></body></html>");
+  }
+  if (url.pathname === "/huge") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Huge</title></head><body><h1 id=\\"huge\\">Huge page</h1><script>document.getElementById('huge').setAttribute('data-filler', 'x'.repeat(52 * 1024 * 1024));</script></body></html>");
+  }
   if (url.pathname === "/busy") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([
@@ -326,7 +351,9 @@ server.on("upgrade", (req, socket) => {
   socket.write(Buffer.concat([Buffer.from([0x81, payload.length]), payload]));
   socket.on("error", () => {});
 });
-setTimeout(() => server.listen(port, host, () => console.log("  ➜  Local:   http://localhost:" + port + "/")), Number(process.env.FAKE_DEV_LISTEN_DELAY_MS || 0));
+const listen = () => server.listen(port, host, () => console.log("  ➜  Local:   http://localhost:" + server.address().port + "/"));
+const awaited = () => (require("node:fs").existsSync(process.env.FAKE_DEV_AWAIT) ? listen() : setTimeout(awaited, 50));
+setTimeout(process.env.FAKE_DEV_AWAIT ? awaited : listen, Number(process.env.FAKE_DEV_LISTEN_DELAY_MS || 0));
 const linger = () => setTimeout(() => process.exit(0), Number(process.env.FAKE_DEV_LINGER_MS));
 process.on("SIGTERM", () => (process.env.FAKE_DEV_DETACHED ? linger() : process.exit(0)));
 if (process.env.FAKE_DEV_DETACHED) {

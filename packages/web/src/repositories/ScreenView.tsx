@@ -1,5 +1,5 @@
-import { UnframedError, type ScreenCapturePart, type ScreenShapeProps } from "@unframed/contracts";
-import { describeStep, fixStateInstruction, lostDetail, lostWords, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { UnframedError, type ScreenCapturePart, type ScreenShapeProps, type ScreenStep } from "@unframed/contracts";
+import { checkSteps, describeStep, fixStateInstruction, hasSavedState, lostDetail, lostWords, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -18,8 +18,6 @@ import { recordActivity } from "../activity.ts";
 
 export const SCREEN_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals";
 
-const NO_STATE_KEY = "[[],[]]";
-
 const nonEmpty = (dials: Readonly<Record<string, unknown>> | undefined) => dials !== undefined && Object.keys(dials).length > 0;
 
 interface StepsResult {
@@ -35,6 +33,8 @@ interface FrameEvents {
   readonly onRoute: (route: string, replaying: boolean) => void;
   readonly onInput: () => void;
   readonly onSteps: (result: StepsResult) => void;
+  readonly onRecorded: (step: unknown) => void;
+  readonly onRecording: (on: boolean) => void;
   readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => void;
 }
 
@@ -74,6 +74,9 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
   editing.current = edit;
   const posting = useRef(onPost);
   posting.current = onPost;
+  const allowed = interactive && !parked;
+  const modals = useRef(allowed);
+  modals.current = allowed;
   const target = new URL(url).origin;
   const post = (message: unknown) => {
     try {
@@ -101,9 +104,12 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
         handlers.current.onBridge(true);
         handlers.current.onReady(typeof data.route === "string" ? data.route : undefined, data.state === true, again);
         post({ type: "unframed:dials:hello" });
+        post({ type: "unframed:screen:modals", allowed: modals.current });
       } else if (data.type === "unframed:screen:paint") handlers.current.onPainted();
       else if (data.type === "unframed:screen:route" && typeof data.route === "string") handlers.current.onRoute(data.route, data.replaying === true);
       else if (data.type === "unframed:screen:input") handlers.current.onInput();
+      else if (data.type === "unframed:screen:recorded") handlers.current.onRecorded((data as { step?: unknown }).step);
+      else if (data.type === "unframed:screen:recording") handlers.current.onRecording((data as { on?: unknown }).on === true);
       else if (data.type === "unframed:screen:steps")
         handlers.current.onSteps({ ok: data.ok === true, ...(typeof data.step === "number" ? { step: data.step } : {}), ...(typeof data.reason === "string" ? { reason: data.reason } : {}) });
       else if (data.type === "unframed:snapshot") {
@@ -132,6 +138,9 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       post({ type: "unframed:edit:reset" });
     };
   }, [editReady]);
+  useEffect(() => {
+    post({ type: "unframed:screen:modals", allowed });
+  }, [allowed]);
   const serialised = JSON.stringify(dials ?? null);
   useEffect(() => {
     if (nonEmpty(dials)) post({ type: "unframed:dials:set", values: dials });
@@ -170,15 +179,29 @@ const useSetupChat = (project: string): SetupChatState | undefined => {
   return chat.status === "running" ? "running" : "idle";
 };
 
+const COUNTER_SCALE = "[zoom:max(1,calc(1/var(--screen-scale,var(--tl-zoom,1))))]";
+
 export const ScreenProgressBadge = ({ label, testId, overlay }: { readonly label: string; readonly testId: string; readonly overlay?: string }) => (
-  <div
-    className="pointer-events-none absolute top-2 right-2 flex items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm"
-    data-testid={testId}
-    data-overlay={overlay}
-    data-compact="true"
-  >
-    <Spinner size="sm" tone="muted" />
-    <span>{label}</span>
+  <div className="pointer-events-none absolute inset-2 flex items-start justify-end">
+    <div
+      className={`flex min-w-0 max-w-full items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm ${COUNTER_SCALE}`}
+      data-testid={testId}
+      data-overlay={overlay}
+      data-compact="true"
+    >
+      <Spinner size="sm" tone="muted" />
+      <span className="min-w-0 truncate">{label}</span>
+    </div>
+  </div>
+);
+
+export const ScreenNote = ({ text, testId, detail }: { readonly text: string; readonly testId: string; readonly detail?: string }) => (
+  <div className="pointer-events-none absolute inset-2 flex items-end">
+    <span className={`flex min-w-0 max-w-full rounded bg-(--artifact-card-surface) ${COUNTER_SCALE}`}>
+      <Badge size="sm" variant="warning" className={detail === undefined ? "min-w-0 shrink" : "pointer-events-auto min-w-0 shrink"} data-testid={testId} title={detail}>
+        <span className="truncate leading-normal">{text}</span>
+      </Badge>
+    </span>
   </div>
 );
 
@@ -203,9 +226,11 @@ export const ScreenOverlay = ({ project, instance, pictured = false, quiet = fal
       <span className="font-medium text-(--artifact-card-title)">{overlay.kind === "failed" ? overlay.message : overlay.label}</span>
       {(overlay.kind === "progress" || overlay.kind === "waiting") && overlay.detail !== undefined && <span data-testid="screen-overlay-detail">{overlay.detail}</span>}
       {overlay.kind === "failed" && overlay.log !== "" && (
-        <pre className="max-w-full overflow-hidden text-start font-mono text-xs whitespace-pre-wrap" data-testid="screen-log">
-          {overlay.log}
-        </pre>
+        <div className="flex min-h-0 w-full flex-col justify-end overflow-hidden">
+          <pre className="m-0 text-start font-mono text-xs whitespace-pre-wrap wrap-anywhere" data-testid="screen-log">
+            {overlay.log}
+          </pre>
+        </div>
       )}
     </div>
   );
@@ -232,6 +257,8 @@ interface ScreenFrameInput {
   readonly onPost: (post: FramePost | undefined) => void;
   readonly onPage: (route: string | undefined) => void;
   readonly onUsed: (used: boolean) => void;
+  readonly onRecorded: (step: ScreenStep) => void;
+  readonly onRecording: (on: boolean) => void;
 }
 
 export const useScreenBranch = (project: string, props: ScreenShapeProps): string => {
@@ -261,9 +288,9 @@ const FixButton = ({ shapeId, instruction }: { readonly shapeId: string; readonl
   );
 };
 
-const loadKey = (props: ScreenShapeProps) => JSON.stringify([props.steps ?? [], props.mocks ?? []]);
+const loadKey = (props: ScreenShapeProps) => JSON.stringify([props.steps ?? [], props.mocks ?? [], props.seed ?? null]);
 
-export const useScreenFrame = ({ owner, project, shapeId, props, interactive, resets, edit, parked, onReady, onSnapshot, onPost, onPage, onUsed }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
+export const useScreenFrame = ({ owner, project, shapeId, props, interactive, resets, edit, parked, onReady, onSnapshot, onPost, onPage, onUsed, onRecorded, onRecording }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
   const engine = useEngine();
   const state = repositoryState(project);
   const proxyPort = useValue(
@@ -277,7 +304,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
   const branch = useScreenBranch(project, props);
   const live = proxyPort !== null;
   const stateKey = loadKey(props);
-  const holdsState = stateKey !== NO_STATE_KEY;
+  const holdsState = hasSavedState(props);
   const shown = useRef<{ readonly route: string; readonly stateKey: string; readonly port: number; readonly reloads: number } | undefined>(undefined);
   const loads = useRef(0);
   const [load, setLoad] = useState<{ readonly url: string; readonly n: number; readonly token: boolean } | undefined>(undefined);
@@ -326,7 +353,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     };
     if (!holdsState) begin(null);
     else
-      engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [] }).then(
+      engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [], ...(props.seed === undefined ? {} : { seed: props.seed }) }).then(
         ({ token }) => begin(token),
         (error: unknown) => {
           if (seq !== loads.current) return;
@@ -390,6 +417,12 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       if (!replaying) navigated(route);
     },
     onInput: markUsed,
+    onRecording,
+    onRecorded: (raw) => {
+      const checked = checkSteps([raw]);
+      const step = "steps" in checked ? checked.steps[0] : undefined;
+      if (step !== undefined) onRecorded(step);
+    },
     onSteps: (result) => {
       recordActivity("screen.frame.steps", { project, shape: shapeId, ok: result.ok, step: result.step, reason: result.reason, retried: result.ok ? undefined : retried.current });
       stepsPending.current = false;
@@ -418,6 +451,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       route: props.route,
       steps: props.steps,
       mocks: props.mocks,
+      seed: props.seed,
       number: failure.step + 1,
       step: describeStep(step),
       reason: failure.reason,
@@ -440,18 +474,10 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
   return { content, failure: failed, status: { live, painted: shownPainted && failure === undefined, settled, failed: live && failure !== undefined } };
 };
 
-const ScreenNote = ({ testId, text, detail }: { readonly testId: string; readonly text: string; readonly detail?: string }) => (
-  <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded bg-(--artifact-card-surface)">
-    <Badge size="sm" variant="warning" className={detail === undefined ? "min-w-0 shrink" : "pointer-events-auto min-w-0 shrink"} data-testid={testId} title={detail ?? text}>
-      <span className="truncate">{text}</span>
-    </Badge>
-  </div>
-);
-
 export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: string; readonly shapeId: string; readonly live: boolean }) => {
   const bridge = useValue("screen bridge", () => repositoryState(project).bridges.get().get(shapeId), [project, shapeId]);
   if (!live || bridge !== false) return null;
-  return <ScreenNote testId="screen-state-note" text={NO_STATE_BRIDGE} />;
+  return <ScreenNote text={NO_STATE_BRIDGE} testId="screen-state-note" />;
 };
 
 export const ScreenLostNote = ({ project, shapeId, pictureKey }: { readonly project: string; readonly shapeId: string; readonly pictureKey: string }) => {

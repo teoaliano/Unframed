@@ -20,6 +20,8 @@ export const portTakenRetry = (port: number): string => `A port the dev server n
 export const mentionsTakenPort = (output: string): boolean => /EADDRINUSE|already in use/i.test(output);
 export const serverExited = (code: number | null): string => `The dev server exited${code === null ? "" : ` with code ${code}`}.`;
 export const neverListened = (port: number, seconds: number): string => `The dev server did not listen on port ${port} within ${seconds} seconds.`;
+export const portHeldBy = (port: number, holder: string, seconds: number): string =>
+  `The dev server did not listen on port ${port} within ${seconds} seconds. ${holder}, a program its run command did not start, answers on that port. Stop it, then start the dev server again.`;
 export const portInUse = (port: number): string =>
   `Something else is already listening on port ${port}, the fixed port this Repository runs on. Stop it, then start the dev server again.`;
 export const singlePortMoved = (expected: number, actual: number): string =>
@@ -33,6 +35,8 @@ const PACKAGE_MANAGERS: ReadonlyArray<PackageManager> = ["npm", "pnpm", "yarn", 
 const DOUBLE_DASH_MANAGERS: ReadonlyArray<string> = ["npm", "bun"];
 const VITE_FAMILY = /(^|[\s/;&|])(vite|react-router\s+dev|remix\s+vite:dev|svelte-kit\s+dev)(\s|$)/;
 const PORT_FROM_ENV_ONLY = /(^|[\s/;&|])react-scripts\s+start(\s|$)/;
+const NEXT_DEV = /(^|[\s/;&|])next\s+dev(\s|$)/;
+const NAMES_HOST = /(^|\s)(-H|--hostname)(\s|=|$)/;
 
 const scriptNameOf = (words: ReadonlyArray<string>): string | undefined => {
   const [manager, second, third] = words;
@@ -52,7 +56,8 @@ export const shapeRunCommand = (input: { readonly command: string; readonly port
   const scriptName = scriptNameOf(words);
   const body = scriptName === undefined ? command : (input.scripts[scriptName] ?? "");
   if (PORT_FROM_ENV_ONLY.test(body)) return { command, env };
-  const flags = ["--port", String(input.port), ...(VITE_FAMILY.test(body) ? ["--strictPort"] : [])];
+  const loopback = NEXT_DEV.test(body) && !NAMES_HOST.test(body) && !NAMES_HOST.test(command) ? ["--hostname", "127.0.0.1"] : [];
+  const flags = ["--port", String(input.port), ...(VITE_FAMILY.test(body) ? ["--strictPort"] : []), ...loopback];
   const separator = scriptName !== undefined && DOUBLE_DASH_MANAGERS.includes(words[0]!) && !words.includes("--") ? ["--"] : [];
   return { command: [command, ...separator, ...flags].join(" "), env };
 };

@@ -166,6 +166,11 @@ export interface ScreenMock {
   readonly fail?: boolean;
 }
 
+export interface ScreenSeed {
+  readonly local?: Readonly<Record<string, string>>;
+  readonly cookies?: Readonly<Record<string, string>>;
+}
+
 export interface ScreenShapeProps {
   w: number;
   h: number;
@@ -173,9 +178,9 @@ export interface ScreenShapeProps {
   route: string;
   title: string;
   dials?: Record<string, unknown>;
-  mode?: string;
   steps?: ScreenStep[];
   mocks?: ScreenMock[];
+  seed?: ScreenSeed;
   state?: string;
   picture?: string;
 }
@@ -195,9 +200,9 @@ const screenProps = {
   route: screenRoute,
   title: T.string,
   dials: T.dict(T.string, T.jsonValue).optional(),
-  mode: T.string.optional(),
   steps: T.arrayOf(T.jsonValue).optional() as T.Validatable<ScreenStep[] | undefined>,
   mocks: T.arrayOf(T.jsonValue).optional() as T.Validatable<ScreenMock[] | undefined>,
+  seed: T.jsonValue.optional() as T.Validatable<ScreenSeed | undefined>,
   state: T.string.optional(),
   picture: T.string.optional(),
 };
@@ -325,6 +330,22 @@ const wireProps = {
   files: T.literalEnum("entry", "linked").optional(),
 };
 
+const screenMigrations = () => {
+  const ids = createShapePropsMigrationIds("screen", { Initial: 1, DropMode: 2 });
+  return createShapePropsMigrationSequence({
+    sequence: [
+      { id: ids.Initial, up: (props) => props },
+      {
+        id: ids.DropMode,
+        up: (props) => {
+          delete props.mode;
+        },
+        down: (props) => props,
+      },
+    ],
+  });
+};
+
 const firstMigration = (kind: string) => {
   const ids = createShapePropsMigrationIds(kind, { Initial: 1 });
   return createShapePropsMigrationSequence({ sequence: [{ id: ids.Initial, up: (props) => props }] });
@@ -399,7 +420,7 @@ const buildSchema = (refusalOf?: (kit: Kit) => string | null): TLSchema => {
       audio: { props: audioProps, meta: refMeta, migrations: audioMigrations() },
       node: { props: nodeProps, meta: refMeta, migrations: firstMigration("node") },
       wire: { props: wireProps, meta: unframedMeta, migrations: firstMigration("wire") },
-      screen: { props: screenProps, meta: { ...unframedMeta, ref: T.string.optional() }, migrations: firstMigration("screen") },
+      screen: { props: screenProps, meta: { ...unframedMeta, ref: T.string.optional() }, migrations: screenMigrations() },
       page: { props: artifactProps, meta: refMeta, migrations: artifactMigrations("page") },
       motion: { props: artifactProps, meta: refMeta, migrations: artifactMigrations("motion") },
       component: {

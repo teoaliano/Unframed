@@ -80,9 +80,15 @@ describe("the restore parameter", () => {
   });
 
   it("carries a frozen payload into the page as script data that cannot close the script tag", () => {
-    const prefix = restorePrefix({ url: "/", local: { note: "</script><b>" }, session: {}, collections: {}, fields: [] });
+    const prefix = restorePrefix({ url: "/", local: { note: "</script><b>" }, session: {}, collections: {}, fields: [], cookies: [] });
     expect(prefix).not.toContain("</script>");
     expect(prefix.startsWith("window.__unframedRestore = ")).toBe(true);
+  });
+
+  it("leaves the frozen cookies out of the page's script, since the proxy sets them and some are HttpOnly", () => {
+    const prefix = restorePrefix({ url: "/", local: {}, session: {}, collections: {}, fields: [], cookies: [{ name: "session", value: "signed-in", httpOnly: true }] });
+    expect(prefix).not.toContain("signed-in");
+    expect(prefix).not.toContain("cookies");
   });
 
   it("keeps only well-formed frozen payloads", () => {
@@ -92,7 +98,14 @@ describe("the restore parameter", () => {
       session: {},
       collections: { items: [{ id: 1 }] },
       fields: [{ path: "#q", value: "pears" }],
+      cookies: [],
     });
+    expect(
+      frozenState({ url: "/a", cookies: [{ name: "session", value: "signed-in", httpOnly: true }, { name: "theme", value: "dark" }, { name: "bad name", value: "x" }, { name: "quoted", value: '"a b"' }, { name: "count", value: 2 }, "loose"] })?.cookies,
+    ).toEqual([
+      { name: "session", value: "signed-in", httpOnly: true },
+      { name: "theme", value: "dark", httpOnly: false },
+    ]);
     expect(frozenState({ url: "http://elsewhere/" })).toBeUndefined();
     expect(frozenState("nope")).toBeUndefined();
   });

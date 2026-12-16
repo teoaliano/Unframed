@@ -81,3 +81,184 @@ describe("merging a fresh code map with the last one", () => {
     ]);
   });
 });
+
+describe("views a query parameter chooses", () => {
+  const viteApp = {
+    "package.json": '{"dependencies":{"react":"19"},"devDependencies":{"vite":"6"}}',
+    "src/main.tsx": 'import { App } from "./App";\nif (new URLSearchParams(window.location.search).get("fps") === "1") meter();\nconst cached = cache.get("mode") === "dark";',
+    "src/App.tsx": [
+      'import { Nav } from "./Nav";',
+      "export function App() {",
+      '  const view = new URLSearchParams(location.search).get("view") ?? "home";',
+      '  if (view === "settings") return <Settings />;',
+      "  switch (view) {",
+      '    case "reports":',
+      "      return <Reports />;",
+      '    case "home":',
+      "      return <Home />;",
+      "  }",
+      "}",
+    ].join("\n"),
+    "src/Nav.tsx": 'export const Nav = () => <nav><a href="?view=billing-history">Billing</a><a href="?view=${x}">x</a></nav>;',
+  };
+
+  it("adds a route for each value the app compares or links a view parameter to, on the route whose code reads it, and leaves out the default and on-off switches", () => {
+    const map = codeMapOf(tree(viteApp));
+    expect(map.routes.map((route) => [route.path, route.source, route.name, route.group])).toEqual([
+      ["/", "files", "Home", "home"],
+      ["/?view=billing-history", "query", "Billing History", "home"],
+      ["/?view=reports", "query", "Reports", "home"],
+      ["/?view=settings", "query", "Settings", "home"],
+    ]);
+    expect(map.routes.find((route) => route.path === "/?view=settings")).toMatchObject({ file: "src/App.tsx", line: 4, params: [] });
+  });
+
+  it("keeps known acronyms upper case in the names of views and routes", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15"}}',
+        "app/page.tsx": "export default function Home() { return null; }",
+        "app/settings/page.tsx": 'export default function Settings() { const params = useSearchParams(); const tab = params.get("tab"); return tab === "sso" ? <Sso /> : tab === "api-keys" ? <Keys /> : tab === "apiUsage" ? <Usage /> : tab === "idle" ? <Idle /> : null; }',
+        "app/faq/page.tsx": "export default function Faq() { return null; }",
+      }),
+    );
+    expect(map.routes.map((route) => [route.path, route.name])).toEqual([
+      ["/", "Home"],
+      ["/faq", "FAQ"],
+      ["/settings", "Settings"],
+      ["/settings?tab=api-keys", "API Keys"],
+      ["/settings?tab=apiUsage", "API Usage"],
+      ["/settings?tab=idle", "Idle"],
+      ["/settings?tab=sso", "SSO"],
+    ]);
+  });
+
+  it("reads Next search params on the page that owns them, and drops the views the code no longer has", () => {
+    const files = tree({
+      "package.json": '{"dependencies":{"next":"15"}}',
+      "app/page.tsx": "export default function Home() { return null; }",
+      "app/reports/page.tsx": [
+        "export default async function Reports({ searchParams }) {",
+        '  if (searchParams.tab === "billing") return <Billing />;',
+        "  const { range } = await searchParams;",
+        '  return range === "week" ? <Week /> : <Month />;',
+        "}",
+      ].join("\n"),
+      "app/list/page.tsx": 'export default function List() { const params = useSearchParams(); return params.get("sort") === "newest" ? <A /> : <B />; }',
+    });
+    const map = codeMapOf(files);
+    expect(map.routes.filter((route) => route.source === "query").map((route) => [route.path, route.group, route.name])).toEqual([
+      ["/list?sort=newest", "list", "Newest"],
+      ["/reports?range=week", "reports", "Week"],
+      ["/reports?tab=billing", "reports", "Billing"],
+    ]);
+    const without = mergeCodeMap(map, codeMapOf(new Map([...files, ["app/reports/page.tsx", "export default function Reports() { return null; }"]])));
+    expect(without.routes.map((route) => route.path)).toEqual(["/", "/list", "/list?sort=newest", "/reports"]);
+  });
+
+  it("reads a router's query but not a data-fetching result that happens to be called query", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15","@tanstack/react-query":"5"}}',
+        "pages/index.tsx": [
+          "export default function Home() {",
+          "  const query = useQuery({ queryKey: [\"todos\"], queryFn });",
+          '  if (query.status === "pending") return null;',
+          "  const { data, status } = queryResult;",
+          '  if (status === "loading") return null;',
+          "  const router = useRouter();",
+          '  return router.query.tab === "archive" ? <Archive /> : <List />;',
+          "}",
+        ].join("\n"),
+      }),
+    );
+    expect(map.routes.map((route) => route.path)).toEqual(["/", "/?tab=archive"]);
+  });
+
+  it("scans a file of pathological identifiers and unclosed calls quickly", () => {
+    const started = performance.now();
+    codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"react":"19"},"devDependencies":{"vite":"6"}}',
+        "src/App.tsx": "query$".repeat(4000),
+        "src/b.ts": "new URLSearchParams(" + "a".repeat(64_000),
+        "src/c.ts": Array.from({ length: 3000 }, (_, at) => `const v${at} = params.get("p${at}");`).join("\n"),
+      }),
+    );
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it("scans a file of tens of thousands of comparisons and links in time that grows with the file, not with its square", () => {
+    const started = performance.now();
+    codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"react":"19"},"devDependencies":{"vite":"6"}}',
+        "src/App.tsx": ['const v = params.get("v");', ...Array.from({ length: 30_000 }, () => "v === 'a';")].join("\n"),
+        "src/links.ts": Array.from({ length: 30_000 }, () => "'/a?v=x';").join("\n"),
+      }),
+    );
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it("adds the parameter to a view's name only where another route or view already has that name", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15"}}',
+        "app/page.tsx": [
+          "export default function Home() {",
+          "  const searchParams = useSearchParams();",
+          '  const view = searchParams.get("view");',
+          '  const tab = searchParams.get("tab");',
+          '  if (view === "settings") return <Settings />;',
+          '  if (view === "archived") return <Archived />;',
+          '  if (tab === "archived") return <Archived />;',
+          '  if (view === "billing") return <Billing />;',
+          "  return null;",
+          "}",
+        ].join("\n"),
+        "app/settings/page.tsx": "export default function Settings() { return null; }",
+        "app/reports/page.tsx": 'export default async function Reports({ searchParams }) { const { tab } = await searchParams; return tab === "reports" ? <A /> : <B />; }',
+      }),
+    );
+    expect(map.routes.map((route) => [route.path, route.name])).toEqual([
+      ["/", "Home"],
+      ["/?tab=archived", "Archived (tab)"],
+      ["/?view=archived", "Archived (view)"],
+      ["/?view=billing", "Billing"],
+      ["/?view=settings", "Settings (view)"],
+      ["/reports", "Reports"],
+      ["/reports?tab=reports", "Reports (tab)"],
+      ["/settings", "Settings"],
+    ]);
+  });
+
+  it("names a camelCase view word by word and leaves a camelCase page's name as it was", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15"}}',
+        "app/page.tsx": 'export default function Home() { const searchParams = useSearchParams(); const view = searchParams.get("view"); return view === "paymentMethods" ? <A /> : <B />; }',
+        "app/userSettings/page.tsx": "export default function UserSettings() { return null; }",
+      }),
+    );
+    expect(map.routes.map((route) => [route.path, route.name])).toEqual([
+      ["/", "Home"],
+      ["/?view=paymentMethods", "Payment Methods"],
+      ["/userSettings", "UserSettings"],
+    ]);
+  });
+
+  it("orders numbered views by their number", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15"}}',
+        "app/page.tsx": ["export default function Home() {", "  const searchParams = useSearchParams();", '  const view = searchParams.get("view");', ...["step-43", "step-7", "step-12"].map((step) => `  if (view === "${step}") return <A />;`), "  return null;", "}"].join("\n"),
+      }),
+    );
+    expect(map.routes.map((route) => route.path)).toEqual(["/", "/?view=step-7", "/?view=step-12", "/?view=step-43"]);
+  });
+
+  it("names a route an agent declares with a query after the view it picks", () => {
+    const merged = mergeCodeMap({ ...codeMapOf(tree(viteApp)), routes: [{ path: "/?panel=agent-rail" }] as never }, codeMapOf(tree(viteApp)));
+    expect(merged.routes.find((route) => route.path === "/?panel=agent-rail")).toMatchObject({ source: "agent", name: "Agent Rail", group: "home", params: [] });
+  });
+});

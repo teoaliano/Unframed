@@ -169,9 +169,9 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
             return { ...added, repository: (yield* repositories.read(added.name)) ?? added.repository };
           }),
         ),
-      "screens.stateToken": ({ project, instance, steps, mocks }) =>
+      "screens.stateToken": ({ project, instance, steps, mocks, seed }) =>
         featureOn("repositories", () => {
-          const checked = checkSavedState({ steps, mocks });
+          const checked = checkSavedState({ steps, mocks, seed });
           if ("error" in checked) return Effect.fail(unframedError("bad_request", checked.error, { reason: "broken-state" }));
           return checked.state === undefined ? Effect.succeed({ token: null as string | null }) : Effect.map(instances.stateToken(project, instance, checked.state), (token): { token: string | null } => ({ token }));
         }),

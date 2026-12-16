@@ -1,6 +1,7 @@
 import type { CodeDialog, CodeFlag, CodeMap, CodeRoute, SourceFiles } from "./types.ts";
-import { discoverRoutes, routeOf } from "./routes.ts";
-import { lineAt, sortedPaths } from "./text.ts";
+import { queryViewsOf } from "./queryViews.ts";
+import { compareRoutePaths, discoverRoutes, routeOf } from "./routes.ts";
+import { lineLocator, sortedPaths } from "./text.ts";
 
 const CODE = /\.(?:tsx|jsx|ts|js|mjs|vue|svelte)$/;
 const DIALOG_NAME = /^[A-Z]\w*(?:Dialog|Modal|Sheet|Drawer)$/;
@@ -11,6 +12,7 @@ export const findDialogs = (files: SourceFiles): CodeDialog[] => {
   for (const path of sortedPaths(files)) {
     if (!CODE.test(path) || /(?:^|\/)ui\//.test(path)) continue;
     const source = files.get(path)!;
+    const lineOf = lineLocator(source);
     const named = /([^/]+)\.(?:vue|svelte)$/.exec(path)?.[1];
     if (named !== undefined && DIALOG_NAME.test(named) && !seen.has(named)) {
       seen.add(named);
@@ -20,7 +22,7 @@ export const findDialogs = (files: SourceFiles): CodeDialog[] => {
       const name = match[1]!;
       if (seen.has(name)) continue;
       seen.add(name);
-      dialogs.push({ name, file: path, line: lineAt(source, match.index + match[0].indexOf(name)) });
+      dialogs.push({ name, file: path, line: lineOf(match.index + match[0].indexOf(name)) });
     }
   }
   return dialogs;
@@ -40,23 +42,27 @@ export const findFlags = (files: SourceFiles): CodeFlag[] => {
   for (const path of sortedPaths(files)) {
     if (!CODE.test(path)) continue;
     const source = files.get(path)!;
+    const lineOf = lineLocator(source);
     const sites: Array<{ readonly name: string; readonly at: number }> = [];
     for (const [pattern, keep] of FLAG_PATTERNS) for (const match of source.matchAll(pattern)) if (keep(match[1]!)) sites.push({ name: match[1]!, at: match.index });
     for (const site of sites.sort((a, b) => a.at - b.at)) {
       if (seen.has(site.name)) continue;
       seen.add(site.name);
-      flags.push({ name: site.name, file: path, line: lineAt(source, site.at) });
+      flags.push({ name: site.name, file: path, line: lineOf(site.at) });
     }
   }
   return flags;
 };
 
+const byPath = (a: CodeRoute, b: CodeRoute): number => compareRoutePaths(a.path, b.path);
+
 export const codeMapOf = (files: SourceFiles): CodeMap => {
   const { stack, routes } = discoverRoutes(files);
-  return { version: 1, stack, routes, dialogs: findDialogs(files), flags: findFlags(files), features: [], notes: "" };
+  const views = queryViewsOf(files, routes);
+  return { version: 1, stack, routes: [...routes, ...views].sort(byPath), dialogs: findDialogs(files), flags: findFlags(files), features: [], notes: "" };
 };
 
-const ANALYSED_SOURCES: ReadonlySet<string> = new Set(["files", "config"]);
+const ANALYSED_SOURCES: ReadonlySet<string> = new Set(["files", "config", "query"]);
 
 const declaredRoute = (route: Partial<CodeRoute>): CodeRoute | undefined => {
   if (typeof route.path !== "string" || !route.path.startsWith("/") || ANALYSED_SOURCES.has(String(route.source))) return undefined;
@@ -90,6 +96,6 @@ export const mergeCodeMap = (previous: CodeMap | undefined, next: CodeMap): Code
     ...next,
     features: previous.features,
     notes: previous.notes,
-    routes: [...merged, ...declared].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+    routes: [...merged, ...declared].sort(byPath),
   };
 };

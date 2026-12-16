@@ -183,7 +183,7 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
     await expect(screen.locator("[data-testid=screen-overlay]")).toHaveCount(0);
     await expect(screen.locator("[data-testid=screen-lost-note]")).toHaveCount(0);
     await expect(screen.locator("[data-testid=screen-state-failed]")).toHaveCount(0);
-    await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${added.instance.branch} · the menu open`);
+    await expect(screen.locator("[data-shape-label]")).toHaveText(`${added.instance.branch} · the menu open`);
     const records = await roomRecords(off, "shop");
     expect(records.find((record) => record.type === "screen")!.props).toMatchObject(held);
     await clickShape(page, records.find((record) => record.type === "screen")!.id);

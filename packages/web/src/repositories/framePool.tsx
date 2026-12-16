@@ -1,7 +1,7 @@
-import type { ScreenShapeProps } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, followNavigation, frameProgress, LIVE_UPLOAD_GAP_MS, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import type { ScreenShapeProps, ScreenStep } from "@unframed/contracts";
+import { DEMOTE_WAIT_MS, followNavigation, listening, newRecording, recordStep, type Recording, frameProgress, LIVE_UPLOAD_GAP_MS, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { atom, computed, useValue, type Atom } from "tldraw";
+import { atom, computed, react, useValue, type Atom } from "tldraw";
 import { captureFits, lostOf, sameCapture } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
@@ -9,16 +9,16 @@ import { CanvasProjectContext, useEngine } from "../context.ts";
 import { isDeviceClient } from "../deviceMode.ts";
 import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
-import { installFramesDemand } from "./demand.ts";
+import { installFocusDemand, installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { notePictureLost } from "./pictureLost.ts";
-import { repositoryState } from "./store.ts";
-import { dispatchTier, forgetTiers, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { notePictureTooBig, repositoryState } from "./store.ts";
+import { dispatchTier, forgetTiers, placementOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
-  readonly clip: () => DOMRect | null;
+  readonly clip: () => { readonly rect: DOMRect; readonly outline?: ReadonlyArray<{ readonly x: number; readonly y: number }> } | null;
   readonly upright?: () => boolean;
   readonly owner: StoreOwner;
   readonly props: ScreenShapeProps;
@@ -66,6 +66,41 @@ export const resetScreen = (project: string, shapeId: string): void => {
   pools.get(project)?.get().get(shapeId)?.resets.update((count) => count + 1);
 };
 
+const recordings = perProject<ReadonlyMap<string, Recording>>("screen recordings", () => new Map());
+
+export const recordingOf = (project: string, shapeId: string): Recording | undefined => recordings.of(project).get().get(shapeId);
+
+export const startRecording = (project: string, shapeId: string, existing: number): void => {
+  recordings.of(project).update((now) => new Map(now).set(shapeId, newRecording(existing)));
+  recordActivity("screen.record.start", { project, shape: shapeId, existing });
+  resetScreen(project, shapeId);
+};
+
+export const stopRecording = (project: string, shapeId: string): void => {
+  const now = recordings.of(project).get();
+  if (!now.has(shapeId)) return;
+  const next = new Map(now);
+  next.delete(shapeId);
+  recordings.of(project).set(next);
+  recordActivity("screen.record.stop", { project, shape: shapeId });
+  resetScreen(project, shapeId);
+};
+
+const noteListening = (project: string, shapeId: string): void => {
+  const recording = recordings.of(project).get().get(shapeId);
+  if (recording === undefined || recording.listening) return;
+  recordActivity("screen.record.listening", { project, shape: shapeId });
+  recordings.of(project).update((now) => new Map(now).set(shapeId, listening(recording)));
+};
+
+const noteRecorded = (project: string, shapeId: string, step: ScreenStep): void => {
+  const recording = recordings.of(project).get().get(shapeId);
+  if (recording === undefined) return;
+  const next = recordStep(recording, step);
+  recordActivity("screen.record.step", { project, shape: shapeId, step, kept: next.steps.length > recording.steps.length });
+  recordings.of(project).update((now) => new Map(now).set(shapeId, next));
+};
+
 export const keepablePage = (project: string, shapeId: string, props: ScreenShapeProps | undefined): string | undefined => {
   const page = poolOf(project).get().get(shapeId)?.page.get();
   return props === undefined || page === undefined ? undefined : followNavigation(props, page)?.route;
@@ -75,7 +110,7 @@ export const keepScreenPage = (project: string, shapeId: string): void => {
   const entry = pools.get(project)?.get().get(shapeId);
   const page = entry?.page.get();
   if (entry === undefined || page === undefined) return;
-  const slot = activeSlot(entry.slots.get()) ?? entry.last.current;
+  const slot = slotOf(entry);
   const props = screenPropsOf(slot.owner, shapeId);
   const next = props === undefined ? undefined : followNavigation(props, page);
   if (next !== undefined) slot.write(next);
@@ -88,6 +123,8 @@ export const pruneScreenFrames = (project: string, shapeIds: ReadonlySet<string>
 };
 
 const activeSlot = (slots: ReadonlyArray<{ readonly slot: ScreenSlot }>): ScreenSlot | undefined => (slots.find((each) => each.slot.editor) ?? slots[0])?.slot;
+
+const slotOf = (entry: PoolEntry): ScreenSlot => activeSlot(entry.slots.get()) ?? entry.last.current;
 
 export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus => {
   const [token] = useState(() => ({}));
@@ -129,6 +166,14 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(held.current), []);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
+  const recording = useValue("screen recording", () => recordings.of(project).get().has(shapeId), [project, shapeId]);
+  const reloaded = useRef(false);
+  const outdated = useRef(false);
+  useEffect(() => {
+    reloaded.current = false;
+    outdated.current = recording;
+    post.current?.({ type: "unframed:screen:record", on: recording });
+  }, [recording]);
   const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
     if (tierEntry(project, shapeId)?.used === true) return;
     if (snapshot === null) {
@@ -165,6 +210,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       return;
     }
     if (!captureFits(snapshot.html, snapshot.parts)) {
+      recordActivity("screen.capture.tooBig", { project, shape: shapeId });
+      notePictureTooBig(project, shapeId, true);
       dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
     }
@@ -173,6 +220,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     setLanded(undefined);
     stored.then(
       ({ key }) => {
+        notePictureTooBig(project, shapeId, false);
         if (seq === finals.current) setLanded({ key });
       },
       () => dispatchTier(project, { type: "captureFailed", id: shapeId }),
@@ -196,10 +244,20 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     resets,
     edit: slot?.edit,
     parked,
-    onReady: () => dispatchTier(project, { type: "ready", id: shapeId }),
+    onReady: () => {
+      dispatchTier(project, { type: "ready", id: shapeId });
+      if (recordingOf(project, shapeId) === undefined || outdated.current) return;
+      reloaded.current = true;
+      post.current?.({ type: "unframed:screen:record", on: true });
+    },
+    onRecorded: (step) => noteRecorded(project, shapeId, step),
+    onRecording: (on) => {
+      if (on && reloaded.current) noteListening(project, shapeId);
+    },
     onSnapshot: capture,
     onPost: (next) => {
       post.current = next;
+      if (next !== undefined) outdated.current = false;
     },
     onPage: (route) => entry.page.set(route),
     onUsed: (used) => dispatchTier(project, { type: "used", id: shapeId, used }),
@@ -295,7 +353,11 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   );
 };
 
-const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, entries: ReadonlyMap<string, PoolEntry>) => {
+const SETTLE_FRAMES = 20;
+
+const WAKE_EVENTS = ["resize", "wheel", "scroll", "transitionrun", "animationstart"] as const;
+
+const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, entries: ReadonlyMap<string, PoolEntry>, placed: Map<HTMLElement, string>): boolean => {
   let origin: DOMRect | undefined;
   const writes: Array<() => void> = [];
   for (const [shapeId, host] of hosts) {
@@ -306,11 +368,13 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
         writes.push(() => {
           host.style.visibility = "hidden";
         });
+      placed.delete(host);
       continue;
     }
     origin ??= layer.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
-    const clip = slot.clip() ?? origin;
+    const clipped = slot.clip();
+    const clip = clipped?.rect ?? origin;
     const w = slot.editor ? element.offsetWidth : Math.max(1, Math.round(slot.props.w));
     const h = slot.editor ? element.offsetHeight : Math.max(1, Math.round(slot.props.h));
     const scale = { x: rect.width / w, y: rect.height / h };
@@ -322,16 +386,34 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     };
     const visible = inset.top + inset.bottom < h && inset.left + inset.right < w;
     const at = { x: rect.left - origin.left, y: rect.top - origin.top };
+    const outline = clipped?.outline;
+    const clipPath =
+      outline === undefined
+        ? `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`
+        : `polygon(${outline.map((point) => `${(point.x - rect.left) / scale.x}px ${(point.y - rect.top) / scale.y}px`).join(", ")})`;
+    const key = `${w} ${h} ${at.x} ${at.y} ${scale.x} ${scale.y} ${clipPath} ${visible}`;
+    if (placed.get(host) === key && host.style.visibility === (visible ? "visible" : "hidden")) continue;
+    placed.set(host, key);
     writes.push(() => {
       host.style.width = `${w}px`;
       host.style.height = `${h}px`;
       host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale.x}, ${scale.y})`;
-      host.style.clipPath = `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`;
+      host.style.clipPath = clipPath;
       host.style.setProperty("--screen-ring", `${1 / scale.x}px`);
+      host.style.setProperty("--screen-scale", String(scale.x));
       host.style.visibility = visible ? "visible" : "hidden";
     });
   }
   for (const write of writes) write();
+  return writes.length > 0;
+};
+
+export const shownFrames = (project: string): string[] => {
+  const framed = tiersOf(project).get().entries;
+  return [...poolOf(project).get()].flatMap(([shapeId, entry]) => {
+    const frame = framed.get(shapeId)?.frame ?? "none";
+    return frame !== "none" && frame !== "parked" && entry.status.get().settled && activeSlot(entry.slots.get())?.editor === false ? [shapeId] : [];
+  });
 };
 
 const framedIds = (pool: Atom<ReadonlyMap<string, PoolEntry>>, tiers: Atom<TierState>): string[] => {
@@ -359,20 +441,48 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
   const placing = entries.length > 0;
   useEffect(() => {
     if (!placing) return;
-    let frame = requestAnimationFrame(function tick() {
-      if (layer.current !== null) place(layer.current, hosts.current, pool.get());
-      frame = requestAnimationFrame(tick);
+    const placed = new Map<HTMLElement, string>();
+    let frame: number | undefined;
+    let quiet = 0;
+    const tick = () => {
+      frame = undefined;
+      quiet = layer.current !== null && place(layer.current, hosts.current, pool.get(), placed) ? 0 : quiet + 1;
+      if (quiet < SETTLE_FRAMES) frame = requestAnimationFrame(tick);
+    };
+    const wake = () => {
+      quiet = 0;
+      frame ??= requestAnimationFrame(tick);
+    };
+    const stop = react("screen placement", () => {
+      placementOf(project).get();
+      tiers.get();
+      for (const entry of pool.get().values()) entry.slots.get();
+      wake();
     });
-    return () => cancelAnimationFrame(frame);
-  }, [pool, placing]);
+    for (const name of WAKE_EVENTS) window.addEventListener(name, wake, { capture: true, passive: true });
+    return () => {
+      stop();
+      for (const name of WAKE_EVENTS) window.removeEventListener(name, wake, { capture: true });
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [project, pool, tiers, placing]);
   useEffect(
     () =>
       installFramesDemand(engine, project, () => {
         const entries = pool.get();
         return framedIds(pool, tiers).flatMap((shapeId) => {
           const entry = entries.get(shapeId);
-          return entry === undefined ? [] : [(activeSlot(entry.slots.get()) ?? entry.last.current).props.instance];
+          return entry === undefined ? [] : [slotOf(entry).props.instance];
         });
+      }),
+    [engine, project, pool, tiers],
+  );
+  useEffect(
+    () =>
+      installFocusDemand(engine, project, () => {
+        const active = tiers.get().active;
+        const entry = active === undefined ? undefined : pool.get().get(active);
+        return entry === undefined ? undefined : slotOf(entry).props.instance;
       }),
     [engine, project, pool, tiers],
   );

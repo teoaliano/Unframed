@@ -1,3 +1,4 @@
+import { scriptJson } from "../scriptJson.ts";
 import { readComponentSheet } from "./sheet.ts";
 
 export const COMPONENT_RUNTIME = `
@@ -67,8 +68,6 @@ function ufDefineComponent(decl, style, template, file) {
 
 export const compiledFileName = (sheetFile: string): string => `${sheetFile.replace(/\.html$/i, "")}.component.js`;
 
-const literal = (value: unknown): string => JSON.stringify(value).replace(/</g, "\\u003c");
-
 export const compileComponent = (sheetHtml: string, sheetFile: string): string => {
   const read = readComponentSheet(sheetHtml);
   if (!read.ok) throw new Error(read.refusal);
@@ -78,7 +77,7 @@ export const compileComponent = (sheetHtml: string, sheetFile: string): string =
     header,
     "(function () {",
     COMPONENT_RUNTIME.trim(),
-    `ufDefineComponent(${literal(declaration)}, ${literal(style)}, ${literal(template)}, ${literal(sheetFile)});`,
+    `ufDefineComponent(${scriptJson(declaration)}, ${scriptJson(style)}, ${scriptJson(template)}, ${scriptJson(sheetFile)});`,
     "})();",
     "",
   ].join("\n");

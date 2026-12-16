@@ -20,10 +20,11 @@ export default defineConfig({
     channel: process.env.CI ? undefined : "chrome",
     launchOptions: { args: ["--site-per-process"], ...(macChrome === undefined ? {} : { executablePath: macChrome }) },
     headless: true,
+    trace: process.env.CI ? "on-first-retry" : "off",
   },
   projects: [
-    { name: "canvas", testIgnore: [CLIPBOARD, ISOLATED] },
-    { name: "clipboard", testMatch: CLIPBOARD, workers: 1 },
-    { name: "isolated", testMatch: ISOLATED, workers: 1 },
+    { name: "canvas", testIgnore: [CLIPBOARD, ISOLATED], outputDir: "test-results/canvas" },
+    { name: "clipboard", testMatch: CLIPBOARD, workers: 1, outputDir: "test-results/clipboard" },
+    { name: "isolated", testMatch: ISOLATED, workers: 1, outputDir: "test-results/isolated" },
   ],
 });

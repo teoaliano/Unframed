@@ -79,3 +79,72 @@ test("HTML in a reply shows as text and never runs; the person's own **text** st
     await agent.dispose();
   }
 });
+
+test("long inline code in a reply wraps only after a slash or a dash, and every line of it keeps its chip", async ({ page }) => {
+  const path = "/Users/someone/Projects/unframed-workspace/packages/engine/src/repositories/analysis-tools/placement/after-setup/sections/every-route/analysisTools.ts";
+  const url = "postgres://localhost:5432/unframed-development-database/with-a-much-longer-name-than-fits/and-a-schema-name/and-a-table-name-that-goes-on-and-on";
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^where", turns: [{ text: `The file is \`${path}\` and the database is \`${url}\`.` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "where is it");
+    const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(codes).toHaveText([path, url]);
+    for (const code of await codes.all()) {
+      const wrapped = await code.evaluate((element) => {
+        const range = document.createRange();
+        const breaks: string[] = [];
+        let top: number | undefined;
+        let before = "";
+        for (const text of [...element.childNodes].filter((node): node is Text => node.nodeType === Node.TEXT_NODE)) {
+          for (let at = 0; at < text.length; at++) {
+            range.setStart(text, at);
+            range.setEnd(text, at + 1);
+            const rect = range.getClientRects()[0];
+            if (rect === undefined) continue;
+            if (top !== undefined && rect.top > top + 1) breaks.push(before + text.data[at]);
+            top = rect.top;
+            before = text.data[at]!;
+          }
+        }
+        const style = getComputedStyle(element) as CSSStyleDeclaration & { webkitBoxDecorationBreak?: string };
+        return { breaks, decoration: style.boxDecorationBreak || style.webkitBoxDecorationBreak };
+      });
+      expect(wrapped.breaks.length).toBeGreaterThan(0);
+      for (const pair of wrapped.breaks) expect(pair[0], `broke between "${pair}"`).toMatch(/[/-]/);
+      expect(wrapped.decoration).toBe("clone");
+    }
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("inline code never offers a break right after its leading slashes or dashes, so a short route or flag stays whole", async ({ page }) => {
+  const chips = ["/api", "--experimental-https", "pnpm dev -- --port 3000", "/[team]/settings/", "postgres://localhost:5432/team-board"];
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^which", turns: [{ text: chips.map((chip) => `\`${chip}\``).join(" and ") }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "which routes");
+    const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(codes).toHaveText(chips);
+    const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
+    expect(breaks).toEqual(["/api", "--experimental-|https", "pnpm dev -- --port 3000", "/[team]/|settings/", "postgres://|localhost:5432/|team-|board"]);
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("a runaway line of dashes or slashes in inline code renders at once", async ({ page }) => {
+  const dashes = "-".repeat(200_000);
+  const slashes = `a${"/".repeat(200_000)}b`;
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^runaway", turns: [{ text: `\`${dashes}\` then \`${slashes}\`` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "runaway output");
+    await expect(panel.locator("[data-role='assistant'] .chat-markdown code")).toHaveText([dashes, slashes], { timeout: 10_000 });
+  } finally {
+    await agent.dispose();
+  }
+});

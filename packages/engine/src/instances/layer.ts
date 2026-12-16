@@ -29,6 +29,7 @@ import {
   mentionsTakenPort,
   movedPort,
   neverListened,
+  portHeldBy,
   proxyFailed,
   packageScripts,
   prestartFinished,
@@ -66,7 +67,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, freePort, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
+import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { mockFilesOf, type MockFiles } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
@@ -355,25 +356,29 @@ export const instancesLayer = Layer.effect(
       | { readonly kind: "stopped" };
 
     const movedSettleMs = config.testInstanceMovedSettleMs ?? MOVED_SETTLE_MS;
+    const startTimeoutMs = config.testInstanceStartTimeoutMs ?? START_TIMEOUT_MS;
 
     const answeringElsewhere = async (port: number, output: string): Promise<number | undefined> => {
       for (const candidate of listenedPorts(output)) if (candidate !== port && (await answers(candidate))) return candidate;
       return undefined;
     };
 
+    const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
+
     const awaitListening = async (live: Live, tracked: Tracked, port: number, output: () => string, keepMoved: boolean): Promise<Verdict> => {
-      const deadline = Date.now() + START_TIMEOUT_MS;
+      const deadline = Date.now() + startTimeoutMs;
       let elsewhereSince: number | undefined;
       for (;;) {
         if (live.stopping || live.state === "removed") return { kind: "stopped" };
         if (tracked.hasExited()) return { kind: "failed", error: exitedBeforeListening(await tracked.exited, port), portTaken: mentionsTakenPort(output()) };
-        if (await answers(port)) return { kind: "live", port };
+        const holder = (await answers(port)) ? await heldByOther(port, tracked, rootsOfOthers(live)) : null;
+        if (holder === undefined) return { kind: "live", port };
         const other = await answeringElsewhere(port, output());
         if (other === undefined) elsewhereSince = undefined;
         else if (Date.now() - (elsewhereSince ??= Date.now()) >= movedSettleMs) {
           return keepMoved ? { kind: "live", port: other } : { kind: "failed", error: movedPort(port, other), portTaken: false };
         }
-        if (Date.now() > deadline) return { kind: "failed", error: neverListened(port, START_TIMEOUT_MS / 1000), portTaken: false };
+        if (Date.now() > deadline) return { kind: "failed", error: holder === null ? neverListened(port, startTimeoutMs / 1000) : portHeldBy(port, holder, startTimeoutMs / 1000), portTaken: false };
         await new Promise((resolve) => setTimeout(resolve, PROBE_EVERY_MS));
       }
     };

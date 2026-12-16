@@ -15,6 +15,7 @@ import { CommentsHost } from "../comments/CommentsHost.tsx";
 import { useFeature } from "../features.ts";
 import { OnboardingProbe } from "../onboarding/OnboardingProbe.tsx";
 import { ScreensStarting } from "../repositories/ScreensStarting.tsx";
+import { FrameOverlays } from "../repositories/FrameOverlays.tsx";
 
 export const InFront = () => {
   useEffect(() => registerSlot("toolbarEnd", ToolbarEnd), []);
@@ -22,6 +23,7 @@ export const InFront = () => {
   const repositories = useFeature("repositories");
   return (
   <>
+    {repositories && <FrameOverlays />}
     <Tether />
     <CommentsHost />
     {nodes && <NodeChrome />}

@@ -8,10 +8,30 @@ import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
 
+test("a narrow Screen's label cuts its branch first and keeps its state whole, with the full label on hover", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const state = "the account settings menu open";
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, w: 240, h: 160, state, steps: [{ action: "click", target: { role: "button", name: "Menu" } }] } }]);
+    const label = page.locator(`[data-shape-id="${first.id}"] [data-shape-label]`);
+    const detail = label.locator("[data-label-detail]");
+    await expect(detail).toHaveText(`· ${state}`);
+    expect(await detail.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await label.locator("[data-label-text]").evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    const card = (await page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`).boundingBox())!;
+    await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
+    await expect(label).toBeVisible();
+    const box = (await label.boundingBox())!;
+    await page.mouse.move(box.x + 4, box.y + box.height / 2);
+    await page.mouse.move(box.x + 8, box.y + box.height / 2);
+    await expect(label).toHaveAttribute("title", `${first.props.title} · ${state}`);
+  });
+});
+
 test("a Screen's label reads as its branch and its route, or its state when it holds one", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const screen = page.locator("[data-testid=screen]");
-    const label = screen.locator("[data-shape-label] [data-label-text]");
+    const label = screen.locator("[data-shape-label]");
     const [first] = await screenShapes(engine, project);
     await expect(label).toHaveText(`${first.props.title} · /`);
     await putShapes(engine, project, [{ ...first, props: { ...first.props, state: "the menu open", steps: [{ action: "click", target: { role: "button", name: "Menu" } }] } }]);
@@ -95,7 +115,7 @@ test("navigating inside a live Screen leaves its saved route alone; Keep this pa
     await expect(keep).toBeEnabled();
     await page.waitForTimeout(500);
     await expect(screen).toHaveAttribute("data-route", "/app");
-    await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${first.props.title} · /app`);
+    await expect(screen.locator("[data-shape-label]")).toHaveText(`${first.props.title} · /app`);
     expect((await savedProps(engine, project, first.id)).route).toBe("/app");
 
     await frameOf(page).locator("body").evaluate(() => history.back());
@@ -105,7 +125,7 @@ test("navigating inside a live Screen leaves its saved route alone; Keep this pa
     await expect(keep).toBeEnabled();
     await keep.click();
     await expect(screen).toHaveAttribute("data-route", "/app/about");
-    await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${first.props.title} · /app/about`);
+    await expect(screen.locator("[data-shape-label]")).toHaveText(`${first.props.title} · /app/about`);
     await expect.poll(async () => (await savedProps(engine, project, first.id)).route).toBe("/app/about");
     await expect(frameOf(page).locator("#where")).toHaveText("/app/about");
     await expect(keep).toBeDisabled();
@@ -491,5 +511,269 @@ test("a live Screen loads lazy images near its viewport as the page on its own w
     await expect(frameOf(page, first.id).locator("#sheet.on")).toHaveCount(1, { timeout: 30_000 });
     await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
     await expect(page.locator(`[data-screen-of="${first.id}"] [data-testid=screen-state-failed]`)).toHaveCount(0);
+  });
+});
+
+test("Record steps keeps what the person clicks and types in a Screen, and Save puts it on a new Screen beside it that replays the steps; Discard keeps nothing", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480 } }]);
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    const iframe = page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await selectScreen(page, first.id);
+    await frame.locator("#search-box").fill("before recording");
+
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toHaveText("0 of 50 steps");
+    await expect(frame.locator("#echo")).toHaveText("");
+    await expect(iframe).toHaveAttribute("data-interactive", "true");
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(recording).toHaveText("1 of 50 steps");
+    await frame.getByRole("textbox", { name: "Search" }).fill("pears");
+    await frame.getByRole("textbox", { name: "Search" }).press("Enter");
+    await expect(recording).toHaveText("3 of 50 steps");
+
+    await recording.click();
+    const save = page.getByRole("button", { name: "Save as a new Screen" });
+    await expect(save).toBeDisabled();
+    await page.getByRole("textbox", { name: "State" }).fill("the menu open while searching");
+    await save.click();
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    const made = (await screenShapes(engine, project)).find((shape) => shape.id !== first.id);
+    expect(made.props).toMatchObject({
+      instance: first.props.instance,
+      route: "/app",
+      state: "the menu open while searching",
+      steps: [
+        { action: "click", target: { role: "button", name: "Menu" } },
+        { action: "type", target: { role: "textbox", name: "Search" }, text: "pears" },
+        { action: "press", key: "Enter", target: { role: "textbox", name: "Search" } },
+      ],
+    });
+    expect((await screenShapes(engine, project)).find((shape) => shape.id === first.id).props.steps).toBeUndefined();
+    const replayed = frameOf(page, made.id);
+    await expect(replayed.getByRole("menuitem", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+    await expect(replayed.locator("#echo")).toHaveText("pears");
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeVisible();
+
+    await blurFrame(page);
+    await page.keyboard.press("Escape");
+    await selectScreen(page, first.id);
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    await expect(toolbar.getByTestId("screen-recording")).toHaveText("0 of 50 steps");
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(toolbar.getByTestId("screen-recording")).toHaveText("1 of 50 steps");
+    await toolbar.getByTestId("screen-recording").click();
+    await page.getByRole("button", { name: "Discard" }).click();
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeVisible();
+    await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeHidden();
+    expect(await screenShapes(engine, project)).toHaveLength(2);
+  });
+});
+
+test("Record steps says it is starting until the Screen's reloaded page listens, and counts only from then", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/slow?ms=1500", w: 640, h: 480 } }]);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toHaveText("Starting…");
+    await expect(recording).toHaveAttribute("data-listening", "false");
+    await expect(recording).toHaveText("0 of 50 steps", { timeout: 30_000 });
+    await expect(recording).toHaveAttribute("data-listening", "true");
+  });
+});
+
+test("Record steps counts nothing from the page that was showing when it started, even when that page reports a paint before the reload", async ({ page }) => {
+  let holding = false;
+  const held: Array<() => void> = [];
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (holding && frame._tag === "Request" && frame.tag === "screens.stateToken") held.push(() => server.send(message));
+      else server.send(message);
+    });
+    server.onMessage((message) => socket.send(message));
+  });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, state: "the menu open", steps: [{ action: "click", target: { role: "button", name: "Menu" } }] } }]);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-state", "the menu open");
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+    await page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).locator("body").evaluate(() => {
+      window.addEventListener("message", (event) => {
+        if (event.source === window.parent && (event.data as { type?: unknown } | null)?.type === "unframed:screen:record") window.parent.postMessage({ type: "unframed:screen:paint" }, "*");
+      });
+    });
+    holding = true;
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await page.waitForTimeout(1000);
+    await expect(recording).toHaveText("Starting…");
+    await expect(recording).toHaveAttribute("data-listening", "false");
+    holding = false;
+    for (const send of held.splice(0)) send();
+    await expect(recording).toHaveText("1 of 50 steps", { timeout: 30_000 });
+    await expect(recording).toHaveAttribute("data-listening", "true");
+  });
+});
+
+test("Record steps keeps keyboard focus in the toolbar: on the recording control once it starts, and back on Record steps after Discard or Save", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480 } }]);
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+
+    const record = toolbar.getByRole("button", { name: "Record steps" });
+    await record.focus();
+    await page.keyboard.press("Enter");
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "State" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(recording).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Discard" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(record).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(recording).toBeFocused();
+    await expect(recording).toHaveText("0 of 50 steps");
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(recording).toHaveText("1 of 50 steps");
+    await recording.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("the menu open");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeFocused();
+  });
+});
+
+test("at 1280 by 800 a selected Screen's toolbar keeps clear of the Screen's title, idle and while recording", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const toolbar = page.getByTestId("selection-toolbar");
+    const title = page.locator(`.tl-shape[data-shape-id="${first.id}"] [data-shape-label]`);
+    await clickShape(page, first.id);
+    const record = toolbar.getByRole("button", { name: "Record steps" });
+    await expect(record).toBeEnabled({ timeout: 60_000 });
+    const apart = async () => {
+      const [bar, label] = await Promise.all([toolbar.boundingBox(), title.boundingBox()]);
+      return bar!.x >= label!.x + label!.width || bar!.x + bar!.width <= label!.x || bar!.y >= label!.y + label!.height || bar!.y + bar!.height <= label!.y;
+    };
+    await expect(title).toBeVisible();
+    await expect.poll(apart).toBe(true);
+    await record.click();
+    await expect(toolbar.getByTestId("screen-recording")).toHaveText("0 of 50 steps");
+    await expect.poll(apart).toBe(true);
+  });
+});
+
+test("at 1280 by 800 a selected Screen's pinned toolbar keeps clear of the Screen's title in every frame of a pan", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await clickShape(page, first.id);
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeEnabled({ timeout: 60_000 });
+    await expect(toolbar).toHaveAttribute("data-side", "pinned");
+    const covered = await page.evaluate(async (id) => {
+      const canvas = document.querySelector<HTMLElement>(".tl-canvas")!;
+      const room = canvas.getBoundingClientRect();
+      const frames: number[] = [];
+      for (let step = 0; step < 40; step++) {
+        canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: step < 20 ? 6 : -6, clientX: room.left + room.width / 2, clientY: room.top + room.height / 2 }));
+        await new Promise((done) => requestAnimationFrame(done));
+        const bar = document.querySelector("[data-testid=selection-toolbar]")!.getBoundingClientRect();
+        const label = document.querySelector(`.tl-shape[data-shape-id="${id}"] [data-shape-label]`)!.getBoundingClientRect();
+        if (bar.left < label.right && bar.right > label.left && bar.top < label.bottom && bar.bottom > label.top) frames.push(step);
+      }
+      return frames;
+    }, first.id);
+    expect(covered).toEqual([]);
+  });
+});
+
+for (const [title, route] of [["short", "/"], ["long", "/settings/advanced/options/with/every/drawer/open/and/more"]] as const) {
+  test(`at 1280 by 800 a pinned Screen toolbar stays beside or below a ${title} title until it moves above the Screen, in one step, as a pan brings the Screen down`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await withRepository(page, {}, async (engine, project) => {
+      const [first] = await screenShapes(engine, project);
+      await putShapes(engine, project, [{ ...first, props: { ...first.props, route } }]);
+      const toolbar = page.getByTestId("selection-toolbar");
+      await clickShape(page, first.id);
+      await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeEnabled({ timeout: 60_000 });
+      await expect(toolbar).toHaveAttribute("data-side", "pinned");
+      const frames = await page.evaluate(async (id) => {
+        const canvas = document.querySelector<HTMLElement>(".tl-canvas")!;
+        const room = canvas.getBoundingClientRect();
+        const seen: Array<{ side: string; left: number; top: number; beside: boolean; below: boolean }> = [];
+        for (let step = 0; step < 30; step++) {
+          canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -6, clientX: room.left + room.width / 2, clientY: room.top + room.height / 2 }));
+          await new Promise((done) => requestAnimationFrame(done));
+          const element = document.querySelector<HTMLElement>("[data-testid=selection-toolbar]")!;
+          const bar = element.getBoundingClientRect();
+          const label = document.querySelector(`.tl-shape[data-shape-id="${id}"] [data-shape-label]`)!.getBoundingClientRect();
+          seen.push({ side: element.dataset.side ?? "", left: bar.left, top: bar.top, beside: bar.left >= label.right, below: bar.top >= label.bottom });
+        }
+        return seen;
+      }, first.id);
+      expect(frames.filter((frame) => frame.side === "pinned" && !frame.beside && !frame.below)).toEqual([]);
+      expect(frames.at(-1)?.side).toBe("above");
+      const jumps = frames.slice(1).filter((frame, at) => Math.abs(frame.left - frames[at]!.left) > 1 || frame.top < frames[at]!.top - 1);
+      expect(jumps.length).toBeLessThanOrEqual(1);
+    });
+  });
+}
+
+test("Record steps counts the Screen's own steps against the 50 a state takes, keeps no step past it, and still saves the 50 it kept", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const carried = Array.from({ length: 48 }, () => ({ action: "type", target: { role: "textbox", name: "Search" }, text: "apples" }));
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, state: "apples typed", steps: carried } }]);
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    const iframe = page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await clickShape(page, first.id);
+    await expect(iframe).toHaveAttribute("data-interactive", "true", { timeout: 60_000 });
+
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toHaveText("48 of 50 steps");
+    await expect(iframe).toHaveAttribute("data-interactive", "true", { timeout: 60_000 });
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(recording).toHaveText("49 of 50 steps");
+    await frame.getByRole("textbox", { name: "Search" }).fill("pears");
+    await frame.getByRole("textbox", { name: "Search" }).press("Enter");
+    await expect(frame.locator("#echo")).toHaveText("pears");
+    await expect(recording).toHaveText("50 of 50 steps");
+
+    await recording.click();
+    await expect(page.getByText("Recording stopped at 50 steps, the most a state takes, so what you did after that is not part of this state.")).toBeVisible();
+    await page.getByRole("textbox", { name: "State" }).fill("the menu open while searching");
+    const save = page.getByRole("button", { name: "Save as a new Screen" });
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    const made = (await screenShapes(engine, project)).find((shape) => shape.id !== first.id);
+    expect(made.props.steps).toEqual([
+      ...carried,
+      { action: "click", target: { role: "button", name: "Menu" } },
+      { action: "type", target: { role: "textbox", name: "Search" }, text: "pears" },
+    ]);
   });
 });

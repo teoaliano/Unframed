@@ -3,7 +3,7 @@ import { emptyTiers, pictureLevel, reduceTiers, tierOf, TIER_BUDGETS, type TierE
 
 const run = (events: ReadonlyArray<TierEvent>, from: TierState = emptyTiers()): TierState => events.reduce(reduceTiers, from);
 
-const screen = (id: string, over: Partial<ViewScreen> = {}): ViewScreen => ({ id, width: 100, dpr: 2, near: true, distance: 0, pictured: true, ...over });
+const screen = (id: string, over: Partial<ViewScreen> = {}): ViewScreen => ({ id, width: 100, dpr: 2, near: true, visible: true, distance: 0, pictured: true, ...over });
 
 const view = (...screens: ViewScreen[]): TierEvent => ({ type: "view", screens });
 
@@ -171,10 +171,16 @@ describe("reduceTiers", () => {
   });
 
   it("goes live for an agent's edit only when no Screen is active", () => {
-    let state = run([board(3), { type: "edited", id: "s2" }]);
+    let state = run([board(3), { type: "edited", id: "s2", running: true }]);
     expect(tiers(state).s2).toBe("warming");
-    state = run([{ type: "ready", id: "s2" }, { type: "edited", id: "s1" }], state);
+    state = run([{ type: "ready", id: "s2" }, { type: "edited", id: "s1", running: true }], state);
     expect(tiers(state)).toMatchObject({ s1: "picture", s2: "live" });
+  });
+
+  it("never goes live for an agent's edit while its Instance's server is not running, so an edit starts no server", () => {
+    const state = run([board(3), { type: "edited", id: "s2", running: false }]);
+    expect(tiers(state).s2).toBe("picture");
+    expect(state.active).toBeUndefined();
   });
 
   it("drops a frame that failed to load", () => {
@@ -292,5 +298,35 @@ describe("reduceTiers", () => {
     const state = run([board(2), { type: "hold", id: "s0" }, view(screen("s1")), { type: "activate", id: "s1" }]);
     expect(state.held).toBeUndefined();
     expect(tiers(state).s1).toBe("warming");
+  });
+
+  it("waits to warm a Screen activated out of view, since its page cannot paint there, and warms it once it comes into view", () => {
+    let state = run([view(screen("s0"), screen("s1", { visible: false })), { type: "activate", id: "s1" }]);
+    expect(tiers(state).s1).toBe("picture");
+    expect(state.active).toBe("s1");
+    state = reduceTiers(state, view(screen("s0"), screen("s1")));
+    expect(tiers(state).s1).toBe("warming");
+  });
+
+  it("never warms a Screen activated out of view once another is activated", () => {
+    const state = run([view(screen("s0"), screen("s1", { visible: false })), { type: "activate", id: "s1" }, { type: "activate", id: "s0" }, view(screen("s0"), screen("s1"))]);
+    expect(tiers(state)).toMatchObject({ s0: "warming", s1: "picture" });
+  });
+
+  it("warms an agent's edited Screen out of view only once it comes into view", () => {
+    let state = run([view(screen("s0", { visible: false })), { type: "edited", id: "s0", running: true }]);
+    expect(tiers(state).s0).toBe("picture");
+    state = reduceTiers(state, view(screen("s0")));
+    expect(tiers(state).s0).toBe("warming");
+  });
+
+  it("warms the editor tab's Screen at once even when the canvas has it out of view", () => {
+    const state = run([view(screen("s0", { visible: false })), { type: "hold", id: "s0" }]);
+    expect(tiers(state).s0).toBe("warming");
+  });
+
+  it("brings a parked Screen out of view back live at once", () => {
+    const state = run([board(2), { type: "activate", id: "s0" }, { type: "ready", id: "s0" }, { type: "deactivate" }, { type: "captured", id: "s0" }, view(screen("s0", { visible: false }), screen("s1")), { type: "activate", id: "s0" }]);
+    expect(tiers(state).s0).toBe("live");
   });
 });

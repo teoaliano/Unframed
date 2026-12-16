@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
 import type { InstanceState } from "@unframed/contracts";
 import { evictionsOverBudget, idleToStop, parseProcessTable, processTreeRss, stoppedForBudget, stoppedWhenIdle } from "@unframed/domain";
 import { activity } from "../activity.ts";
+import { processTable } from "./processes.ts";
 
 export interface ScheduledInstance {
   readonly project: string;
@@ -29,12 +29,6 @@ export interface SchedulerDeps<L extends ScheduledInstance, C> {
   readonly sampleMs: number;
   readonly budget: number;
 }
-
-const processTable = (): Promise<string> =>
-  new Promise((resolve) => {
-    if (process.platform === "win32") return resolve("");
-    execFile("ps", ["-A", "-o", "pid=,ppid=,pgid=,rss="], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => resolve(error === null ? stdout : ""));
-  });
 
 const isRemoved = (live: ScheduledInstance): boolean => live.state === "removed";
 
@@ -120,15 +114,17 @@ export const instanceScheduler = <L extends ScheduledInstance, C>(deps: Schedule
   const setDemand = (slug: string, key: string, ids: ReadonlyArray<string>) => {
     const before = demandedIn(slug);
     const clients = demands.get(slug) ?? new Map<string, ReadonlySet<string>>();
+    const held = clients.get(key) ?? new Set<string>();
     const wanted = [...new Set(ids)].filter((id) => lives.has(keyOf(slug, id)));
+    const fresh = new Set(wanted.filter((id) => !held.has(id)));
     if (wanted.length === 0) clients.delete(key);
     else clients.set(key, new Set(wanted));
     if (clients.size === 0) demands.delete(slug);
     else demands.set(slug, clients);
-    return { before, wanted };
+    return { before, fresh };
   };
 
-  const settleDemand = (slug: string, before: ReadonlySet<string>, wanted: ReadonlyArray<string>) => {
+  const settleDemand = (slug: string, before: ReadonlySet<string>, fresh: ReadonlySet<string>) => {
     const after = demandedIn(slug);
     const now = Date.now();
     deps.recordUse(slug, [...new Set([...before, ...after])].filter((id) => before.has(id) !== after.has(id)), now);
@@ -138,8 +134,7 @@ export const instanceScheduler = <L extends ScheduledInstance, C>(deps: Schedule
       live.demandOrder = ++demandCounter;
       live.lastDemandedAt = now;
     }
-    for (const id of [...wanted].reverse()) {
-      if (before.has(id)) continue;
+    for (const id of [...fresh].reverse()) {
       const live = lives.get(keyOf(slug, id))!;
       live.demandOrder = ++demandCounter;
       live.suppressed = false;
@@ -154,8 +149,8 @@ export const instanceScheduler = <L extends ScheduledInstance, C>(deps: Schedule
   };
 
   const demand = (slug: string, client: string, ids: ReadonlyArray<string>, connection?: string): ReadonlySet<string> => {
-    const { before, wanted } = setDemand(slug, clientKey(connection, client), ids);
-    return settleDemand(slug, before, wanted);
+    const { before, fresh } = setDemand(slug, clientKey(connection, client), ids);
+    return settleDemand(slug, before, fresh);
   };
 
   const release = (connection: string): void => {
@@ -165,7 +160,7 @@ export const instanceScheduler = <L extends ScheduledInstance, C>(deps: Schedule
       const before = demandedIn(slug);
       for (const key of keys) clients.delete(key);
       if (clients.size === 0) demands.delete(slug);
-      settleDemand(slug, before, []);
+      settleDemand(slug, before, new Set());
     }
   };
 

@@ -97,6 +97,30 @@ test("a Screen's frame lies over its card on the canvas, and the selection toolb
   });
 });
 
+test("a frame inside a Screen's page opens a native dialog only while the person works in the Screen", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/nested-dialog", w: 640, h: 480 } }]);
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.accept();
+    });
+    await clickShape(page, first.id);
+    const screen = page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    const inner = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).frameLocator("#inner");
+    await expect(inner.locator("#early")).toHaveText("false");
+    await inner.locator("#ask").dispatchEvent("click");
+    await expect(inner.locator("#answer")).toHaveText("true");
+    await page.keyboard.press("Escape");
+    await expect(screen).toHaveAttribute("data-tier", "parked");
+    await expect.poll(() => inner.locator("body").evaluate(() => confirm("From a parked frame"))).toBe(false);
+    expect(dialogs).toEqual(["Delete it?"]);
+  });
+});
+
 test("a Screen stays upright: the rotate shortcut leaves it at no rotation", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
@@ -105,5 +129,29 @@ test("a Screen stays upright: the rotate shortcut leaves it at no rotation", asy
     await page.keyboard.press("Shift+.");
     await page.waitForTimeout(500);
     expect((await screenShapes(engine, project))[0].rotation).toBe(0);
+  });
+});
+
+test("a Screen's page opens a native dialog only while the person works in it, never from a frame that loads or waits out of sight", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/dialog", w: 640, h: 480 } }]);
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.accept();
+    });
+    await clickShape(page, first.id);
+    const screen = page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const frame = page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await expect(frame.locator("#early")).toHaveText("false");
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    await frame.locator("#ask").dispatchEvent("click");
+    await expect(frame.locator("#answer")).toHaveText("true");
+    await page.keyboard.press("Escape");
+    await expect(screen).toHaveAttribute("data-tier", "parked");
+    expect(await frame.locator("body").evaluate(() => confirm("From a parked frame"))).toBe(false);
+    expect(dialogs).toEqual(["Delete it?"]);
   });
 });

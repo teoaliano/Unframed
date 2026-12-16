@@ -157,7 +157,7 @@ export const RepositoriesSetupVerdict = Rpc.make("repositories.setupVerdict", {
 });
 
 export const ScreensStateToken = Rpc.make("screens.stateToken", {
-  payload: Schema.Struct({ project: Schema.String, instance: Schema.String, steps: Schema.Array(Schema.Unknown), mocks: Schema.Array(Schema.Unknown) }),
+  payload: Schema.Struct({ project: Schema.String, instance: Schema.String, steps: Schema.Array(Schema.Unknown), mocks: Schema.Array(Schema.Unknown), seed: Schema.optionalKey(Schema.Unknown) }),
   success: Schema.Struct({ token: Schema.NullOr(Schema.String) }),
   error: UnframedError,
 });

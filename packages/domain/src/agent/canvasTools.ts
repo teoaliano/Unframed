@@ -288,6 +288,7 @@ export const canvasView = (input: CanvasViewInput): CanvasView => {
         if (typeof props.state === "string" && props.state.trim() !== "") entry.state = props.state;
         if (Array.isArray(props.steps) && props.steps.length > 0) entry.steps = props.steps;
         if (Array.isArray(props.mocks) && props.mocks.length > 0) entry.mocks = props.mocks;
+        if (props.seed !== undefined && props.seed !== null) entry.seed = props.seed;
         break;
       }
       case "component": {
@@ -867,6 +868,7 @@ const update = (batch: Batch, ctx: BatchContext, op: Record<string, unknown>): v
       if (route !== props.route) {
         delete props.steps;
         delete props.mocks;
+        delete props.seed;
         delete props.state;
         delete props.picture;
       }

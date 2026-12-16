@@ -62,27 +62,22 @@ export const stubSnapshotRenderer: SnapshotRenderer = async (job) => {
 export const chromeSnapshotRenderer =
   (chrome: HeadlessChrome): SnapshotRenderer =>
   (job) =>
-    chrome.use(async (browser) => {
-      const page = await browser.newPage();
-      try {
-        await page.setViewport({ width: Math.max(1, Math.round(job.w)), height: Math.max(1, Math.round(job.h)), deviceScaleFactor: 2 });
-        await page.goto(job.url, { waitUntil: "load", timeout: 20_000 });
-        if (job.mode !== null) await page.evaluate(`window.postMessage({ type: "unframed:tokens:mode", mode: ${JSON.stringify(job.mode)} }, window.location.origin)`);
-        if (job.dials !== undefined && Object.keys(job.dials).length > 0) {
-          await page.evaluate(`window.postMessage({ type: "unframed:dials:set", values: ${JSON.stringify(job.dials)} }, window.location.origin)`);
-        }
-        if (job.kind === "motion") {
-          await page.waitForFunction(`document.querySelector("hyperframes-player")?.ready === true`, { timeout: 10_000 }).catch(() => undefined);
-          const duration = Number(await page.evaluate(`Number(document.querySelector("hyperframes-player")?.duration)`));
-          await page.evaluate(
-            `(() => { const player = document.querySelector("hyperframes-player"); player?.pause?.(); player?.seek?.(${snapshotSeekSeconds(duration)}); })()`,
-          );
-        }
-        await sleep(SETTLE_MS);
-        return Buffer.from(await page.screenshot({ type: "png" }));
-      } finally {
-        await page.close().catch(() => undefined);
+    chrome.inOwnContext(async (page) => {
+      await page.setViewport({ width: Math.max(1, Math.round(job.w)), height: Math.max(1, Math.round(job.h)), deviceScaleFactor: 2 });
+      await page.goto(job.url, { waitUntil: "load", timeout: 20_000 });
+      if (job.mode !== null) await page.evaluate(`window.postMessage({ type: "unframed:tokens:mode", mode: ${JSON.stringify(job.mode)} }, window.location.origin)`);
+      if (job.dials !== undefined && Object.keys(job.dials).length > 0) {
+        await page.evaluate(`window.postMessage({ type: "unframed:dials:set", values: ${JSON.stringify(job.dials)} }, window.location.origin)`);
       }
+      if (job.kind === "motion") {
+        await page.waitForFunction(`document.querySelector("hyperframes-player")?.ready === true`, { timeout: 10_000 }).catch(() => undefined);
+        const duration = Number(await page.evaluate(`Number(document.querySelector("hyperframes-player")?.duration)`));
+        await page.evaluate(
+          `(() => { const player = document.querySelector("hyperframes-player"); player?.pause?.(); player?.seek?.(${snapshotSeekSeconds(duration)}); })()`,
+        );
+      }
+      await sleep(SETTLE_MS);
+      return Buffer.from(await page.screenshot({ type: "png" }));
     });
 
 interface Seen {

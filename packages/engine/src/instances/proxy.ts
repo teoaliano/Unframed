@@ -8,7 +8,7 @@ import { pipeline, Transform, type Readable } from "node:stream";
 import zlib from "node:zlib";
 import {
   BRIDGE_PATH,
-  carryStateParam,
+  carryUnframedParams,
   crossSiteCookieNames,
   bridgeTag,
   htmlInjector,
@@ -22,6 +22,8 @@ import {
   REAL_MODULE_PARAM,
   restorePrefix,
   rewritesOrigin,
+  seededCookieHeader,
+  seededSetCookies,
   screenBridgeSource,
   stateBlock,
   stateReaderSource,
@@ -29,6 +31,7 @@ import {
   takeUnframedParams,
   upstreamRequestHeaders,
   type FrozenState,
+  type SeededCookie,
 } from "@unframed/domain";
 import { listenBothLoopbacks } from "../listen.ts";
 import { worktreeGitDir } from "../repositories/git.ts";
@@ -221,13 +224,25 @@ export const startInstanceProxy = async (input: {
     forward(req, res, real.path);
   };
 
+  const seededCookies = async (token: string | undefined, restore: string | undefined): Promise<ReadonlyArray<SeededCookie> | undefined> => {
+    const frozen = restore === undefined || input.frozen === undefined ? undefined : await input.frozen(restore).catch(() => undefined);
+    const seed = Object.entries((token === undefined ? undefined : input.states.peek(token)?.seed?.cookies) ?? {}).map(([name, value]) => ({ name, value }));
+    const cookies = new Map([...(frozen?.cookies ?? []), ...seed].map((cookie) => [cookie.name, cookie] as const));
+    return cookies.size === 0 ? undefined : [...cookies.values()];
+  };
+
   const forward = (req: http.IncomingMessage, res: http.ServerResponse, asked: string) => {
     const { path: withoutState, token } = takeStateParam(asked);
     const { path, restore } = takeUnframedParams(withoutState);
     const proxyOrigin = `http://${req.headers.host}`;
-    void hostFor().then((host) => {
+    void Promise.all([hostFor(), seededCookies(token, restore)]).then(([host, cookies]) => {
       const headers = upstreamRequestHeaders(req.headers, { path, upgrade: false, method: req.method, crossSite });
+      if (cookies !== undefined) headers.cookie = seededCookieHeader(headers.cookie, cookies);
       const upstream = http.request({ host, port: upstreamPort, method: req.method, path, headers: headers as http.OutgoingHttpHeaders, setHost: false }, (answer) => {
+        if (res.destroyed) {
+          answer.resume();
+          return;
+        }
         const rewritten = proxiedResponseHeaders(answer.headers, { upstreamPort, proxyOrigin });
         const changed = nextCrossSite(crossSite, rewritten.crossSite);
         if (changed !== undefined) {
@@ -235,10 +250,12 @@ export const startInstanceProxy = async (input: {
           input.crossSite.save(changed);
         }
         const out = rewritten.headers as http.OutgoingHttpHeaders;
+        if (cookies !== undefined) out["set-cookie"] = [...[out["set-cookie"] ?? []].flat().map(String), ...seededSetCookies(cookies)];
         const status = answer.statusCode ?? 502;
         const location = out.location;
-        const carried = token !== undefined && status >= 300 && status < 400 && typeof location === "string";
-        if (carried) out.location = carryStateParam(location, `${proxyOrigin}${path}`, token);
+        const redirected = status >= 300 && status < 400 && typeof location === "string";
+        if (redirected) out.location = carryUnframedParams(location, `${proxyOrigin}${path}`, asked);
+        const carried = token !== undefined && redirected;
         const isHtml = /text\/html/i.test(String(answer.headers["content-type"] ?? ""));
         const body = isHtml && req.method !== "HEAD" && status !== 204 && status !== 304 ? decoded(answer, String(answer.headers["content-encoding"] ?? "").toLowerCase()) : undefined;
         if (body === undefined) {

@@ -14,7 +14,7 @@ export const tiersOf = stores.of;
 
 export const dispatchTier = (project: string, event: TierEvent): void => {
   const store = tiersOf(project);
-  const before = store.get();
+  const before = store.__unsafe__getWithoutCapture();
   const next = reduceTiers(before, event);
   if (next === before) return;
   if (activityOn()) for (const change of frameChanges(before, next)) recordActivity("screen.tier", { project, shape: change.id, from: change.from, to: change.to, event: event.type });
@@ -59,6 +59,10 @@ const watchPixelRatio = (): (() => void) => {
 
 const placedOf = perProject("screen camera placed", () => false).of;
 
+const placements = perProject("screen placement", () => 0);
+
+export const placementOf = placements.of;
+
 export const screenLevel = (editor: Editor, project: string, id: string, w: number): PictureLevel | undefined => {
   const entry = tierEntry(project, id);
   if (entry !== undefined) return entry.level;
@@ -78,8 +82,9 @@ export const screenView = (editor: Editor): ViewScreen[] => {
     const bounds = editor.getShapePageBounds(shape.id);
     if (bounds === undefined) continue;
     const near = bounds.maxX >= viewport.minX - padX && bounds.minX <= viewport.maxX + padX && bounds.maxY >= viewport.minY - padY && bounds.minY <= viewport.maxY + padY;
+    const visible = bounds.maxX > viewport.minX && bounds.minX < viewport.maxX && bounds.maxY > viewport.minY && bounds.minY < viewport.maxY;
     const props = shape.props as ScreenShapeProps;
-    screens.push({ id: shape.id, width: props.w * zoom, dpr, near, pictured: pictureKeyOf(props) !== undefined, distance: Math.round(Math.hypot(bounds.midX - viewport.midX, bounds.midY - viewport.midY)) });
+    screens.push({ id: shape.id, width: props.w * zoom, dpr, near, visible, pictured: pictureKeyOf(props) !== undefined, distance: Math.round(Math.hypot(bounds.midX - viewport.midX, bounds.midY - viewport.midY)) });
   }
   return screens;
 };
@@ -115,6 +120,18 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
     }),
   );
   stops.push(react("screen tier counts", () => countTiers(tiersOf(project).get())));
+  stops.push(
+    react("screen placement", () => {
+      editor.getCamera();
+      editor.getViewportScreenBounds();
+      for (const shape of editor.getCurrentPageShapes()) {
+        if (shape.type !== "screen") continue;
+        editor.getShapePageBounds(shape.id);
+        editor.getShapeMask(shape.id);
+      }
+      unsafe__withoutCapture(() => placementOf(project).update((count) => count + 1));
+    }),
+  );
   if (options.live) {
     stops.push(
       react("screen activation", () => {
@@ -132,7 +149,7 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
           changes.set(instance.id, instance.changes);
           if (before === undefined || before === instance.changes) continue;
           const id = nearestOf(editor, tiersOf(project).__unsafe__getWithoutCapture(), instance.id);
-          if (id !== undefined) dispatchTier(project, { type: "edited", id });
+          if (id !== undefined) dispatchTier(project, { type: "edited", id, running: instance.state === "live" || instance.state === "starting" });
         }
       }),
     );

@@ -62,7 +62,7 @@ const labelOf = (size: EditorPreviewSize, preset: PreviewPreset | undefined): st
       ? `${size.custom.width} × ${size.custom.height}`
       : (EDITOR_PREVIEW_SIZES.find((each) => each.choice === size.choice)?.label ?? "Fill");
 
-export const PreviewSizeControl = ({ size, onChange, scale, presets }: { readonly size: EditorPreviewSize; readonly onChange: (next: EditorPreviewSize) => void; readonly scale: number; readonly presets?: ReadonlyArray<PreviewPreset> | undefined }) => {
+export const PreviewSizeControl = ({ size, onChange, scale, presets, hitArea = false }: { readonly size: EditorPreviewSize; readonly onChange: (next: EditorPreviewSize) => void; readonly scale: number; readonly presets?: ReadonlyArray<PreviewPreset> | undefined; readonly hitArea?: boolean }) => {
   const [open, setOpen] = useState(false);
   const width = useRef<HTMLDivElement>(null);
   const preset = presetOf(size, presets);
@@ -93,7 +93,7 @@ export const PreviewSizeControl = ({ size, onChange, scale, presets }: { readonl
         ];
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="outline" size="sm" className="min-w-0 shrink-0" />} aria-label="Preview size" data-testid="preview-size">
+      <PopoverTrigger render={<Button variant="outline" size="sm" className="min-w-0 shrink-0" hitArea={hitArea} />} aria-label="Preview size" data-testid="preview-size">
         <Icon aria-hidden />
         <span className="@max-[760px]/editor-header:sr-only">{labelOf(size, preset)}</span>
         {scale < 1 && (

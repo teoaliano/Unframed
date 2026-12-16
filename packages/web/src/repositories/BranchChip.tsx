@@ -38,13 +38,13 @@ export const useScreenInstance = (owner: StoreOwner, shapeId: string): Instance 
 
 export type PlaceScreen = (instance: Instance, mark: string, carry: "state" | "view") => void;
 
-export const placeScreenBeside = (editor: Editor, shapeId: TLShapeId, instance: Instance, mark: string, carry: "state" | "view" = "state"): TLShapeId | undefined => {
+export const placeScreenBeside = (editor: Editor, shapeId: TLShapeId, instance: Instance, mark: string, carry: "state" | "view" = "state", patch: Partial<ScreenShapeProps> = {}): TLShapeId | undefined => {
   const props = screenPropsOf(editor, shapeId);
   const bounds = editor.getShapePageBounds(shapeId);
   if (props === undefined || bounds === undefined) return undefined;
   const id = createShapeId();
   const { dials } = props;
-  const { steps, mocks, state } = carry === "state" ? props : {};
+  const { steps, mocks, seed, state } = carry === "state" ? props : {};
   editor.markHistoryStoppingPoint(mark);
   editor.createShape({
     id,
@@ -59,8 +59,10 @@ export const placeScreenBeside = (editor: Editor, shapeId: TLShapeId, instance: 
       title: instance.branch,
       ...(steps === undefined ? {} : { steps }),
       ...(mocks === undefined ? {} : { mocks }),
+      ...(seed === undefined ? {} : { seed }),
       ...(state === undefined ? {} : { state }),
       ...(dials === undefined ? {} : { dials }),
+      ...patch,
     },
   });
   editor.select(id);
@@ -242,7 +244,7 @@ const RemovePanel = ({ instance, close }: { readonly instance: Instance; readonl
   );
 };
 
-export const BranchChip = ({ owner, shapeId, place }: { readonly owner: StoreOwner; readonly shapeId: string; readonly place?: PlaceScreen | undefined }) => {
+export const BranchChip = ({ owner, shapeId, place, hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly place?: PlaceScreen | undefined; readonly hitArea?: boolean }) => {
   const chip = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<Panel | undefined>(undefined);
   const instance = useScreenInstance(owner, shapeId);
@@ -257,7 +259,7 @@ export const BranchChip = ({ owner, shapeId, place }: { readonly owner: StoreOwn
     <>
       <Menu>
         <Tip label={text.label}>
-          <MenuTrigger render={<Button ref={chip} variant="outline" size="sm" aria-label={text.label} data-testid="screen-branch" />}>
+          <MenuTrigger render={<Button ref={chip} variant="outline" size="sm" hitArea={hitArea} aria-label={text.label} data-testid="screen-branch" />}>
             <GitBranch aria-hidden />
             <span className="max-w-40 truncate">{text.name}</span>
             {text.count !== undefined && (
