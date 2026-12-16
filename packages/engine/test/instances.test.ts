@@ -1,11 +1,13 @@
 import { execFileSync, spawn } from "node:child_process";
 import { constants, existsSync } from "node:fs";
-import { copyFile, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
 import { getPriority, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
+import { spawnTracked, stopTracked, sweepLeftovers } from "../src/instances/processes.ts";
+import { isAlive } from "../src/lifeline.ts";
 import { git, makeRepo, repoEngineEnv } from "./gitRepos.ts";
 import { rawRequest, startEngine } from "./harness.ts";
 import type { TestRpcClient } from "./rpcClient.ts";
@@ -371,6 +373,74 @@ describe("running an Instance", () => {
     });
   });
 
+  it.skipIf(process.platform === "win32")("leaves running a server its run command did not start when the Instance stops, even one that started after the command on the same port", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-bystander-"));
+    const reported = join(signals, "given");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_REPORT_PORT: reported, FAKE_DEV_LISTEN_DELAY_MS: "1500", UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const given = Number(await eventually(() => readFile(reported, "utf8").catch(() => ""), (text) => text !== ""));
+    const bystander = spawn(process.execPath, ["-e", `require("node:http").createServer((req, res) => res.end("bystander")).listen(${given}, "::1")`], { detached: true, stdio: "ignore" });
+    try {
+      const live = await starting;
+      expect(live).toMatchObject({ state: "live", upstreamPort: given });
+      expect(execFileSync("lsof", ["-nP", "-t", `-iTCP:${given}`, "-sTCP:LISTEN"], { encoding: "utf8" }).split(/\s+/)).toContain(String(bystander.pid));
+      await rpc.call("instances.stop", { project, id: first.id });
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      expect(isAlive(bystander.pid!)).toBe(true);
+    } finally {
+      bystander.kill("SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launched while the Instance is still starting", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-starting-"));
+    const served = join(signals, "pid");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_AWAIT: join(signals, "never"), UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const daemon = Number(await eventually(() => readFile(served, "utf8").catch(() => ""), (text) => text !== ""));
+    try {
+      expect((await rpc.call("instances.status", { project, id: first.id })).state).toBe("starting");
+      expect((await rpc.call("instances.stop", { project, id: first.id })).state).toBe("stopped");
+      await starting;
+      await eventually(async () => isAlive(daemon), (alive) => !alive, 10_000);
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("names the program that started its app again after a stop, never stops that program or its other apps, and drops the name once a later stop sees no restart", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-supervisor-"));
+    const supervisorBinary = join(signals, "supervisor");
+    await copyFile(process.execPath, supervisorBinary, constants.COPYFILE_FICLONE);
+    const otherPort = await freePort();
+    const supervise = `const fs = require("node:fs"); const { spawn } = require("node:child_process");
+require("node:http").createServer((req, res) => res.end("other app")).listen(${otherPort}, "127.0.0.1");
+const request = ${JSON.stringify(join(signals, "request.json"))};
+const run = (app) => spawn(app.node, app.argv, { cwd: app.cwd, env: app.env, stdio: "ignore" }).once("exit", () => setTimeout(() => run(app), 100));
+const poll = () => { if (fs.existsSync(request)) { const app = JSON.parse(fs.readFileSync(request, "utf8")); fs.rmSync(request); run(app); } setTimeout(poll, 50); };
+poll();`;
+    const supervisor = spawn(supervisorBinary, ["-e", supervise], { detached: true, stdio: "ignore" });
+    try {
+      await eventually(() => answers(otherPort), (answering) => answering);
+      const { rpc, project, first } = await addRepository({ FAKE_DEV_SUPERVISOR: signals, UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+      const live = await rpc.call("instances.start", { project, id: first.id });
+      expect(live).toMatchObject({ state: "live", error: null });
+      const stopped = await rpc.call("instances.stop", { project, id: first.id });
+      expect(stopped).toMatchObject({ state: "stopped", error: "Unframed stopped the dev server, but supervisor, a program that was already running, started node again, so it can still hold the port. Stop node from supervisor, then start the dev server again." });
+      expect(stopped.log).toContain("started node again");
+      expect(isAlive(supervisor.pid!)).toBe(true);
+      expect(await answers(otherPort)).toBe(true);
+      process.kill(-supervisor.pid!, "SIGKILL");
+      await eventually(async () => isAlive(supervisor.pid!), (alive) => !alive);
+      const starting = rpc.call("instances.start", { project, id: first.id });
+      await eventually(() => readFile(join(signals, "request.json"), "utf8").catch(() => ""), (text) => text !== "");
+      expect((await rpc.call("instances.stop", { project, id: first.id })).error).toBeNull();
+      await starting;
+    } finally {
+      if (isAlive(supervisor.pid!)) process.kill(-supervisor.pid!, "SIGKILL");
+    }
+  });
+
   it.skipIf(process.platform === "win32")("goes live on a port a container runtime's forwarder answers for the run command, as a Compose setup publishes it", async () => {
     const signals = await mkdtemp(join(tmpdir(), "unframed-port-"));
     const reported = join(signals, "given");
@@ -460,5 +530,81 @@ describe("running an Instance", () => {
     await next.rpc();
     await eventually(() => answers(port), (open) => !open, 10_000);
     expect(await (await next.rpc()).call("instances.status", { project, id: first.id })).toMatchObject({ state: "stopped", upstreamPort: null });
+  });
+});
+
+const goneOrZombie = (pid: number): boolean => {
+  try {
+    return execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z");
+  } catch {
+    return true;
+  }
+};
+
+describe("an Instance's processes", () => {
+  it.skipIf(process.platform === "win32")("has killed a daemon its run command left behind by the time a stop returns, when the command already exited on its own", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-exited-"));
+    const daemonPid = join(dir, "daemon");
+    const script = join(dir, "run.js");
+    await writeFile(
+      script,
+      `const child = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore" });
+child.unref();
+require("node:fs").writeFileSync(${JSON.stringify(daemonPid)}, String(child.pid));`,
+    );
+    const tracked = spawnTracked({ command: `"${process.execPath}" "${script}"`, cwd: dir, env: { ...process.env } as Record<string, string>, pidFile: join(dir, "pids", "run.json"), onOutput: () => undefined });
+    const daemon = Number(await eventually(() => readFile(daemonPid, "utf8").catch(() => ""), (text) => text !== ""));
+    try {
+      while (!tracked.hasExited()) await new Promise((resolve) => setTimeout(resolve, 5));
+      await stopTracked(tracked, 1_000);
+      expect(goneOrZombie(daemon)).toBe(true);
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launches outside its group while stopping", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-stopping-"));
+    const daemonPid = join(dir, "daemon");
+    const ready = join(dir, "ready");
+    const script = join(dir, "run.js");
+    await writeFile(
+      script,
+      `const fs = require("node:fs");
+process.on("SIGTERM", () => {
+  const child = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore" });
+  fs.writeFileSync(${JSON.stringify(daemonPid)}, String(child.pid));
+  process.exit(0);
+});
+fs.writeFileSync(${JSON.stringify(ready)}, "1");
+setInterval(() => undefined, 1000);`,
+    );
+    const tracked = spawnTracked({ command: `"${process.execPath}" "${script}"`, cwd: dir, env: { ...process.env } as Record<string, string>, pidFile: join(dir, "pids", "run.json"), onOutput: () => undefined });
+    await eventually(() => readFile(ready, "utf8").catch(() => ""), (text) => text !== "");
+    try {
+      await stopTracked(tracked, 2_000);
+      expect(goneOrZombie(Number(await readFile(daemonPid, "utf8")))).toBe(true);
+    } finally {
+      const daemon = Number(await readFile(daemonPid, "utf8").catch(() => "0"));
+      if (daemon > 0 && isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("leaves alone the process behind a pid file that recorded no start time, even when the start time cannot be read", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-sweep-"));
+    const pidDir = join(dir, "instance-pids");
+    await mkdir(pidDir);
+    const bystander = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore" });
+    const path = process.env.PATH;
+    try {
+      await writeFile(join(pidDir, "run.json"), JSON.stringify({ pid: bystander.pid, mark: "0123456789abcdef" }));
+      process.env.PATH = join(dir, "no-programs");
+      await sweepLeftovers(pidDir);
+      process.env.PATH = path;
+      expect(goneOrZombie(bystander.pid!)).toBe(false);
+    } finally {
+      process.env.PATH = path;
+      bystander.kill("SIGKILL");
+    }
   });
 });

@@ -15,6 +15,7 @@ export interface ScriptCall {
 
 export interface ScriptTurn {
   readonly text: string;
+  readonly stream?: { readonly parts: ReadonlyArray<string>; readonly gapMs: number };
   /** Unframed tools, run through the real handlers. */
   readonly tools?: ReadonlyArray<ScriptCall>;
   /** Provider tools: the permission decision only, never executed. */

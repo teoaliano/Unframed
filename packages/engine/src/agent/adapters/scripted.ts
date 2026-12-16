@@ -161,7 +161,7 @@ export const scriptedAdapter = (scriptPath: string, context: AdapterContext): Pr
       emit(chatId, { type: "item.completed", ...turn, itemId, payload: { itemType, status: "declined", title: call.name, detail: allowed.message } });
       if (allowed.interrupt || interrupted()) return finish({ state: "interrupted" });
       text = step.refusedText ?? "";
-      return streamText(input, text, step, finish, true);
+      return streamText(input, text, step, finish, interrupted, true);
     }
 
     for (const [path, content] of Object.entries(step.files ?? {})) {
@@ -215,21 +215,27 @@ export const scriptedAdapter = (scriptPath: string, context: AdapterContext): Pr
         interactionMode: input.interactionMode,
       });
     }
-    return streamText(input, text, step, finish, false);
+    return streamText(input, text, step, finish, interrupted, false);
   };
 
-  const streamText = (
+  const streamText = async (
     input: TurnInput,
     text: string,
     step: ScriptTurn,
     finish: (payload: Record<string, unknown>) => void,
+    interrupted: () => boolean,
     refused: boolean,
   ) => {
     const turn = { turnId: input.turnId };
     if (step.usage) emit(input.chatId, { type: "thread.token-usage.updated", ...turn, payload: { usage: { ...step.usage } } });
     if (text !== "") {
       const itemId = `message-${++items}`;
-      emit(input.chatId, { type: "content.delta", ...turn, itemId, payload: { streamKind: "assistant_text", delta: text } });
+      const { parts, gapMs } = refused || step.stream === undefined ? { parts: [text], gapMs: 0 } : step.stream;
+      for (const [index, delta] of parts.entries()) {
+        if (index > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
+        if (interrupted()) return finish({ state: "interrupted" });
+        emit(input.chatId, { type: "content.delta", ...turn, itemId, payload: { streamKind: "assistant_text", delta } });
+      }
       emit(input.chatId, { type: "item.completed", ...turn, itemId, payload: { itemType: "assistant_message", status: "completed" } });
     }
     if (step.isError === true && !refused) {
