@@ -369,6 +369,7 @@ export const instancesLayer = Layer.effect(
     const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
 
     const stopRun = async (live: Live, tracked: Tracked, graceMs: number) => {
+      live.restarted = undefined;
       const restarter = await stopTracked(tracked, graceMs, rootsOfOthers(live));
       if (restarter === undefined) return;
       live.restarted = restartedAfterStop(restarter.supervisor, restarter.app);

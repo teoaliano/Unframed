@@ -1,11 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
 import { constants, existsSync } from "node:fs";
-import { copyFile, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
 import { getPriority, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
+import { spawnTracked, stopTracked, sweepLeftovers } from "../src/instances/processes.ts";
 import { git, makeRepo, repoEngineEnv } from "./gitRepos.ts";
 import { rawRequest, startEngine } from "./harness.ts";
 import type { TestRpcClient } from "./rpcClient.ts";
@@ -414,7 +415,7 @@ describe("running an Instance", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("names the program that started its app again after a stop, and never stops that program or its other apps", async () => {
+  it.skipIf(process.platform === "win32")("names the program that started its app again after a stop, never stops that program or its other apps, and drops the name once a later stop sees no restart", async () => {
     const signals = await mkdtemp(join(tmpdir(), "unframed-supervisor-"));
     const supervisorBinary = join(signals, "supervisor");
     await copyFile(process.execPath, supervisorBinary, constants.COPYFILE_FICLONE);
@@ -436,8 +437,14 @@ poll();`;
       expect(stopped.log).toContain("started node again");
       expect(isAlive(supervisor.pid!)).toBe(true);
       expect(await answers(otherPort)).toBe(true);
-    } finally {
       process.kill(-supervisor.pid!, "SIGKILL");
+      await eventually(async () => isAlive(supervisor.pid!), (alive) => !alive);
+      const starting = rpc.call("instances.start", { project, id: first.id });
+      await eventually(() => readFile(join(signals, "request.json"), "utf8").catch(() => ""), (text) => text !== "");
+      expect((await rpc.call("instances.stop", { project, id: first.id })).error).toBeNull();
+      await starting;
+    } finally {
+      if (isAlive(supervisor.pid!)) process.kill(-supervisor.pid!, "SIGKILL");
     }
   });
 
@@ -530,5 +537,54 @@ poll();`;
     await next.rpc();
     await eventually(() => answers(port), (open) => !open, 10_000);
     expect(await (await next.rpc()).call("instances.status", { project, id: first.id })).toMatchObject({ state: "stopped", upstreamPort: null });
+  });
+});
+
+const goneOrZombie = (pid: number): boolean => {
+  try {
+    return execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z");
+  } catch {
+    return true;
+  }
+};
+
+describe("an Instance's processes", () => {
+  it.skipIf(process.platform === "win32")("has killed a daemon its run command left behind by the time a stop returns, when the command already exited on its own", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-exited-"));
+    const daemonPid = join(dir, "daemon");
+    const script = join(dir, "run.js");
+    await writeFile(
+      script,
+      `const child = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore" });
+child.unref();
+require("node:fs").writeFileSync(${JSON.stringify(daemonPid)}, String(child.pid));`,
+    );
+    const tracked = spawnTracked({ command: `"${process.execPath}" "${script}"`, cwd: dir, env: { ...process.env } as Record<string, string>, pidFile: join(dir, "pids", "run.json"), onOutput: () => undefined });
+    const daemon = Number(await eventually(() => readFile(daemonPid, "utf8").catch(() => ""), (text) => text !== ""));
+    try {
+      while (!tracked.hasExited()) await new Promise((resolve) => setTimeout(resolve, 5));
+      await stopTracked(tracked, 1_000);
+      expect(goneOrZombie(daemon)).toBe(true);
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("leaves alone the process behind a pid file that recorded no start time, even when the start time cannot be read", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-sweep-"));
+    const pidDir = join(dir, "instance-pids");
+    await mkdir(pidDir);
+    const bystander = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore" });
+    const path = process.env.PATH;
+    try {
+      await writeFile(join(pidDir, "run.json"), JSON.stringify({ pid: bystander.pid, mark: "0123456789abcdef" }));
+      process.env.PATH = join(dir, "no-programs");
+      await sweepLeftovers(pidDir);
+      process.env.PATH = path;
+      expect(goneOrZombie(bystander.pid!)).toBe(false);
+    } finally {
+      process.env.PATH = path;
+      bystander.kill("SIGKILL");
+    }
   });
 });

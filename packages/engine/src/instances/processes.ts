@@ -83,11 +83,11 @@ const lineage = (rows: ReadonlyArray<ProcessRow>, pids: ReadonlyArray<number>): 
   return [...seen];
 };
 
-const outsideGroup = async (root: number, mark: string, otherRoots: ReadonlyArray<number>): Promise<{ readonly rows: ProcessRow[]; readonly pids: Set<number> }> => {
+const outsideGroup = async (root: number, mark: string, otherRoots: ReadonlyArray<number>, rootAlive = true): Promise<{ readonly rows: ProcessRow[]; readonly pids: Set<number> }> => {
   const rows = parseProcessTable(await processTable());
   const marked = await markedAmong(new Set([mark]), rows);
   const groups = new Map(rows.map((row) => [row.pid, row.pgid]));
-  const pids = new Set([...instanceProcesses(rows, root, new Set(marked.keys()), otherRoots)].filter((pid) => pid !== process.pid && groups.get(pid) !== root));
+  const pids = new Set([...instanceProcesses(rows, rootAlive ? root : NO_PROCESS, new Set(marked.keys()), otherRoots)].filter((pid) => pid !== process.pid && groups.get(pid) !== root));
   return { rows, pids };
 };
 
@@ -146,9 +146,9 @@ export const spawnTracked = (input: {
     const finish = () => {
       if (done) return;
       done = true;
-      const leftovers = claimed || !unix || pid === undefined ? Promise.resolve(new Set<number>()) : outsideGroup(pid, mark, []).then(({ pids }) => pids);
+      if (unix && pid !== undefined) killGroup(pid);
+      const leftovers = claimed || !unix || pid === undefined ? Promise.resolve(new Set<number>()) : outsideGroup(pid, mark, [], false).then(({ pids }) => pids);
       void leftovers.then((pids) => {
-        if (unix && pid !== undefined) killGroup(pid);
         signalAll(pids, "SIGKILL");
         rmSync(input.pidFile, { force: true });
         reaper?.dismiss();
@@ -178,7 +178,10 @@ const allGone = async (pids: ReadonlySet<number>, until: Promise<"late">): Promi
 };
 
 export const stopTracked = async (tracked: Tracked, graceMs: number, otherRoots: ReadonlyArray<number> = []): Promise<Restarter | undefined> => {
-  if (tracked.hasExited()) return undefined;
+  if (tracked.hasExited()) {
+    await tracked.exited;
+    return undefined;
+  }
   tracked.claim();
   const root = tracked.child.pid;
   const daemons = unix && root !== undefined ? (await outsideGroup(root, tracked.mark, otherRoots)).pids : new Set<number>();
@@ -218,7 +221,7 @@ export const sweepLeftovers = async (pidDir: string): Promise<void> => {
   const rows = parseProcessTable(await processTable());
   const marked = await markedAmong(new Set(found.flatMap((run) => run.mark ?? [])), rows);
   for (const { pid, started, mark } of found) {
-    const same = isAlive(pid) && startTimeOf(pid) === started;
+    const same = started !== undefined && isAlive(pid) && startTimeOf(pid) === started;
     const own = instanceProcesses(rows, same ? pid : NO_PROCESS, new Set([...marked].flatMap(([each, value]) => (value === mark ? [each] : []))));
     if (same) killGroup(pid);
     signalAll([...own].filter((each) => each !== process.pid), "SIGKILL");
