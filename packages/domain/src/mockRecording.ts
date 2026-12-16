@@ -311,18 +311,17 @@ export const recordedMockFile = (exchanges: ReadonlyArray<RecordedExchange>, opt
     if (fitted.trimmed) left.push({ method: exchange.method, url: exchange.url, reason: `${SIZE_REASON}, so only the first rows of its list are kept` });
     usable.push({ exchange, answer: fitted.answer });
   }
-  let dropped = new Set<number>();
-  for (;;) {
-    const built = buildFile(usable.filter((_, at) => !dropped.has(at)));
-    if (new TextEncoder().encode(built.source).length <= options.maxBytes || usable.length === dropped.size) {
-      const fileLeft = [...dropped].map((at) => ({ method: usable[at]!.exchange.method, url: usable[at]!.exchange.url, reason: FILE_REASON }));
+  const largestFirst = usable
+    .map((entry, at) => ({ at, size: answerChars(entry.answer) }))
+    .sort((a, b) => b.size - a.size)
+    .map((entry) => entry.at);
+  for (let count = 0; ; count++) {
+    const dropped = largestFirst.slice(0, count);
+    const built = buildFile(usable.filter((_, at) => !dropped.includes(at)));
+    if (new TextEncoder().encode(built.source).length <= options.maxBytes || count === usable.length) {
+      const fileLeft = dropped.map((at) => ({ method: usable[at]!.exchange.method, url: usable[at]!.exchange.url, reason: FILE_REASON }));
       return { ...built, left: [...left, ...fileLeft] };
     }
-    const largest = usable
-      .map((entry, at) => ({ at, size: answerChars(entry.answer) }))
-      .filter((entry) => !dropped.has(entry.at))
-      .sort((a, b) => b.size - a.size)[0]!;
-    dropped = new Set([...dropped, largest.at]);
   }
 };
 
