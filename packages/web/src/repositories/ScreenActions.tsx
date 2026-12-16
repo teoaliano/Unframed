@@ -371,10 +371,10 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
         </PopoverTrigger>
       </Tip>
       <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded responses">
-        <div className="flex flex-col gap-2 text-xs">
+        <div className="flex max-h-[calc(var(--available-height)-(--spacing(4)))] flex-col gap-2 text-xs">
           <p className="m-0">{recordSaveNote(recording.file)}</p>
           {recording.otherOrigins.length > 0 && (
-            <p id={originsNote} className="m-0 text-(--selection-toolbar-hint)" data-testid="recording-other-origins">
+            <p id={originsNote} className="m-0 min-h-0 overflow-y-auto text-(--selection-toolbar-hint)" data-testid="recording-other-origins">
               {otherOriginsNote(recording.otherOrigins, allOrigins)}
             </p>
           )}
