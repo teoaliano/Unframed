@@ -1,6 +1,6 @@
 import type { CodeRoute, SourceFiles, StateCase, StateCaseKind, StatesIndex } from "./types.ts";
 import { importClosure } from "./imports.ts";
-import { isQueryPath } from "./routes.ts";
+import { isQueryPath, routeScore } from "./routes.ts";
 
 const TEXT_MAX = 160;
 const SWITCH_REACH = 60;
@@ -150,29 +150,10 @@ export const statesIndexOf = (files: SourceFiles, routes: ReadonlyArray<CodeRout
   }),
 });
 
-const segmentsOf = (path: string): string[] => path.split("/").filter((segment) => segment !== "");
-
-const matchScore = (pattern: string, path: string): number | undefined => {
-  const want = segmentsOf(pattern);
-  const have = segmentsOf(path);
-  let score = 0;
-  for (let at = 0; at < want.length; at++) {
-    const segment = want[at]!;
-    if (segment.startsWith(":") && segment.endsWith("*")) return have.length >= at ? score : undefined;
-    const value = have[at];
-    if (value === undefined) return undefined;
-    if (segment.startsWith(":")) score += 1;
-    else if (segment === value) score += 100;
-    else return undefined;
-  }
-  return have.length === want.length ? score + 1000 : undefined;
-};
-
 export const routeFor = (index: { readonly routes: ReadonlyArray<{ readonly route: string }> }, path: string): string | undefined => {
-  const clean = path.split(/[?#]/)[0] ?? "";
   let best: { readonly route: string; readonly score: number } | undefined;
   for (const { route } of index.routes) {
-    const score = matchScore(route, clean);
+    const score = routeScore(route, path);
     if (score !== undefined && (best === undefined || score > best.score)) best = { route, score };
   }
   return best?.route;

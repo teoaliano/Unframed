@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mockFileSummary, placeableRoutes, placementNote, routeBoardLayout, SCREEN_GAP, statesFrameName, type CodeRoute } from "../src/index.ts";
+import { mockFileSummary, PLACED_NO_ROUTES, PLACED_NONE_TO_OPEN, placeableRoutes, placementNote, routeBoardLayout, SCREEN_GAP, statesFrameName, type CodeRoute } from "../src/index.ts";
 
 const route = (path: string, extra: Partial<CodeRoute> = {}): CodeRoute => {
   const params = [...path.matchAll(/:([A-Za-z_]+)/g)].map((found) => found[1]!);
@@ -102,6 +102,16 @@ describe("the line Looks right adds when sections got no Screen", () => {
 
   it("says nothing when every section got a Screen", () => {
     expect(placementNote(["/a"], [cap("/a/1"), { path: "/", reason: "already on the canvas" }])).toBeUndefined();
+  });
+
+  it("says why it placed no Screen when no route has a path to open, or the code has no route", () => {
+    const dynamic = { path: "/projects/:id", reason: "a dynamic route with no example" };
+    expect(placementNote([], [dynamic, { path: "projects/1", reason: "not a path in the app" }])).toBe(PLACED_NONE_TO_OPEN);
+    expect(placementNote([], [])).toBe(PLACED_NO_ROUTES);
+  });
+
+  it("says nothing when it placed no Screen because the routes already have one", () => {
+    expect(placementNote([], [{ path: "/", reason: "already on the canvas" }, { path: "/projects/:id", reason: "a dynamic route with no example" }])).toBeUndefined();
   });
 });
 

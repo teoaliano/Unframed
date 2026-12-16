@@ -1,7 +1,7 @@
 import type { CodeDialog, CodeFlag, CodeMap, CodeRoute, SourceFiles } from "./types.ts";
 import { queryViewsOf } from "./queryViews.ts";
-import { discoverRoutes, routeOf } from "./routes.ts";
-import { lineAt, sortedPaths } from "./text.ts";
+import { compareRoutePaths, discoverRoutes, routeOf } from "./routes.ts";
+import { lineLocator, sortedPaths } from "./text.ts";
 
 const CODE = /\.(?:tsx|jsx|ts|js|mjs|vue|svelte)$/;
 const DIALOG_NAME = /^[A-Z]\w*(?:Dialog|Modal|Sheet|Drawer)$/;
@@ -12,6 +12,7 @@ export const findDialogs = (files: SourceFiles): CodeDialog[] => {
   for (const path of sortedPaths(files)) {
     if (!CODE.test(path) || /(?:^|\/)ui\//.test(path)) continue;
     const source = files.get(path)!;
+    const lineOf = lineLocator(source);
     const named = /([^/]+)\.(?:vue|svelte)$/.exec(path)?.[1];
     if (named !== undefined && DIALOG_NAME.test(named) && !seen.has(named)) {
       seen.add(named);
@@ -21,7 +22,7 @@ export const findDialogs = (files: SourceFiles): CodeDialog[] => {
       const name = match[1]!;
       if (seen.has(name)) continue;
       seen.add(name);
-      dialogs.push({ name, file: path, line: lineAt(source, match.index + match[0].indexOf(name)) });
+      dialogs.push({ name, file: path, line: lineOf(match.index + match[0].indexOf(name)) });
     }
   }
   return dialogs;
@@ -41,33 +42,19 @@ export const findFlags = (files: SourceFiles): CodeFlag[] => {
   for (const path of sortedPaths(files)) {
     if (!CODE.test(path)) continue;
     const source = files.get(path)!;
+    const lineOf = lineLocator(source);
     const sites: Array<{ readonly name: string; readonly at: number }> = [];
     for (const [pattern, keep] of FLAG_PATTERNS) for (const match of source.matchAll(pattern)) if (keep(match[1]!)) sites.push({ name: match[1]!, at: match.index });
     for (const site of sites.sort((a, b) => a.at - b.at)) {
       if (seen.has(site.name)) continue;
       seen.add(site.name);
-      flags.push({ name: site.name, file: path, line: lineAt(source, site.at) });
+      flags.push({ name: site.name, file: path, line: lineOf(site.at) });
     }
   }
   return flags;
 };
 
-const DIGITS = /(\d+)/;
-
-const comparePaths = (a: string, b: string): number => {
-  const left = a.split(DIGITS);
-  const right = b.split(DIGITS);
-  for (let at = 0; at < Math.min(left.length, right.length); at++) {
-    const mine = left[at]!;
-    const theirs = right[at]!;
-    if (mine === theirs) continue;
-    if (at % 2 === 1 && Number(mine) !== Number(theirs)) return Number(mine) - Number(theirs);
-    return mine < theirs ? -1 : 1;
-  }
-  return left.length - right.length;
-};
-
-const byPath = (a: CodeRoute, b: CodeRoute): number => comparePaths(a.path, b.path);
+const byPath = (a: CodeRoute, b: CodeRoute): number => compareRoutePaths(a.path, b.path);
 
 export const codeMapOf = (files: SourceFiles): CodeMap => {
   const { stack, routes } = discoverRoutes(files);
