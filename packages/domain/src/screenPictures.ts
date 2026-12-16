@@ -145,29 +145,38 @@ export interface CaptureContent {
   readonly lost?: unknown;
 }
 
-export function captureDigest(content: CaptureContent): string {
-  let a = 0x811c9dc5;
-  let b = 0x5bd1e995;
-  let length = 0;
-  const mix = (code: number) => {
-    a = Math.imul(a ^ code, 0x01000193);
-    b = Math.imul(b ^ code, 0x5bd1e995);
-    b ^= b >>> 13;
+export function captureDigest(content: CaptureContent, memo?: Map<string, string>): string {
+  const MEMO_FROM = 4096;
+  const hash = (text: string): string => {
+    let a = 0x811c9dc5;
+    let b = 0x5bd1e995;
+    let c = 0x1b873593;
+    let d = 0xcc9e2d51;
+    const size = text.length;
+    const whole = size - (size % 4);
+    let index = 0;
+    for (; index < whole; index += 4) {
+      a = Math.imul(a ^ text.charCodeAt(index), 0x01000193);
+      b = Math.imul(b ^ text.charCodeAt(index + 1), 0x01000193);
+      c = Math.imul(c ^ text.charCodeAt(index + 2), 0x01000193);
+      d = Math.imul(d ^ text.charCodeAt(index + 3), 0x01000193);
+    }
+    for (; index < size; index += 1) a = Math.imul(a ^ text.charCodeAt(index), 0x01000193);
+    return `${(a >>> 0).toString(16)}.${(b >>> 0).toString(16)}.${(c >>> 0).toString(16)}.${(d >>> 0).toString(16)}.${size}`;
   };
-  const add = (text: string | null) => {
-    if (text === null) return mix(0x110000);
-    for (let index = 0; index < text.length; index += 1) mix(text.charCodeAt(index));
-    mix(0x110001 + text.length);
-    length += text.length;
+  const partHash = (data: string | null): string => {
+    if (data === null) return "-";
+    if (memo === undefined || data.length < MEMO_FROM) return hash(data);
+    let known = memo.get(data);
+    if (known === undefined) {
+      known = hash(data);
+      memo.set(data, known);
+    }
+    return known;
   };
-  add(content.html);
-  for (const part of content.parts) {
-    add(part.url);
-    add(part.type);
-    add(part.data);
-  }
-  add(content.lost === undefined ? null : JSON.stringify(content.lost));
-  return `${(a >>> 0).toString(16)}.${(b >>> 0).toString(16)}.${content.parts.length}.${length}`;
+  const fields = [hash(content.html), `${content.parts.length}`, content.lost === undefined ? "-" : hash(JSON.stringify(content.lost))];
+  for (const part of content.parts) fields.push(hash(part.url), hash(part.type), partHash(part.data));
+  return hash(fields.join("|"));
 }
 
 export const CAPTURE_MAX_BYTES = 48 * 1_048_576;

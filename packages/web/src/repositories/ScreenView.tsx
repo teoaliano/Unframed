@@ -44,6 +44,7 @@ export interface PageSnapshotMessage {
   readonly h: number;
   readonly parts: ReadonlyArray<ScreenCapturePart>;
   readonly lost?: unknown;
+  readonly digest: string;
 }
 
 export type FramePost = (message: unknown) => void;

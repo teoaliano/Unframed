@@ -689,6 +689,7 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
   let busy = false;
   let again = false;
   let posted: string | undefined;
+  const digests = new Map<string, string>();
   const WATCHED = { subtree: true, childList: true, attributes: true, characterData: true };
   const shadowRoots = new Set<WeakRef<any>>();
   let compactAt = 256;
@@ -719,11 +720,11 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
     capturedAt = Date.now();
     try {
       const taken = await win.__unframedSnapshot();
-      const digest = digestOf(taken);
+      const digest = digestOf(taken, digests);
       if (final || digest !== posted) {
         posted = digest;
         const now = Date.now();
-        post({ final, snapshot: taken, restless: now - changedAt < config.settle && now - movingSince >= config.restless && contentChangedAt < watchedAt });
+        post({ final, snapshot: { ...taken, digest }, restless: now - changedAt < config.settle && now - movingSince >= config.restless && contentChangedAt < watchedAt });
       }
     } catch (error) {
       if (final) post({ final, snapshot: null, error: error instanceof Error ? error.message : String(error) });

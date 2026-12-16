@@ -135,6 +135,19 @@ describe("the digest of a live capture", () => {
     expect(captureDigest({ html, parts: [part(changed)] })).not.toBe(digest);
   });
 
+  it("gives the same digest with a memo of its large parts as without, and still sees a large part change at the same length", () => {
+    const memo = new Map<string, string>();
+    const big = "A".repeat(100_000);
+    const changed = `${big.slice(0, 50_000)}B${big.slice(50_001)}`;
+    const digest = captureDigest({ html, parts: [part(big)] });
+    expect(captureDigest({ html, parts: [part(big)] }, memo)).toBe(digest);
+    expect(memo.size).toBe(1);
+    expect(captureDigest({ html, parts: [part(big)] }, memo)).toBe(digest);
+    expect(captureDigest({ html, parts: [part(changed)] }, memo)).not.toBe(digest);
+    expect(captureDigest({ html, parts: [part("small")] }, memo)).toBe(captureDigest({ html, parts: [part("small")] }));
+    expect(memo.size).toBe(2);
+  });
+
   it("runs on its own, as the snapshot bridge injects it into the page", () => {
     const injected = new Function(`return (${captureDigest.toString()});`)() as typeof captureDigest;
     expect(injected({ html, parts: [part("red")], lost: lost(1) })).toBe(captureDigest({ html, parts: [part("red")], lost: lost(1) }));
