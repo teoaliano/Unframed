@@ -12,10 +12,12 @@ const MORE = [...IDS, "shape:tier-d", "shape:tier-e"];
 const screenOf = (page: Page, id: string) => page.locator(`[data-shape-id="${id}"] [data-testid=screen]`);
 
 const putBusyScreens = async (page: Page, engine: Parameters<Parameters<typeof withRepository>[2]>[0], project: string, ids: ReadonlyArray<string> = IDS, route = (index: number) => `/busy?n=${index}`) => {
+  await expect(page.locator("[data-testid=screen]").first()).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
   const [first] = await screenShapes(engine, project);
+  const unpictured = Object.fromEntries(Object.entries(first.props).filter(([key]) => key !== "picture"));
   await putShapes(engine, project, [
     { ...first, x: -2000, y: -2000 },
-    ...ids.map((id, index) => ({ ...first, id, index: `a${index + 5}`, x: (index % 3) * 440, y: Math.floor(index / 3) * 340, props: { ...first.props, route: route(index), w: 390, h: 300 } })),
+    ...ids.map((id, index) => ({ ...first, id, index: `a${index + 5}`, x: (index % 3) * 440, y: Math.floor(index / 3) * 340, props: { ...unpictured, route: route(index), w: 390, h: 300 } })),
   ]);
   await page.mouse.click(60, 300);
   await page.keyboard.press("Shift+1");
