@@ -23,7 +23,6 @@ interface ScreenSlot {
   readonly owner: StoreOwner;
   readonly props: ScreenShapeProps;
   readonly interactive: boolean;
-  readonly selected: boolean;
   readonly editor: boolean;
   readonly write: (next: ScreenShapeProps) => void;
   readonly edit?: ScreenEditHooks | undefined;
@@ -125,6 +124,8 @@ export const pruneScreenFrames = (project: string, shapeIds: ReadonlySet<string>
 const activeSlot = (slots: ReadonlyArray<{ readonly slot: ScreenSlot }>): ScreenSlot | undefined => (slots.find((each) => each.slot.editor) ?? slots[0])?.slot;
 
 const slotOf = (entry: PoolEntry): ScreenSlot => activeSlot(entry.slots.get()) ?? entry.last.current;
+
+const upright = (slot: ScreenSlot): boolean => slot.upright?.() !== false;
 
 export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus => {
   const [token] = useState(() => ({}));
@@ -348,7 +349,6 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       {progress !== undefined && overdue && <ScreenProgressBadge label={progress} testId="screen-loading" />}
       <ScreenStateNote project={project} shapeId={shapeId} live={frame.status.live} />
       {slot?.overlay}
-      {slot?.selected === true && <div className="pointer-events-none absolute inset-0 border-(length:--screen-ring) border-(--selection-stroke)" data-screen-ring="" />}
     </div>
   );
 };
@@ -363,7 +363,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
   for (const [shapeId, host] of hosts) {
     const slot = activeSlot(entries.get(shapeId)?.slots.get() ?? []);
     const element = slot?.element.current;
-    if (slot === undefined || !element || element.offsetWidth === 0 || host.dataset.parked === "true" || slot.upright?.() === false) {
+    if (slot === undefined || !element || element.offsetWidth === 0 || host.dataset.parked === "true" || !upright(slot)) {
       if (host.style.visibility !== "hidden")
         writes.push(() => {
           host.style.visibility = "hidden";
@@ -399,7 +399,6 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
       host.style.height = `${h}px`;
       host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale.x}, ${scale.y})`;
       host.style.clipPath = clipPath;
-      host.style.setProperty("--screen-ring", `${1 / scale.x}px`);
       host.style.setProperty("--screen-scale", String(scale.x));
       host.style.visibility = visible ? "visible" : "hidden";
     });
@@ -422,7 +421,8 @@ export const shownFrames = (project: string): string[] => {
   const framed = tiersOf(project).get().entries;
   return [...poolOf(project).get()].flatMap(([shapeId, entry]) => {
     const frame = framed.get(shapeId)?.frame ?? "none";
-    return frame !== "none" && frame !== "parked" && entry.status.get().settled && activeSlot(entry.slots.get())?.editor === false ? [shapeId] : [];
+    const slot = activeSlot(entry.slots.get());
+    return frame !== "none" && frame !== "parked" && entry.status.get().settled && slot?.editor === false && upright(slot) ? [shapeId] : [];
   });
 };
 
