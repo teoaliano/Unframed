@@ -98,7 +98,7 @@ function ProjectTab({ className, children, status, onClose, closeLabel = "Close 
     >
       <TabsPrimitive.Tab
         className={cn(
-          "peer relative inline-flex h-full min-w-24 max-w-40 shrink-0 cursor-pointer select-none items-center justify-start gap-1 whitespace-nowrap ps-2 pe-7 text-xs font-normal text-(--project-tab-foreground) outline-none transition-colors hover:text-(--project-tab-foreground-hover) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--project-tab-ring-focus) data-active:bg-(--project-tab-active-surface) data-active:font-medium data-active:text-(--project-tab-foreground-active) [&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_[data-slot=tabs-status][data-status=running]]:text-(--project-tab-status-running)",
+          "peer relative inline-flex h-full min-w-24 max-w-40 shrink-0 scroll-mx-6 cursor-pointer select-none items-center justify-start gap-1 whitespace-nowrap ps-2 pe-7 text-xs font-normal text-(--project-tab-foreground) outline-none transition-colors hover:text-(--project-tab-foreground-hover) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--project-tab-ring-focus) data-active:bg-(--project-tab-active-surface) data-active:font-medium data-active:text-(--project-tab-foreground-active) [&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_[data-slot=tabs-status][data-status=running]]:text-(--project-tab-status-running)",
           className,
         )}
         data-slot="project-tab"
