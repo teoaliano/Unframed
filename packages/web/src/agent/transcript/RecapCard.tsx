@@ -1,6 +1,7 @@
 import { recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type CodeCheckpoint, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
+import type { CodeChange } from "@unframed/contracts";
 import { Crosshair, ExternalLink, FileCode, FileDiff, Undo2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { useValue, type TLShapeId } from "tldraw";
 import type { CanvasReader } from "../../canvas/reader.ts";
 import { Button } from "~/components/ui/button";
@@ -41,6 +42,41 @@ const useRecapRows = (editor: CanvasReader | null, activities: ReadonlyArray<Cha
     [activities, files, key],
   );
 };
+
+interface CodeRowsProps {
+  readonly files: ReadonlyArray<CodeChange>;
+  readonly rest: number;
+}
+
+const CodeRows = memo(
+  ({ files, rest }: CodeRowsProps) => (
+    <>
+      {files.map((file) => (
+        <li key={`code:${file.path}`} className="grid min-h-7 grid-cols-[1rem_1fr_auto] items-center gap-1.5 px-0.5" data-testid="recap-code-row">
+          <span className="inline-flex w-4 text-(--recap-card-muted)">
+            <FileCode aria-hidden className="size-3.5" />
+          </span>
+          <span className="flex min-w-0" title={file.path}>
+            {file.path.includes("/") && (
+              <span dir="rtl" className="min-w-0 truncate">
+                <bdi dir="ltr">{file.path.slice(0, file.path.lastIndexOf("/") + 1)}</bdi>
+              </span>
+            )}
+            <span className="max-w-full shrink-0 truncate">{file.path.slice(file.path.lastIndexOf("/") + 1)}</span>
+          </span>
+          {file.change !== "modified" && <span className="text-xs text-(--recap-card-muted)">{file.change === "added" ? "new" : "deleted"}</span>}
+        </li>
+      ))}
+      {rest > 0 && (
+        <li className="grid min-h-7 grid-cols-[1rem_1fr_auto] items-center gap-1.5 px-0.5 text-xs text-(--recap-card-muted)" data-testid="recap-code-more">
+          <span />
+          <span>{`and ${rest} more ${rest === 1 ? "file" : "files"}`}</span>
+        </li>
+      )}
+    </>
+  ),
+  (before, after) => before.rest === after.rest && before.files.length === after.files.length && before.files.every((file, index) => file.path === after.files[index]!.path && file.change === after.files[index]!.change),
+);
 
 export interface RecapCardProps {
   readonly editor: CanvasReader | null;
@@ -135,28 +171,7 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
               </li>
             );
           })}
-          {code?.files.map((file) => (
-            <li key={`code:${file.path}`} className="grid min-h-7 grid-cols-[1rem_1fr_auto] items-center gap-1.5 px-0.5" data-testid="recap-code-row">
-              <span className="inline-flex w-4 text-(--recap-card-muted)">
-                <FileCode aria-hidden className="size-3.5" />
-              </span>
-              <span className="flex min-w-0" title={file.path}>
-                {file.path.includes("/") && (
-                  <span dir="rtl" className="min-w-0 truncate">
-                    <bdi dir="ltr">{file.path.slice(0, file.path.lastIndexOf("/") + 1)}</bdi>
-                  </span>
-                )}
-                <span className="max-w-full shrink-0 truncate">{file.path.slice(file.path.lastIndexOf("/") + 1)}</span>
-              </span>
-              {file.change !== "modified" && <span className="text-xs text-(--recap-card-muted)">{file.change === "added" ? "new" : "deleted"}</span>}
-            </li>
-          ))}
-          {rest > 0 && (
-            <li className="grid min-h-7 grid-cols-[1rem_1fr_auto] items-center gap-1.5 px-0.5 text-xs text-(--recap-card-muted)" data-testid="recap-code-more">
-              <span />
-              <span>{`and ${rest} more ${rest === 1 ? "file" : "files"}`}</span>
-            </li>
-          )}
+          {code !== undefined && <CodeRows files={code.files} rest={rest} />}
         </ul>
       )}
       {((changed && (reverted || !running)) || (code !== undefined && !running && (code.rolledBack || onRollBack !== undefined))) && (
