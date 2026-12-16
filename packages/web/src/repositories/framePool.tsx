@@ -124,6 +124,8 @@ const activeSlot = (slots: ReadonlyArray<{ readonly slot: ScreenSlot }>): Screen
 
 const slotOf = (entry: PoolEntry): ScreenSlot => activeSlot(entry.slots.get()) ?? entry.last.current;
 
+const upright = (slot: ScreenSlot): boolean => slot.upright?.() !== false;
+
 export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus => {
   const [token] = useState(() => ({}));
   const entry = useMemo(() => entryOf(project, shapeId, slot), [project, shapeId]);
@@ -341,7 +343,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
   for (const [shapeId, host] of hosts) {
     const slot = activeSlot(entries.get(shapeId)?.slots.get() ?? []);
     const element = slot?.element.current;
-    if (slot === undefined || !element || element.offsetWidth === 0 || host.dataset.parked === "true" || slot.upright?.() === false) {
+    if (slot === undefined || !element || element.offsetWidth === 0 || host.dataset.parked === "true" || !upright(slot)) {
       if (host.style.visibility !== "hidden")
         writes.push(() => {
           host.style.visibility = "hidden";
@@ -390,7 +392,7 @@ export const shownFrames = (project: string): string[] => {
   return [...poolOf(project).get()].flatMap(([shapeId, entry]) => {
     const frame = framed.get(shapeId)?.frame ?? "none";
     const slot = activeSlot(entry.slots.get());
-    return frame !== "none" && frame !== "parked" && entry.status.get().settled && slot?.editor === false && slot.upright?.() !== false ? [shapeId] : [];
+    return frame !== "none" && frame !== "parked" && entry.status.get().settled && slot?.editor === false && upright(slot) ? [shapeId] : [];
   });
 };
 
