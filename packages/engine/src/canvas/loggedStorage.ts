@@ -18,6 +18,10 @@ export interface ChangeOrigin {
   readonly id: string;
 }
 
+export const SCREEN_PICTURE_ORIGIN: ChangeOrigin = { kind: "system", id: "screen-picture" };
+
+const unlogged = (origin: ChangeOrigin): boolean => origin.kind === SCREEN_PICTURE_ORIGIN.kind && origin.id === SCREEN_PICTURE_ORIGIN.id;
+
 /** One committed change, as the change log records it. */
 export interface CommittedChange {
   readonly clock: number;
@@ -111,7 +115,7 @@ export class LoggedStorage implements TLSyncStorage<TLRecord> {
           orderChanged: [...orderChanged].filter((id) => put.has(id)),
           records,
         };
-        this.insert.run(
+        if (!unlogged(origin)) this.insert.run(
           committed.clock,
           origin.kind,
           origin.id,

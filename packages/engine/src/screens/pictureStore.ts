@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { lostOf, PICTURE_KEY, partExtension, pictureFile, pictureFileName, type PictureLost } from "@unframed/domain";
 
 export const PICTURE_FOLDER = join(".cache", "pictures");
 export const PART_LIMIT = 8 * 1_048_576;
+export const SWEEP_GRACE_MS = 5 * 60_000;
 
 export interface PictureRasters {
   readonly png: Buffer;
@@ -23,7 +24,12 @@ const exists = (path: string) =>
 let written = 0;
 
 const drawing = new Map<string, Promise<void>>();
+const memos = new Map<string, Promise<Map<string, string>>>();
+const partsNamed = new Map<string, ReadonlySet<string>>();
 const RASTER = /^([0-9a-f]{40})\.(?:w384\.|w128\.)?png$/;
+const STORED = /^([0-9a-f]{40})\.(?:html|png|w384\.png|w128\.png|lost\.json)$/;
+const NAMED_PART = /parts\/([0-9a-f]{40}\.[a-z0-9]+)/g;
+const SIGNATURE = /^[0-9a-f]{40}$/;
 
 export const rastersDrawn = async (dir: string, name: string): Promise<void> => {
   const key = RASTER.exec(name)?.[1];
@@ -38,8 +44,43 @@ const writeAtomic = async (path: string, content: Buffer | string): Promise<void
 };
 
 const writeOnce = async (path: string, content: Buffer | string): Promise<void> => {
-  if (await exists(path)) return;
+  if (await exists(path)) {
+    const now = new Date();
+    await utimes(path, now, now).catch(() => undefined);
+    return;
+  }
   await writeAtomic(path, content);
+};
+
+const modifiedAt = (path: string): Promise<number> =>
+  stat(path).then(
+    (info) => info.mtimeMs,
+    () => Number.POSITIVE_INFINITY,
+  );
+
+const listed = (dir: string): Promise<string[]> => readdir(dir).catch(() => []);
+
+const readMemo = async (dir: string): Promise<Map<string, string>> => {
+  const folder = join(dir, "signatures");
+  const entries = await Promise.all(
+    (await listed(folder)).filter((name) => SIGNATURE.test(name)).map(async (name) => [name, await readFile(join(folder, name), "utf8").catch(() => "")] as const),
+  );
+  return new Map(entries.filter(([, key]) => PICTURE_KEY.test(key)));
+};
+
+const memoOf = (dir: string): Promise<Map<string, string>> => {
+  const known = memos.get(dir) ?? readMemo(dir);
+  memos.set(dir, known);
+  return known;
+};
+
+const namedBy = async (path: string): Promise<ReadonlySet<string>> => {
+  const known = partsNamed.get(path);
+  if (known !== undefined) return known;
+  const html = await readFile(path, "utf8").catch(() => undefined);
+  const names = new Set([...(html ?? "").matchAll(NAMED_PART)].map((match) => match[1]!));
+  if (html !== undefined) partsNamed.set(path, names);
+  return names;
 };
 
 export class PictureStore {
@@ -103,13 +144,54 @@ export class PictureStore {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return;
     await drawing.get(join(dir, key));
+    partsNamed.delete(join(dir, pictureFile(key, "html")));
     await Promise.all([...(["html", "full", "w384", "w128"] as const).map((variant) => pictureFile(key, variant)), `${key}.lost.json`].map((name) => rm(join(dir, name), { force: true })));
   }
 
-  async putLost(project: string, key: string, lost: PictureLost): Promise<void> {
+  async sweep(project: string, keep: ReadonlySet<string>): Promise<void> {
+    const dir = await this.dir(project);
+    if (dir === undefined) return;
+    const before = Date.now() - SWEEP_GRACE_MS;
+    const old = async (path: string) => (await modifiedAt(path)) < before;
+    const byKey = new Map<string, string[]>();
+    for (const name of await listed(dir)) {
+      if (name.endsWith(".tmp")) {
+        if (await old(join(dir, name))) await rm(join(dir, name), { force: true });
+        continue;
+      }
+      const key = STORED.exec(name)?.[1];
+      if (key !== undefined) byKey.set(key, [...(byKey.get(key) ?? []), name]);
+    }
+    const needed = new Set<string>();
+    for (const [key, names] of byKey) {
+      const ages = await Promise.all(names.map((name) => old(join(dir, name))));
+      if (!keep.has(key) && !drawing.has(join(dir, key)) && ages.every(Boolean)) {
+        await this.remove(project, key);
+        continue;
+      }
+      if (names.includes(pictureFile(key, "html"))) for (const part of await namedBy(join(dir, pictureFile(key, "html")))) needed.add(part);
+    }
+    for (const folder of ["parts", "signatures"]) {
+      for (const name of await listed(join(dir, folder))) {
+        const path = join(dir, folder, name);
+        const unused = name.endsWith(".tmp") || (folder === "parts" && !needed.has(name));
+        if (unused && (await old(path))) await rm(path, { force: true });
+      }
+    }
+  }
+
+  async remembered(project: string): Promise<ReadonlySet<string>> {
+    const dir = await this.dir(project);
+    return dir === undefined ? new Set() : new Set((await memoOf(dir)).values());
+  }
+
+  async putLost(project: string, key: string, lost: PictureLost | undefined): Promise<void> {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return;
-    await writeOnce(join(dir, `${key}.lost.json`), JSON.stringify(lost));
+    const path = join(dir, `${key}.lost.json`);
+    if (lost === undefined) return void (await rm(path, { force: true }));
+    const text = JSON.stringify(lost);
+    if ((await readFile(path, "utf8").catch(() => undefined)) !== text) await writeAtomic(path, text);
   }
 
   async lost(project: string, key: string): Promise<PictureLost | undefined> {
@@ -160,9 +242,11 @@ export class PictureStore {
   async remember(project: string, signature: string, key: string): Promise<void> {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return;
-    const path = join(dir, "signatures", hashOf(signature));
-    if ((await readFile(path, "utf8").catch(() => undefined)) === key) return;
-    await writeAtomic(path, key);
+    const memo = await memoOf(dir);
+    const name = hashOf(signature);
+    if (memo.get(name) === key) return;
+    await writeAtomic(join(dir, "signatures", name), key);
+    memo.set(name, key);
   }
 
   async path(project: string, name: string): Promise<string | undefined> {
