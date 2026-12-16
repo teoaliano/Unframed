@@ -29,10 +29,16 @@ const gitState = (agent: RepositoryAgent) => ({
 
 const read = (agent: RepositoryAgent, path: string) => readFile(join(agent.instance.worktree, path), "utf8");
 
+const setupSettled = async (agent: RepositoryAgent) => {
+  const { repository } = await agent.rpc.call("repositories.read", { project: agent.project });
+  await agent.settled(repository!.setupChat!, 1);
+};
+
 describe("an Instance's checkpoints", () => {
   it("checkpoints the worktree as each turn starts, lists what the turn changed, and rolls back to any of them without moving the branch or the index", { timeout: 120_000 }, async () => {
     const agent = await startRepositoryAgent({}, {}, { ".gitignore": ".env*\n!.env.example\nnode_modules/\npackage-lock.json\ninstalled.txt\ncache/\n" });
     const { worktree } = agent.instance;
+    await setupSettled(agent);
     await mkdir(join(worktree, "media"), { recursive: true });
     await writeFile(join(worktree, "media", "big.mov"), Buffer.alloc(BIG, 1));
     await writeFile(join(worktree, "notes.txt"), "mine\n");
@@ -78,7 +84,7 @@ describe("an Instance's checkpoints", () => {
     chat = await agent.settled(chatId, 3);
     expect(codeChanged(chat, 3)).toMatchObject({ files: [{ path: "src/app/deep/new.ts", change: "added" }, { path: "src/pages/index.html", change: "modified" }] });
 
-    expect(checkpoints(agent.root)).toEqual([expect.stringMatching(new RegExp(`^refs/unframed/checkpoints/${agent.instance.id}/.+/1$`)), expect.stringMatching(/\/3$/)]);
+    expect(checkpoints(agent.root)).toEqual([`refs/unframed/checkpoints/${agent.instance.id}/${chatId}/1`, `refs/unframed/checkpoints/${agent.instance.id}/${chatId}/3`]);
     expect(gitState(agent)).toEqual(before);
 
     const call = (turn: number) => ({ project: agent.project, id: agent.instance.id, chat: chatId, turn });
@@ -120,6 +126,7 @@ describe("an Instance's checkpoints", () => {
     const ignore = ".env*\nnode_modules/\npackage-lock.json\ninstalled.txt\n";
     const agent = await startRepositoryAgent({}, {}, { ".gitignore": ignore });
     const { worktree } = agent.instance;
+    await setupSettled(agent);
     await writeFile(join(worktree, ".env"), "SECRET=1\n");
     await agent.script("unignore", { when: "^unignore", turns: [{ text: "Done.", files: { ".gitignore": "node_modules/\npackage-lock.json\ninstalled.txt\n", "src/added.ts": "export const y = 2;\n" } }] });
     const chatId = await agent.createChat();
