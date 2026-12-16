@@ -174,7 +174,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     shownKey.current = key;
     dispatchTier(project, { type: "picture", id: shape.id });
   }, [key, project, shape.id]);
-  const revealed = tier === "live" && status.settled && status.upright && status.shown;
+  const revealed = tier === "live" && status.revealed;
   const tooBig = useValue("screen picture too big", () => repositoryState(project).tooBig.get().has(shape.id), [project, shape.id]);
   const showPage = repositories && key !== undefined && level === "page" && (entry?.page === "loading" || entry?.page === "built");
   const size = level === "tiny" ? "tiny" : level === "small" ? "small" : !repositories || entry?.page === "missing" ? "full" : "small";
