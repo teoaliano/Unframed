@@ -3,7 +3,7 @@ import type { Instance, ScreenCapturePart } from "@unframed/contracts";
 import { checkSavedState, framePart, type FramePart, partExtension, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
-import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
+import { type HeadlessChrome, pageShot } from "../artifacts/headlessChrome.ts";
 import { stubSnapshotPng } from "../artifacts/snapshots.ts";
 import { errorText, logError, logInfo } from "../log.ts";
 import { activity } from "../activity.ts";
@@ -98,7 +98,6 @@ const rastersOf = async (page: Page): Promise<PictureRasters> => {
 
 const fitSize = (sent: number, own: number): number => (sent > 0 && sent < own ? sent : own);
 
-const viewportOf = (w: number, h: number) => ({ width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)), deviceScaleFactor: 2 });
 
 const isPageCopy = (value: unknown): value is PageCopy => {
   const copy = value as { html?: unknown; w?: unknown; h?: unknown; parts?: unknown } | null;
@@ -125,11 +124,7 @@ const matchAppearance = async (page: Page, appearance: AppearanceSource): Promis
 export const chromeScreenRenderer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): ScreenRenderer =>
   (job) =>
-    chrome.inOwnContext(async (page) => {
-      await matchAppearance(page, appearance);
-      const viewport = viewportOf(job.w, job.h);
-      await page.setViewport(viewport);
-      await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+    chrome.loadedPage({ url: job.url, w: job.w, h: job.h, scale: 2, timeoutMs: LOAD_TIMEOUT_MS, prepare: (page) => matchAppearance(page, appearance) }, async (page) => {
       if (job.steps !== undefined) {
         await page
           .waitForFunction("window.__unframedStateResult !== undefined || window.__unframedScreenBridge !== true", { timeout: job.steps * (STEP_TIMEOUT_MS + 1000) + LOAD_TIMEOUT_MS })
@@ -147,30 +142,30 @@ export const chromeScreenRenderer =
       return isPageCopy(snapshot) ? { ...rasters, snapshot } : rasters;
     });
 
+const preparePicture = async (page: Page, job: RasterJob, appearance: AppearanceSource): Promise<void> => {
+  await matchAppearance(page, appearance);
+  await page.setJavaScriptEnabled(false);
+  await page.setRequestInterception(true);
+  page.on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith("data:")) return void request.continue().catch(() => undefined);
+    if (url === PICTURE_PAGE) return void request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: job.html }).catch(() => undefined);
+    const name = url.startsWith(`${PICTURE_ORIGIN}/parts/`) ? url.slice(`${PICTURE_ORIGIN}/parts/`.length) : undefined;
+    if (name === undefined || pictureFileName(`parts/${name}`) === undefined) return void request.abort("blockedbyclient").catch(() => undefined);
+    void job.part(name).then(
+      (bytes) =>
+        bytes === undefined
+          ? request.abort("blockedbyclient")
+          : request.respond({ status: 200, contentType: pictureContentType(name), body: bytes }),
+      () => request.abort("blockedbyclient"),
+    ).catch(() => undefined);
+  });
+};
+
 export const chromeScreenRasterizer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): ScreenRasterizer =>
   (job) =>
-    chrome.inOwnContext(async (page) => {
-      await matchAppearance(page, appearance);
-      const viewport = viewportOf(job.w, job.h);
-      await page.setViewport(viewport);
-      await page.setJavaScriptEnabled(false);
-      await page.setRequestInterception(true);
-      page.on("request", (request) => {
-        const url = request.url();
-        if (url.startsWith("data:")) return void request.continue().catch(() => undefined);
-        if (url === PICTURE_PAGE) return void request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: job.html }).catch(() => undefined);
-        const name = url.startsWith(`${PICTURE_ORIGIN}/parts/`) ? url.slice(`${PICTURE_ORIGIN}/parts/`.length) : undefined;
-        if (name === undefined || pictureFileName(`parts/${name}`) === undefined) return void request.abort("blockedbyclient").catch(() => undefined);
-        void job.part(name).then(
-          (bytes) =>
-            bytes === undefined
-              ? request.abort("blockedbyclient")
-              : request.respond({ status: 200, contentType: pictureContentType(name), body: bytes }),
-          () => request.abort("blockedbyclient"),
-        ).catch(() => undefined);
-      });
-      await page.goto(PICTURE_PAGE, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+    chrome.loadedPage({ url: PICTURE_PAGE, w: job.w, h: job.h, scale: 2, timeoutMs: LOAD_TIMEOUT_MS, prepare: (page) => preparePicture(page, job, appearance) }, async (page) => {
       await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined);
       return await rastersOf(page);
     });
@@ -178,18 +173,13 @@ export const chromeScreenRasterizer =
 export const chromeFrameRenderer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): FrameRenderer =>
   (job) =>
-    chrome.inOwnContext(async (page) => {
-      const timer = sleep(FRAME_TIMEOUT_MS).then(() => undefined);
-      const drawn = (async () => {
-        await matchAppearance(page, appearance);
-        await page.setViewport(viewportOf(job.w, job.h));
-        await page.goto(job.url, { waitUntil: "load", timeout: FRAME_TIMEOUT_MS });
+    chrome.loadedPage(
+      { url: job.url, w: job.w, h: job.h, scale: 2, timeoutMs: FRAME_TIMEOUT_MS, withinMs: FRAME_TIMEOUT_MS, prepare: (page) => matchAppearance(page, appearance) },
+      async (page) => {
         await sleep(FRAME_SETTLE_MS);
-        return Buffer.from(await page.screenshot({ type: "png" }));
-      })();
-      drawn.catch(() => undefined);
-      return await Promise.race([drawn, timer]);
-    });
+        return await pageShot(page);
+      },
+    );
 
 interface ScreenSnapshotDeps {
   readonly renderer: ScreenRenderer | undefined;

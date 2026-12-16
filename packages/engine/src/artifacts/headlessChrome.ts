@@ -31,6 +31,18 @@ const MAIN_OWNS_SIGNALS = { handleSIGINT: false, handleSIGTERM: false, handleSIG
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
+export interface PageLoad {
+  readonly url: string;
+  readonly w: number;
+  readonly h: number;
+  readonly scale: 1 | 2;
+  readonly timeoutMs: number;
+  readonly prepare?: ((page: Page) => Promise<void>) | undefined;
+  readonly withinMs?: number | undefined;
+}
+
+export const pageShot = async (page: Page): Promise<Buffer> => Buffer.from(await page.screenshot({ type: "png" }));
+
 export class HeadlessChrome {
   private browser: Promise<Browser | undefined> | undefined;
   private busy = 0;
@@ -149,6 +161,21 @@ export class HeadlessChrome {
       } finally {
         await context.close().catch(() => undefined);
       }
+    });
+  }
+
+  async loadedPage<T>(load: PageLoad, work: (page: Page) => Promise<T>): Promise<T | undefined> {
+    return this.inOwnContext(async (page) => {
+      const run = async () => {
+        await load.prepare?.(page);
+        await page.setViewport({ width: Math.max(1, Math.round(load.w)), height: Math.max(1, Math.round(load.h)), deviceScaleFactor: load.scale });
+        await page.goto(load.url, { waitUntil: "load", timeout: load.timeoutMs });
+        return work(page);
+      };
+      if (load.withinMs === undefined) return run();
+      const done = run();
+      done.catch(() => undefined);
+      return Promise.race([done, sleep(load.withinMs).then(() => undefined)]);
     });
   }
 

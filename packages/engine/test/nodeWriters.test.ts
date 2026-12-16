@@ -3,7 +3,9 @@ import { join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
 import { NO_CHROME_RENDER_MESSAGE } from "@unframed/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { decodePng } from "../src/screens/pngScale.ts";
 import { componentShape, pageShape, promptShape } from "./canvasRecords.ts";
+import { chromeOnMachine } from "./chrome.ts";
 import { startGenerating, type Generating } from "./generation.ts";
 import { nodeShape, wireShape } from "./nodeRecords.ts";
 import { chatCompletions } from "./textStub.ts";
@@ -23,12 +25,12 @@ const seed = async (generating: Generating, put: TLRecord[]) => {
   if (shapes.length > 0) await generating.rpc.call("testCanvas.apply", { project: "board", change: { put: [], remove: shapes }, origin: { kind: "system", id: "clear" } });
   await generating.rpc.call("testCanvas.apply", { project: "board", change: { put, remove: [] }, origin: { kind: "system", id: "seed" } });
 };
-const landed = async (generating: Generating, id: string, versions = 1) => {
+const landed = async (generating: Generating, id: string, versions = 1, timeoutMs = 10_000) => {
   const started = Date.now();
   for (;;) {
     const node = (await records(generating)).find((record) => record.id === `shape:${id}`);
     if (node && node.props.run === undefined && (node.props.versions.length >= versions || node.props.error !== undefined)) return node;
-    if (Date.now() - started > 10_000) throw new Error(`node ${id} did not land: ${JSON.stringify(node?.props)}`);
+    if (Date.now() - started > timeoutMs) throw new Error(`node ${id} did not land: ${JSON.stringify(node?.props)}`);
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 };
@@ -127,6 +129,24 @@ describe("page pictures without Chrome", () => {
       await expect(generating.rpc.call("node.run", { project: "board", shapeId: "shape:n" })).rejects.toMatchObject({ message: NO_CHROME_RENDER_MESSAGE });
       expect(chats.requests.length).toBe(calls);
       expect((await readdir(folderOf(generating))).filter((name) => name.includes("-capture-"))).toEqual([]);
+    } finally {
+      await generating.engine.dispose();
+    }
+  });
+});
+
+describe.skipIf(chromeOnMachine === undefined)("page captures in headless Chrome", () => {
+  it("take a page at 1280 by 800, one pixel to a point", { timeout: 120_000 }, async () => {
+    const generating = await startGenerating({ extra: [chats.handler] });
+    try {
+      const folder = folderOf(generating);
+      await writeFile(join(folder, "green.html"), `<!doctype html><html><body style="margin:0;background:#0f0"></body></html>`);
+      await seed(generating, [pageShape("pg", "201", { file: "green.html" }), nodeShape("n", "202", { medium: "text", instruction: "describe" }, { x: 600 }), wireShape("w", "pg", "n", "reference", { files: "entry" })]);
+      await generating.rpc.call("node.run", { project: "board", shapeId: "shape:n" });
+      await landed(generating, "n", 1, 60_000);
+      const [capture] = (await readdir(folder)).filter((name) => /-capture-green\.png$/.test(name));
+      const pixels = await decodePng(await readFile(join(folder, capture!)));
+      expect([pixels.width, pixels.height]).toEqual([1280, 800]);
     } finally {
       await generating.engine.dispose();
     }
