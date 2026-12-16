@@ -98,7 +98,6 @@ const rastersOf = async (page: Page): Promise<PictureRasters> => {
 
 const fitSize = (sent: number, own: number): number => (sent > 0 && sent < own ? sent : own);
 
-
 const isPageCopy = (value: unknown): value is PageCopy => {
   const copy = value as { html?: unknown; w?: unknown; h?: unknown; parts?: unknown } | null;
   return (
