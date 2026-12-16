@@ -1,17 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, watch, type FSWatcher } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { totalmem } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
-import { UnframedError, unframedError, type Instance, type InstanceState, type RepositorySetup } from "@unframed/contracts";
-import type { MockLogEntry } from "@unframed/domain";
+import { UnframedError, unframedError, type Instance, type InstanceRecording, type InstanceState, type MockRecordResult, type RepositorySetup } from "@unframed/contracts";
+import { MOCKS_FOLDER, recordedMockFile, type MockLogEntry, type RecordSettings } from "@unframed/domain";
 import {
   INSTANCE_IDLE_MS,
   lastLines,
   INSTANCE_NOT_FOUND,
   INSTANCE_NOT_LIVE,
   INSTANCE_REMOVED,
+  NOT_RECORDING,
   NO_PRESTART,
   NO_RUN_COMMAND,
   NOT_A_REPOSITORY_PROJECT,
@@ -71,7 +72,7 @@ import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
 import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
-import { mockFilesOf, type MockFiles } from "./mockFiles.ts";
+import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
 import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readInstances, type StoredInstance } from "./tables.ts";
@@ -122,6 +123,8 @@ export class Instances extends Context.Service<
     readonly screenPort: (project: string, id: string, shape: string) => Effect.Effect<number, UnframedError>;
     readonly noteChanges: (project: string, id: string, count: number) => void;
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
+    readonly recordStart: (project: string, id: string, settings: RecordSettings) => Effect.Effect<Instance, UnframedError>;
+    readonly recordStop: (project: string, id: string, save: boolean) => Effect.Effect<MockRecordResult, UnframedError>;
     readonly shareSetupFiles: (project: string, from: string, files: ReadonlyArray<string>) => Effect.Effect<{ readonly copiedInto: ReadonlyArray<string> }, UnframedError>;
   }
 >()("unframed/engine/Instances") {}
@@ -164,6 +167,9 @@ interface RepositoryContext {
 
 const isRemoved = (live: Live): boolean => live.state === "removed";
 
+const recordingView = (recording: Recording | undefined): InstanceRecording | null =>
+  recording === undefined ? null : { responses: recording.exchanges.length, origins: recording.settings.origins, otherOrigins: recording.otherOrigins, file: recording.settings.file, full: recording.full };
+
 const fileExists = (path: string): Promise<boolean> => stat(path).then((info) => info.isFile(), () => false);
 
 export const instancesLayer = Layer.effect(
@@ -196,6 +202,7 @@ export const instancesLayer = Layer.effect(
       error: live.error,
       log: live.log,
       changes: live.changes,
+      recording: recordingView(live.mocks.recording()),
     });
 
     const publish = (live: Live) => {
@@ -237,7 +244,8 @@ export const instancesLayer = Layer.effect(
       return next;
     };
 
-    const fresh = (project: string, stored: StoredInstance, state: InstanceState): Live => ({
+    const fresh = (project: string, stored: StoredInstance, state: InstanceState): Live => {
+      const live: Live = {
       project,
       stored,
       state,
@@ -253,7 +261,7 @@ export const instancesLayer = Layer.effect(
       touchTimer: undefined,
       changes: 0,
       tokens: new StateTokens(),
-      mocks: mockFilesOf(stored.worktree),
+      mocks: mockFilesOf(stored.worktree, () => publish(live)),
       demandOrder: 0,
       lastDemandedAt: 0,
       lastChangeAt: 0,
@@ -265,7 +273,9 @@ export const instancesLayer = Layer.effect(
       logTimer: undefined,
       running: undefined,
       restarted: undefined,
-    });
+      };
+      return live;
+    };
 
     const repositoryOf = (project: string) =>
       Effect.gen(function* () {
@@ -684,6 +694,43 @@ export const instancesLayer = Layer.effect(
 
     const mockLog = (project: string, id: string) => Effect.map(find(project, id), ({ live }) => live.mocks.log());
 
+    const recordStart = (project: string, id: string, settings: RecordSettings) =>
+      Effect.gen(function* () {
+        const { context, live } = yield* find(project, id);
+        if (isRemoved(live)) return yield* unframedError("bad_request", INSTANCE_REMOVED);
+        live.mocks.startRecording(settings);
+        activity("mocks.record.start", { project: context.slug, instance: id, origins: settings.origins.length, file: settings.file });
+        return view(live);
+      });
+
+    const recordStop = (project: string, id: string, save: boolean) =>
+      Effect.gen(function* () {
+        const { context, live } = yield* find(project, id);
+        const recording = live.mocks.recording();
+        if (recording === undefined) return yield* unframedError("bad_request", NOT_RECORDING);
+        const empty: MockRecordResult = { file: null, responses: recording.exchanges.length, handlers: [], collections: [], left: [], otherOrigins: [...recording.otherOrigins], copiedInto: [] };
+        const built = save && !isRemoved(live) && recording.exchanges.length > 0 ? recordedMockFile(recording.exchanges, { maxBytes: MAX_MOCK_BYTES }) : undefined;
+        if (built === undefined || built.handlers.length === 0) {
+          live.mocks.stopRecording();
+          activity("mocks.record.stop", { project: context.slug, instance: id, saved: false, responses: recording.exchanges.length, left: built?.left.length ?? 0 });
+          return { ...empty, left: [...(built?.left ?? [])] };
+        }
+        const path = `${MOCKS_FOLDER}/${recording.settings.file}`;
+        if (gitOutput(yield* git(live.stored.worktree, ["ls-files", "--error-unmatch", "--", path])) !== undefined) return yield* unframedError("bad_request", setupFileTracked(path));
+        yield* Effect.tryPromise({
+          try: async () => {
+            await mkdir(join(live.stored.worktree, MOCKS_FOLDER), { recursive: true });
+            await writeFile(join(live.stored.worktree, path), built.source);
+          },
+          catch: (error) => unframedError("internal", `Could not write the recorded mock file: ${errorText(error)}`),
+        });
+        live.mocks.stopRecording({ quiet: true });
+        live.mocks.touched(path);
+        const { copiedInto } = yield* shareSetupFiles(project, id, [path]);
+        activity("mocks.record.stop", { project: context.slug, instance: id, saved: true, responses: built.responses, handlers: built.handlers.length, collections: built.collections.length, left: built.left.length, copiedInto: copiedInto.length });
+        return { file: path, responses: built.responses, handlers: [...built.handlers], collections: [...built.collections], left: [...built.left], otherOrigins: [...recording.otherOrigins], copiedInto: [...copiedInto] };
+      });
+
     const create = (project: string, options: CreateOptions) =>
       Effect.gen(function* () {
         const context = yield* repositoryOf(project);
@@ -954,6 +1001,6 @@ export const instancesLayer = Layer.effect(
         return port;
       });
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, mockLog, shareSetupFiles });
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, mockLog, recordStart, recordStop, shareSetupFiles });
   }),
 );

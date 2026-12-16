@@ -1,6 +1,26 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
-import { checkSteps, KEEP_SCREEN_PAGE, mapFlowInstruction, recordingLabel, RECORDING_FULL, openSetupWarnings, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupNotes, setupTag, showStatesInstruction } from "@unframed/domain";
-import { ChevronDown, Circle, CopyPlus, ExternalLink, Info, LayoutGrid, Lock, MonitorSmartphone, RotateCcw, Square, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
+import {
+  checkSteps,
+  KEEP_SCREEN_PAGE,
+  mapFlowInstruction,
+  otherOriginsNote,
+  RECORD_RESPONSES,
+  recordedResponsesLabel,
+  recordingLabel,
+  RECORDING_FULL,
+  RECORDING_RESPONSES_FULL,
+  recordSavedMessage,
+  recordSaveNote,
+  openSetupWarnings,
+  previewHostFor,
+  SCREEN_VIEWPORTS,
+  screenUrl,
+  setupNotes,
+  setupTag,
+  showStatesInstruction,
+  STOP_RECORDING_RESPONSES,
+} from "@unframed/domain";
+import { ChevronDown, Circle, CopyPlus, DatabaseZap, ExternalLink, Info, LayoutGrid, Lock, MonitorSmartphone, RotateCcw, Square, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useEditor, useValue, type Editor, type TLShape, type TLShapeId } from "tldraw";
 import { Button } from "~/components/ui/button";
@@ -11,7 +31,7 @@ import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator,
 import { messageOf, useChatClient } from "../agent/store.ts";
 import { Tip } from "../chrome/ui.tsx";
 import { useCanvasProject, useEngine } from "../context.ts";
-import { showError } from "../toasts.tsx";
+import { showError, showNotice } from "../toasts.tsx";
 import { NO_PROVIDER, useAskAgent } from "./askAgent.ts";
 import { BranchChip, placeScreenBeside, screenPropsOf, useScreenInstance, type PlaceScreen } from "./BranchChip.tsx";
 import type { StoreOwner } from "../canvas/doc.ts";
@@ -270,6 +290,93 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   );
 };
 
+const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
+  const editor = useEditor();
+  const project = useCanvasProject();
+  const engine = useEngine();
+  const instance = useScreenInstance(editor, shapeId);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const control = useRef<HTMLButtonElement>(null);
+  const refocus = useRef<boolean | undefined>(undefined);
+  const recording = instance?.recording ?? null;
+  const recordingNow = recording !== null;
+  useLayoutEffect(() => {
+    if (refocus.current !== recordingNow || busy) return;
+    refocus.current = undefined;
+    control.current?.focus();
+  }, [recordingNow, busy]);
+  const stop = (save: boolean) => {
+    if (instance === undefined || busy) return;
+    refocus.current = false;
+    setBusy(true);
+    engine
+      .call("instances.recordStop", { project, id: instance.id, save })
+      .then((result) => {
+        setOpen(false);
+        if (!save) return;
+        const message = recordSavedMessage(result);
+        showNotice(message.title, "info", message.description);
+      })
+      .catch((error: unknown) => {
+        refocus.current = undefined;
+        showError(messageOf(error));
+      })
+      .finally(() => setBusy(false));
+  };
+  if (recording === null)
+    return (
+      <Tip label={RECORD_RESPONSES}>
+        <Button
+          ref={control}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={RECORD_RESPONSES}
+          disabled={instance?.state !== "live" || busy}
+          onClick={() => {
+            if (instance === undefined) return;
+            refocus.current = true;
+            setBusy(true);
+            engine
+              .call("instances.recordStart", { project, id: instance.id })
+              .catch((error: unknown) => {
+                refocus.current = undefined;
+                showError(messageOf(error));
+              })
+              .finally(() => setBusy(false));
+          }}
+        >
+          <DatabaseZap aria-hidden />
+        </Button>
+      </Tip>
+    );
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tip label={STOP_RECORDING_RESPONSES}>
+        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label={STOP_RECORDING_RESPONSES} data-testid="screen-recording-responses" />}>
+          <Square aria-hidden />
+          <span className="min-w-27 text-start tabular-nums">{recordedResponsesLabel(recording.responses)}</span>
+        </PopoverTrigger>
+      </Tip>
+      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded responses">
+        <div className="flex flex-col gap-2 text-xs">
+          <p className="m-0">{recordSaveNote(recording.file)}</p>
+          {recording.otherOrigins.length > 0 && <p className="m-0 text-(--selection-toolbar-hint)" data-testid="recording-other-origins">{otherOriginsNote(recording.otherOrigins)}</p>}
+          {recording.full && <p className="m-0 text-(--selection-toolbar-hint)">{RECORDING_RESPONSES_FULL}</p>}
+          <span className="flex justify-end gap-1.5">
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => stop(false)}>
+              Discard
+            </Button>
+            <Button type="button" size="sm" disabled={busy || recording.responses === 0} onClick={() => stop(true)}>
+              Save as mock file
+            </Button>
+          </span>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+};
+
 const ShowStates = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const editor = useEditor();
   const project = useCanvasProject();
@@ -398,6 +505,7 @@ export const ScreenActions = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       <SetupNotes />
       <KeepView shapeId={shapeId} />
       <RecordSteps shapeId={shapeId} />
+      <RecordResponses shapeId={shapeId} />
       <MapFlow shapeId={shapeId} />
       <ShowStates shapeId={shapeId} />
     </>

@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
+import type { Instance, MockRecordResult, ScreenMock, ScreenStep } from "@unframed/contracts";
 import {
   agentShapeId,
   ANALYSIS_TOOL_TEXT,
@@ -18,6 +18,8 @@ import {
   normaliseRoute,
   placeableRoutes,
   placementNote,
+  recordFileName,
+  recordOrigins,
   restoreRoute,
   roomShapeId,
   routeFor,
@@ -26,6 +28,7 @@ import {
   withoutRestore,
   type CodeMap,
   type MockLogEntry,
+  type RecordSettings,
   type PreparedState,
   type RepoAnalysis,
   type RouteStates,
@@ -56,6 +59,8 @@ export interface AnalysisToolDeps {
   readonly gitCommonDir: (project: string) => Promise<string | undefined>;
   readonly analyse: (worktree: string, gitCommonDir: string) => Promise<{ readonly analysis: RepoAnalysis; readonly files: number }>;
   readonly mockLog: (project: string, id: string) => Promise<ReadonlyArray<MockLogEntry>>;
+  readonly recordStart: (project: string, id: string, settings: RecordSettings) => Promise<Instance>;
+  readonly recordStop: (project: string, id: string, save: boolean) => Promise<MockRecordResult>;
   readonly shareSetupFiles: (project: string, from: string, files: ReadonlyArray<string>) => Promise<{ readonly copiedInto: ReadonlyArray<string> }>;
   readonly projectFolder: (project: string) => Promise<string | undefined>;
   readonly patch: (project: string, id: string) => Promise<InstancePatch>;
@@ -223,6 +228,21 @@ export class AnalysisTools {
     return { value: { file: path, copiedInto: shared.copiedInto } };
   }
 
+  private async mocksRecord(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {
+    const { instance } = await this.target(binding.project, args);
+    if (args.action === "start") {
+      if (instance.state !== "live") throw new Refused("the Instance is not running; start it with instance_start, then record");
+      const origins = recordOrigins(args.origins);
+      if ("error" in origins) throw new Refused(origins.error);
+      const file = recordFileName(args.file);
+      if (typeof file !== "string") throw new Refused(file.error);
+      await this.deps.recordStart(binding.project, instance.id, { origins, file });
+      return { value: { recording: true, instance: instance.id, file: `${MOCKS_FOLDER}/${file}`, origins } };
+    }
+    if (args.action === "stop" || args.action === "discard") return { value: await this.deps.recordStop(binding.project, instance.id, args.action === "stop") };
+    throw new Refused("action is start, stop or discard");
+  }
+
   async placeRoutes(project: string, origin: ChangeOrigin, options: { readonly screen?: ScreenShape; readonly instance: Instance; readonly asked?: ReadonlyArray<string> }) {
     const analysis = await this.analysisOf(project, options.instance);
     const records = await this.deps.read(project);
@@ -368,6 +388,7 @@ export class AnalysisTools {
       define("route_states", { ...shape, route: string }, [], (binding, args) => this.routeStatesTool(binding, args)),
       define("mocks_read", shape, [], (binding, args) => this.mocksRead(binding, args)),
       define("mock_write", { ...shape, file: string, content: string }, ["file", "content"], (binding, args) => this.mockWrite(binding, args)),
+      define("mocks_record", { ...shape, action: { type: "string", enum: ["start", "stop", "discard"] }, origins: { type: "array", items: string }, file: string }, ["action"], (binding, args) => this.mocksRecord(binding, args)),
       define("screens_place", { ...shape, routes: { type: "array", items: string } }, [], (binding, args) => this.screensPlace(binding, args)),
       define("states_place", { shapeId: string, states: { type: "array", items: { type: "object" } } }, ["shapeId", "states"], (binding, args) => this.statesPlace(binding, args)),
       define("state_freeze", { shapeId: string, keep: { type: "array", items: { type: "number" } } }, ["shapeId"], (binding, args) => this.stateFreeze(binding, args)),
