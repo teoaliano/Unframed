@@ -190,8 +190,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       }
       return;
     }
-    if (!final && sent.current === snapshot.digest) return;
-    sent.current = snapshot.digest;
+    if (!final && typeof snapshot.digest === "string" && sent.current === snapshot.digest) return;
+    sent.current = typeof snapshot.digest === "string" ? snapshot.digest : undefined;
     const upload = () => {
       uploadedAt.current = Date.now();
       return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts], lost: lostOf(snapshot.lost) }).then((answer) => {

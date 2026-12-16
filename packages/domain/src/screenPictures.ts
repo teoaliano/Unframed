@@ -164,9 +164,11 @@ export function captureDigest(content: CaptureContent, memo?: Map<string, string
     for (; index < size; index += 1) a = Math.imul(a ^ text.charCodeAt(index), 0x01000193);
     return `${(a >>> 0).toString(16)}.${(b >>> 0).toString(16)}.${(c >>> 0).toString(16)}.${(d >>> 0).toString(16)}.${size}`;
   };
+  const seen = new Set<string>();
   const partHash = (data: string | null): string => {
     if (data === null) return "-";
     if (memo === undefined || data.length < MEMO_FROM) return hash(data);
+    seen.add(data);
     let known = memo.get(data);
     if (known === undefined) {
       known = hash(data);
@@ -176,6 +178,7 @@ export function captureDigest(content: CaptureContent, memo?: Map<string, string
   };
   const fields = [hash(content.html), `${content.parts.length}`, content.lost === undefined ? "-" : hash(JSON.stringify(content.lost))];
   for (const part of content.parts) fields.push(hash(part.url), hash(part.type), partHash(part.data));
+  if (memo !== undefined) for (const data of memo.keys()) if (!seen.has(data)) memo.delete(data);
   return hash(fields.join("|"));
 }
 
