@@ -1,8 +1,5 @@
 name: CI
 
-# Every pull request (forks included) and every push to main or dev. The engine tag workflow
-# calls this one too, with the tldraw license key. Nothing here creates a GitHub
-# Release: the desktop app's updater reads this repo's latest Release.
 on:
   pull_request:
   push:
@@ -126,8 +123,6 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
 
-      # One invocation per project, so the clipboard and isolated projects keep their one-worker
-      # rule: each project's own config runs them alone.
       - run: pnpm exec playwright test --project=canvas --shard=${{ matrix.shard }}/6
 
       - run: pnpm exec playwright test --project=clipboard --shard=${{ matrix.shard }}/6
