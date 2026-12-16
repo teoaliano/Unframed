@@ -38,10 +38,23 @@ export interface ProcessRow {
   readonly ppid: number;
   readonly pgid: number;
   readonly rssKb: number;
+  readonly terminal: boolean;
   readonly name: string;
 }
 
 const PORT_FORWARDERS = ["com.docker.backend", "com.docker.vpnkit", "vpnkit-bridge", "docker-proxy", "rootlesskit", "gvproxy", "OrbStack Helper"];
+
+const SHARED_PROGRAMS = new Set([
+  "tmux",
+  "screen",
+  "zellij",
+  "gpg-agent",
+  "ssh-agent",
+  "code",
+  "emacs",
+  "vim",
+  "nvim",
+]);
 
 const runsProgram = (command: string, program: string): boolean => {
   if (command === program || command.startsWith(`${program} `)) return true;
@@ -53,20 +66,22 @@ const runsProgram = (command: string, program: string): boolean => {
 const programName = (command: string): string =>
   PORT_FORWARDERS.find((forwarder) => runsProgram(command, forwarder)) ??
   /\/([^/]+)\.app\/Contents\/MacOS\//.exec(command)?.[1] ??
-  command.split(" ")[0]!.split("/").at(-1)!;
+  command.split(" ")[0]!.split("/").at(-1)!.replace(/^-/, "");
 
 export const parseProcessTable = (output: string): ProcessRow[] =>
   output.split(/\r?\n/).flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
-    return match === null ? [] : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]), name: programName(match[5]!) }];
+    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
+    return match === null
+      ? []
+      : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]), terminal: !/^(\?+|-)$/.test(match[5]!), name: programName(match[6]!) }];
   });
 
-const descendantsOf = (rows: ReadonlyArray<ProcessRow>, seed: (row: ProcessRow) => boolean): Set<number> => {
-  const members = new Set(rows.filter(seed).map((row) => row.pid));
+const reach = (rows: ReadonlyArray<ProcessRow>, seed: (row: ProcessRow) => boolean, admits: (row: ProcessRow) => boolean = () => true): Set<number> => {
+  const members = new Set(rows.filter((row) => seed(row) && admits(row)).map((row) => row.pid));
   for (let grew = true; grew; ) {
     grew = false;
     for (const row of rows) {
-      if (!members.has(row.pid) && members.has(row.ppid)) {
+      if (!members.has(row.pid) && members.has(row.ppid) && admits(row)) {
         members.add(row.pid);
         grew = true;
       }
@@ -75,23 +90,43 @@ const descendantsOf = (rows: ReadonlyArray<ProcessRow>, seed: (row: ProcessRow) 
   return members;
 };
 
-const processTree = (rows: ReadonlyArray<ProcessRow>, root: number): Set<number> =>
-  descendantsOf(rows, (row) => row.pid === root || row.pgid === root);
+const processTree = (rows: ReadonlyArray<ProcessRow>, root: number): Set<number> => reach(rows, (row) => row.pid === root || row.pgid === root);
 
 export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): number => {
   const members = processTree(rows, root);
   return rows.reduce((sum, row) => (members.has(row.pid) ? sum + row.rssKb * 1024 : sum), 0);
 };
 
-export const instanceProcesses = (
-  rows: ReadonlyArray<ProcessRow>,
-  root: number | undefined,
-  marked: ReadonlySet<number>,
-  otherRoots: ReadonlyArray<number> = [],
-): ReadonlySet<number> => {
-  const members = descendantsOf(rows, (row) => row.pid === root || row.pgid === root || marked.has(row.pid));
-  for (const other of otherRoots) for (const pid of processTree(rows, other)) members.delete(pid);
+export interface RunEvidence {
+  readonly root: number | undefined;
+  readonly marked: ReadonlySet<number>;
+  readonly listeners: ReadonlyArray<number>;
+  readonly otherRoots?: ReadonlyArray<number>;
+}
+
+const othersOf = (rows: ReadonlyArray<ProcessRow>, otherRoots: ReadonlyArray<number> = []): Set<number> => new Set(otherRoots.flatMap((other) => [...processTree(rows, other)]));
+
+const lineage = (rows: ReadonlyArray<ProcessRow>, root: number | undefined, marked: ReadonlySet<number>, otherRoots?: ReadonlyArray<number>): Set<number> => {
+  const members = reach(rows, (row) => row.pid === root || row.pgid === root || marked.has(row.pid));
+  for (const pid of othersOf(rows, otherRoots)) members.delete(pid);
   return members;
+};
+
+export const instanceProcesses = (rows: ReadonlyArray<ProcessRow>, evidence: RunEvidence): ReadonlySet<number> => {
+  const { root, marked } = evidence;
+  const spared = (row: ProcessRow) => row.pgid !== root && (row.terminal || SHARED_PROGRAMS.has(row.name));
+  const listening = new Set(evidence.listeners);
+  const members = reach(rows, (row) => row.pid === root || row.pgid === root, (row) => !spared(row));
+  for (const pid of reach(rows, (row) => listening.has(row.pid) && marked.has(row.pid), (row) => marked.has(row.pid) && !spared(row))) members.add(pid);
+  for (const pid of othersOf(rows, evidence.otherRoots)) members.delete(pid);
+  return members;
+};
+
+export const leftListening = (rows: ReadonlyArray<ProcessRow>, evidence: RunEvidence): string | undefined => {
+  const own = instanceProcesses(rows, evidence);
+  const ours = lineage(rows, evidence.root, evidence.marked, evidence.otherRoots);
+  const left = evidence.listeners.find((pid) => ours.has(pid) && !own.has(pid));
+  return left === undefined ? undefined : rows.find((row) => row.pid === left)!.name;
 };
 
 export const portHolder = (
@@ -102,8 +137,8 @@ export const portHolder = (
   marked: ReadonlySet<number> = new Set(),
 ): string | undefined => {
   if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return undefined;
-  const own = instanceProcesses(rows, root, marked, otherRoots);
-  const others = new Set(otherRoots.flatMap((other) => [...processTree(rows, other)]));
+  const own = lineage(rows, root, marked, otherRoots);
+  const others = othersOf(rows, otherRoots);
   const row = (pid: number) => rows.find((each) => each.pid === pid);
   const owned = (pid: number) => own.has(pid) || (!others.has(pid) && PORT_FORWARDERS.includes(row(pid)?.name ?? ""));
   if (listeners.some(owned)) return undefined;
@@ -115,9 +150,11 @@ export interface Restarter {
   readonly app: string;
 }
 
-export const restartedBy = (rows: ReadonlyArray<ProcessRow>, survivors: ReadonlySet<number>): Restarter | undefined => {
+export const restartedBy = (rows: ReadonlyArray<ProcessRow>, stopped: ReadonlyArray<ProcessRow>, marked: ReadonlySet<number>): Restarter | undefined => {
+  const gone = new Set(stopped.map((row) => row.pid));
+  const parents = new Set(stopped.flatMap((row) => (row.ppid > 1 && !gone.has(row.ppid) ? [row.ppid] : [])));
   for (const row of rows) {
-    if (!survivors.has(row.pid) || survivors.has(row.ppid) || row.ppid <= 1) continue;
+    if (gone.has(row.pid) || !marked.has(row.pid) || !parents.has(row.ppid)) continue;
     const parent = rows.find((each) => each.pid === row.ppid);
     if (parent !== undefined) return { supervisor: parent.name, app: row.name };
   }
