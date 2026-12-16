@@ -1,6 +1,6 @@
 import type { ScreenMock, ScreenSeed, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { openSetupWarnings, PICTURE_TOO_BIG, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabelParts, tierOf } from "@unframed/domain";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
 import { useCanvasProject } from "../../context.ts";
@@ -139,6 +139,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     editor.markHistoryStoppingPoint("keep this page");
     editor.store.put([{ ...current, props: next } as TLShape]);
   };
+  const upright = useCallback(() => editor.getShapePageTransform(shape.id).rotation() === 0, [editor, shape.id]);
   const status = useScreenSlot(project, shape.id, {
     element,
     clip: () => {
@@ -153,7 +154,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       });
       return { rect: maskedRect(rect, outline), outline };
     },
-    upright: () => editor.getShapePageTransform(shape.id).rotation() === 0,
+    upright,
     owner: editor,
     props,
     interactive: ready && settled && tier === "live",
@@ -173,7 +174,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     shownKey.current = key;
     dispatchTier(project, { type: "picture", id: shape.id });
   }, [key, project, shape.id]);
-  const revealed = tier === "live" && status.settled;
+  const revealed = tier === "live" && status.revealed;
   const tooBig = useValue("screen picture too big", () => repositoryState(project).tooBig.get().has(shape.id), [project, shape.id]);
   const showPage = repositories && key !== undefined && level === "page" && (entry?.page === "loading" || entry?.page === "built");
   const size = level === "tiny" ? "tiny" : level === "small" ? "small" : !repositories || entry?.page === "missing" ? "full" : "small";
