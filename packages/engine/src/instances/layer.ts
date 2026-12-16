@@ -614,9 +614,7 @@ export const instancesLayer = Layer.effect(
         for (const other of lives.values()) {
           if (other.project !== context.slug || other === live || isRemoved(other)) continue;
           const listed = gitStdout(yield* git(other.stored.worktree, ["ls-files", "-z", "--", ...files]));
-          if (listed === undefined) continue;
-          const tracked = new Set(listed.split("\0"));
-          const copied = files.filter((file) => !tracked.has(file));
+          const copied = listed === undefined ? [] : files.filter((file) => !listed.split("\0").includes(file));
           if (copied.length > 0) others.push({ id: other.stored.id, worktree: other.stored.worktree, files: copied });
         }
         yield* Effect.tryPromise({
