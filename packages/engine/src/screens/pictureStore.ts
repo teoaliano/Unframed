@@ -234,9 +234,7 @@ export class PictureStore {
 
   async keyFor(project: string, signature: string): Promise<string | undefined> {
     const dir = await this.dir(project);
-    if (dir === undefined) return undefined;
-    const key = await readFile(join(dir, "signatures", hashOf(signature)), "utf8").catch(() => undefined);
-    return key !== undefined && PICTURE_KEY.test(key) ? key : undefined;
+    return dir === undefined ? undefined : (await memoOf(dir)).get(hashOf(signature));
   }
 
   async remember(project: string, signature: string, key: string): Promise<void> {
