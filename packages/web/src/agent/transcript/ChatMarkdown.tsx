@@ -142,13 +142,20 @@ const htmlAsText = () => (tree: MarkdownNode) => {
   walk(tree);
 };
 
-const BREAK_POINT = /(?<=[/-])(?<!(?:^|\s)[/-]+)(?![/-])/;
+const BREAK_AFTER_RUN = /[^\s/-][/-]+(?=[^/-])/g;
 
-const breakable = (text: MarkdownNode): MarkdownNode[] =>
-  (text.value ?? "")
-    .split(BREAK_POINT)
-    .filter((part) => part !== "")
-    .flatMap((part, at): MarkdownNode[] => (at === 0 ? [{ type: "text", value: part }] : [{ type: "element", tagName: "wbr", properties: {}, children: [] }, { type: "text", value: part }]));
+const breakable = (text: MarkdownNode): MarkdownNode[] => {
+  const value = text.value ?? "";
+  const nodes: MarkdownNode[] = [];
+  let from = 0;
+  for (const match of value.matchAll(BREAK_AFTER_RUN)) {
+    const at = match.index + match[0].length;
+    nodes.push({ type: "text", value: value.slice(from, at) }, { type: "element", tagName: "wbr", properties: {}, children: [] });
+    from = at;
+  }
+  if (from < value.length) nodes.push({ type: "text", value: value.slice(from) });
+  return nodes;
+};
 
 const inlineCodeBreaks = () => (tree: MarkdownNode) => {
   const walk = (node: MarkdownNode) => {

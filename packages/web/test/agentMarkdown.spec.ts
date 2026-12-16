@@ -134,3 +134,17 @@ test("inline code never offers a break right after its leading slashes or dashes
     await agent.dispose();
   }
 });
+
+test("a runaway line of dashes or slashes in inline code renders at once", async ({ page }) => {
+  const dashes = "-".repeat(200_000);
+  const slashes = `a${"/".repeat(200_000)}b`;
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^runaway", turns: [{ text: `\`${dashes}\` then \`${slashes}\`` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "runaway output");
+    await expect(panel.locator("[data-role='assistant'] .chat-markdown code")).toHaveText([dashes, slashes], { timeout: 3000 });
+  } finally {
+    await agent.dispose();
+  }
+});
