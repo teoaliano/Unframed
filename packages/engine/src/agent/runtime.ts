@@ -19,6 +19,8 @@ import {
   plainText,
   projectSlug,
   QUIT_MID_TURN,
+  CODE_CHANGED,
+  CODE_FILES_KEPT,
   SEARCH_LIMIT_MAX,
   searchChats,
   selectionLabel,
@@ -51,7 +53,7 @@ import {
   type CommentAuthor,
   type CommentRecordLike,
 } from "@unframed/domain";
-import type { ArtifactDiffFile, ElementChip } from "@unframed/contracts";
+import type { ArtifactDiffFile, CodeChange, ElementChip } from "@unframed/contracts";
 import type { TLRecord } from "@tldraw/tlschema";
 import { agentSystemPrompt, repositorySystemPrompt, SETUP_SYSTEM_PROMPT, WHITEBOARD_ONLY_TOOLS, type Features, type Kit } from "@unframed/domain";
 import type { Applied, CanvasChange, ChangeLogRow, ChangeOrigin } from "../canvas/rooms.ts";
@@ -140,6 +142,8 @@ export interface AgentRepository {
   readonly worktrees: string;
   readonly setupChat: string | null;
   readonly worktreeOf: (instance: string) => Promise<string | undefined>;
+  readonly checkpoint: (instance: string, chatId: string, turn: number) => Promise<void>;
+  readonly checkpointChanges: (instance: string, chatId: string, turn: number) => Promise<ReadonlyArray<CodeChange>>;
 }
 
 const offeredIn = (repository: AgentRepository | undefined, chatId: string) => (tool: McpTool): boolean => {
@@ -213,6 +217,7 @@ export class AgentRuntime {
   private readonly projects = new Map<string, Promise<ProjectAgent>>();
   private readonly chatProjects = new Map<string, string>();
   private readonly activeTurns = new Map<string, ActiveTurn>();
+  private readonly checkpointed = new Map<string, { readonly turnId: string; readonly turnCount: number; readonly instance: string }>();
   private readonly heldMentions = new Map<string, Array<{ readonly project: string; readonly threadId: string; readonly provider: AgentProvider }>>();
   private readonly paidRuns = new Map<string, number>();
   private readonly adapters = new Map<AgentProvider, ProviderAdapter>();
@@ -350,14 +355,18 @@ export class AgentRuntime {
     return this.deps.repository?.(projectSlug(project)).catch(() => undefined) ?? Promise.resolve(undefined);
   }
 
-  private async sessionShape(agent: ProjectAgent, chat: Chat): Promise<{ readonly projectDir: string; readonly shape: SessionShape }> {
+  private async sessionShape(agent: ProjectAgent, chat: Chat): Promise<{ readonly projectDir: string; readonly shape: SessionShape; readonly working?: { readonly instance: string; readonly repository: AgentRepository } }> {
     const repository = await this.repositoryOf(agent.slug);
     const tools = this.registry.list().filter(offeredIn(repository, chat.id)).map((tool) => tool.name);
     if (repository === undefined) return { projectDir: agent.folder, shape: { tools } };
-    const worktree = await this.workingWorktree(agent, chat, repository);
+    const working = await this.workingInstance(agent, chat, repository);
     const withRepository = repositorySystemPrompt(agentSystemPrompt(this.deps.features), { root: repository.root, worktrees: repository.worktrees, setupFiles: repository.setupFiles });
     const systemPrompt = repository.setupChat === chat.id ? `${withRepository}\n\n${SETUP_SYSTEM_PROMPT}` : withRepository;
-    return { projectDir: worktree ?? agent.folder, shape: { tools, systemPrompt, grantedDirectories: [repository.worktrees] } };
+    return {
+      projectDir: working?.worktree ?? agent.folder,
+      shape: { tools, systemPrompt, grantedDirectories: [repository.worktrees] },
+      ...(working === undefined ? {} : { working: { instance: working.instance, repository } }),
+    };
   }
 
   private async workingScreens(agent: ProjectAgent, chat: Chat): Promise<Array<{ readonly id: string; readonly instance: string }>> {
@@ -368,12 +377,45 @@ export class AgentRuntime {
     });
   }
 
-  private async workingWorktree(agent: ProjectAgent, chat: Chat, repository: AgentRepository): Promise<string | undefined> {
+  private async workingInstance(agent: ProjectAgent, chat: Chat, repository: AgentRepository): Promise<{ readonly instance: string; readonly worktree: string } | undefined> {
     for (const screen of await this.workingScreens(agent, chat)) {
       const worktree = await repository.worktreeOf(screen.instance);
-      if (worktree !== undefined) return worktree;
+      if (worktree !== undefined) return { instance: screen.instance, worktree };
     }
     return undefined;
+  }
+
+  private async checkpointTurn(chatId: string, turn: { readonly turnId: string; readonly turnCount: number }, working: { readonly instance: string; readonly repository: AgentRepository }): Promise<void> {
+    try {
+      await working.repository.checkpoint(working.instance, chatId, turn.turnCount);
+      this.checkpointed.set(chatId, { ...turn, instance: working.instance });
+    } catch (error) {
+      logError(`chat ${chatId}: could not checkpoint Instance ${working.instance}: ${errorText(error)}`);
+    }
+  }
+
+  private async noteCodeChanges(agent: ProjectAgent, chatId: string, turn: { readonly turnId: string; readonly turnCount: number }): Promise<void> {
+    const checkpoint = this.checkpointed.get(chatId);
+    if (checkpoint === undefined || checkpoint.turnId !== turn.turnId) return;
+    this.checkpointed.delete(chatId);
+    const repository = await this.repositoryOf(agent.slug);
+    if (repository === undefined) return;
+    try {
+      const files = await repository.checkpointChanges(checkpoint.instance, chatId, turn.turnCount);
+      if (files.length === 0) return;
+      const summary = `Changed ${files.length} ${files.length === 1 ? "file" : "files"} of the code`;
+      await this.activity(agent, chatId, {
+        id: `${CODE_CHANGED}:${turn.turnId}`,
+        tone: "info",
+        kind: CODE_CHANGED,
+        summary,
+        payload: { instance: checkpoint.instance, turnCount: turn.turnCount, files: files.slice(0, CODE_FILES_KEPT), count: files.length },
+        turnId: turn.turnId,
+        createdAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      logError(`chat ${chatId}: could not read the code changes of turn ${turn.turnCount}: ${errorText(error)}`);
+    }
   }
 
   async setupScreen(project: string, chatId: string): Promise<string | undefined> {
@@ -800,6 +842,7 @@ export class AgentRuntime {
       if (!live) await this.internal(agent, chatId, { type: "thread.session.set", session: { status: "starting", activeTurnId: String(requested.turnId), lastError: null } });
       const current = agent.engine.chat(chatId) ?? chat;
       const session = await this.sessionShape(agent, current);
+      if (!steer && session.working !== undefined) await this.checkpointTurn(chatId, { turnId: String(requested.turnId), turnCount: Number(requested.turnCount) }, session.working);
       await this.providers.ensure(agent.slug, current, session.projectDir, agent.engine, selection, session.shape);
       await this.providers.sendTurn(chatId, {
         chatId,
@@ -1102,6 +1145,7 @@ export class AgentRuntime {
     const active = this.activeTurns.get(chatId);
     const command = active?.turnId === turn.turnId && active.command;
     const clock = command ? null : await this.deps.rooms.clock(agent.slug).catch(() => null);
+    await this.noteCodeChanges(agent, chatId, turn);
     await this.internal(agent, chatId, { type: "thread.turn.settle", turnCount: turn.turnCount, clock, ...(outcome.usage === undefined ? {} : { usage: outcome.usage }) });
     await this.internal(agent, chatId, { type: "thread.turn.files.complete", turnCount: turn.turnCount, files: agent.turnChanges.files(chatId, turn.turnCount) });
     await writeTurnSidecar(agent.folder, {

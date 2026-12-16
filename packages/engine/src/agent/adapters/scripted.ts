@@ -1,5 +1,5 @@
-import { appendFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { appendFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import {
   checkCanvasTools,
   classifyToolItem,
@@ -47,6 +47,7 @@ export const loadScripts = async (path: string): Promise<AgentScript[]> => {
 
 interface ScriptedSession {
   readonly chatId: string;
+  readonly cwd: string;
   /** The folders granted beyond the project folder, as a session reports them. */
   readonly granted: ReadonlyArray<string>;
   readonly tools: ReadonlyArray<string>;
@@ -163,6 +164,15 @@ export const scriptedAdapter = (scriptPath: string, context: AdapterContext): Pr
       return streamText(input, text, step, finish, true);
     }
 
+    for (const [path, content] of Object.entries(step.files ?? {})) {
+      const target = join(session.cwd, path);
+      if (content === null) await rm(target, { force: true });
+      else {
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, content);
+      }
+    }
+
     for (const call of step.tools ?? []) {
       if (interrupted()) return finish({ state: "interrupted" });
       const itemId = `item-${++items}`;
@@ -259,6 +269,7 @@ export const scriptedAdapter = (scriptPath: string, context: AdapterContext): Pr
       }
       const session: ScriptedSession = {
         chatId: input.chatId,
+        cwd: input.projectDir,
         granted: [input.attachmentsDir, ...(input.grantedDirectories ?? [])],
         tools: input.tools ?? context.registeredTools(),
         script,

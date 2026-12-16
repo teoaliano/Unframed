@@ -33,7 +33,7 @@ import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 import { PreferencesStore } from "../preferencesStore.ts";
 import { Projects } from "../projects.ts";
-import { GENERATION_PROVIDERS, providerKeysOf } from "@unframed/domain";
+import { checkpointRef, GENERATION_PROVIDERS, providerKeysOf } from "@unframed/domain";
 import { providerCatalogues } from "../runs/providers.ts";
 import { AgentRuntime, DispatchError } from "./runtime.ts";
 import { ArtifactTools } from "../artifacts/artifactTools.ts";
@@ -51,6 +51,7 @@ import { analyseWorktree } from "../repositories/analysis.ts";
 import { makeGit } from "../repositories/git.ts";
 import { LoginShell } from "../loginShell.ts";
 import { instancePatch, resolveInstanceTarget } from "../instances/instancePatch.ts";
+import { captureCheckpoint, changesSince, forgetCheckpoint } from "../instances/checkpoints.ts";
 import { chromeFreezer, chromeRestoreProver } from "../screens/frozenStates.ts";
 
 export class Agents extends Context.Service<
@@ -120,6 +121,7 @@ export const agentsLayer = Layer.effect(
       );
 
     const repositoriesOn = config.features.has("repositories");
+    const instanceTarget = (project: string, id: string) => resolveInstanceTarget({ repositories, instances, database }, project, id);
     const instanceTools = new InstanceTools({
       create: (project, options) => run(instances.create(project, options)),
       remove: (project, id, options) => run(instances.remove(project, id, options)),
@@ -234,6 +236,17 @@ export const agentsLayer = Layer.effect(
             const instance = await run(instances.status(project, id)).catch(() => undefined);
             return instance === undefined || instance.state === "removed" ? undefined : instance.worktree;
           },
+          checkpoint: (id, chatId, turn) => run(Effect.flatMap(instanceTarget(project, id), (at) => captureCheckpoint(git, at, checkpointRef(id, chatId, turn)))).then(() => undefined),
+          checkpointChanges: (id, chatId, turn) =>
+            run(
+              Effect.gen(function* () {
+                const at = yield* instanceTarget(project, id);
+                const ref = checkpointRef(id, chatId, turn);
+                const { files } = yield* changesSince(git, at, ref);
+                if (files.length === 0) yield* forgetCheckpoint(git, at.worktree, ref);
+                return files;
+              }),
+            ),
         };
       },
       onSessionClosed: (_project, chatId) => void preview.closeChat(chatId),

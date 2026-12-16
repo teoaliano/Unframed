@@ -1,5 +1,5 @@
-import { recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
-import { Crosshair, ExternalLink, FileDiff, Undo2 } from "lucide-react";
+import { recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type CodeCheckpoint, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
+import { Crosshair, ExternalLink, FileCode, FileDiff, Undo2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useValue, type TLShapeId } from "tldraw";
 import type { CanvasReader } from "../../canvas/reader.ts";
@@ -52,6 +52,8 @@ export interface RecapCardProps {
   readonly newest: boolean;
   readonly labelOf: (shapeId: string) => string;
   readonly onRevert: () => void;
+  readonly code?: CodeCheckpoint | undefined;
+  readonly onRollBack?: (() => void) | undefined;
   readonly onDiff: (shapeId?: string) => void;
   readonly onDiffAll: () => void;
   readonly onLocate?: ((shapeId: string) => void) | undefined;
@@ -59,10 +61,12 @@ export interface RecapCardProps {
 }
 
 /** What a turn read or changed, with Open, Locate and View diff per row, and Revert this turn. */
-export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, onRevert, onDiff, onDiffAll, onLocate, onOpenEditor }: RecapCardProps) => {
+export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, onRevert, code, onRollBack, onDiff, onDiffAll, onLocate, onOpenEditor }: RecapCardProps) => {
   const rows = useRecapRows(editor, activities, turn.files);
   const [open, setOpen] = useState(true);
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && code === undefined) return null;
+  const count = rows.length + (code?.count ?? 0);
+  const rest = code === undefined ? 0 : code.count - code.files.length;
   // What the turn's paid generations cost, counted from their activities (spec 14, "Cost shown").
   const spendLine = generationRecapLine(generationSpendOf(activities, turn.turnId));
   const changed = (turn.files?.length ?? 0) > 0;
@@ -78,7 +82,7 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
           className="flex min-h-7 min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 rounded-md px-0.5 text-left text-(--recap-card-muted) transition-colors hover:bg-(--recap-card-toggle-surface-hover)/(--recap-card-toggle-surface-hover-opacity) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--recap-card-ring-focus)/(--recap-card-ring-focus-opacity)"
         >
           <Chevron open={open} />
-          <span className="font-medium text-(--recap-card-foreground)">{`${rows.length} ${rows.length === 1 ? "file" : "files"}`}</span>
+          <span className="font-medium text-(--recap-card-foreground)">{`${count} ${count === 1 ? "file" : "files"}`}</span>
           <span className="ml-auto pe-1 text-xs">{open ? "Hide" : "Show"}</span>
         </Disclosure>
         {newest && changed && (
@@ -131,20 +135,56 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
               </li>
             );
           })}
+          {code?.files.map((file) => (
+            <li key={`code:${file.path}`} className="grid min-h-7 grid-cols-[1rem_1fr_auto] items-center gap-1.5 px-0.5" data-testid="recap-code-row">
+              <span className="inline-flex w-4 text-(--recap-card-muted)">
+                <FileCode aria-hidden className="size-3.5" />
+              </span>
+              <span className="min-w-0 truncate" title={file.path}>
+                {file.path}
+              </span>
+              {file.change !== "modified" && <span className="text-xs text-(--recap-card-muted)">{file.change === "added" ? "new" : "deleted"}</span>}
+            </li>
+          ))}
+          {rest > 0 && (
+            <li className="grid min-h-7 grid-cols-[1rem_1fr_auto] items-center gap-1.5 px-0.5 text-xs text-(--recap-card-muted)" data-testid="recap-code-more">
+              <span />
+              <span>{`and ${rest} more ${rest === 1 ? "file" : "files"}`}</span>
+            </li>
+          )}
         </ul>
       )}
-      {changed && (reverted || !running) && (
+      {((changed && (reverted || !running)) || (code !== undefined && !running && (code.rolledBack || onRollBack !== undefined))) && (
         <footer className="flex flex-col items-start gap-1 border-t border-(--recap-card-border) pt-1.5">
-          {reverted ? (
-            <span className="px-0.5 text-xs text-(--recap-card-muted)" data-testid="recap-reverted">
-              Reverted
-            </span>
-          ) : (
-            <Button variant="outline" size="xs" disabled={turn.revertRequestedAt !== undefined} onClick={onRevert}>
-              <Undo2 aria-hidden />
-              Revert this turn
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-1">
+            {changed &&
+              (reverted ? (
+                <span className="px-0.5 text-xs text-(--recap-card-muted)" data-testid="recap-reverted">
+                  Reverted
+                </span>
+              ) : (
+                !running && (
+                  <Button variant="outline" size="xs" disabled={turn.revertRequestedAt !== undefined} onClick={onRevert}>
+                    <Undo2 aria-hidden />
+                    Revert this turn
+                  </Button>
+                )
+              ))}
+            {code !== undefined &&
+              !running &&
+              (code.rolledBack ? (
+                <span className="px-0.5 text-xs text-(--recap-card-muted)" data-testid="recap-rolled-back">
+                  Code rolled back
+                </span>
+              ) : (
+                onRollBack && (
+                  <Button variant="outline" size="xs" onClick={onRollBack}>
+                    <Undo2 aria-hidden />
+                    Roll back code
+                  </Button>
+                )
+              ))}
+          </div>
           {skipLine && (
             <p className="m-0 px-0.5 text-xs text-(--recap-card-muted)" data-testid="recap-skipped">
               {skipLine}
