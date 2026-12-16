@@ -143,7 +143,7 @@ test("inline code never offers a break right after its leading slashes, dashes o
 });
 
 test("inline code never breaks after a leading single lowercase letter, so eBay, iPhone and iOS stay whole", async ({ page }) => {
-  const chips = ["eBay", "iPhone", "iOS", "/iPhone", "macOS", "getElementsByClassName"];
+  const chips = ["eBay", "iPhone", "iOS", "/iPhone", "settings.iCloudSync", "macOS", "getElementsByClassName"];
   const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^brands", turns: [{ text: chips.map((chip) => `\`${chip}\``).join(" and ") }] } }) });
   try {
     await openCanvas(page, agent);
@@ -152,7 +152,7 @@ test("inline code never breaks after a leading single lowercase letter, so eBay,
     const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
     await expect(codes).toHaveText(chips);
     const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
-    expect(breaks).toEqual(["eBay", "iPhone", "iOS", "/iPhone", "mac|OS", "get|Elements|By|Class|Name"]);
+    expect(breaks).toEqual(["eBay", "iPhone", "iOS", "/iPhone", "settings.iCloud|Sync", "mac|OS", "get|Elements|By|Class|Name"]);
   } finally {
     await agent.dispose();
   }
