@@ -33,7 +33,7 @@ export interface MockFiles {
   readonly recording: () => Recording | undefined;
   readonly startRecording: (settings: RecordSettings) => void;
   readonly recorded: (batch: RecordedBatch) => void;
-  readonly stopRecording: (options?: { readonly quiet?: boolean }) => Recording | undefined;
+  readonly stopRecording: (options?: { readonly quiet?: boolean }) => void;
 }
 
 export interface Recording {
@@ -188,13 +188,10 @@ export const mockFilesOf = (worktree: string, onRecording: () => void = () => un
       onRecording();
     },
     stopRecording: (options) => {
-      const stopped = recording;
+      if (recording === undefined) return;
       recording = undefined;
-      if (stopped !== undefined) {
-        onRecording();
-        if (options?.quiet !== true) announce();
-      }
-      return stopped;
+      onRecording();
+      if (options?.quiet !== true) announce();
     },
   };
 };
