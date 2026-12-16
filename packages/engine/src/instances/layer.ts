@@ -33,6 +33,7 @@ import {
   neverListened,
   portHeldBy,
   proxyFailed,
+  restartedAfterStop,
   packageScripts,
   prestartFinished,
   prestartWanted,
@@ -69,7 +70,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, freePort, heldByOther, separateDaemons, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
+import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
@@ -155,6 +156,7 @@ interface Live {
   queue: Promise<unknown>;
   logTimer: NodeJS.Timeout | undefined;
   running: RepositorySetup | undefined;
+  restarted: string | undefined;
 }
 
 interface RepositoryContext {
@@ -182,7 +184,7 @@ export const instancesLayer = Layer.effect(
     const events = yield* PubSub.unbounded<Instance>();
     const touches = yield* PubSub.unbounded<{ readonly project: string; readonly id: string }>();
     const pidDir = join(config.dataDir, "instance-pids");
-    sweepLeftovers(pidDir);
+    yield* Effect.promise(() => sweepLeftovers(pidDir));
 
     const lives = new Map<string, Live>();
     const loaded = new Set<string>();
@@ -270,6 +272,7 @@ export const instancesLayer = Layer.effect(
       queue: Promise.resolve(),
       logTimer: undefined,
       running: undefined,
+      restarted: undefined,
       };
       return live;
     };
@@ -379,6 +382,15 @@ export const instancesLayer = Layer.effect(
 
     const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
 
+    const stopRun = async (live: Live, tracked: Tracked, graceMs: number) => {
+      live.restarted = undefined;
+      const restarter = await stopTracked(tracked, graceMs, rootsOfOthers(live));
+      if (restarter === undefined) return;
+      live.restarted = restartedAfterStop(restarter.supervisor, restarter.app);
+      activity("instance.restarted", { project: live.project, instance: live.stored.id, supervisor: restarter.supervisor, app: restarter.app });
+      appendLog(live, `${live.restarted}\n`);
+    };
+
     const awaitListening = async (live: Live, tracked: Tracked, port: number, output: () => string, keepMoved: boolean): Promise<Verdict> => {
       const deadline = Date.now() + startTimeoutMs;
       let elsewhereSince: number | undefined;
@@ -461,7 +473,7 @@ export const instancesLayer = Layer.effect(
         const single = setup.portMode.mode === "single";
         let port = setup.portMode.mode === "single" ? setup.portMode.port : yield* Effect.promise(() => freePort(reservedPorts()));
         if (single && (yield* Effect.promise(() => heldAfterRelease(port)))) {
-          setState(live, "failed", { upstreamPort: null, error: portInUse(port) });
+          setState(live, "failed", { upstreamPort: null, error: live.restarted ?? portInUse(port) });
           return undefined;
         }
         const packageJson = yield* Effect.promise(() => readFile(join(live.stored.worktree, "package.json"), "utf8").catch(() => undefined));
@@ -476,7 +488,6 @@ export const instancesLayer = Layer.effect(
           const verdict = yield* Effect.promise(() => awaitListening(live, tracked, port, () => output, single));
           if (verdict.kind === "live") {
             const upstream = verdict.port;
-            tracked.adopt(yield* Effect.promise(() => separateDaemons(upstream, tracked, rootsOfOthers(live))));
             if (upstream !== port) {
               activity("instance.movedPort", { project: live.project, instance: live.stored.id, from: port, to: upstream });
               appendLog(live, `${singlePortMoved(port, upstream)}\n`);
@@ -503,6 +514,7 @@ export const instancesLayer = Layer.effect(
               live.lastChangeAt = Date.now();
               live.watcher = watchWorktree(live);
               live.running = setup;
+              live.restarted = undefined;
               activity("instance.listening", { project: live.project, instance: live.stored.id, port: upstream, proxyPort: proxied.success.port });
               setState(live, "live", { upstreamPort: upstream });
               void tracked.exited.then(async (code) => {
@@ -516,13 +528,13 @@ export const instancesLayer = Layer.effect(
               });
               return undefined;
             }
-            yield* Effect.promise(() => stopTracked(tracked, STOP_GRACE_MS));
+            yield* Effect.promise(() => stopRun(live, tracked, STOP_GRACE_MS));
             if (live.process === tracked) live.process = undefined;
             live.reservedPort = null;
             if (!isRemoved(live)) setState(live, "failed", { upstreamPort: null, error: proxied.failure });
             return undefined;
           }
-          yield* Effect.promise(() => stopTracked(tracked, STOP_GRACE_MS));
+          yield* Effect.promise(() => stopRun(live, tracked, STOP_GRACE_MS));
           if (live.process === tracked) live.process = undefined;
           live.reservedPort = null;
           if (verdict.kind === "failed" && verdict.portTaken && !single && attempt < PORT_RETRIES && !live.stopping && !isRemoved(live)) {
@@ -549,7 +561,7 @@ export const instancesLayer = Layer.effect(
       Effect.promise(async () => {
         live.stopping = true;
         try {
-          if (live.process !== undefined) await stopTracked(live.process, STOP_GRACE_MS);
+          if (live.process !== undefined) await stopRun(live, live.process, STOP_GRACE_MS);
           await live.queue;
           await closeProxy(live);
         } finally {
@@ -805,7 +817,7 @@ export const instancesLayer = Layer.effect(
       activity("instance.stop", { project: live.project, instance: live.stored.id, reason, from: live.state, ...(reason === "budget" ? { rssBytes: live.rss, budgetBytes: budget } : {}) });
       await Effect.runPromise(halt(live));
       if (note !== undefined) appendLog(live, `${note}\n`);
-      if (!isRemoved(live)) setState(live, "stopped", { upstreamPort: null });
+      if (!isRemoved(live)) setState(live, "stopped", { upstreamPort: null, error: live.restarted ?? live.error });
     };
 
     const repositoryLocks = new Map<string, Promise<unknown>>();
