@@ -127,6 +127,8 @@ describe("process tree memory", () => {
     }
     expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/local/bin/docker compose up")], 100, [300])).toBe("docker");
     expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/bin/node /srv/docker-proxy-docs/server.js")], 100, [300])).toBe("node");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/local/bin/node lib/docker-proxy --port 3000")], 100, [300])).toBe("node");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/bin/python3 vendor/gvproxy")], 100, [300])).toBe("python3");
   });
 
   it("reads each process's age from ps, in its day, hour, minute and second forms, and names it by the program its command line runs", () => {

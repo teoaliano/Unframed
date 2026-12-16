@@ -53,7 +53,7 @@ const runsProgram = (command: string, program: string): boolean => {
   if (command === program || command.startsWith(`${program} `)) return true;
   const inside = command.indexOf(`/${program} `);
   const at = inside >= 0 ? inside : command.endsWith(`/${program}`) ? command.length - program.length - 1 : -1;
-  return at >= 0 && command.startsWith("/") && !command.slice(0, at).includes(" /");
+  return at >= 0 && command.startsWith("/") && !command.slice(0, at).replace(/\/[^/]*\.app\//g, "/").includes(" ");
 };
 
 const programName = (command: string): string =>
