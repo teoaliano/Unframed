@@ -263,6 +263,7 @@ export class ScreenSnapshots {
     for (const timer of state.timers.values()) clearTimeout(timer);
     this.projects.delete(project);
     this.liveKeys.delete(project);
+    for (const of of this.latestRenders.keys()) if (of.startsWith(`${project}/`)) this.latestRenders.delete(of);
   }
 
   instanceChanged(instance: Instance): void {
