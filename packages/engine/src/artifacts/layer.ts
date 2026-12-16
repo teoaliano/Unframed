@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
+import { SCREEN_PICTURE_ORIGIN } from "../canvas/loggedStorage.ts";
 import { CanvasRooms, type ChangeOrigin } from "../canvas/rooms.ts";
 import { errorText, logError, logInfo } from "../log.ts";
 import { activity } from "../activity.ts";
@@ -48,7 +49,6 @@ import { Shutdown } from "../shutdown.ts";
 const UPLOAD_LIMIT = 20 * 1_048_576;
 
 const PREPARE_ORIGIN: ChangeOrigin = { kind: "server", id: "artifact:prepare" };
-const PICTURE_ORIGIN: ChangeOrigin = { kind: "system", id: "screen-picture" };
 
 export class Artifacts extends Context.Service<
   Artifacts,
@@ -150,7 +150,7 @@ export const artifactsLayer = Layer.effect(
               if (!isScreenShape(record) || record.props.picture === key) return undefined;
               return { put: [{ ...record, props: { ...record.props, picture: key } } as TLRecord], remove: [] };
             },
-            PICTURE_ORIGIN,
+            SCREEN_PICTURE_ORIGIN,
           ),
         );
       },

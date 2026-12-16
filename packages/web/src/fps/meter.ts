@@ -1,3 +1,4 @@
+import { missedFrames, missedFramesText } from "@unframed/domain";
 import { setClipSink, setRenderSink } from "./renders.ts";
 import { screenCounts } from "./screens.ts";
 
@@ -6,15 +7,14 @@ export interface Gesture {
   readonly frameTime: number;
   readonly gaps: number[];
   readonly median: number;
-  readonly overOne: number;
-  readonly overTwo: number;
+  readonly missedOne: number;
+  readonly missedTwo: number;
   readonly renders: Record<string, number>;
   readonly clips: Record<string, number>;
 }
 
 const IDLE_FRAMES = 30;
 const SETTLE_MS = 300;
-const LATE_GAP_RATIO = 1.5;
 
 const median = (values: ReadonlyArray<number>): number => {
   if (values.length === 0) return 0;
@@ -57,14 +57,13 @@ const start = () => {
       frameTime,
       gaps,
       median: median(gaps),
-      overOne: gaps.filter((gap) => gap > frameTime * LATE_GAP_RATIO).length,
-      overTwo: gaps.filter((gap) => gap > frameTime * (1 + LATE_GAP_RATIO)).length,
+      ...missedFrames(gaps, frameTime),
       renders: current.renders,
       clips: current.clips,
     };
     settled.push(gesture);
     current = undefined;
-    readout.textContent = `${gesture.kind}: median ${gesture.median.toFixed(1)} ms · over 1 frame ${gesture.overOne} · over 2 ${gesture.overTwo} · ${gaps.length} frames`;
+    readout.textContent = `${gesture.kind}: median ${gesture.median.toFixed(1)} ms · ${missedFramesText(gesture)} · ${gaps.length} frames`;
   };
 
   const input = (kind: Gesture["kind"], dragging?: boolean) => {
