@@ -325,7 +325,7 @@ test("an agent's edit to a Screen just out of view waits to warm it until it com
 });
 
 test("an agent's change in a worktree whose server the memory budget stopped leaves that server stopped, and selecting its Screen starts it again", async ({ page }) => {
-  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok", UNFRAMED_TEST_INSTANCE_BUDGET_BYTES: "1", UNFRAMED_TEST_INSTANCE_SAMPLE_MS: "200" }, async (engine, project) => {
+  await withRepository(page, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Person", GIT_AUTHOR_EMAIL: "person@example.com", GIT_COMMITTER_NAME: "Person", GIT_COMMITTER_EMAIL: "person@example.com", UNFRAMED_TEST_RENDERER: "ok", UNFRAMED_TEST_INSTANCE_BUDGET_BYTES: "1", UNFRAMED_TEST_INSTANCE_SAMPLE_MS: "200" }, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
     await expect(screenOf(page, first.id)).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
     const rpc = await engine.rpc();
