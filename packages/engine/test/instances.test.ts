@@ -663,6 +663,26 @@ ${serveThenRecord(daemonPid)}`;
     }
   });
 
+  it.skipIf(process.platform === "win32")("stops a server its run command starts on the Instance's port while stopping that carries the run's mark only as an open file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-markfile-"));
+    const daemonPid = join(dir, "daemon");
+    const ready = join(dir, "ready");
+    const port = await freePort();
+    await writeFile(join(dir, "server.js"), serveThenRecord(daemonPid));
+    const launch = `env -u UNFRAMED_INSTANCE_RUN /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "${process.execPath}" server.js </dev/null >/dev/null 2>&1`;
+    const tracked = runTracked(dir, `trap '( ${launch.replaceAll("'", "'\\''")} & ); while [ ! -s "${daemonPid}" ]; do sleep 0.05; done; exit 0' TERM; echo 1 > "${ready}"; while :; do sleep 1; done`, port);
+    let daemon: number | undefined;
+    try {
+      await eventually(() => readFile(ready, "utf8").catch(() => ""), (text) => text !== "");
+      await stopTracked(tracked, 5_000);
+      daemon = Number(await readFile(daemonPid, "utf8"));
+      expect(goneOrZombie(daemon)).toBe(true);
+      expect(await answers(port)).toBe(false);
+    } finally {
+      if (daemon !== undefined && isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
   it.skipIf(process.platform === "win32")("stops a system program its run command hands to the init process on the Instance's port, whose environment the system may hide", async () => {
     const dir = await mkdtemp(join(tmpdir(), "unframed-system-"));
     const daemonPid = join(dir, "daemon");

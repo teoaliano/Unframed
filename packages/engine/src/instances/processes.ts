@@ -220,7 +220,7 @@ export const spawnTracked = (input: {
           "SIGKILL",
         );
         rmSync(input.pidFile, { force: true });
-        if (markFile.path !== undefined) rmSync(markFile.path, { force: true });
+        if (!claimed) forgetMark(markFile.path);
         reaper?.dismiss();
         resolve(code);
       });
@@ -246,6 +246,10 @@ export const spawnTracked = (input: {
   return { child, mark, markFile: markFile.path, ports, exited, hasExited: () => done, claim: () => (claimed = true), holdsPort };
 };
 
+const forgetMark = (markFile: string | undefined): void => {
+  if (markFile !== undefined) rmSync(markFile, { force: true });
+};
+
 const allGone = async (pids: ReadonlyArray<number>, until: Promise<"late">): Promise<void> => {
   let late = false;
   void until.then(() => (late = true));
@@ -253,6 +257,14 @@ const allGone = async (pids: ReadonlyArray<number>, until: Promise<"late">): Pro
 };
 
 export const stopTracked = async (tracked: Tracked, graceMs: number, otherRoots: ReadonlyArray<number> = []): Promise<AfterStop | undefined> => {
+  try {
+    return await stopAndLook(tracked, graceMs, otherRoots);
+  } finally {
+    forgetMark(tracked.markFile);
+  }
+};
+
+const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<AfterStop | undefined> => {
   if (tracked.hasExited()) {
     await tracked.exited;
     return undefined;
