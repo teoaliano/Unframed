@@ -55,6 +55,17 @@ Write one mock file, so the app behaves as if it had its backend. A file named l
 - `file`: The file's path under .unframed/mocks/, such as items.mock.js or modules/src/rpc/client.js.
 - `content`: The whole file.
 
+## mocks_record
+
+```text
+Record the answers an Instance's real backend gives its pages and save them as a mock file, so its Screens show the same data without the backend. start turns recording on for the Instance: its open pages reload, and from then on the responses to the fetch and XMLHttpRequest calls they make to their own origin are kept, with status, body and the headers a page reads to render. Credentials never are: no Authorization, Cookie or Set-Cookie header, no header or query parameter that names a token, key, session or password, and no token, secret or password field in a JSON body. A request to another origin is not recorded unless you pass that origin in origins, and pass only an origin the person named. Then load the pages to record with the preview tools, or ask the person to click through the Screens. stop writes .unframed/mocks/recorded.mock.js, or the file you named at start: one handler per method and URL pattern, a Collection for each list of rows with ids so that what the app writes it reads back, and each response over 100 KB left out or cut to the first rows of its list. The file is excluded from git and copied into every worktree; recorded bodies stay on this computer. The answer lists the handlers, the Collections, what was left out and the other origins the pages called. discard stops without writing. While recording, the file being recorded answers nothing, so its requests reach the backend again.
+```
+
+- `shapeId`: A Screen whose Instance to record. Omit for the Repository's first Instance.
+- `action`: start, stop or discard.
+- `origins`: With start: other origins to record as well, such as ["https://api.example.com"], and only ones the person named. Omit to record the page's own origin alone.
+- `file`: With start: the mock file to write, such as shop.mock.js. Omit for recorded.mock.js.
+
 ## screens_place
 
 ```text

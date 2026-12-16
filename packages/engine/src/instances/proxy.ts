@@ -17,9 +17,11 @@ import {
   MOCKS_EVENTS_PATH,
   ORIGIN_KEYED,
   MOCKS_LOG_PATH,
+  MOCKS_RECORD_PATH,
   MOCKS_SOURCE_PATH,
   nextCrossSite,
   proxiedResponseHeaders,
+  recordedExchanges,
   REAL_MODULE_PARAM,
   restorePrefix,
   rewritesOrigin,
@@ -41,6 +43,7 @@ import type { MockFiles } from "./mockFiles.ts";
 import type { StateTokens } from "./stateTokens.ts";
 
 const LOG_BODY_LIMIT = 256_000;
+const RECORD_BODY_LIMIT = 8_000_000;
 const SCRIPT_HEADERS = { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" };
 
 const sendScript = (res: http.ServerResponse, body?: string) => {
@@ -211,6 +214,15 @@ export const startInstanceProxy = async (input: {
     if (mocks !== undefined && pathname === MOCKS_LOG_PATH && req.method === "POST") {
       void readBody(req, LOG_BODY_LIMIT).then((text) => {
         mocks.note(mockLogEntries(parsedJson(text)));
+        res.writeHead(204);
+        res.end();
+      });
+      return;
+    }
+    if (mocks !== undefined && pathname === MOCKS_RECORD_PATH && req.method === "POST") {
+      void readBody(req, RECORD_BODY_LIMIT).then((text) => {
+        const settings = mocks.recording()?.settings;
+        if (settings !== undefined) mocks.recorded(recordedExchanges(parsedJson(text), { pageOrigin: `http://${req.headers.host}`, origins: settings.origins }));
         res.writeHead(204);
         res.end();
       });
