@@ -69,11 +69,14 @@ test("The recorded responses popover says how to record when nothing is recorded
     await expect(save).toHaveAccessibleDescription("Load or use the Screen to record responses.");
 
     const origins = Array.from({ length: 14 }, (_, at) => `https://cdn${at}.example.com`);
-    const frame = await (await iframe.elementHandle())!.contentFrame();
-    await frame!.evaluate(
-      (urls) => fetch("/__unframed/mocks/record", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(urls.map((url) => ({ method: "GET", url: `${url}/x.json`, other: true }))) }),
-      origins,
-    );
+    const postOrigins = async () => {
+      const frame = await (await iframe.elementHandle())!.contentFrame();
+      await frame!.evaluate(
+        (urls) => fetch("/__unframed/mocks/record", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(urls.map((url) => ({ method: "GET", url: `${url}/x.json`, other: true }))) }),
+        origins,
+      );
+    };
+    await postOrigins();
     const note = popup.getByTestId("recording-other-origins");
     await expect(note).toContainText(`Not recorded, from 14 other origins: ${origins.slice(0, 3).join(", ")} and 11 more.`);
     await expect(note).not.toContainText(origins[3]!);
@@ -81,6 +84,15 @@ test("The recorded responses popover says how to record when nothing is recorded
     await expect(note).toContainText(origins.join(", "));
     await expect(popup.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
     await expect(save).toBeDisabled();
+    await popup.getByRole("button", { name: "Discard" }).click();
+
+    await toolbar.getByRole("button", { name: "Record API responses" }).click();
+    await expect(recording).toHaveText("0 responses");
+    await expect(iframe).toHaveAttribute("data-interactive", "true");
+    await postOrigins();
+    await recording.click();
+    await expect(note).toContainText("and 11 more.");
+    await expect(popup.getByRole("button", { name: "Show all" })).toHaveAttribute("aria-expanded", "false");
     await popup.getByRole("button", { name: "Discard" }).click();
   });
 });

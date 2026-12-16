@@ -318,6 +318,7 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       .call("instances.recordStop", { project, id: instance.id, save })
       .then((result) => {
         setOpen(false);
+        setAllOrigins(false);
         if (!save) return;
         const message = recordSavedMessage(result);
         showNotice(message.title, "info", message.description);
