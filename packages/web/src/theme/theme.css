@@ -406,11 +406,11 @@ code {
   color: var(--chat-markdown-blockquote-foreground);
 }
 
-.chat-markdown:has(:not(pre) > code) {
+.chat-markdown {
   padding-inline-end: calc(var(--spacing) * 2);
 }
 
-.chat-markdown:has(:not(pre) > code) :is(.chat-markdown-codeblock, .chat-markdown-table-container) {
+.chat-markdown :is(.chat-markdown-codeblock, .chat-markdown-table-container) {
   margin-inline-end: calc(var(--spacing) * -2);
 }
 
