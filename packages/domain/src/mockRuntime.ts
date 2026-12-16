@@ -276,8 +276,9 @@ export function mockRuntime(
     for (const name of Object.keys(raw)) if (!credential(name)) out[name] = raw[name]!;
     return out;
   };
+  const streamed = (type: string) => /^\s*text\/event-stream/i.test(type);
   const captureText = (base: any, type: string, length: number, read: () => Promise<string> | string) => {
-    if (/^\s*text\/event-stream/i.test(type)) {
+    if (streamed(type)) {
       keep({ ...base, left: "stream" });
       return;
     }
@@ -312,13 +313,18 @@ export function mockRuntime(
     } catch {
       return;
     }
+    const base = { method, url: href, status: response.status, headers: safeHeaders(raw) };
+    if (streamed(raw["content-type"] || "")) {
+      keep({ ...base, left: "stream" });
+      return;
+    }
     let copy: any;
     try {
       copy = response.clone();
     } catch {
       return;
     }
-    captureText({ method, url: href, status: response.status, headers: safeHeaders(raw) }, raw["content-type"] || "", Number(raw["content-length"]) || 0, () => copy.text());
+    captureText(base, raw["content-type"] || "", Number(raw["content-length"]) || 0, () => copy.text());
   };
   const captureXhr = (method: string, href: string, xhr: any) => {
     const kind = recordable(href);

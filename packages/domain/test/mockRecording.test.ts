@@ -339,6 +339,7 @@ describe("the runtime while recording", () => {
 
   it("never reads the body of a stream of events", async () => {
     const posted: string[] = [];
+    let copies = 0;
     const location = { origin: PAGE, href: `${PAGE}/`, search: "", pathname: "/", hash: "", host: "localhost:4100", protocol: "http:" };
     const win: any = {
       location,
@@ -353,13 +354,21 @@ describe("the runtime while recording", () => {
           posted.push(init!.body!);
           return new Response(null, { status: 204 });
         }
-        return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("data: 1\n\n")) }), { headers: { "content-type": "text/event-stream; charset=utf-8" } });
+        const stream = new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("data: 1\n\n")) }), { headers: { "content-type": "text/event-stream; charset=utf-8" } });
+        Object.defineProperty(stream, "clone", {
+          value: () => {
+            copies++;
+            return Response.prototype.clone.call(stream);
+          },
+        });
+        return stream;
       },
     };
     new Function("window", "console", mockRuntimeSource([]))(win, win.console);
     await win.fetch("/api/events");
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(posted.flatMap((body) => JSON.parse(body))).toEqual([{ method: "GET", url: `${PAGE}/api/events`, status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, left: "stream" }]);
+    expect(copies).toBe(0);
   });
 
   it("stops recording and loads the recorded file in a page that holds a state, once its sources reload", async () => {
