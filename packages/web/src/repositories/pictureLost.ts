@@ -21,32 +21,31 @@ export const usePictureLost = (project: string, shapeId: string, key: string): P
   const engine = useEngine();
   const at = slot(project, key);
   const [lost, setLost] = useState<{ readonly at: string; readonly lost: PictureLost | null } | undefined>(undefined);
-  const [noted, setNoted] = useState(0);
-  useEffect(() => {
-    const changed = () => setNoted((count) => count + 1);
-    changes.addEventListener(at, changed);
-    return () => changes.removeEventListener(at, changed);
-  }, [at]);
   useEffect(() => {
     let current = true;
-    let pending = known.get(at);
-    if (pending === undefined) {
-      pending = engine.call("screens.pictureLost", { project, key }).then(
-        (answer) => answer.lost,
-        () => {
-          known.delete(at);
-          return null;
-        },
-      );
-      known.set(at, pending);
-    }
-    void pending.then((value) => {
-      if (current) setLost({ at, lost: value });
-    });
+    const read = () => {
+      let pending = known.get(at);
+      if (pending === undefined) {
+        pending = engine.call("screens.pictureLost", { project, key }).then(
+          (answer) => answer.lost,
+          () => {
+            known.delete(at);
+            return null;
+          },
+        );
+        known.set(at, pending);
+      }
+      void pending.then((value) => {
+        if (current) setLost({ at, lost: value });
+      });
+    };
+    read();
+    changes.addEventListener(at, read);
     return () => {
       current = false;
+      changes.removeEventListener(at, read);
     };
-  }, [engine, at, project, key, noted]);
+  }, [engine, at, project, key]);
   const shown = lost?.at === at ? lost.lost : undefined;
   const lossy = shown !== undefined && shown !== null && lostSomething(shown);
   useEffect(() => {
