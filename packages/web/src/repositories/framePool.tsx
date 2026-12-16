@@ -392,7 +392,8 @@ export const shownFrames = (project: string): string[] => {
   const framed = tiersOf(project).get().entries;
   return [...poolOf(project).get()].flatMap(([shapeId, entry]) => {
     const frame = framed.get(shapeId)?.frame ?? "none";
-    return frame !== "none" && frame !== "parked" && entry.status.get().settled && activeSlot(entry.slots.get())?.editor === false ? [shapeId] : [];
+    const slot = activeSlot(entry.slots.get());
+    return frame !== "none" && frame !== "parked" && entry.status.get().settled && slot?.editor === false && slot.upright?.() !== false ? [shapeId] : [];
   });
 };
 

@@ -523,6 +523,45 @@ test("a brush dragged across a live Screen paints over its frame", async ({ page
   });
 });
 
+test("a brush over a live Screen in a rotated group, whose frame stays hidden, paints no second overlay over the canvas", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const group = { id: "shape:turned-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 800, h: 600, name: "turned", color: "black" }, meta: {} };
+    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 80, y: 80, props: { ...first.props, w: 640, h: 400 } }]);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    await clickShape(page, first.id);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "visible");
+    await putShapes(engine, project, [{ ...group, rotation: 0.3 }]);
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "hidden");
+    await expect(screen).toHaveAttribute("data-painted", "true");
+    const painted = () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>("[data-screen-frame-overlays]");
+        const context = canvas?.getContext("2d");
+        if (!canvas || !context || canvas.width === 0 || canvas.height === 0) return 0;
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        let count = 0;
+        for (let at = 3; at < data.length; at += 4) if (data[at]! > 0) count++;
+        return count;
+      });
+    await page.mouse.move(5, 300);
+    await page.waitForTimeout(300);
+    const box = (await screen.boundingBox())!;
+    await page.keyboard.down("Shift");
+    await page.mouse.move(5, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.7, { steps: 6 });
+    await page.waitForTimeout(200);
+    expect(await painted()).toBe(0);
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+  });
+});
+
 test("after the camera pans a live Screen, a brush still paints over the part of its frame that came into view", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
