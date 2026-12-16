@@ -19,7 +19,7 @@ import {
 } from "tldraw";
 import { Badge } from "~/components/ui/badge";
 import { ShapeLabel } from "./ShapeLabel.tsx";
-import { noteRender } from "../../fps/renders.ts";
+import { noteClip, noteRender } from "../../fps/renders.ts";
 import { startRename } from "../rename.ts";
 import { fieldEvents } from "./RenameField.tsx";
 
@@ -121,9 +121,12 @@ export class GroupShapeUtil extends FrameShapeUtil {
     return !shape.isLocked && mayBeGroupMember(type);
   }
 
+  private readonly selected = this.editor.store.createComputedCache("group selected", (group: TLShape) => this.editor.getSelectedShapeIds().includes(group.id));
+
   override getClipPath(shape: TLFrameShape): Vec[] {
+    noteClip(shape.id);
     const { w, h } = shape.props;
-    if (this.editor.getSelectedShapeIds().includes(shape.id)) return [new Vec(0, 0), new Vec(w, 0), new Vec(w, h), new Vec(0, h)];
+    if (this.selected.get(shape.id) === true) return [new Vec(0, 0), new Vec(w, 0), new Vec(w, h), new Vec(0, h)];
     return roundedRect(w, h, groupRadius());
   }
 

@@ -1,4 +1,4 @@
-import { setRenderSink } from "./renders.ts";
+import { setClipSink, setRenderSink } from "./renders.ts";
 import { screenCounts } from "./screens.ts";
 
 /** One settled gesture: every frame gap while it ran, and which shape components rendered. */
@@ -11,6 +11,7 @@ export interface Gesture {
   readonly overOne: number;
   readonly overTwo: number;
   readonly renders: Record<string, number>;
+  readonly clips: Record<string, number>;
 }
 
 const IDLE_FRAMES = 30;
@@ -35,7 +36,7 @@ const start = () => {
   let frameTime = 0;
   const idle: number[] = [];
   let last = 0;
-  let current: { kind: Gesture["kind"]; gaps: number[]; renders: Record<string, number>; lastInput: number; dragging: boolean } | undefined;
+  let current: { kind: Gesture["kind"]; gaps: number[]; renders: Record<string, number>; clips: Record<string, number>; lastInput: number; dragging: boolean } | undefined;
   const settled: Gesture[] = [];
 
   const readout = document.createElement("div");
@@ -68,6 +69,7 @@ const start = () => {
       overOne: gaps.filter((gap) => gap > frameTime * LATE).length,
       overTwo: gaps.filter((gap) => gap > frameTime * (1 + LATE)).length,
       renders: current.renders,
+      clips: current.clips,
     };
     settled.push(gesture);
     current = undefined;
@@ -77,7 +79,7 @@ const start = () => {
   const input = (kind: Gesture["kind"], dragging?: boolean) => {
     if (frameTime === 0) return;
     if (current && current.kind !== kind && !current.dragging) finish();
-    current ??= { kind, gaps: [], renders: {}, lastInput: 0, dragging: false };
+    current ??= { kind, gaps: [], renders: {}, clips: {}, lastInput: 0, dragging: false };
     current.lastInput = performance.now();
     if (dragging !== undefined) current.dragging = dragging;
   };
@@ -103,6 +105,9 @@ const start = () => {
 
   setRenderSink((shapeId) => {
     if (current) current.renders[shapeId] = (current.renders[shapeId] ?? 0) + 1;
+  });
+  setClipSink((shapeId) => {
+    if (current) current.clips[shapeId] = (current.clips[shapeId] ?? 0) + 1;
   });
 
   const options = { capture: true, passive: true } as const;
