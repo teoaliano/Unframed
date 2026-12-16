@@ -148,3 +148,23 @@ test("the open tabs and their order come back after a reload, with the same one 
   await expect(tabs(page)).toHaveText(["default", "beta", "gamma"]);
   await expect(active(page)).toHaveText("beta");
 });
+
+test("with more tabs than the strip holds, the strip fades the edge that hides tabs and a wheel over it brings the first tab back whole", async ({ page, engine }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openCanvas(page, engine, "default");
+  const names = Array.from({ length: 11 }, (_, index) => `project-${String.fromCharCode(97 + index)}-with-a-long-name`);
+  for (const name of names) await openInTab(page, engine, name);
+  const list = page.locator("[data-slot=project-tabs-list]");
+  const edges = () => list.evaluate((element) => ({ start: element.hasAttribute("data-overflow-start"), end: element.hasAttribute("data-overflow-end"), mask: getComputedStyle(element).maskImage }));
+  await expect.poll(edges).toMatchObject({ start: true, end: false });
+  expect((await edges()).mask).toContain("linear-gradient");
+  const first = page.locator("[role=tab][data-project='default']");
+  const box = (await list.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let step = 0; step < 20; step++) await page.mouse.wheel(0, -400);
+  await expect.poll(edges).toMatchObject({ start: false, end: true });
+  const tab = (await first.boundingBox())!;
+  const strip = (await list.boundingBox())!;
+  expect(tab.x).toBeGreaterThanOrEqual(strip.x);
+  expect(tab.x + tab.width).toBeLessThanOrEqual(strip.x + strip.width);
+});
