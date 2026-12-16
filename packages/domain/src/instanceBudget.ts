@@ -88,14 +88,9 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
   return rows.reduce((sum, row) => (members.has(row.pid) ? sum + row.rssKb * 1024 : sum), 0);
 };
 
-export const portHolder = (
-  rows: ReadonlyArray<ProcessRow>,
-  root: number,
-  listeners: ReadonlyArray<number>,
-  otherRoots: ReadonlyArray<number> = [],
-): string | undefined => {
+const listenerOwnership = (rows: ReadonlyArray<ProcessRow>, root: number, otherRoots: ReadonlyArray<number>) => {
   const self = rows.find((row) => row.pid === root);
-  if (listeners.length === 0 || self === undefined) return undefined;
+  if (self === undefined) return undefined;
   const members = processTree(rows, root);
   const others = new Set(otherRoots.flatMap((other) => [...processTree(rows, other)]));
   const row = (pid: number) => rows.find((each) => each.pid === pid);
@@ -105,8 +100,43 @@ export const portHolder = (
     const listener = row(pid);
     return listener !== undefined && (PORT_FORWARDERS.includes(listener.name) || listener.ageSeconds <= self.ageSeconds);
   };
-  if (listeners.some(own)) return undefined;
-  return row(listeners[0]!)?.name ?? `process ${listeners[0]}`;
+  return { row, own, others, self };
+};
+
+export const portHolder = (
+  rows: ReadonlyArray<ProcessRow>,
+  root: number,
+  listeners: ReadonlyArray<number>,
+  otherRoots: ReadonlyArray<number> = [],
+): string | undefined => {
+  const ownership = listenerOwnership(rows, root, otherRoots);
+  if (listeners.length === 0 || ownership === undefined) return undefined;
+  if (listeners.some(ownership.own)) return undefined;
+  return ownership.row(listeners[0]!)?.name ?? `process ${listeners[0]}`;
+};
+
+export interface SeparateListener {
+  readonly pid: number;
+  readonly pgid: number | undefined;
+}
+
+export const separateListeners = (
+  rows: ReadonlyArray<ProcessRow>,
+  root: number,
+  listeners: ReadonlyArray<number>,
+  otherRoots: ReadonlyArray<number> = [],
+  keep: ReadonlyArray<number> = [],
+): SeparateListener[] => {
+  const ownership = listenerOwnership(rows, root, otherRoots);
+  if (ownership === undefined) return [];
+  const kept = new Set(keep.flatMap((pid) => ownership.row(pid)?.pgid ?? []));
+  const groupIsOwn = (pgid: number) =>
+    rows.filter((row) => row.pgid === pgid).every((row) => row.ageSeconds <= ownership.self.ageSeconds && !ownership.others.has(row.pid) && !PORT_FORWARDERS.includes(row.name));
+  return listeners.flatMap((pid) => {
+    const listener = ownership.row(pid);
+    const separate = listener !== undefined && ownership.own(pid) && listener.pgid !== root && listener.pgid > 1 && !kept.has(listener.pgid) && !PORT_FORWARDERS.includes(listener.name);
+    return separate ? [{ pid, pgid: groupIsOwn(listener.pgid) ? listener.pgid : undefined }] : [];
+  });
 };
 
 const NOT_SOURCE = new Set([".git", "node_modules", ".next", ".turbo", ".svelte-kit", ".vite", ".nuxt", ".output", ".astro", ".vercel", ".cache", ".parcel-cache", "dist", "build", "coverage"]);

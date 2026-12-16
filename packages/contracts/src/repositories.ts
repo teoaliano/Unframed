@@ -162,6 +162,12 @@ export const ScreensStateToken = Rpc.make("screens.stateToken", {
   error: UnframedError,
 });
 
+export const InstancesScreenPort = Rpc.make("instances.screenPort", {
+  payload: Schema.Struct({ project: Schema.String, instance: Schema.String, shape: Schema.String }),
+  success: Schema.Struct({ port: Schema.Number }),
+  error: UnframedError,
+});
+
 export const ScreenCapturePart = Schema.Struct({ url: Schema.String, type: Schema.String, data: Schema.NullOr(Schema.String) });
 export type ScreenCapturePart = typeof ScreenCapturePart.Type;
 

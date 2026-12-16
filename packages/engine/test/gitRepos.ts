@@ -25,7 +25,8 @@ if (process.env.FAKE_DEV_EXIT_CODE) {
   process.exit(Number(process.env.FAKE_DEV_EXIT_CODE));
 }
 if (process.env.FAKE_DEV_DAEMON === "launch") {
-  require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "hop", FAKE_DEV_DETACHED: String(process.pid) } }).unref();
+  require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "hop", FAKE_DEV_DETACHED: process.env.FAKE_DEV_ORPHAN ? "" : String(process.pid) } }).unref();
+  if (process.env.FAKE_DEV_LAUNCHER_PID) require("node:fs").writeFileSync(process.env.FAKE_DEV_LAUNCHER_PID, String(process.pid));
   setInterval(() => undefined, 1000);
   process.on("SIGTERM", () => process.exit(0));
   return;
@@ -327,6 +328,14 @@ const server = http.createServer((req, res) => {
       "<script>var n = 0; var f = function () { n++; document.getElementById('tick').textContent = n; document.getElementById('spin').style.transform = 'rotate(' + (n * 6) + 'deg)'; var x = 0; for (var i = 0; i < 20000; i++) x += Math.sqrt(i); requestAnimationFrame(f); }; requestAnimationFrame(f);</script>",
       "</body></html>",
     ].join(""));
+  }
+  if (url.pathname === "/hog") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Hog</title></head><body><p id=\\"hog\\">Hog</p><script>var burn = function () { var end = performance.now() + 40; while (performance.now() < end) {} }; setInterval(burn, 0); var f = function () { burn(); requestAnimationFrame(f); }; requestAnimationFrame(f);</script></body></html>");
+  }
+  if (url.pathname === "/pulse") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Pulse</title></head><body style=\\"margin: 0\\"><div id=\\"dot\\" style=\\"width: 40px; height: 40px; background: rgb(0, 0, 255)\\"></div><script>window.__gaps = []; var last = 0; var f = function (t) { if (last) window.__gaps.push(t - last); last = t; document.getElementById('dot').style.transform = 'translateX(' + (t / 5 % 200) + 'px)'; requestAnimationFrame(f); }; requestAnimationFrame(f);</script></body></html>");
   }
   if (url.pathname === "/api/items") {
     res.writeHead(200, { "content-type": "application/json" });

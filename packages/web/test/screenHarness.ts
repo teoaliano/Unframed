@@ -59,6 +59,13 @@ export const putShapes = async (engine: TestEngine, project: string, put: any[])
   }
 };
 
+export const putScreens = async (page: Page, engine: TestEngine, project: string, put: any[]) => {
+  await putShapes(engine, project, put);
+  for (const shape of put.filter((record) => record.type === "screen")) {
+    await expect(page.locator(`[data-shape-id="${shape.id}"] [data-testid=screen]`)).toHaveAttribute("data-route", shape.props.route);
+  }
+};
+
 export const screensStarted = (page: Page) => expect(page.getByTestId("screens-starting")).toHaveCount(0, { timeout: 30_000 });
 
 export const zoomOn = async (page: Page, screen: Locator, level: RegExp, deltaY: number) => {

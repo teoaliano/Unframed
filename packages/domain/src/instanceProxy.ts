@@ -3,6 +3,8 @@ import { LOOPBACK_FRAME_ANCESTORS, loopbackOriginPort, loopbackPagePort } from "
 
 export const BRIDGE_PATH = "/__unframed/bridge.js";
 
+export const ORIGIN_KEYED = "?1";
+
 export type ProxyHeaderValue = string | ReadonlyArray<string> | undefined;
 export type ProxyHeaders = { readonly [name: string]: ProxyHeaderValue };
 
@@ -121,6 +123,7 @@ export const proxiedResponseHeaders = (
   const cookies = next["set-cookie"] === undefined ? [] : typeof next["set-cookie"] === "string" ? [next["set-cookie"]] : next["set-cookie"];
   if (cookies.length > 0) next["set-cookie"] = cookies.map(crossSiteCookie);
   const crossSite = new Map(cookies.map((cookie) => [cookieName(cookie.split(";")[0]!), SAME_SITE_NONE.test(cookie)] as const));
+  next["origin-agent-cluster"] = ORIGIN_KEYED;
   return { headers: next, nonce: nonceOf(policy), crossSite };
 };
 

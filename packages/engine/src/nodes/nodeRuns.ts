@@ -65,6 +65,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Artifacts } from "../artifacts/layer.ts";
+import { pageShot } from "../artifacts/headlessChrome.ts";
 import { prepareArtifactHtml } from "../artifacts/artifactHtml.ts";
 import { ensureBridge, writeNodePage } from "../artifacts/artifactStore.ts";
 import { pinComponents } from "../artifacts/componentRegistry.ts";
@@ -293,11 +294,9 @@ export const nodeRunsLayer = Layer.effect(
       if (config.testRenderer === "ok") bytes = Buffer.from(`capture of ${file} ${pageHash}`);
       else if (config.testRenderer === undefined) {
         const url = artifactUrl({ appHostname: "localhost", previewPort: (await runPromise(settings.view)).previewPort, project, file, kind: "page" });
-        bytes = await artifacts.chrome.inOwnContext(async (page) => {
-          await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
-          await page.goto(url, { waitUntil: "load", timeout: 20_000 });
+        bytes = await artifacts.chrome.loadedPage({ url, w: 1280, h: 800, scale: 1, timeoutMs: 20_000 }, async (page) => {
           await sleep(500);
-          return Buffer.from(await page.screenshot({ type: "png" }));
+          return await pageShot(page);
         });
       }
       if (bytes === undefined) return { error: NO_CHROME_RENDER_MESSAGE };

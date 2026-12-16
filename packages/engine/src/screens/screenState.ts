@@ -1,6 +1,6 @@
 import type { ScreenStep } from "@unframed/contracts";
 import { NO_STATE_BRIDGE, screenUrl, STEP_TIMEOUT_MS, stateRoute, stepFailure, stepReason } from "@unframed/domain";
-import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
+import { type HeadlessChrome, pageShot } from "../artifacts/headlessChrome.ts";
 
 export interface ProofJob {
   readonly url: string;
@@ -21,10 +21,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export const chromeStateProver =
   (chrome: HeadlessChrome): StateProver =>
   (job) =>
-    chrome.inOwnContext(async (page) => {
-      await page.setViewport({ width: Math.max(1, Math.round(job.w)), height: Math.max(1, Math.round(job.h)), deviceScaleFactor: 1 });
-      await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
-      const shot = async () => Buffer.from(await page.screenshot({ type: "png" }));
+    chrome.loadedPage({ url: job.url, w: job.w, h: job.h, scale: 1, timeoutMs: LOAD_TIMEOUT_MS }, async (page) => {
+      const shot = () => pageShot(page);
       if ((await page.evaluate("window.__unframedScreenBridge === true")) !== true) return { ok: false, step: undefined, reason: NO_STATE_BRIDGE, png: await shot() };
       await page.waitForFunction("window.__unframedStateResult !== undefined", { timeout: job.steps * (STEP_TIMEOUT_MS + 1000) + LOAD_TIMEOUT_MS });
       const result = (await page.evaluate("window.__unframedStateResult")) as { ok?: boolean; step?: number; reason?: string };
