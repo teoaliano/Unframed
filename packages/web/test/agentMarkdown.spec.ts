@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import type { Locator } from "@playwright/test";
 import { join } from "node:path";
+import type { Locator } from "@playwright/test";
 import { openCanvas } from "./canvas.ts";
 import { putRecords } from "./media.ts";
 import { artifactColumn, expect, FIXTURES, openNewChat, say, scriptFolder, startAgentEngine } from "./agent.ts";
@@ -28,6 +28,9 @@ const lineBreaks = (code: Locator): Promise<string[]> =>
     }
     return breaks;
   });
+
+const breakMarks = (codes: Locator): Promise<string[]> =>
+  codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
 
 test("a reply renders as markdown: headings, a table to copy, a task list, a code block to copy, a quote and a link to a new tab", async ({ page }) => {
   const markdown = JSON.parse(await readFile(join(FIXTURES, "markdown.json"), "utf8"));
@@ -135,7 +138,7 @@ test("inline code never offers a break right after its leading slashes, dashes o
     await say(panel, "which routes");
     const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
     await expect(codes).toHaveText(chips);
-    const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
+    const breaks = await breakMarks(codes);
     expect(breaks).toEqual(["/api", "__dirname", "--experimental-|https", "pnpm dev -- --port 3000", "/[team]/|settings/", "postgres://|localhost:5432/|team-|board"]);
   } finally {
     await agent.dispose();
@@ -151,7 +154,7 @@ test("inline code never breaks after a leading single lowercase letter, so eBay,
     await say(panel, "brands please");
     const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
     await expect(codes).toHaveText(chips);
-    const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
+    const breaks = await breakMarks(codes);
     expect(breaks).toEqual(["eBay", "iPhone", "iOS", "/iPhone", "settings.iCloud|Sync", "mac|OS", "get|Elements|By|Class|Name"]);
   } finally {
     await agent.dispose();
@@ -168,12 +171,13 @@ test("long env names and camelCase identifiers in inline code wrap after an unde
     await say(panel, "names please");
     const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
     await expect(codes).toHaveText([env, hook]);
-    const [envBreaks, hookBreaks] = await Promise.all((await codes.all()).map(lineBreaks));
-    expect(envBreaks!.length).toBeGreaterThan(0);
-    for (const pair of envBreaks!) expect(pair[0], `broke between "${pair}"`).toBe("_");
-    expect(hookBreaks!.length).toBeGreaterThan(0);
-    for (const pair of hookBreaks!) expect(pair, `broke between "${pair}"`).toMatch(/^[a-z][A-Z]$/);
-    const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
+    const envBreaks = await lineBreaks(codes.nth(0));
+    const hookBreaks = await lineBreaks(codes.nth(1));
+    expect(envBreaks.length).toBeGreaterThan(0);
+    for (const pair of envBreaks) expect(pair[0], `broke between "${pair}"`).toBe("_");
+    expect(hookBreaks.length).toBeGreaterThan(0);
+    for (const pair of hookBreaks) expect(pair, `broke between "${pair}"`).toMatch(/^[a-z][A-Z]$/);
+    const breaks = await breakMarks(codes);
     expect(breaks[0]).toBe(env.replaceAll("_", "_|"));
     expect(breaks[1]).toBe(hook.replace(/([a-z])(?=[A-Z])/g, "$1|"));
   } finally {
