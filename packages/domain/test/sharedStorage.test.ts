@@ -99,8 +99,8 @@ describe("the snapshot of localStorage a branch's Screens share", () => {
   });
 
   it("shares the snapshot only with the Screen's own page, never with a script another site loads", () => {
-    expect(sharesStorage({ "sec-fetch-site": "same-origin" })).toBe(true);
-    for (const site of ["cross-site", "same-site", "none", undefined]) expect(sharesStorage({ "sec-fetch-site": site })).toBe(false);
+    expect(sharesStorage("same-origin")).toBe(true);
+    for (const site of ["cross-site", "same-site", "none", undefined]) expect(sharesStorage(site)).toBe(false);
   });
 });
 

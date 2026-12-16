@@ -235,8 +235,9 @@ export const startInstanceProxy = async (input: {
     }
     const asked = req.url ?? "/";
     const pathname = asked.split("?")[0]!;
-    if (screen !== undefined && req.headers["sec-fetch-mode"] === "navigate") screen.holdsState = (sharesStorage(req.headers) && screen.holdsState) || carriesState(asked);
-    const storage = screen !== undefined && !screen.holdsState && sharesStorage(req.headers) ? input.storage : undefined;
+    const shares = sharesStorage(req.headers["sec-fetch-site"]);
+    if (screen !== undefined && req.headers["sec-fetch-mode"] === "navigate") screen.holdsState = (shares && screen.holdsState) || carriesState(asked);
+    const storage = screen !== undefined && !screen.holdsState && shares ? input.storage : undefined;
     if (pathname === BRIDGE_PATH) {
       const restore = new URLSearchParams(asked.slice(BRIDGE_PATH.length + 1)).get("restore");
       void Promise.all([

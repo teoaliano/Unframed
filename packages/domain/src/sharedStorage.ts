@@ -66,10 +66,7 @@ export const applyStorageWrite = (
 
 export const isEmptyWrite = (write: StorageWrite): boolean => write.set.length === 0 && write.remove.length === 0;
 
-export const sharesStorage = (headers: { readonly [name: string]: string | ReadonlyArray<string> | undefined }): boolean => {
-  const site = headers["sec-fetch-site"];
-  return (typeof site === "string" ? site : site?.[0]) === "same-origin";
-};
+export const sharesStorage = (fetchSite: string | undefined): boolean => fetchSite === "same-origin";
 
 function seedSharedStorage(win: any, entries: ReadonlyArray<readonly [string, string]>): void {
   let store: any;
