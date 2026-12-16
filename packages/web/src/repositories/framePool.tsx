@@ -1,7 +1,7 @@
 import type { ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, followNavigation, newRecording, recordStep, type Recording, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { atom, computed, react, useValue, type Atom } from "tldraw";
+import { atom, computed, react, useValue, type Atom, type Editor } from "tldraw";
 import { captureFits } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
@@ -12,7 +12,7 @@ import { screenPropsOf } from "./BranchChip.tsx";
 import { installFocusDemand, installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
 import { notePictureTooBig, repositoryState } from "./store.ts";
-import { dispatchTier, forgetTiers, placementOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
+import { dispatchTier, forgetTiers, screenCanvasOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
@@ -368,6 +368,16 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
   return writes.length > 0;
 };
 
+const readPlacement = (editor: Editor): void => {
+  editor.getCamera();
+  editor.getViewportScreenBounds();
+  for (const shape of editor.getCurrentPageShapes()) {
+    if (shape.type !== "screen") continue;
+    editor.getShapePageBounds(shape.id);
+    editor.getShapeMask(shape.id);
+  }
+};
+
 const framedIds = (pool: Atom<ReadonlyMap<string, PoolEntry>>, tiers: Atom<TierState>): string[] => {
   const framed = tiers.get().entries;
   return [...pool.get().keys()].filter((shapeId) => (framed.get(shapeId)?.frame ?? "none") !== "none");
@@ -406,7 +416,8 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
       frame ??= requestAnimationFrame(tick);
     };
     const stop = react("screen placement", () => {
-      placementOf(project).get();
+      const editor = screenCanvasOf(project).get();
+      if (editor !== undefined) readPlacement(editor);
       tiers.get();
       for (const entry of pool.get().values()) entry.slots.get();
       wake();

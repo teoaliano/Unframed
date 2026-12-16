@@ -57,16 +57,12 @@ const watchPixelRatio = (): (() => void) => {
   return () => query?.removeEventListener("change", changed);
 };
 
-const placedOf = perProject("screen camera placed", () => false).of;
-
-const placements = perProject("screen placement", () => 0);
-
-export const placementOf = placements.of;
+export const screenCanvasOf = perProject<Editor | undefined>("screen canvas", () => undefined).of;
 
 export const screenLevel = (editor: Editor, project: string, id: string, w: number): PictureLevel | undefined => {
   const entry = tierEntry(project, id);
   if (entry !== undefined) return entry.level;
-  if (!placedOf(project).get()) return undefined;
+  if (screenCanvasOf(project).get() === undefined) return undefined;
   return unsafe__withoutCapture(() => pictureLevel(w * editor.getZoomLevel(), pixelRatio.get()));
 };
 
@@ -111,7 +107,7 @@ const nearestOf = (editor: Editor, state: TierState, instance: string): string |
 
 export const installScreenTiers = (editor: Editor, project: string, options: { readonly live: boolean }): (() => void) => {
   const stops: Array<() => void> = [watchPixelRatio()];
-  placedOf(project).set(true);
+  screenCanvasOf(project).set(editor);
   stops.push(react("screen camera", () => dispatchTier(project, { type: "camera", moving: editor.getCameraState() === "moving" })));
   stops.push(
     react("screen view", () => {
@@ -120,18 +116,6 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
     }),
   );
   stops.push(react("screen tier counts", () => countTiers(tiersOf(project).get())));
-  stops.push(
-    react("screen placement", () => {
-      editor.getCamera();
-      editor.getViewportScreenBounds();
-      for (const shape of editor.getCurrentPageShapes()) {
-        if (shape.type !== "screen") continue;
-        editor.getShapePageBounds(shape.id);
-        editor.getShapeMask(shape.id);
-      }
-      unsafe__withoutCapture(() => placementOf(project).update((count) => count + 1));
-    }),
-  );
   if (options.live) {
     stops.push(
       react("screen activation", () => {
@@ -156,7 +140,7 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
   }
   return () => {
     for (const stop of stops) stop();
-    placedOf(project).set(false);
+    if (screenCanvasOf(project).get() === editor) screenCanvasOf(project).set(undefined);
     dispatchTier(project, { type: "camera", moving: false });
   };
 };
