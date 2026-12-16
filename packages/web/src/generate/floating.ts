@@ -81,8 +81,8 @@ const titleInRow = (place: { readonly left: number; readonly top: number }, size
  */
 const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom, label?: ScreenBox): { readonly left: number; readonly top: number } => {
   let at = place;
-  for (const band of [canvas.card, label]) {
-    if (band && (band === label ? titleInRow(at, size, band) : overlapsBox(at, size, band))) {
+  for (const [band, hits] of [[canvas.card, overlapsBox], [label, titleInRow]] as const) {
+    if (band && hits(at, size, band)) {
       const right = band.x + band.w + MARGIN;
       at = right + size.w <= canvas.w - MARGIN ? { left: right, top: at.top } : { left: at.left, top: band.y + band.h + MARGIN };
     }
