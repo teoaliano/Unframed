@@ -119,6 +119,7 @@ describe("UNFRAMED_FEATURES", () => {
     await expect(rpc.call("instances.branches", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.diff", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.patch", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("instances.screenPort", { project: "app", instance: instance.id, shape: "shape:s" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("screens.showStates", { project: "app", shape: "shape:s" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.gitAction", { ...instance, action: "commit" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("repositories.read", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);

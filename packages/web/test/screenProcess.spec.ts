@@ -24,6 +24,24 @@ test("a Screen loads from the other loopback host, so it runs outside the canvas
   });
 });
 
+test("each Screen loads from a port of its own, and a sign-in one Screen made, with the cookies its server, document.cookie and the Cookie Store set, holds in the branch's other Screens", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const second = { ...first, id: "shape:second", index: "a2V", x: first.x + 720, props: { ...first.props, route: "/whoami", w: 640, h: 480 } };
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/whoami?login", w: 640, h: 480 } }, second]);
+    await page.keyboard.press("Shift+1");
+    const frameOf = (id: string) => page.frameLocator(`[data-screen-of="${id}"] iframe[data-screen-frame]`);
+    await clickShape(page, first.id);
+    await expect(frameOf(first.id).locator("#who")).toHaveText("session=signed-in; theme=dark; pref=wide", { timeout: 30_000 });
+    const firstSrc = new URL((await page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).getAttribute("src"))!);
+    await clickShape(page, second.id);
+    await expect(frameOf(second.id).locator("#who")).toHaveText("session=signed-in; theme=dark; pref=wide", { timeout: 30_000 });
+    const secondSrc = new URL((await page.locator(`[data-screen-of="${second.id}"] iframe[data-screen-frame]`).getAttribute("src"))!);
+    expect(secondSrc.hostname).toBe(firstSrc.hostname);
+    expect(secondSrc.port).not.toBe(firstSrc.port);
+  });
+});
+
 test("a live Screen's page loads once: a narrower canvas, zoom, a far pan, parking and selecting it again, its editor tab and back, and a project tab switch all keep the same page", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

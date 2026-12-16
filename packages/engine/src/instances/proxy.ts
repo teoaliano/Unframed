@@ -15,6 +15,7 @@ import {
   loopbackGuard,
   mockLogEntries,
   MOCKS_EVENTS_PATH,
+  ORIGIN_KEYED,
   MOCKS_LOG_PATH,
   MOCKS_SOURCE_PATH,
   nextCrossSite,
@@ -81,6 +82,7 @@ const ownPath = (path: string): boolean => path.startsWith("/__unframed/");
 
 export interface InstanceProxy {
   readonly port: number;
+  readonly screenPort: (screen: string, preferred: number | undefined) => Promise<number>;
   readonly close: () => Promise<void>;
 }
 
@@ -185,6 +187,7 @@ export const startInstanceProxy = async (input: {
   const sockets = new Set<net.Socket>();
   let crossSite: ReadonlySet<string> = new Set(input.crossSite.names);
   const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
+    res.setHeader("origin-agent-cluster", ORIGIN_KEYED);
     const decision = loopbackGuard({ origin: rewritesOrigin(req.url ?? "/", false) || ownPath(req.url ?? "/") ? req.headers.origin : undefined, host: req.headers.host });
     if (!decision.allowed) {
       res.writeHead(decision.status, { "content-type": "text/plain; charset=utf-8" });
@@ -330,12 +333,33 @@ export const startInstanceProxy = async (input: {
   };
 
   const { port, servers } = await listenBothLoopbacks(make, input.preferredPort ?? 0);
+  const listening = [...servers];
+  const screenPorts = new Map<string, Promise<number>>();
+  let closing = false;
+
+  const screenPort = (screen: string, preferred: number | undefined): Promise<number> => {
+    const known = screenPorts.get(screen);
+    if (known !== undefined) return known;
+    const opening = listenBothLoopbacks(make, preferred ?? 0).then(({ port: opened, servers: added }) => {
+      if (closing) {
+        for (const server of added) server.close();
+        throw new Error("the proxy closed");
+      }
+      listening.push(...added);
+      return opened;
+    });
+    screenPorts.set(screen, opening);
+    opening.catch(() => screenPorts.delete(screen));
+    return opening;
+  };
 
   const close = async () => {
-    const closed = servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve())));
+    closing = true;
+    await Promise.allSettled(screenPorts.values());
+    const closed = listening.map((server) => new Promise<void>((resolve) => server.close(() => resolve())));
     for (const socket of sockets) socket.destroy();
     await Promise.all(closed);
   };
 
-  return { port, close };
+  return { port, screenPort, close };
 };
