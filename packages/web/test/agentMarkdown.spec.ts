@@ -29,6 +29,28 @@ const lineBreaks = (code: Locator): Promise<string[]> =>
     return breaks;
   });
 
+const lineStarts = (reply: Locator): Promise<number[][]> =>
+  reply.evaluate((element) =>
+    [...element.querySelectorAll("p")].map((paragraph) => {
+      const range = document.createRange();
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+      const starts: number[] = [];
+      let top: number | undefined;
+      let offset = 0;
+      for (let node = walker.nextNode() as Text | null; node !== null; node = walker.nextNode() as Text | null) {
+        for (let at = 0; at < node.length; at++, offset++) {
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const rect = range.getClientRects()[0];
+          if (rect === undefined) continue;
+          if (top !== undefined && rect.top > top + 1) starts.push(offset);
+          top = rect.top;
+        }
+      }
+      return starts;
+    }),
+  );
+
 const breakMarks = (codes: Locator): Promise<string[]> =>
   codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
 
@@ -145,8 +167,8 @@ test("inline code never offers a break right after its leading slashes, dashes o
   }
 });
 
-test("inline code never breaks after a leading single lowercase letter, so eBay, iPhone and iOS stay whole", async ({ page }) => {
-  const chips = ["eBay", "iPhone", "iOS", "/iPhone", "settings.iCloudSync", "macOS", "getElementsByClassName"];
+test("inline code never breaks after a leading single lowercase letter or inside a camelCase word of 20 characters or fewer, so eBay, iOS, macOS and useState stay whole", async ({ page }) => {
+  const chips = ["eBay", "iPhone", "iOS", "/iPhone", "settings.iCloudSync", "macOS", "useState", "useImperativeHandle", "getElementsByClassName", "app.getServerSidePropsForEveryRoute"];
   const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^brands", turns: [{ text: chips.map((chip) => `\`${chip}\``).join(" and ") }] } }) });
   try {
     await openCanvas(page, agent);
@@ -155,7 +177,7 @@ test("inline code never breaks after a leading single lowercase letter, so eBay,
     const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
     await expect(codes).toHaveText(chips);
     const breaks = await breakMarks(codes);
-    expect(breaks).toEqual(["eBay", "iPhone", "iOS", "/iPhone", "settings.iCloud|Sync", "mac|OS", "get|Elements|By|Class|Name"]);
+    expect(breaks).toEqual(["eBay", "iPhone", "iOS", "/iPhone", "settings.iCloudSync", "macOS", "useState", "useImperativeHandle", "get|Elements|By|Class|Name", "app.get|Server|Side|Props|For|Every|Route"]);
   } finally {
     await agent.dispose();
   }
@@ -208,6 +230,49 @@ test("a wrapped inline code chip never reaches past the reply's text column", as
     });
     expect(lineEnds).toBeGreaterThan(0);
     expect(overhang).toBeLessThanOrEqual(0.5);
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("a short camelCase identifier in inline code moves whole to the next line instead of splitting at a line end", async ({ page }) => {
+  const names = ["useState", "useLayoutEffect", "componentDidMount", "useImperativeHandle"];
+  const lines = Array.from({ length: 48 }, (_, at) => `${"Step ".repeat(at % 16)}${"x".repeat(Math.floor(at / 16) * 3)} then call \`${names[at % names.length]}\` here`);
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^hooks", turns: [{ text: lines.join("\n\n") }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "hooks please");
+    const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(codes).toHaveCount(lines.length);
+    const { split, firstOnLine } = await codes.evaluateAll((elements) => ({
+      split: elements.filter((element) => element.getClientRects().length > 1).map((element) => element.textContent),
+      firstOnLine: elements.filter((element) => element.getBoundingClientRect().left - element.parentElement!.getBoundingClientRect().left < 2).length,
+    }));
+    expect(split).toEqual([]);
+    expect(firstOnLine).toBeGreaterThan(0);
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("a reply streaming in keeps every line it already shows where it is when its first inline code chip arrives", async ({ page }) => {
+  const prose = Array.from({ length: 24 }, (_, at) => `${"x".repeat(at + 1)} ${"Unframed starts the dev server and waits for its port. ".repeat(2)}`).join("\n\n");
+  const parts = [`${prose}\n\nThen set `, "`NEXT_PUBLIC_API_URL` in your environment."];
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^stream", turns: [{ text: parts.join(""), stream: { parts, gapMs: 2_000 } }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "stream it");
+    const reply = panel.locator("[data-role='assistant'] .chat-markdown");
+    await expect(reply).toContainText("Then set");
+    await expect(reply.locator("code")).toHaveCount(0);
+    const before = await lineStarts(reply);
+    await expect(reply.locator("code")).toHaveCount(1);
+    const after = await lineStarts(reply);
+    expect(before).toHaveLength(25);
+    expect(after.slice(0, 24)).toEqual(before.slice(0, 24));
+    expect(after[24]!.filter((offset) => offset < "Then set ".length)).toEqual(before[24]);
   } finally {
     await agent.dispose();
   }
