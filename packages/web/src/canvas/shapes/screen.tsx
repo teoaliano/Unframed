@@ -12,8 +12,7 @@ import { ScreenPicture } from "../../repositories/ScreenPicture.tsx";
 import { forgetScreenFrame, useScreenSlot } from "../../repositories/framePool.tsx";
 import { repositoryState, useRepositorySetup } from "../../repositories/store.ts";
 import { dispatchTier, screenLevel, tierEntry } from "../../repositories/tiers.ts";
-import { ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
-import { Badge } from "~/components/ui/badge";
+import { ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
@@ -197,13 +196,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
-        {tooBig && !revealed && (
-          <div className="pointer-events-none absolute bottom-2 left-2 flex w-[calc((100%-(--spacing(4)))/var(--note-scale))] origin-bottom-left [--note-scale:max(1,calc(1/var(--tl-zoom,1)))] [scale:var(--note-scale)]">
-            <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid="screen-picture-note">
-              <span className="truncate leading-normal">{PICTURE_TOO_BIG}</span>
-            </Badge>
-          </div>
-        )}
+        {tooBig && !revealed && <ScreenNote text={PICTURE_TOO_BIG} testId="screen-picture-note" />}
       </div>
     </HTMLContainer>
   );

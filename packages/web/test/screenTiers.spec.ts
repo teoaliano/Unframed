@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { PICTURE_TOO_BIG, SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape, selectGroup } from "./generation.ts";
@@ -389,9 +389,51 @@ const pixelAt = async (page: Page, x: number, y: number): Promise<[number, numbe
   }, png.toString("base64"));
 };
 
+const colourOf = (page: Page, element: Locator): Promise<[number, number, number]> =>
+  element.evaluate((node) => {
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    context.fillStyle = getComputedStyle(node).color;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    return [r!, g!, b!] as [number, number, number];
+  });
+
+const contrast = (a: [number, number, number], b: [number, number, number]) => {
+  const luminance = (rgb: [number, number, number]) => {
+    const [r, g, b] = rgb.map((channel) => {
+      const c = channel / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (light + 0.05) / (dark + 0.05);
+};
+
 const distance = (a: [number, number, number], b: [number, number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 const brightness = ([r, g, b]: [number, number, number]) => (r + g + b) / 3;
+
+test("in dark mode the too-big-to-picture note reads at 4.5:1 over a white page picture", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/huge", w: 640, h: 400 } }]);
+    await clickShape(page, first.id);
+    await expect(page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).locator("#huge")).toHaveText("Huge page", { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    const note = screen.getByTestId("screen-picture-note");
+    await expect(note).toHaveText(PICTURE_TOO_BIG, { timeout: 30_000 });
+    await page.waitForTimeout(300);
+    const box = (await note.boundingBox())!;
+    const ground = await pixelAt(page, box.x + 2, box.y + box.height / 2);
+    expect(brightness(await pixelAt(page, box.x + box.width / 2, box.y - 12))).toBeGreaterThan(200);
+    expect(contrast(await colourOf(page, note), ground)).toBeGreaterThanOrEqual(4.5);
+  });
+});
 
 test("a Screen inside a group is clipped to the group's rounded corner, live and as a card, and to a square one while the group is selected", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
