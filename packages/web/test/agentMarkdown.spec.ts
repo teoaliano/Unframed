@@ -165,6 +165,34 @@ test("long env names and camelCase identifiers in inline code wrap after an unde
   }
 });
 
+test("a wrapped inline code chip never reaches past the reply's text column", async ({ page }) => {
+  const path = "packages/engine/src/repositories/analysis-tools/placement/after-setup/sections/every-route/analysisTools.ts";
+  const lines = Array.from({ length: 24 }, (_, at) => `${"Step ".repeat(at % 8)}${"x".repeat(Math.floor(at / 8) * 3)} \`${path}\``);
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^chips", turns: [{ text: lines.join("\n\n") }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "chips please");
+    const reply = panel.locator("[data-role='assistant'] .chat-markdown");
+    await expect(reply.locator("code")).toHaveCount(lines.length);
+    const { overhang, lineEnds } = await reply.evaluate((element) => {
+      const column = element.getBoundingClientRect().right;
+      let overhang = 0;
+      let lineEnds = 0;
+      for (const code of element.querySelectorAll(":not(pre) > code")) {
+        const rects = [...code.getClientRects()];
+        lineEnds += rects.length - 1;
+        for (const rect of rects) overhang = Math.max(overhang, rect.right - column);
+      }
+      return { overhang, lineEnds };
+    });
+    expect(lineEnds).toBeGreaterThan(0);
+    expect(overhang).toBeLessThanOrEqual(0.5);
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("a runaway line of dashes, slashes or underscores in inline code renders at once", async ({ page }) => {
   const dashes = "-".repeat(200_000);
   const slashes = `a${"/".repeat(200_000)}b`;
