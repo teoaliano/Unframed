@@ -117,7 +117,7 @@ describe("the bridge's part of the shared localStorage", () => {
 
   it("sends the page's own writes back in one batch, leaves sessionStorage alone, and catches a property write on pagehide", () => {
     const { win, localStorage, sessionStorage, posts, sources, listeners, settle } = fakeWindow({ seeded: "1" });
-    run(storageSyncSource(), win);
+    run(storageSyncSource("client-1"), win);
     localStorage.setItem("token", "t");
     localStorage.setItem("theme", "dark");
     localStorage.removeItem("seeded");
@@ -125,7 +125,8 @@ describe("the bridge's part of the shared localStorage", () => {
     settle();
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ url: STORAGE_PATH, keepalive: true, body: { set: [["token", "t"], ["theme", "dark"]], remove: ["seeded"] } });
-    const client = posts[0].body.client;
+    const client = "client-1";
+    expect(posts[0].body.client).toBe(client);
     expect(sources[0].url).toBe(`${STORAGE_EVENTS_PATH}?client=${encodeURIComponent(client)}`);
     sessionStorage.setItem("other", "2");
     settle();
@@ -140,7 +141,7 @@ describe("the bridge's part of the shared localStorage", () => {
 
   it("takes another Screen's change as a browser takes one from another tab: it fires storage events and does not send it back", () => {
     const { win, localStorage, posts, dispatched, sources, settle } = fakeWindow({ token: "old" });
-    run(storageSyncSource(), win);
+    run(storageSyncSource("client-1"), win);
     sources[0].onmessage({ data: JSON.stringify({ set: [["token", "new"], ["same", "1"]], remove: ["gone"] }) });
     localStorage.items.set("same", "1");
     sources[0].onmessage({ data: JSON.stringify({ set: [["same", "1"]], remove: [] }) });
@@ -156,7 +157,7 @@ describe("the bridge's part of the shared localStorage", () => {
 
   it("sends a batch too large for keepalive as an ordinary request", () => {
     const { win, localStorage, posts, settle } = fakeWindow({});
-    run(storageSyncSource(), win);
+    run(storageSyncSource("client-1"), win);
     localStorage.setItem("big", "x".repeat(70_000));
     settle();
     expect(posts[0].keepalive).toBe(false);

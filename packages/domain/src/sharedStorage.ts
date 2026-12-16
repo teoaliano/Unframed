@@ -96,7 +96,7 @@ function seedSharedStorage(win: any, entries: ReadonlyArray<readonly [string, st
   }
 }
 
-function syncSharedStorage(win: any, config: { readonly path: string; readonly events: string; readonly keepalive: number }): void {
+function syncSharedStorage(win: any, config: { readonly path: string; readonly events: string; readonly keepalive: number; readonly client: string }): void {
   let store: any;
   try {
     store = win.localStorage;
@@ -108,7 +108,7 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
   const realFetch = win.fetch.bind(win);
   const setItem = proto.setItem;
   const removeItem = proto.removeItem;
-  const client = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const client = config.client;
   const read = (): Map<string, string> => {
     const out = new Map<string, string>();
     for (let index = 0; index < store.length; index += 1) {
@@ -174,7 +174,7 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
 
 export const storageSeedSource = (entries: StorageEntries): string => `(${seedSharedStorage.toString()})(window, ${scriptJson(entries)});\n`;
 
-export const storageSyncSource = (): string =>
-  `(${syncSharedStorage.toString()})(window, ${JSON.stringify({ path: STORAGE_PATH, events: STORAGE_EVENTS_PATH, keepalive: KEEPALIVE_LIMIT })});\n`;
+export const storageSyncSource = (client: string): string =>
+  `(${syncSharedStorage.toString()})(window, ${JSON.stringify({ path: STORAGE_PATH, events: STORAGE_EVENTS_PATH, keepalive: KEEPALIVE_LIMIT, client })});\n`;
 
 export const storageEventText = (write: StorageWrite): string => `data: ${JSON.stringify(write)}\n\n`;
