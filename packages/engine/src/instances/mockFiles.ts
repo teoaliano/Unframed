@@ -182,9 +182,10 @@ export const mockFilesOf = (worktree: string, onRecording: () => void = () => un
       announce();
     },
     recorded: (batch) => {
-      if (recording === undefined || (batch.kept.length === 0 && batch.otherOrigins.every((origin) => recording!.otherOrigins.includes(origin)))) return;
-      const kept = recordingKept(recording.exchanges, batch.kept);
-      recording = { ...recording, exchanges: kept.exchanges, otherOrigins: [...new Set([...recording.otherOrigins, ...batch.otherOrigins])], full: recording.full || kept.full };
+      const current = recording;
+      if (current === undefined || (batch.kept.length === 0 && batch.otherOrigins.every((origin) => current.otherOrigins.includes(origin)))) return;
+      const kept = recordingKept(current.exchanges, batch.kept);
+      recording = { ...current, exchanges: kept.exchanges, otherOrigins: [...new Set([...current.otherOrigins, ...batch.otherOrigins])], full: current.full || kept.full };
       onRecording();
     },
     stopRecording: (options) => {
