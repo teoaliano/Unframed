@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
-import { intersectPolygonPolygon, react, useEditor, type Editor, type TLShapeId, type VecLike } from "tldraw";
+import { Box, intersectPolygonPolygon, react, useEditor, type Editor, type TLShapeId, type VecLike } from "tldraw";
 import { useCanvasProject } from "../context.ts";
 import { shownFrames } from "./framePool.tsx";
 
-const outlineOf = (editor: Editor, shapeId: TLShapeId): VecLike[] => {
+const outlineOf = (editor: Editor, viewport: Box, shapeId: TLShapeId): VecLike[] => {
   const bounds = editor.getShapePageBounds(shapeId);
-  if (bounds === undefined) return [];
+  if (bounds === undefined || !viewport.collides(bounds)) return [];
   const mask = editor.getShapeMask(shapeId);
   return mask === undefined ? bounds.corners : (intersectPolygonPolygon(bounds.corners, mask) ?? []);
 };
@@ -20,8 +20,9 @@ export const FrameOverlays = () => {
       const element = canvas.current;
       const context = element?.getContext("2d");
       if (!element || !context) return;
+      const viewport = editor.getViewportPageBounds();
       const outlines = shownFrames(project)
-        .map((shapeId) => outlineOf(editor, shapeId as TLShapeId))
+        .map((shapeId) => outlineOf(editor, viewport, shapeId as TLShapeId))
         .filter((outline) => outline.length > 2);
       if (outlines.length === 0 && !drawn) return;
       const { devicePixelRatio: dpr, screenBounds } = editor.getInstanceState();
