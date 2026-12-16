@@ -149,7 +149,7 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
           changes.set(instance.id, instance.changes);
           if (before === undefined || before === instance.changes) continue;
           const id = nearestOf(editor, tiersOf(project).__unsafe__getWithoutCapture(), instance.id);
-          if (id !== undefined) dispatchTier(project, { type: "edited", id });
+          if (id !== undefined) dispatchTier(project, { type: "edited", id, running: instance.state === "live" || instance.state === "starting" });
         }
       }),
     );

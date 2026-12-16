@@ -588,6 +588,43 @@ test("Record steps says it is starting until the Screen's reloaded page listens,
   });
 });
 
+test("Record steps counts nothing from the page that was showing when it started, even when that page reports a paint before the reload", async ({ page }) => {
+  let holding = false;
+  const held: Array<() => void> = [];
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (holding && frame._tag === "Request" && frame.tag === "screens.stateToken") held.push(() => server.send(message));
+      else server.send(message);
+    });
+    server.onMessage((message) => socket.send(message));
+  });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480, state: "the menu open", steps: [{ action: "click", target: { role: "button", name: "Menu" } }] } }]);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-state", "the menu open");
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+    await page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).locator("body").evaluate(() => {
+      window.addEventListener("message", (event) => {
+        if (event.source === window.parent && (event.data as { type?: unknown } | null)?.type === "unframed:screen:record") window.parent.postMessage({ type: "unframed:screen:paint" }, "*");
+      });
+    });
+    holding = true;
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await page.waitForTimeout(1000);
+    await expect(recording).toHaveText("Starting…");
+    await expect(recording).toHaveAttribute("data-listening", "false");
+    holding = false;
+    for (const send of held.splice(0)) send();
+    await expect(recording).toHaveText("1 of 50 steps", { timeout: 30_000 });
+    await expect(recording).toHaveAttribute("data-listening", "true");
+  });
+});
+
 test("Record steps keeps keyboard focus in the toolbar: on the recording control once it starts, and back on Record steps after Discard or Save", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
