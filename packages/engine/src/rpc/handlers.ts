@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { UnframedError, UnframedRpcs, unframedError, type ResultRecipe } from "@unframed/contracts";
-import { checkSavedState, connectionSetup } from "@unframed/domain";
+import { checkSavedState, connectionSetup, RECORDED_MOCK_FILE, recordOrigins } from "@unframed/domain";
 import { AgentConnections } from "../agentConnections/layer.ts";
 import { SelectionHub } from "../selection/liveSelection.ts";
 import { projectSlug } from "@unframed/domain";
@@ -187,6 +187,12 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "instances.patch": ({ project, id }) => featureOn("repositories", () => instanceGit.patch(project, id)),
       "instances.checkpointChanges": ({ project, id, chat, turn }) => featureOn("repositories", () => instanceGit.checkpointChanges(project, id, chat, turn)),
       "instances.rollBack": ({ project, id, chat, turn }) => featureOn("repositories", () => instanceGit.rollBack(project, id, chat, turn)),
+      "instances.recordStart": ({ project, id, origins }) =>
+        featureOn("repositories", () => {
+          const named = recordOrigins(origins);
+          return "error" in named ? Effect.fail(unframedError("bad_request", named.error)) : instances.recordStart(project, id, { origins: named, file: RECORDED_MOCK_FILE });
+        }),
+      "instances.recordStop": ({ project, id, save }) => featureOn("repositories", () => instances.recordStop(project, id, save)),
       "screens.showStates": ({ project, shape }) => featureOn("repositories", () => agents.showStates(project, shape)),
       "instances.gitAction": ({ project, id, action }) => featureOn("repositories", () => instanceGit.act(project, id, action)),
       "screens.capture": ({ project, shape, w, h, html, parts, lost }) => featureOn("repositories", () => artifacts.screenCapture(project, shape, { w, h, html, parts, lost })),

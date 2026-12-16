@@ -143,6 +143,8 @@ export const agentsLayer = Layer.effect(
       gitCommonDir: async (project) => (await run(repositories.read(project)))?.gitCommonDir,
       analyse: (worktree, gitCommonDir) => run(analyseWorktree(git, { worktree, gitCommonDir })),
       mockLog: (project, id) => run(instances.mockLog(project, id)),
+      recordStart: (project, id, settings) => run(instances.recordStart(project, id, settings)),
+      recordStop: (project, id, save) => run(instances.recordStop(project, id, save)),
       shareSetupFiles: (project, from, files) => run(instances.shareSetupFiles(project, from, files)),
       projectFolder: (project) => run(projects.folder(projectSlug(project))),
       patch: (project, id) => run(Effect.flatMap(instanceTarget(project, id), (at) => instancePatch(git, at))),

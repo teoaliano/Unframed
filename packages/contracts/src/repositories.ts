@@ -49,6 +49,15 @@ export const INSTANCE_STATES = ["creating", "installing", "starting", "live", "s
 export const InstanceState = Schema.Literals(INSTANCE_STATES);
 export type InstanceState = typeof InstanceState.Type;
 
+export const InstanceRecording = Schema.Struct({
+  responses: Schema.Number,
+  origins: Schema.Array(Schema.String),
+  otherOrigins: Schema.Array(Schema.String),
+  file: Schema.String,
+  full: Schema.Boolean,
+});
+export type InstanceRecording = typeof InstanceRecording.Type;
+
 export const Instance = Schema.Struct({
   id: Schema.String,
   repository: Schema.String,
@@ -61,6 +70,7 @@ export const Instance = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   log: Schema.String,
   changes: Schema.Number,
+  recording: Schema.NullOr(InstanceRecording),
 });
 export type Instance = typeof Instance.Type;
 
@@ -213,6 +223,29 @@ const CheckpointRef = Schema.Struct({ project: Schema.String, id: Schema.String,
 export const InstancesCheckpointChanges = Rpc.make("instances.checkpointChanges", { payload: CheckpointRef, success: Schema.Struct({ files: Schema.Array(CodeChange) }), error: UnframedError });
 
 export const InstancesRollBack = Rpc.make("instances.rollBack", { payload: CheckpointRef, success: Schema.Struct({ files: Schema.Array(CodeChange) }), error: UnframedError });
+
+export const MockRecordResult = Schema.Struct({
+  file: Schema.NullOr(Schema.String),
+  responses: Schema.Number,
+  handlers: Schema.Array(Schema.Struct({ method: Schema.String, pattern: Schema.String })),
+  collections: Schema.Array(Schema.String),
+  left: Schema.Array(Schema.Struct({ method: Schema.String, url: Schema.String, reason: Schema.String })),
+  otherOrigins: Schema.Array(Schema.String),
+  copiedInto: Schema.Array(Schema.String),
+});
+export type MockRecordResult = typeof MockRecordResult.Type;
+
+export const InstancesRecordStart = Rpc.make("instances.recordStart", {
+  payload: Schema.Struct({ project: Schema.String, id: Schema.String, origins: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  success: Instance,
+  error: UnframedError,
+});
+
+export const InstancesRecordStop = Rpc.make("instances.recordStop", {
+  payload: Schema.Struct({ project: Schema.String, id: Schema.String, save: Schema.Boolean }),
+  success: MockRecordResult,
+  error: UnframedError,
+});
 
 export const ScreensShowStates = Rpc.make("screens.showStates", {
   payload: Schema.Struct({ project: Schema.String, shape: Schema.String }),

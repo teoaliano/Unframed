@@ -228,6 +228,7 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
     await expect(page.getByTestId("screens-starting")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Map a Flow" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Show states" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Record API responses" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Reset", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Keep this page", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Parameters" })).toHaveCount(0);
