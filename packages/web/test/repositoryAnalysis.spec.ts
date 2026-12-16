@@ -70,6 +70,35 @@ test("Looks right places a Screen for each page of the app, grouped by section",
   );
 });
 
+test("Looks right on an app with more sections than one placement holds names the sections that got no Screen", async ({ page }) => {
+  test.setTimeout(150_000);
+  const scripts = await scriptFolder({ setup: { when: "^Set up this Repository", turns: [{ text: "The Screen shows the app. Check it, please.", tools: [SAVE] }] } });
+  const sections = Array.from({ length: 25 }, (_, at) => `section-${String(at + 1).padStart(2, "0")}`);
+  await withRepository(
+    page,
+    { UNFRAMED_TEST_AGENT_SCRIPT: scripts },
+    async () => {
+      const panel = await openRail(page);
+      await tabs(page).filter({ hasText: "Setup" }).click();
+      const card = panel.getByTestId("setup-card");
+      await expect(card).toHaveAttribute("data-kind", "proposed", { timeout: 30_000 });
+      await expect(panel.getByTestId("placed-line")).toHaveCount(0);
+      await card.getByRole("button", { name: "Looks right" }).click();
+      await expect(panel.getByTestId("placed-line")).toHaveText("Placed 24 Screens, one in each of 24 sections. 1 section has none yet: Section 25. Ask Setup to place it.", { timeout: 60_000 });
+    },
+    async (root) => {
+      const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+      await writeInto(root, {
+        "package.json": JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, next: "15" } }),
+        "app/page.tsx": "export default function Home() { return null; }",
+        ...Object.fromEntries(sections.map((section) => [`app/${section}/page.tsx`, "export default function Page() { return null; }"])),
+      });
+      git(root, "add", ".");
+      git(root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "sections");
+    },
+  );
+});
+
 test("Show states lays out a route's prepared states beside its Screen, and asks the agent when the route has none", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: FIXTURES }, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

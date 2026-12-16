@@ -20,7 +20,7 @@ export interface CodeRoute {
   readonly params: ReadonlyArray<string>;
   readonly group: string;
   readonly name: string;
-  readonly source: "files" | "config" | "agent";
+  readonly source: "files" | "config" | "query" | "agent";
   readonly layouts: ReadonlyArray<string>;
   readonly entry?: string;
   readonly example?: string;
@@ -86,6 +86,7 @@ export interface PreparedState {
   readonly route: string;
   readonly steps: ReadonlyArray<unknown>;
   readonly mocks: ReadonlyArray<unknown>;
+  readonly seed?: unknown;
   readonly case?: string;
 }
 

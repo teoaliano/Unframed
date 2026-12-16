@@ -5,11 +5,11 @@ Used by the Screen states spec ("Agent"). A Flow is a group of Screens of one In
 ## flow_create
 
 ```text
-Build a Flow of states from a Screen: one Screen per state, of the named Screen's Instance and at its viewport, in a group named after the branch, joined by arrows labelled with the action that leads from each state to the next, placed below what is on the canvas. Each state is a route, steps and mocks, as screen_state takes them, a few plain words for the state, and the action of the arrow into it, such as "click Generate". Unframed proves every state headlessly first; when any fails, nothing is built and the answer names it. Give the states in the order a person moves through them; at most twelve, and fewer for wide viewports. The person can undo the whole Flow in one step.
+Build a Flow of states from a Screen: one Screen per state, of the named Screen's Instance and at its viewport, in a group named after the branch, joined by arrows labelled with the action that leads from each state to the next, placed below what is on the canvas. Each state is a route, steps, mocks and a seed, as screen_state takes them, a few plain words for the state, and the action of the arrow into it, such as "click Generate". Unframed proves every state headlessly first; when any fails, nothing is built and the answer names it. Give the states in the order a person moves through them; at most twelve, and fewer for wide viewports. The person can undo the whole Flow in one step.
 ```
 
 - `shapeId`: A Screen of the Instance the Flow shows; the Flow takes its viewport.
-- `states`: The states in order. Each is {"route": "/", "steps"?: […], "mocks"?: […], "state": "the generate menu open", "action"?: "click Generate"}; the first state's action is not used.
+- `states`: The states in order. Each is {"route": "/", "steps"?: […], "mocks"?: […], "seed"?: {…}, "state": "the generate menu open", "action"?: "click Generate"}; the first state's action is not used.
 
 ## Map the app
 

@@ -3,7 +3,7 @@ import { NodeRuns } from "../nodes/nodeRuns.ts";
 import { MediaStore } from "../media/mediaStore.ts";
 import type { ClientChatCommand, ShellStreamItem, ThreadSearchMatch, ThreadStreamItem, TurnDiff } from "@unframed/contracts";
 import { UnframedError, unframedError } from "@unframed/contracts";
-import { defaultModel, noPagesInRepository, OUTSIDE_ANALYSIS_TOOLS, NO_SETUP_OPEN, NOT_A_REPOSITORY_PROJECT, WHITEBOARD_ONLY_TOOLS, projectSlug, REJECTION_NEEDS_NOTE, SETUP_FIRST_MESSAGE, fixSetupWarningInstruction, setupRejection, type AgentProvider, type ClientCommand } from "@unframed/domain";
+import { defaultModel, noPagesInRepository, OUTSIDE_ANALYSIS_TOOLS, NO_SETUP_OPEN, NOT_A_REPOSITORY_PROJECT, WHITEBOARD_ONLY_TOOLS, projectSlug, REJECTION_NEEDS_NOTE, SETUP_FIRST_MESSAGE, SETUP_PLACED, fixSetupWarningInstruction, setupRejection, type AgentProvider, type ClientCommand } from "@unframed/domain";
 import type { Repository } from "@unframed/contracts";
 import { randomUUID } from "node:crypto";
 import { SetupTools } from "../repositories/setupTools.ts";
@@ -333,7 +333,9 @@ export const agentsLayer = Layer.effect(
           if (accepted) {
             const saved = await run(repositories.update(slug, (stored) => ({ ...stored, status: "ready", setupChat: null })));
             await runtime.dispatch({ type: "thread.session.stop", commandId: randomUUID(), projectId: slug, threadId: chatId }).catch(() => undefined);
-            await analysisTools.placeAfterSetup(slug).catch((error: unknown) => logInfo(`no Screens placed for routes: ${errorText(error)}`));
+            const note = await analysisTools.placeAfterSetup(slug).catch((error: unknown) => logInfo(`no Screens placed for routes: ${errorText(error)}`));
+            if (typeof note === "string")
+              runtime.appendActivity(slug, chatId, { id: `${SETUP_PLACED}:${randomUUID()}`, tone: "info", kind: SETUP_PLACED, summary: note, payload: {}, turnId: runtime.turnIdOf(slug, chatId), createdAt: now() });
             return saved;
           }
           const text = note?.trim() ?? "";

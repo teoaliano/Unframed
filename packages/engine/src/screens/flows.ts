@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
+import type { Instance, ScreenMock, ScreenSeed, ScreenStep } from "@unframed/contracts";
 import { arrowLabel, flowCapacity, flowLayout, flowTooMany, nextRef, readRef, SCREEN_GAP, slugName, uniqueName } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import { getIndexAbove, type IndexKey } from "@tldraw/utils";
@@ -45,6 +45,7 @@ export interface FlowState {
   readonly route: string;
   readonly steps: ReadonlyArray<ScreenStep>;
   readonly mocks: ReadonlyArray<ScreenMock>;
+  readonly seed?: ScreenSeed | undefined;
   readonly state: string;
   readonly action?: string | undefined;
 }
@@ -93,7 +94,7 @@ export const flowRecords = (records: ReadonlyArray<TLRecord>, source: ScreenShap
   const screens = states.map((state, at) => {
     index = getIndexAbove(index);
     const made = screenRecord(minted, instance, { ...layout.screens[at]!, route: state.route, w, h, parentId: groupId }) as TLRecord & { props: Record<string, unknown> };
-    const screen = { ...made, index, props: { ...made.props, steps: [...state.steps], mocks: [...state.mocks], state: state.state } } as TLRecord;
+    const screen = { ...made, index, props: { ...made.props, steps: [...state.steps], mocks: [...state.mocks], ...(state.seed === undefined ? {} : { seed: state.seed }), state: state.state } } as TLRecord;
     minted.push(screen);
     return screen;
   });

@@ -1,4 +1,4 @@
-import type { ScreenMock, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
+import type { ScreenMock, ScreenSeed, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { openSetupWarnings, PICTURE_TOO_BIG, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabelParts, tierOf } from "@unframed/domain";
 import { useEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
@@ -41,6 +41,7 @@ const screenProps: RecordProps<ScreenShape> = {
   dials: T.dict(T.string, T.jsonValue).optional(),
   steps: T.arrayOf(T.jsonValue).optional() as T.Validatable<ScreenStep[] | undefined>,
   mocks: T.arrayOf(T.jsonValue).optional() as T.Validatable<ScreenMock[] | undefined>,
+  seed: T.jsonValue.optional() as T.Validatable<ScreenSeed | undefined>,
   state: T.string.optional(),
   picture: T.string.optional(),
 };

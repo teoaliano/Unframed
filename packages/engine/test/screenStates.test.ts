@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
+import { makeTempDir } from "./harness.ts";
 import { liveAgent, stateTurn, type RepositoryAgent } from "./repositoryAgent.ts";
 
 if (chrome === undefined) console.log("  screen state tests skipped: no Chrome, Chromium, Edge or Brave on this machine");
@@ -86,6 +87,41 @@ describe("a Screen's mocks reach its page through a per-load token", () => {
     const away = await tokenFor();
     expect(await redirect(`/go-away?__unframed_state=${away}`)).toBe("https://example.com/elsewhere");
   });
+
+  it("carries a frozen state's restore id across a redirect inside the app, with or without a token, and never to another site", { timeout: 60_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const restore = `__unframed_restore=s_${"a".repeat(32)}`;
+    const redirect = async (path: string) => (await fetch(`http://127.0.0.1:${proxy}${path}`, { redirect: "manual" })).headers.get("location");
+    expect(await redirect(`/go-app?${restore}`)).toBe(`/app?from=go&${restore}`);
+    const { token } = await agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [], mocks: [FAILED] });
+    expect(await redirect(`/go-app?__unframed_state=${token}&${restore}`)).toBe(`/app?from=go&__unframed_state=${token}&${restore}`);
+    expect(stateOf(await page(proxy, `/go-app?__unframed_state=${token}&${restore}`))).toEqual({ steps: [], mocks: [FAILED] });
+    expect(await redirect(`/go-away?${restore}`)).toBe("https://example.com/elsewhere");
+  });
+});
+
+describe("a Screen state's seed", () => {
+  it("sends its cookies with the page's own request and sets them for the app, hands its localStorage keys to the bridge, and is refused when malformed", { timeout: 60_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const seed = { local: { theme: "dark" }, cookies: { session: "seeded", theme: "dark" } };
+    const { token } = await agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [], mocks: [], seed });
+    expect(token).toEqual(expect.any(String));
+    const answer = await fetch(`http://127.0.0.1:${proxy}/whoami?__unframed_state=${token}`, { headers: { cookie: "session=old; other=kept" } });
+    const html = await answer.text();
+    expect(html).toContain('<p id="who">other=kept; session=seeded; theme=dark</p>');
+    expect(answer.headers.getSetCookie()).toEqual(["session=seeded; Path=/; SameSite=None; Secure", "theme=dark; Path=/; SameSite=None; Secure"]);
+    expect(stateOf(html)).toEqual({ steps: [], mocks: [], seed });
+
+    const plain = await fetch(`http://127.0.0.1:${proxy}/whoami`);
+    expect(await plain.text()).toContain('<p id="who">nobody</p>');
+    expect(plain.headers.getSetCookie()).toEqual([]);
+
+    await expect(agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [], mocks: [], seed: { cookies: { "bad name": "x" } } })).rejects.toMatchObject({
+      code: "bad_request",
+      message: expect.stringMatching(/^This Screen's saved state does not hold up, so it is not shown: The cookie "bad name" /),
+      details: { reason: "broken-state" },
+    });
+  });
 });
 
 const MENU = { action: "click", target: { role: "button", name: "Menu" } };
@@ -116,5 +152,32 @@ describe.skipIf(chrome === undefined)("the screen_state tool", () => {
     expect(added.map((record) => record.props.state).sort()).toEqual(["a failed list", "an empty list"]);
     for (const record of added) expect(record.props).toMatchObject({ instance: agent.instance.id, w: agent.screen.props.w, h: agent.screen.props.h });
     expect(added.find((record) => record.props.state === "a failed list").props.mocks).toEqual([{ url: "/api/items", fail: true }]);
+  });
+
+  it("proves a state that only shows with a seeded cookie, saves the seed, and writes its localStorage keys before the app runs", { timeout: 150_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const screen = agent.screen.id.replace(/^shape:/, "");
+    const seed = { local: { theme: "dark" }, cookies: { session: "seeded", theme: "dark" } };
+    const wait = [{ action: "wait", target: { text: "session=seeded" } }];
+    const chat = await stateTurn(agent, [
+      { name: "screen_state", input: { shapeId: screen, route: "/whoami", steps: wait, seed, state: "signed in" } },
+      { name: "screen_state", input: { shapeId: screen, route: "/whoami", seed: { cookies: { session: "a b" } }, state: "a broken seed" } },
+    ]);
+    const [seeded, broken] = toolResults(chat, "screen_state");
+    expect(seeded).toMatchObject({ status: "completed", result: { screen, route: "/whoami", state: "signed in" } });
+    expect(broken).toMatchObject({ status: "failed", result: { error: expect.stringMatching(/^The cookie "session" /) } });
+    expect((await agent.records()).find((record) => record.id === agent.screen.id).props).toMatchObject({ route: "/whoami", state: "signed in", steps: wait, mocks: [], seed });
+
+    const { token } = await agent.rpc.call("screens.stateToken", { project: agent.project, instance: agent.instance.id, steps: [], mocks: [], seed: { local: { theme: "dark", "user:1": '{"name":"Ada"}' } } });
+    const puppeteer = await import("puppeteer-core");
+    const chromium = await puppeteer.launch({ executablePath: chrome!, headless: true, userDataDir: await makeTempDir("unframed-seed-chrome-") });
+    try {
+      const page = await chromium.newPage();
+      await page.evaluateOnNewDocument("window.__seenAtBoot = undefined; document.addEventListener('readystatechange', () => { if (window.__seenAtBoot === undefined) window.__seenAtBoot = localStorage.getItem('theme'); });");
+      await page.goto(`http://127.0.0.1:${proxy}/app?__unframed_state=${token}`, { waitUntil: "load" });
+      expect(await page.evaluate("[localStorage.getItem('theme'), localStorage.getItem('user:1'), window.__seenAtBoot]")).toEqual(["dark", '{"name":"Ada"}', "dark"]);
+    } finally {
+      await chromium.close();
+    }
   });
 });

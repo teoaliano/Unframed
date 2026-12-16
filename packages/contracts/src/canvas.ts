@@ -166,6 +166,11 @@ export interface ScreenMock {
   readonly fail?: boolean;
 }
 
+export interface ScreenSeed {
+  readonly local?: Readonly<Record<string, string>>;
+  readonly cookies?: Readonly<Record<string, string>>;
+}
+
 export interface ScreenShapeProps {
   w: number;
   h: number;
@@ -175,6 +180,7 @@ export interface ScreenShapeProps {
   dials?: Record<string, unknown>;
   steps?: ScreenStep[];
   mocks?: ScreenMock[];
+  seed?: ScreenSeed;
   state?: string;
   picture?: string;
 }
@@ -196,6 +202,7 @@ const screenProps = {
   dials: T.dict(T.string, T.jsonValue).optional(),
   steps: T.arrayOf(T.jsonValue).optional() as T.Validatable<ScreenStep[] | undefined>,
   mocks: T.arrayOf(T.jsonValue).optional() as T.Validatable<ScreenMock[] | undefined>,
+  seed: T.jsonValue.optional() as T.Validatable<ScreenSeed | undefined>,
   state: T.string.optional(),
   picture: T.string.optional(),
 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mockFileSummary, placeableRoutes, routeBoardLayout, SCREEN_GAP, statesFrameName, type CodeRoute } from "../src/index.ts";
+import { mockFileSummary, placeableRoutes, placementNote, routeBoardLayout, SCREEN_GAP, statesFrameName, type CodeRoute } from "../src/index.ts";
 
 const route = (path: string, extra: Partial<CodeRoute> = {}): CodeRoute => {
   const params = [...path.matchAll(/:([A-Za-z_]+)/g)].map((found) => found[1]!);
@@ -35,7 +35,16 @@ describe("routes placed on the canvas", () => {
     expect(placeableRoutes([route("/a"), route("/b")], { shown: new Set(), most: 1 }).skipped).toEqual([{ path: "/b", reason: "more than 1 Screens in one call" }]);
   });
 
-  it("lay groups out as labelled frames stacked one under another", () => {
+  it("cover every section before a second Screen of any when an app has more routes than one call places", () => {
+    const paths = ["/", "/a", "/a/1", "/a/10", "/a/2", "/a/3", "/a?tab=x", "/b", "/b/1", "/b/2", "/c"];
+    const routes = paths.map((path) => route(path, { group: path.split(/[/?]/)[1] || "home" }));
+    const { place, skipped } = placeableRoutes(routes, { shown: new Set(), most: 6 });
+    expect(place.map((entry) => entry.path)).toEqual(["/", "/a", "/a?tab=x", "/b", "/b/1", "/c"]);
+    expect(skipped).toEqual(["/a/1", "/a/10", "/a/2", "/a/3", "/b/2"].map((path) => ({ path, reason: "more than 6 Screens in one call" })));
+    expect(placeableRoutes(routes, { shown: new Set(), most: 7 }).place.map((entry) => entry.path)).toEqual(["/", "/a", "/a/1", "/a?tab=x", "/b", "/b/1", "/c"]);
+  });
+
+  it("lay groups out as labelled frames in rows, as many across as keep the board shaped like a window", () => {
     const board = routeBoardLayout({ x: 100, y: 200, w: 390, h: 844, routes: [
       { path: "/", group: "home", name: "Home" },
       { path: "/posts", group: "posts", name: "Posts" },
@@ -43,14 +52,56 @@ describe("routes placed on the canvas", () => {
     ] });
     expect(board.frames.map((frame) => [frame.name, frame.screens.length])).toEqual([["Home", 1], ["Posts", 2]]);
     const [home, posts] = board.frames;
-    expect(home!.x).toBe(100);
-    expect(home!.y).toBe(200);
-    expect(posts!.y).toBe(home!.y + home!.h + 2 * SCREEN_GAP);
+    expect([home!.x, home!.y]).toEqual([100, 200]);
+    expect([posts!.x, posts!.y]).toEqual([home!.x + home!.w + 2 * SCREEN_GAP, home!.y]);
     expect(posts!.screens[1]!.x).toBeGreaterThan(posts!.screens[0]!.x);
+  });
+
+  it("put 24 one-Screen sections five across, in reading order", () => {
+    const routes = Array.from({ length: 24 }, (_, at) => ({ path: `/s${at}`, group: `s${at}`, name: `S${at}` }));
+    const { frames } = routeBoardLayout({ x: 0, y: 0, w: 1280, h: 800, routes });
+    const [first, second] = frames;
+    expect(frames.slice(0, 5).map((frame) => frame.y)).toEqual([0, 0, 0, 0, 0]);
+    expect(second!.x).toBe(first!.x + first!.w + 2 * SCREEN_GAP);
+    expect([frames[5]!.x, frames[5]!.y]).toEqual([first!.x, first!.y + first!.h + 2 * SCREEN_GAP]);
+    expect(frames.at(-1)!.y).toBe(4 * (first!.h + 2 * SCREEN_GAP));
+  });
+
+  it("lay a section with many Screens out five across for 24, and keep a small one two across", () => {
+    const many = Array.from({ length: 24 }, (_, at) => ({ path: `/?view=v${at}`, group: "home", name: `V${at}` }));
+    const [home] = routeBoardLayout({ x: 0, y: 0, w: 1280, h: 800, routes: many }).frames;
+    expect(home!.screens.slice(0, 5).map((screen) => screen.y)).toEqual(Array(5).fill(home!.screens[0]!.y));
+    expect([home!.screens[5]!.x, home!.screens[5]!.y]).toEqual([home!.screens[0]!.x, home!.screens[0]!.y + 800 + SCREEN_GAP]);
+    const few = many.slice(0, 3);
+    const [small] = routeBoardLayout({ x: 0, y: 0, w: 1280, h: 800, routes: few }).frames;
+    expect(small!.screens.map((screen) => [screen.x, screen.y])).toEqual([
+      [small!.screens[0]!.x, small!.screens[0]!.y],
+      [small!.screens[0]!.x + 1280 + SCREEN_GAP, small!.screens[0]!.y],
+      [small!.screens[0]!.x, small!.screens[0]!.y + 800 + SCREEN_GAP],
+    ]);
   });
 
   it("name a route's states frame after the route without its restore id", () => {
     expect(statesFrameName(`/items?__unframed_restore=s_${"a".repeat(32)}`)).toBe("/items states");
+  });
+});
+
+describe("the line Looks right adds when sections got no Screen", () => {
+  const cap = (path: string) => ({ path, reason: "more than 24 Screens in one call" });
+
+  it("names each section that got no Screen, in order", () => {
+    const place = ["/accounts", "/billing", "/calendar"];
+    const skipped = [cap("/accounts/list"), cap("/quality-assurance"), cap("/leads/list"), cap("/leads"), cap("/knowledge-base"), { path: "/users/:id", reason: "a dynamic route with no example" }];
+    expect(placementNote(place, skipped)).toBe("Placed 3 Screens, one in each of 3 sections. 3 sections have none yet: Knowledge Base, Leads and Quality Assurance. Ask Setup to place them.");
+  });
+
+  it("counts sections with several Screens and names a single missing one", () => {
+    const place = ["/a", "/a/1", "/b"];
+    expect(placementNote(place, [cap("/zones")])).toBe("Placed 3 Screens in 2 sections. 1 section has none yet: Zones. Ask Setup to place it.");
+  });
+
+  it("says nothing when every section got a Screen", () => {
+    expect(placementNote(["/a"], [cap("/a/1"), { path: "/", reason: "already on the canvas" }])).toBeUndefined();
   });
 });
 

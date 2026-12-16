@@ -4,9 +4,12 @@ import type { Instance, ScreenMock, ScreenStep } from "@unframed/contracts";
 import {
   agentShapeId,
   ANALYSIS_TOOL_TEXT,
+  bundlesModules,
   checkMocks,
   checkSavedState,
+  checkSeed,
   checkSteps,
+  hasSavedState,
   isMockFileName,
   MOCK_MODULES_FOLDER,
   mockFileSummary,
@@ -14,6 +17,7 @@ import {
   NO_CHROME_PREVIEW_MESSAGE,
   normaliseRoute,
   placeableRoutes,
+  placementNote,
   restoreRoute,
   roomShapeId,
   routeFor,
@@ -65,6 +69,8 @@ const optionalString = (value: unknown): string | undefined => (typeof value ===
 
 const text = (name: string) => ANALYSIS_TOOL_TEXT[name]!;
 
+const FRAMEWORK_NAMES: Readonly<Record<string, string>> = { next: "Next.js", "create-react-app": "Create React App", webpack: "webpack" };
+
 const mockPath = (file: string): string => {
   const path = file.trim().replace(/^\.unframed\/mocks\//, "").replace(/^\/+/, "");
   const parts = path.split("/");
@@ -83,10 +89,12 @@ const stateOf = (raw: unknown, fallbackRoute: string, at: number): PlacedState &
   if ("error" in steps) throw new Refused(`${where}${steps.error}`);
   const mocks = checkMocks(entry.mocks);
   if ("error" in mocks) throw new Refused(`${where}${mocks.error}`);
+  const seed = checkSeed(entry.seed);
+  if ("error" in seed) throw new Refused(`${where}${seed.error}`);
   const state = typeof entry.state === "string" ? entry.state.trim() : "";
   if (state === "") throw new Refused(`${where}describe the state in a few plain words with state, such as "an empty list"`);
   const kase = optionalString(entry.case);
-  return { route, steps: steps.steps, mocks: mocks.mocks, state, ...(kase === undefined ? {} : { case: kase }) };
+  return { route, steps: steps.steps, mocks: mocks.mocks, ...(seed.seed === undefined ? {} : { seed: seed.seed }), state, ...(kase === undefined ? {} : { case: kase }) };
 };
 
 export class AnalysisTools {
@@ -201,7 +209,12 @@ export class AnalysisTools {
 
   private async mockWrite(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {
     const { instance } = await this.target(binding.project, args);
-    const file = mockPath(typeof args.file === "string" ? args.file : "");
+    const requested = typeof args.file === "string" ? args.file : "";
+    if (/^(?:\.unframed\/mocks\/)?\/*modules\//.test(requested.trim())) {
+      const { stack } = (await this.analysisOf(binding.project, instance)).codeMap;
+      if (bundlesModules(stack)) throw new Refused(`this app's dev server (${FRAMEWORK_NAMES[stack.framework] ?? stack.framework}) bundles its modules instead of serving each source file by its path, so a module replacement would never load. Mock the requests that module makes with a .mock.js file instead.`);
+    }
+    const file = mockPath(requested);
     if (typeof args.content !== "string") throw new Refused("content is the whole file");
     const path = `${MOCKS_FOLDER}/${file}`;
     await mkdir(dirname(join(instance.worktree, path)), { recursive: true });
@@ -220,14 +233,14 @@ export class AnalysisTools {
     return { placed: chosen.place.map((route) => route.path), skipped: chosen.skipped, frames: placed.frames.map(agentShapeId), screens: placed.screens.map(agentShapeId) };
   }
 
-  async placeAfterSetup(project: string): Promise<number> {
+  async placeAfterSetup(project: string): Promise<string | undefined> {
     const live = (await this.deps.list(project)).filter((instance) => instance.state !== "removed");
     const records = await this.deps.read(project);
     const screen = records.filter(isScreenShape).find((candidate) => live.some((instance) => instance.id === candidate.props.instance));
     const instance = live.find((candidate) => candidate.id === screen?.props.instance) ?? live[0];
-    if (instance === undefined) return 0;
+    if (instance === undefined) return undefined;
     const placed = await this.placeRoutes(project, { kind: "server", id: "setup" }, { instance, ...(screen === undefined ? {} : { screen }) });
-    return placed.screens.length;
+    return placementNote(placed.placed, placed.skipped);
   }
 
   private async screensPlace(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {
@@ -264,7 +277,7 @@ export class AnalysisTools {
     }
     const analysis = await this.analysisOf(binding.project, instance);
     const pattern = this.routeStates(analysis, screen.props.route)?.route ?? withoutRestore(screen.props.route);
-    const recipes: PreparedState[] = states.map((state) => ({ state: state.state, route: state.route, steps: [...state.steps], mocks: [...state.mocks], ...(state.case === undefined ? {} : { case: state.case }) }));
+    const recipes: PreparedState[] = states.map((state) => ({ state: state.state, route: state.route, steps: [...state.steps], mocks: [...state.mocks], ...(state.seed === undefined ? {} : { seed: state.seed }), ...(state.case === undefined ? {} : { case: state.case }) }));
     await savePrepared(instance.worktree, pattern, recipes);
     const placed = await this.place(binding.project, screen, instance, states, { kind: "server", id: `chat:${binding.chatId}` });
     return { value: { route: pattern, frame: placed.frames.map(agentShapeId)[0], screens: placed.screens.map(agentShapeId) } };
@@ -298,6 +311,7 @@ export class AnalysisTools {
     if ("error" in saved) throw new Refused(saved.error);
     const allSteps: ReadonlyArray<ScreenStep> = saved.state?.steps ?? [];
     const screenMocks: ReadonlyArray<ScreenMock> = saved.state?.mocks ?? [];
+    const seed = saved.state?.seed;
     const keepAsked = args.keep === undefined ? [] : args.keep;
     if (!Array.isArray(keepAsked) || keepAsked.some((value) => typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > allSteps.length)) {
       throw new Refused(`keep is a list of step numbers from 1 to ${allSteps.length}`);
@@ -305,8 +319,8 @@ export class AnalysisTools {
     const kept = allSteps.filter((_, at) => (keepAsked as number[]).includes(at + 1));
     const instance = await this.deps.instances.live(binding.project, screen.props.instance);
     const size = { w: Math.round(screen.props.w), h: Math.round(screen.props.h) };
-    const tokenFor = async (payload: ScreenStatePayload) => (payload.steps.length === 0 && payload.mocks.length === 0 ? undefined : this.deps.stateToken(binding.project, instance.id, payload));
-    const frozen = await this.deps.freeze({ url: proofUrl(instance.proxyPort, screen.props.route, await tokenFor({ steps: allSteps, mocks: screenMocks })), ...size, steps: allSteps.length });
+    const tokenFor = async (payload: ScreenStatePayload) => (hasSavedState(payload) ? this.deps.stateToken(binding.project, instance.id, payload) : undefined);
+    const frozen = await this.deps.freeze({ url: proofUrl(instance.proxyPort, screen.props.route, await tokenFor({ steps: allSteps, mocks: screenMocks, seed })), ...size, steps: allSteps.length });
     if (frozen === undefined) throw new Refused(NO_CHROME_PREVIEW_MESSAGE);
     if (!frozen.ok) throw new Refused(`could not freeze the Screen: ${frozen.reason}`);
     const folder = await this.deps.projectFolder(binding.project);
@@ -319,8 +333,9 @@ export class AnalysisTools {
     if (!proof.restored) return { value: { error: "the frozen state did not come back on reload: a typed field was not found again. Nothing changed." }, isError: true, images };
     const now = (await this.deps.read(binding.project)).find((record) => record.id === screen.id);
     if (!isScreenShape(now)) throw new Refused(`there is no Screen ${shapeId}`);
-    await this.deps.apply(binding.project, { put: [{ ...now, props: { ...now.props, route, steps: [...kept] } } as TLRecord], remove: [] }, { kind: "server", id: `chat:${binding.chatId}` });
-    return { value: { screen: agentShapeId(screen.id), route, id, fields: frozen.state.fields.length, collections: Object.keys(frozen.state.collections), steps: kept.length }, images };
+    const { seed: _seed, ...unseeded } = now.props;
+    await this.deps.apply(binding.project, { put: [{ ...now, props: { ...unseeded, route, steps: [...kept] } } as TLRecord], remove: [] }, { kind: "server", id: `chat:${binding.chatId}` });
+    return { value: { screen: agentShapeId(screen.id), route, id, fields: frozen.state.fields.length, collections: Object.keys(frozen.state.collections), cookies: frozen.state.cookies.map((cookie) => cookie.name), steps: kept.length }, images };
   }
 
   private async instancePatch(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {
