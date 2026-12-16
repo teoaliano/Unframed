@@ -111,7 +111,6 @@ const lineage = (rows: ReadonlyArray<ProcessRow>, pids: ReadonlyArray<number>): 
 
 interface Scan {
   readonly rows: ProcessRow[];
-  readonly marked: Set<number>;
   readonly listeners: Map<number, number[]>;
   readonly evidence: RunEvidence;
 }
@@ -119,7 +118,7 @@ interface Scan {
 const scan = async (mark: string, markFile: string | undefined, ports: ReadonlySet<number>, root: number | undefined, otherRoots: ReadonlyArray<number>): Promise<Scan> => {
   const rows = parseProcessTable(await processTable());
   const [marked, listeners] = await Promise.all([markedBy(mark, markFile, rows), listenersOn(ports)]);
-  return { rows, marked, listeners, evidence: { root, marked, listeners: [...listeners.values()].flat(), otherRoots } };
+  return { rows, listeners, evidence: { root, marked, listeners: [...listeners.values()].flat(), otherRoots } };
 };
 
 const outsideGroup = (found: Scan, group: number): ProcessRow[] => {
@@ -290,7 +289,7 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
   const restarter = restartedBy(
     settled.rows,
     [...daemons, ...stopped].filter((row) => row.ppid !== process.pid),
-    settled.marked,
+    settled.evidence.marked,
   );
   return restarter === undefined ? leftOn(settled) : { kind: "restarted", ...restarter };
 };
