@@ -183,6 +183,24 @@ test("inline code never breaks after a leading single lowercase letter or inside
   }
 });
 
+test("a dotted chain of short camelCase names in inline code wraps only before a capital, never mid-word", async ({ page }) => {
+  const chain = "self.navigationController.topViewController.presentedViewController";
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^chain", turns: [{ text: `Step one: read \`${chain}\` before it dismisses.` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "chain please");
+    const code = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(code).toHaveText(chain);
+    expect(await breakMarks(code)).toEqual(["self.navigation|Controller.top|View|Controller.presented|View|Controller"]);
+    const breaks = await lineBreaks(code);
+    expect(breaks.length).toBeGreaterThan(0);
+    for (const pair of breaks) expect(pair, `broke between "${pair}"`).toMatch(/^[a-z][A-Z]$/);
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("long env names and camelCase identifiers in inline code wrap after an underscore or before a capital, never mid-word", async ({ page }) => {
   const env = "NEXT_PUBLIC_SUPABASE_ANON_KEY_FOR_LOCAL_DEVELOPMENT_ONLY_WITH_A_MUCH_LONGER_NAME_THAN_FITS_IN_THE_PANEL";
   const hook = "useRepositorySetupAnalysisWithEveryRouteAndEverySectionPlacedAfterTheFirstScreenLoadsCompletely";

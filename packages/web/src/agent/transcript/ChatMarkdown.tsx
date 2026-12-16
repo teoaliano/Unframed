@@ -143,7 +143,7 @@ const htmlAsText = () => (tree: MarkdownNode) => {
 };
 
 const SEPARATOR_BREAK = /[^\s/_-][/_-]+(?=[^/_-])/g;
-const LONG_WORD = /[A-Za-z\d]{21,}/g;
+const LONG_WORD = /[A-Za-z\d.]{21,}/g;
 const CAMEL_BREAK = /(?<=[A-Za-z\d])[a-z](?=[A-Z])/g;
 
 const breakPoints = (value: string): number[] => {
