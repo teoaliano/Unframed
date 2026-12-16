@@ -313,10 +313,15 @@ export const sweepLeftovers = async (pidDir: string): Promise<void> => {
     if (runs.length === 0) return;
     const rows = parseProcessTable(await processTable());
     const marked = await markedAmong(new Set(runs.flatMap((run) => run.mark ?? [])), rows);
-    for (const { pid, started, mark, ports } of runs) {
+    const found = await Promise.all(
+      runs.map(async (run) => ({
+        ...run,
+        holding: run.mark === undefined ? [] : await holdersOf(markFileOf(pidDir, run.mark)),
+        listeners: [...(await listenersOn(run.ports ?? [])).values()].flat(),
+      })),
+    );
+    for (const { pid, started, mark, holding, listeners } of found) {
       const same = started !== undefined && isAlive(pid) && startTimeOf(pid) === started;
-      const holding = mark === undefined ? [] : await holdersOf(markFileOf(pidDir, mark));
-      const listeners = [...(await listenersOn(ports ?? [])).values()].flat();
       const own = instanceProcesses(rows, {
         root: same ? pid : undefined,
         marked: new Set([...[...marked].flatMap(([each, value]) => (value === mark ? [each] : [])), ...holding]),
