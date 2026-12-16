@@ -144,6 +144,27 @@ test("a Screen's editor header has its chrome and none of a page's own actions, 
   });
 });
 
+test("every control in a Screen's editor header takes a press anywhere in a 40px square around its centre", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const first = await onRoute(page, engine, project, "/app");
+    await openFromToolbar(page, first.id);
+    const header = centreColumn(page);
+    await expect(app(page).getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
+    await app(page).getByRole("link", { name: "About" }).dispatchEvent("click");
+    const controls = [header.getByTestId("screen-branch"), header.getByTestId("preview-size"), header.getByRole("button", { name: "Open in browser" }), header.getByRole("button", { name: "Reset" }), header.getByRole("button", { name: "Keep this page", exact: true })];
+    for (const control of controls) {
+      await expect(control).toBeEnabled();
+      const reached = await control.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        return [[x, y - 19], [x, y + 19], [x - 19, y], [x + 19, y]].map(([px, py]) => element.contains(document.elementFromPoint(px!, py!)));
+      });
+      expect([await control.getAttribute("aria-label"), ...reached]).toEqual([await control.getAttribute("aria-label"), true, true, true, true]);
+    }
+  });
+});
+
 test("navigating in the live app leaves the Screen and its tab title on its saved route until Keep this page in the header saves it; deleting the Screen closes its editor", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const first = await onRoute(page, engine, project, "/app");

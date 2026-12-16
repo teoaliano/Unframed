@@ -17,6 +17,7 @@ export interface CanvasRoom {
   /** tldraw's style panel, when it is showing: it sits above floating UI, so floating UI moves clear of it. */
   readonly panel?: ScreenBox | undefined;
   readonly parameters?: ScreenBox | undefined;
+  readonly label?: ScreenBox | undefined;
 }
 
 export interface FloatingPlace {
@@ -49,7 +50,7 @@ export const placeFloating = (target: ScreenBox, size: { readonly w: number; rea
   }
   const below = target.y + target.h + GAP;
   if (below + size.h <= canvas.h - MARGIN) return { ...clearOfCard({ left, top: below }, size, canvas), side: "below" };
-  return { ...clearOfCard({ left, top: MARGIN }, size, canvas), side: "pinned" };
+  return { ...clearOfCard({ left, top: MARGIN }, size, canvas, canvas.label), side: "pinned" };
 };
 
 /**
@@ -71,16 +72,17 @@ const overlapsBox = (place: { readonly left: number; readonly top: number }, siz
   place.left < box.x + box.w + MARGIN && place.left + size.w > box.x - MARGIN && place.top < box.y + box.h + MARGIN && place.top + size.h > box.y - MARGIN;
 
 /**
- * Keeps a box off the top band (the top-left card and the tab strip), off tldraw's style panel and off the Parameters panel. A box over the band moves to the band's
+ * Keeps a box off the top band (the top-left card and the tab strip), off a Screen's title label when one is given, off tldraw's style panel and off the Parameters panel. A box over a band moves to the band's
  * right when it fits there, else below the band. A box then left under either panel moves to the
  * panel's left when it fits there. The panel rule runs last, so the band move cannot put it back under the panel.
  */
-const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom): { readonly left: number; readonly top: number } => {
+const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom, label?: ScreenBox): { readonly left: number; readonly top: number } => {
   let at = place;
-  const card = canvas.card;
-  if (card && overlapsBox(at, size, card)) {
-    const right = card.x + card.w + MARGIN;
-    at = right + size.w <= canvas.w - MARGIN ? { left: right, top: at.top } : { left: at.left, top: card.y + card.h + MARGIN };
+  for (const band of [canvas.card, label]) {
+    if (band && overlapsBox(at, size, band)) {
+      const right = band.x + band.w + MARGIN;
+      at = right + size.w <= canvas.w - MARGIN ? { left: right, top: at.top } : { left: at.left, top: band.y + band.h + MARGIN };
+    }
   }
   for (const panel of [canvas.panel, canvas.parameters]) {
     if (panel && overlapsBox(at, size, panel)) {
@@ -122,4 +124,15 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
     panel: panelRect === undefined ? undefined : { x: panelRect.left - bounds.x, y: panelRect.top - bounds.y, w: panelRect.width, h: panelRect.height },
     parameters: parametersRect === undefined ? undefined : { x: parametersRect.left - bounds.x, y: parametersRect.top - bounds.y, w: parametersRect.width, h: parametersRect.height },
   };
+};
+
+export const screenTitleBox = (editor: Editor): ScreenBox | undefined => {
+  const selected = editor.getOnlySelectedShape();
+  if (selected?.type !== "screen") return undefined;
+  const title = editor.getContainer().querySelector<HTMLElement>(`.tl-shape[data-shape-id="${CSS.escape(selected.id)}"] [data-shape-label]`);
+  const corner = editor.getShapePageBounds(selected);
+  if (!title?.checkVisibility({ visibilityProperty: true }) || title.offsetWidth === 0 || corner === undefined) return undefined;
+  const zoom = editor.getZoomLevel();
+  const at = editor.pageToViewport({ x: corner.x, y: corner.y });
+  return { x: at.x, y: at.y - title.offsetHeight * zoom, w: title.offsetWidth * zoom, h: title.offsetHeight * zoom };
 };

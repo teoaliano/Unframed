@@ -58,9 +58,10 @@ type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>["size"]>;
 interface ButtonProps extends useRender.ComponentProps<"button"> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  hitArea?: boolean;
 }
 
-function Button({ className, variant, size, render, ...props }: ButtonProps) {
+function Button({ className, variant, size, render, hitArea = false, children, ...props }: ButtonProps) {
   const typeValue: React.ButtonHTMLAttributes<HTMLButtonElement>["type"] = render
     ? undefined
     : "button";
@@ -73,7 +74,17 @@ function Button({ className, variant, size, render, ...props }: ButtonProps) {
 
   return useRender({
     defaultTagName: "button",
-    props: mergeProps<"button">(defaultProps, props),
+    props: mergeProps<"button">(defaultProps, {
+      ...props,
+      children: hitArea ? (
+        <>
+          {children}
+          <span aria-hidden data-slot="button-hit-area" className="absolute top-1/2 left-1/2 size-full min-h-10 min-w-10 -translate-1/2" />
+        </>
+      ) : (
+        children
+      ),
+    }),
     render,
   });
 }

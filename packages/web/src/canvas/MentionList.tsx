@@ -100,7 +100,7 @@ export const MentionList = ({
         >
           <MentionThumb editor={editor} row={row} />
           <span className="max-w-[60%] shrink-0 truncate text-(--mention-list-ref)">@{row.ref}</span>
-          {row.preview !== undefined && <span className="min-w-0 truncate text-(--listbox-row-description)">{row.preview}</span>}
+          {row.preview !== undefined && <span className="min-w-0 truncate text-(--listbox-row-description)" title={row.kind === "screen" ? row.preview : undefined}>{row.preview}</span>}
         </div>
       ))}
     </div>
