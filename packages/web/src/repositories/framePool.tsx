@@ -22,7 +22,6 @@ interface ScreenSlot {
   readonly owner: StoreOwner;
   readonly props: ScreenShapeProps;
   readonly interactive: boolean;
-  readonly selected: boolean;
   readonly editor: boolean;
   readonly write: (next: ScreenShapeProps) => void;
   readonly edit?: ScreenEditHooks | undefined;
@@ -328,7 +327,6 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       {progress !== undefined && overdue && <ScreenProgressBadge label={progress} testId="screen-loading" />}
       <ScreenStateNote project={project} shapeId={shapeId} live={frame.status.live} />
       {slot?.overlay}
-      {slot?.selected === true && <div className="pointer-events-none absolute inset-0 border-(length:--screen-ring) border-(--selection-stroke)" data-screen-ring="" />}
     </div>
   );
 };
@@ -379,7 +377,6 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
       host.style.height = `${h}px`;
       host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale.x}, ${scale.y})`;
       host.style.clipPath = clipPath;
-      host.style.setProperty("--screen-ring", `${1 / scale.x}px`);
       host.style.setProperty("--screen-scale", String(scale.x));
       host.style.visibility = visible ? "visible" : "hidden";
     });

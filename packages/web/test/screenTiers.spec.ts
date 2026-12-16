@@ -389,6 +389,17 @@ const pixelAt = async (page: Page, x: number, y: number): Promise<[number, numbe
   }, png.toString("base64"));
 };
 
+const rowAt = async (page: Page, x: number, y: number, width: number): Promise<Array<[number, number, number]>> => {
+  const png = await page.screenshot({ clip: { x, y, width, height: 1 } });
+  return page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: "image/png" }));
+    const context = new OffscreenCanvas(bitmap.width, 1).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const data = context.getImageData(0, 0, bitmap.width, 1).data;
+    return Array.from({ length: bitmap.width }, (_, at) => [data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!] as [number, number, number]);
+  }, png.toString("base64"));
+};
+
 const colourOf = (page: Page, element: Locator): Promise<[number, number, number]> =>
   element.evaluate((node) => {
     const context = new OffscreenCanvas(1, 1).getContext("2d")!;
@@ -522,6 +533,38 @@ test("a brush dragged across a live Screen paints over its frame", async ({ page
     await page.keyboard.up("Shift");
   });
 });
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`a selected live Screen's edge reads as one outline, zoomed in, in ${scheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+      const [first] = await screenShapes(engine, project);
+      const screen = screenOf(page, first.id);
+      await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+      await page.mouse.click(5, 300);
+      await page.keyboard.press("Shift+1");
+      await clickShape(page, first.id);
+      await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+      const fitted = (await screen.boundingBox())!;
+      await page.mouse.move(fitted.x, fitted.y + fitted.height / 2);
+      await page.keyboard.down("Control");
+      for (let step = 0; step < 40 && ((await screen.boundingBox())?.width ?? 0) < first.props.w * 4; step++) {
+        await page.mouse.wheel(0, -40);
+        await page.waitForTimeout(60);
+      }
+      await page.keyboard.up("Control");
+      const box = (await screen.boundingBox())!;
+      await page.mouse.move(box.x - 40, box.y + box.height / 2);
+      await expect(screen).toHaveAttribute("data-tier", "live");
+      await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "visible");
+      await page.waitForTimeout(500);
+      const row = await rowAt(page, Math.round(box.x) - 8, Math.round(box.y + box.height / 2), 24);
+      const blue = row.map(([r, , b]) => b - r > 60);
+      const runs = blue.filter((on, at) => on && !blue[at - 1]).length;
+      expect(runs, JSON.stringify(row)).toBe(1);
+    });
+  });
+}
 
 test("a brush over a live Screen in a rotated group, whose frame stays hidden, paints no second overlay over the canvas", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
