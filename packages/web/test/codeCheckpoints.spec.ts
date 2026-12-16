@@ -32,3 +32,19 @@ test("a turn that edits a Screen's code lists the files on its recap card and ro
     await expect(readFile(join(instance.worktree, "src", "pages", "pricing.html"), "utf8")).rejects.toThrow(/ENOENT/);
   });
 });
+
+test("a turn that changes both the canvas and the code names its two undo buttons apart", async ({ page }) => {
+  const scripts = await scriptFolder(EDIT_SCRIPTS);
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
+    const [screen] = await screenShapes(engine, project);
+    const chatId = await createChat(engine, { title: "Pricing" }, project);
+    await sendThrough(engine, chatId, "Add a pricing note and page", [screen.id], project);
+    await expect.poll(async () => (await engineChat(engine, chatId, project)).activities.some((activity) => activity.kind === CODE_CHANGED), { timeout: 30_000 }).toBe(true);
+
+    const chat = await openChat(page, "Pricing");
+    const card = chat.getByTestId("recap-card");
+    await expect(card.getByRole("button", { name: "Revert canvas changes" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Roll back code" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Revert this turn" })).toHaveCount(0);
+  });
+});

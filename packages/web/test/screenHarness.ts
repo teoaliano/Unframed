@@ -80,4 +80,14 @@ export const EDIT_SCRIPTS = {
     when: "^Change the heading",
     turns: [{ text: "Changed the heading and added a pricing page.", files: { "src/pages/index.html": "<h1>Changed</h1>\n", "src/pages/pricing.html": "<h1>Pricing</h1>\n" } }],
   },
+  mixed: {
+    when: "^Add a pricing note",
+    turns: [
+      {
+        text: "Added a pricing note and a pricing page.",
+        tools: [{ name: "canvas_write", input: { ops: [{ type: "create", id: "new:note", kind: "prompt", x: 900, y: 0, props: { text: "Pricing: three tiers" } }] } }],
+        files: { "src/pages/pricing.html": "<h1>Pricing</h1>\n" },
+      },
+    ],
+  },
 };

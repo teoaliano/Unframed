@@ -1,6 +1,6 @@
 import { recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type CodeCheckpoint, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
 import type { CodeChange } from "@unframed/contracts";
-import { Crosshair, ExternalLink, FileCode, FileDiff, Undo2 } from "lucide-react";
+import { Crosshair, ExternalLink, FileCode, FileDiff, Shapes, Undo2 } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
 import { useValue, type TLShapeId } from "tldraw";
 import type { CanvasReader } from "../../canvas/reader.ts";
@@ -185,8 +185,8 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
               ) : (
                 !running && (
                   <Button variant="outline" size="xs" disabled={turn.revertRequestedAt !== undefined} onClick={onRevert}>
-                    <Undo2 aria-hidden />
-                    Revert this turn
+                    {code === undefined ? <Undo2 aria-hidden /> : <Shapes aria-hidden />}
+                    {code === undefined ? "Revert this turn" : "Revert canvas changes"}
                   </Button>
                 )
               ))}
@@ -199,7 +199,7 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
               ) : (
                 onRollBack && (
                   <Button variant="outline" size="xs" onClick={onRollBack}>
-                    <Undo2 aria-hidden />
+                    <FileCode aria-hidden />
                     Roll back code
                   </Button>
                 )
