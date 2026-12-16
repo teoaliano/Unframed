@@ -46,7 +46,6 @@ export const captureCheckpoint = (git: Git, at: CheckpointPlace, ref: string) =>
     if (!commit) return yield* gitFailure("Could not save the checkpoint", committed);
     const stored = yield* git(at.worktree, ["update-ref", ref, commit]);
     if (gitOutput(stored) === undefined) return yield* gitFailure("Could not save the checkpoint", stored);
-    return commit;
   });
 
 const checkpointCommit = (git: Git, at: CheckpointPlace, ref: string) =>

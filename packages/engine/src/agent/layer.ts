@@ -236,7 +236,7 @@ export const agentsLayer = Layer.effect(
             const instance = await run(instances.status(project, id)).catch(() => undefined);
             return instance === undefined || instance.state === "removed" ? undefined : instance.worktree;
           },
-          checkpoint: (id, chatId, turn) => run(Effect.flatMap(instanceTarget(project, id), (at) => captureCheckpoint(git, at, checkpointRef(id, chatId, turn)))).then(() => undefined),
+          checkpoint: (id, chatId, turn) => run(Effect.flatMap(instanceTarget(project, id), (at) => captureCheckpoint(git, at, checkpointRef(id, chatId, turn)))),
           checkpointChanges: (id, chatId, turn) =>
             run(
               Effect.gen(function* () {
