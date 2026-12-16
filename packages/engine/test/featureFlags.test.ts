@@ -119,6 +119,8 @@ describe("UNFRAMED_FEATURES", () => {
     await expect(rpc.call("instances.branches", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.diff", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.patch", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("instances.checkpointChanges", { ...instance, chat: "chat-1", turn: 1 })).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("instances.rollBack", { ...instance, chat: "chat-1", turn: 1 })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.recordStart", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.recordStop", { ...instance, save: true })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.screenPort", { project: "app", instance: instance.id, shape: "shape:s" })).rejects.toMatchObject(REPOSITORIES_OFF);
