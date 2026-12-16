@@ -1,4 +1,4 @@
-import { emptyTiers, frameChanges, pictureKeyOf, pictureLevel, reduceTiers, tierOf, type PictureLevel, type ScreenTier, type TierEntry, type TierEvent, type TierState, type ViewScreen } from "@unframed/domain";
+import { emptyTiers, frameChanges, pictureKeyOf, pictureLevel, PREDICT_AHEAD_MS, PREDICT_WINDOW_MS, predictZoom, reduceTiers, tierOf, type PictureLevel, type PredictedScreen, type ScreenTier, type TierEntry, type TierEvent, type TierState, type ViewScreen, type ZoomSample } from "@unframed/domain";
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { atom, react, unsafe__withoutCapture, type Editor, type TLShapeId } from "tldraw";
 import { setTierCounts } from "../fps/screens.ts";
@@ -85,6 +85,29 @@ export const screenView = (editor: Editor): ViewScreen[] => {
   return screens;
 };
 
+const predictedScreens = (editor: Editor, zoom: number): PredictedScreen[] => {
+  const dpr = pixelRatio.get();
+  const screens: PredictedScreen[] = [];
+  for (const shape of editor.getCurrentPageShapes()) if (shape.type === "screen") screens.push({ id: shape.id, width: (shape.props as ScreenShapeProps).w * zoom, dpr });
+  return screens;
+};
+
+const watchZoomPrediction = (editor: Editor, project: string): (() => void) => {
+  const samples: ZoomSample[] = [];
+  return react("screen zoom prediction", () => {
+    const { z } = editor.getCamera();
+    if (editor.getCameraState() !== "moving") {
+      samples.length = 0;
+      return;
+    }
+    const at = performance.now();
+    while (samples.length > 0 && at - samples[0]!.at > PREDICT_WINDOW_MS) samples.shift();
+    samples.push({ at, z });
+    const zoom = predictZoom(samples, PREDICT_AHEAD_MS);
+    if (zoom !== undefined && zoom > z) dispatchTier(project, { type: "predict", screens: unsafe__withoutCapture(() => predictedScreens(editor, zoom)) });
+  });
+};
+
 const countTiers = (state: TierState) => {
   const counts: Record<Exclude<ScreenTier, "demoting">, number> = { live: 0, warming: 0, parked: 0, snapshot: 0, picture: 0 };
   for (const entry of state.entries.values()) {
@@ -115,6 +138,7 @@ export const installScreenTiers = (editor: Editor, project: string, options: { r
       dispatchTier(project, { type: "view", screens: screenView(editor) });
     }),
   );
+  stops.push(watchZoomPrediction(editor, project));
   stops.push(react("screen tier counts", () => countTiers(tiersOf(project).get())));
   if (options.live) {
     stops.push(

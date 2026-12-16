@@ -32,8 +32,34 @@ export interface ViewScreen {
   readonly pictured: boolean;
 }
 
+export interface PredictedScreen {
+  readonly id: string;
+  readonly width: number;
+  readonly dpr: number;
+}
+
+export interface ZoomSample {
+  readonly at: number;
+  readonly z: number;
+}
+
+export const PREDICT_WINDOW_MS = 100;
+export const PREDICT_AHEAD_MS = 200;
+const PREDICT_REACH = 4;
+
+export const predictZoom = (samples: ReadonlyArray<ZoomSample>, aheadMs: number): number | undefined => {
+  const last = samples.at(-1);
+  if (last === undefined) return undefined;
+  const first = samples.find((sample) => last.at - sample.at <= PREDICT_WINDOW_MS)!;
+  const span = last.at - first.at;
+  if (span <= 0 || first.z <= 0 || last.z <= 0) return undefined;
+  const ratio = (last.z / first.z) ** (aheadMs / span);
+  return last.z * Math.min(PREDICT_REACH, Math.max(1 / PREDICT_REACH, ratio));
+};
+
 export type TierEvent =
   | { readonly type: "view"; readonly screens: ReadonlyArray<ViewScreen> }
+  | { readonly type: "predict"; readonly screens: ReadonlyArray<PredictedScreen> }
   | { readonly type: "camera"; readonly moving: boolean }
   | { readonly type: "activate"; readonly id: string }
   | { readonly type: "edited"; readonly id: string }
@@ -186,6 +212,16 @@ const applyView = (draft: Draft, screens: ReadonlyArray<ViewScreen>) => {
   warmWhenShown(draft);
 };
 
+const LEVEL_RANK: Record<PictureLevel, number> = { tiny: 0, small: 1, page: 2 };
+
+const applyPrediction = (draft: Draft, screens: ReadonlyArray<PredictedScreen>) => {
+  for (const screen of screens) {
+    if (!draft.entries.has(screen.id)) continue;
+    const level = pictureLevel(screen.width, screen.dpr);
+    if (LEVEL_RANK[level] > LEVEL_RANK[draft.get(screen.id).level]) draft.set(screen.id, { level });
+  }
+};
+
 const forget = (draft: Draft, id: string) => {
   if (draft.active === id) draft.active = undefined;
   if (draft.held === id) draft.held = undefined;
@@ -221,6 +257,9 @@ export const reduceTiers = (state: TierState, event: TierEvent): TierState => {
     case "view":
       if (draft.moving) draft.pending = event;
       else applyView(draft, event.screens);
+      break;
+    case "predict":
+      if (draft.moving) applyPrediction(draft, event.screens);
       break;
     case "camera":
       draft.moving = event.moving;
