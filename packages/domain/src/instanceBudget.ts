@@ -100,7 +100,7 @@ const listenerOwnership = (rows: ReadonlyArray<ProcessRow>, root: number, otherR
     const listener = row(pid);
     return listener !== undefined && (PORT_FORWARDERS.includes(listener.name) || listener.ageSeconds <= self.ageSeconds);
   };
-  return { row, own };
+  return { row, own, others, self };
 };
 
 export const portHolder = (
@@ -115,20 +115,27 @@ export const portHolder = (
   return ownership.row(listeners[0]!)?.name ?? `process ${listeners[0]}`;
 };
 
+export interface SeparateListener {
+  readonly pid: number;
+  readonly pgid: number | undefined;
+}
+
 export const separateListeners = (
   rows: ReadonlyArray<ProcessRow>,
   root: number,
   listeners: ReadonlyArray<number>,
   otherRoots: ReadonlyArray<number> = [],
   keep: ReadonlyArray<number> = [],
-): ProcessRow[] => {
+): SeparateListener[] => {
   const ownership = listenerOwnership(rows, root, otherRoots);
   if (ownership === undefined) return [];
   const kept = new Set(keep.flatMap((pid) => ownership.row(pid)?.pgid ?? []));
+  const groupIsOwn = (pgid: number) =>
+    rows.filter((row) => row.pgid === pgid).every((row) => row.ageSeconds <= ownership.self.ageSeconds && !ownership.others.has(row.pid) && !PORT_FORWARDERS.includes(row.name));
   return listeners.flatMap((pid) => {
     const listener = ownership.row(pid);
     const separate = listener !== undefined && ownership.own(pid) && listener.pgid !== root && listener.pgid > 1 && !kept.has(listener.pgid) && !PORT_FORWARDERS.includes(listener.name);
-    return separate ? [listener] : [];
+    return separate ? [{ pid, pgid: groupIsOwn(listener.pgid) ? listener.pgid : undefined }] : [];
   });
 };
 

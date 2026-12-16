@@ -162,6 +162,23 @@ describe("process tree memory", () => {
     expect(separateListeners(rows, 999, [300])).toEqual([]);
   });
 
+  it("names a separate listener's process group only when every process in it started with or after the run command", () => {
+    const rows = [
+      ...table,
+      ...parseProcessTable(
+        [
+          "  900     1   900    10  3-00:00:00 PM2 v5.3.0: God Daemon",
+          "  901   900   900    10       00:02 /usr/local/bin/node /repo/server.js",
+          "  902   900   900    10  2-00:00:00 /usr/local/bin/node /other/project/api.js",
+          "  910     1   910    10       00:02 /usr/local/bin/node",
+          "  911   910   910    10       00:01 /usr/local/bin/node",
+        ].join("\n"),
+      ),
+    ];
+    expect(separateListeners(rows, 100, [901]).map((row) => [row.pid, row.pgid])).toEqual([[901, undefined]]);
+    expect(separateListeners(rows, 100, [911]).map((row) => [row.pid, row.pgid])).toEqual([[911, 910]]);
+  });
+
   it("reads each process's age from ps, in its day, hour, minute and second forms, and names it by the program its command line runs", () => {
     expect(
       parseProcessTable(

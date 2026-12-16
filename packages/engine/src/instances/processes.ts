@@ -16,7 +16,7 @@ const DAEMON_POLL_MS = 100;
 
 export interface Daemon {
   readonly pid: number;
-  readonly pgid: number;
+  readonly pgid?: number | undefined;
   readonly started: string;
 }
 
@@ -40,7 +40,7 @@ const startTimeOf = (pid: number): string | undefined => {
 const sameDaemon = (daemon: Daemon): boolean => startTimeOf(daemon.pid) === daemon.started;
 
 const signalDaemon = (daemon: Daemon, signal: NodeJS.Signals): void => {
-  for (const target of [-daemon.pgid, daemon.pid]) {
+  for (const target of daemon.pgid === undefined ? [daemon.pid] : [-daemon.pgid, daemon.pid]) {
     try {
       process.kill(target, signal);
       return;
@@ -168,7 +168,7 @@ export const sweepLeftovers = (pidDir: string): void => {
     try {
       const { pid, started, daemons = [] } = JSON.parse(readFileSync(path, "utf8")) as { pid: number; started: string; daemons?: Daemon[] };
       if (Number.isInteger(pid) && pid > 1 && isAlive(pid) && startTimeOf(pid) === started) killGroup(pid);
-      for (const daemon of daemons) if (Number.isInteger(daemon.pgid) && daemon.pgid > 1 && Number.isInteger(daemon.pid) && daemon.pid > 1 && isAlive(daemon.pid) && sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
+      for (const daemon of daemons) if ((daemon.pgid === undefined || (Number.isInteger(daemon.pgid) && daemon.pgid > 1)) && Number.isInteger(daemon.pid) && daemon.pid > 1 && isAlive(daemon.pid) && sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
     } catch {
       continue;
     } finally {
