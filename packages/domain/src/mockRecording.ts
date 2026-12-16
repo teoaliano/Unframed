@@ -223,7 +223,8 @@ const answerOf = (exchange: RecordedExchange): Answer => {
   let body: unknown = text === "" ? undefined : redactedText(text);
   if (text !== "" && isJson(headers)) {
     try {
-      body = redactedJson(JSON.parse(text));
+      const parsed = redactedJson(JSON.parse(text));
+      body = typeof parsed === "string" || parsed === null ? JSON.stringify(parsed) : parsed;
     } catch {
       body = redactedText(text);
     }

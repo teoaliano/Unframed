@@ -198,10 +198,13 @@ describe("a recorded mock file", () => {
         exchange("GET", "/api/fail", { error: "down" }, 500),
         exchange("GET", "/api/readme", "hello", 200, { "content-type": "text/plain" }),
         exchange("GET", "https://api.example.com/v1/me", { name: "Ada" }),
+        exchange("GET", "/api/ping", "\"pong\""),
+        exchange("GET", "/api/nothing", "null"),
       ],
       { maxBytes: 512_000 },
     );
-    expect(file.handlers.map((handler) => handler.pattern)).toEqual(["/api/search", "/api/fail", "/api/readme", "https://api.example.com/v1/me", "/api/users/:id/posts"]);
+    expect((await replay(file.source, [{ url: "/api/ping" }, { url: "/api/nothing" }])).answers).toEqual([{ status: 200, body: "pong" }, { status: 200, body: null }]);
+    expect(file.handlers.map((handler) => handler.pattern)).toEqual(["/api/search", "/api/fail", "/api/readme", "https://api.example.com/v1/me", "/api/ping", "/api/nothing", "/api/users/:id/posts"]);
     const { answers } = await replay(file.source, [{ url: "/api/users/8/posts" }, { url: "/api/users/7/posts" }, { url: "/api/search?q=a" }, { url: "/api/search?q=z" }, { url: "/api/fail" }, { url: "/api/readme" }, { url: "https://api.example.com/v1/me" }]);
     expect(answers).toEqual([
       { status: 200, body: ["eight"] },
