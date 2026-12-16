@@ -57,7 +57,7 @@ export const rollBackSentence = (files: ReadonlyArray<CodeChange>): string => {
   const shown = files.slice(0, NAMED).map((file) => file.path);
   const rest = files.length - shown.length;
   const names = rest === 0 ? joined(shown) : `${shown.join(", ")} and ${rest} more ${rest === 1 ? "file" : "files"}`;
-  return `Restore the code to how it was before this turn. This changes ${names}, and drops any later edit to them.`;
+  return `Restore the code to how it was before this turn. This changes ${names}, and drops any later edit to ${files.length === 1 ? "it" : "them"}.`;
 };
 
 export interface CodeCheckpoint {

@@ -31,8 +31,8 @@ describe("an Instance's checkpoints", () => {
 
   it("names the files a roll back changes, up to six, then counts the rest", () => {
     expect(rollBackSentence([])).toBe("The code already matches how it was before this turn.");
-    expect(rollBackSentence([{ path: "a.ts", change: "modified" }])).toBe("Restore the code to how it was before this turn. This changes a.ts, and drops any later edit to them.");
-    expect(rollBackSentence([{ path: "a.ts", change: "modified" }, { path: "b.ts", change: "added" }])).toContain("This changes a.ts and b.ts,");
+    expect(rollBackSentence([{ path: "a.ts", change: "modified" }])).toBe("Restore the code to how it was before this turn. This changes a.ts, and drops any later edit to it.");
+    expect(rollBackSentence([{ path: "a.ts", change: "modified" }, { path: "b.ts", change: "added" }])).toContain("This changes a.ts and b.ts, and drops any later edit to them.");
     const many = Array.from({ length: 8 }, (_, index) => ({ path: `f${index}.ts`, change: "modified" as const }));
     expect(rollBackSentence(many)).toContain("This changes f0.ts, f1.ts, f2.ts, f3.ts, f4.ts, f5.ts and 2 more files,");
     expect(rollBackSentence(many.slice(0, 7))).toContain("f5.ts and 1 more file,");
