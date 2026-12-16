@@ -1,7 +1,7 @@
 import http from "node:http";
 import net from "node:net";
 import type { Instance } from "@unframed/contracts";
-import { SHARED_STORAGE_LIMIT, STORAGE_EVENTS_PATH, STORAGE_PATH } from "@unframed/domain";
+import { SHARED_STORAGE_LIMIT, stateRoute, STORAGE_EVENTS_PATH, STORAGE_PATH } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { makeRepo, putScreen, repoEngineEnv, screenShapesOf } from "./gitRepos.ts";
 import { rawRequest, startEngine } from "./harness.ts";
@@ -178,5 +178,27 @@ describe("localStorage shared among a branch's Screens", () => {
     const after = await bridgeOf(two);
     expect(after).toContain('[["token","t-3"]]');
     expect(after).not.toContain("xxxxxxxxxx");
+  });
+
+  it("keeps a Screen showing a saved state out of the sharing while the state lasts, through its own navigations, until the canvas loads it without one", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:held", a, "a6");
+    const [one, held] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:held")]);
+    expect((await write(one, { client: "one", set: [["token", "t-4"]], remove: [] })).status).toBe(204);
+    const navigate = (route: string, site: string) => rawRequest(held, route, { headers: { host: `127.0.0.1:${held}`, "sec-fetch-mode": "navigate", "sec-fetch-site": site } });
+    const shares = async () => {
+      const bridge = await bridgeOf(held);
+      return { seeded: bridge.includes("t-4"), synced: bridge.includes(STORAGE_EVENTS_PATH), writes: (await write(held, { client: "held", set: [["held", "1"]], remove: [] })).status };
+    };
+
+    const { token } = await rpc.call("screens.stateToken", { project, instance: a, steps: [], mocks: [], seed: { local: { mine: "1" } } });
+    expect(token).not.toBeNull();
+    await navigate(stateRoute("/", token!), "cross-site");
+    expect(await shares()).toEqual({ seeded: false, synced: false, writes: 404 });
+    await navigate("/next", "same-origin");
+    expect(await shares()).toEqual({ seeded: false, synced: false, writes: 404 });
+    await navigate("/", "cross-site");
+    expect(await shares()).toEqual({ seeded: true, synced: true, writes: 204 });
   });
 });

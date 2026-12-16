@@ -25,7 +25,7 @@ class FakeStorage {
   }
 }
 
-const fakeWindow = (items: Record<string, string>, extra: Record<string, unknown> = {}) => {
+const fakeWindow = (items: Record<string, string>) => {
   class Storage extends FakeStorage {}
   const localStorage = new Storage();
   const sessionStorage = new Storage();
@@ -65,7 +65,6 @@ const fakeWindow = (items: Record<string, string>, extra: Record<string, unknown
     queueMicrotask: (run: () => void) => microtasks.push(run),
     addEventListener: (name: string, run: () => void) => listeners.set(name, run),
     dispatchEvent: (event: unknown) => dispatched.push(event),
-    ...extra,
   };
   const settle = () => {
     while (microtasks.length > 0) microtasks.shift()!();
@@ -153,17 +152,6 @@ describe("the bridge's part of the shared localStorage", () => {
       ["storage", "same", null, "1", true],
     ]);
     expect(posts).toEqual([]);
-  });
-
-  it("keeps a Screen that shows a saved state out of the sharing: it neither sends its writes nor takes others'", () => {
-    for (const extra of [{ __unframedScreenState: { steps: [] } }, { __unframedRestore: { local: {} } }]) {
-      const { win, localStorage, posts, sources, settle } = fakeWindow({}, extra);
-      run(storageSyncSource(), win);
-      localStorage.setItem("token", "t");
-      settle();
-      expect(posts).toEqual([]);
-      expect(sources).toEqual([]);
-    }
   });
 
   it("sends a batch too large for keepalive as an ordinary request", () => {

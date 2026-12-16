@@ -97,7 +97,6 @@ function seedSharedStorage(win: any, entries: ReadonlyArray<readonly [string, st
 }
 
 function syncSharedStorage(win: any, config: { readonly path: string; readonly events: string; readonly keepalive: number }): void {
-  if (win.__unframedScreenState !== undefined || win.__unframedRestore !== undefined) return;
   let store: any;
   try {
     store = win.localStorage;
