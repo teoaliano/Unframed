@@ -165,7 +165,7 @@ export const answers = async (port: number): Promise<boolean> => (await listenin
 const output = (file: string, args: ReadonlyArray<string>): Promise<string> =>
   new Promise((resolve) => {
     if (!unix) return resolve("");
-    execFile(file, args, { maxBuffer: 16 * 1024 * 1024, timeout: LOOKUP_TIMEOUT_MS }, (_error, stdout) => resolve(typeof stdout === "string" ? stdout : ""));
+    execFile(file, args, { maxBuffer: 16 * 1024 * 1024, timeout: LOOKUP_TIMEOUT_MS }, (error, stdout) => resolve(error === null || (error.code === 1 && error.killed !== true) ? stdout : ""));
   });
 
 export const processTable = (): Promise<string> => output("ps", ["-A", "-o", "pid=,ppid=,pgid=,rss="]);

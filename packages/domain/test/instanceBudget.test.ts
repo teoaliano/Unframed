@@ -86,5 +86,7 @@ describe("process tree memory", () => {
     expect(portHolder(table, 100, [200, 101])).toBe("own");
     expect(portHolder(table, 100, [200])).toBe("other");
     expect(portHolder(table, 100, [])).toBe("unknown");
+    expect(portHolder(table, 999, [200])).toBe("unknown");
+    expect(portHolder([], 100, [200])).toBe("unknown");
   });
 });

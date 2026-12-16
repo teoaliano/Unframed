@@ -68,7 +68,7 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
 export type PortHolder = "own" | "other" | "unknown";
 
 export const portHolder = (rows: ReadonlyArray<ProcessRow>, root: number, listeners: ReadonlyArray<number>): PortHolder => {
-  if (listeners.length === 0) return "unknown";
+  if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return "unknown";
   const members = processTree(rows, root);
   return listeners.some((pid) => members.has(pid)) ? "own" : "other";
 };
