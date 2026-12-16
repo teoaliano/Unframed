@@ -206,12 +206,11 @@ describe("Setup fixing a warning", () => {
   });
 
   it("refuses a changed run command that does not listen on the port Unframed gives it, keeps the working setup, and saves one that does", { timeout: 120_000 }, async () => {
-    const elsewhere = await freePort();
     const agent = await startRepositoryAgent({}, {
       setup: { when: SETUP_WHEN, turns: [{ text: "Saved.", tools: [call("setup_save", SAVED)] }] },
       fix: {
         when: "^Fix this warning from Setup",
-        turns: [{ text: "Changed the run command.", tools: [call("setup_save", { runCommand: `FAKE_DEV_LISTEN_PORT=${elsewhere} npm run dev`, warnings: [NO_KEYS] }), call("setup_save", { runCommand: "node server.js", warnings: [NO_KEYS] })] }],
+        turns: [{ text: "Changed the run command.", tools: [call("setup_save", { runCommand: "FAKE_DEV_LISTEN_PORT=0 npm run dev", warnings: [NO_KEYS] }), call("setup_save", { runCommand: "node server.js", warnings: [NO_KEYS] })] }],
       },
     });
     await agent.settled(await setupChatOf(agent), 1, undefined, 60_000);
@@ -219,7 +218,7 @@ describe("Setup fixing a warning", () => {
     if (chatId === null) throw new Error("Setup did not open for the warning");
     const fixed = await agent.settled(chatId, 1, undefined, 100_000);
     const [moved, works] = toolResults(fixed, "setup_save");
-    expect(moved).toMatchObject({ status: "failed", result: { error: expect.stringContaining(`listened on port ${elsewhere}`) } });
+    expect(moved).toMatchObject({ status: "failed", result: { error: expect.stringMatching(/listened on port \d+, never on port \d+/) } });
     expect(moved!.result.error).toContain(SETUP_RUN_KEPT);
     expect(works).toMatchObject({ status: "completed", result: { saved: true } });
     const { repository } = await agent.rpc.call("repositories.read", { project: agent.project });

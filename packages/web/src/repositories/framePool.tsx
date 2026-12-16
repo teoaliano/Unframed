@@ -1,5 +1,5 @@
 import type { ScreenShapeProps, ScreenStep } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, followNavigation, newRecording, recordStep, type Recording, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, followNavigation, listening, newRecording, recordStep, type Recording, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, react, useValue, type Atom, type Editor } from "tldraw";
 import { captureFits } from "@unframed/domain";
@@ -85,6 +85,13 @@ export const stopRecording = (project: string, shapeId: string): void => {
   resetScreen(project, shapeId);
 };
 
+const noteListening = (project: string, shapeId: string): void => {
+  const recording = recordings.of(project).get().get(shapeId);
+  if (recording === undefined || recording.listening) return;
+  recordActivity("screen.record.listening", { project, shape: shapeId });
+  recordings.of(project).update((now) => new Map(now).set(shapeId, listening(recording)));
+};
+
 const noteRecorded = (project: string, shapeId: string, step: ScreenStep): void => {
   const recording = recordings.of(project).get().get(shapeId);
   if (recording === undefined) return;
@@ -156,7 +163,9 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const finals = useRef(0);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const recording = useValue("screen recording", () => recordings.of(project).get().has(shapeId), [project, shapeId]);
+  const reloaded = useRef(false);
   useEffect(() => {
+    reloaded.current = false;
     post.current?.({ type: "unframed:screen:record", on: recording });
   }, [recording]);
   const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
@@ -218,9 +227,14 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     parked,
     onReady: () => {
       dispatchTier(project, { type: "ready", id: shapeId });
-      if (recordingOf(project, shapeId) !== undefined) post.current?.({ type: "unframed:screen:record", on: true });
+      if (recordingOf(project, shapeId) === undefined) return;
+      reloaded.current = true;
+      post.current?.({ type: "unframed:screen:record", on: true });
     },
     onRecorded: (step) => noteRecorded(project, shapeId, step),
+    onRecording: (on) => {
+      if (on && reloaded.current) noteListening(project, shapeId);
+    },
     onSnapshot: capture,
     onPost: (next) => {
       post.current = next;

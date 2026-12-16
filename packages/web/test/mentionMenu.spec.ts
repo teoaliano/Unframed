@@ -72,6 +72,27 @@ test.describe("the mention menu", () => {
     await expect(menu(page)).toHaveCount(0);
   });
 
+  test("shows a Screen's long title whole, cut only by the row's width, with the whole title on hover", async ({ page, engine }) => {
+    const title = "feature/quarterly-board-pack-for-finance-second-draft-with-appendix";
+    const rpc = await engine.rpc();
+    await rpc.call("testCanvas.apply", {
+      project: "default",
+      change: {
+        put: [{ id: "shape:report", typeName: "shape", type: "screen", x: -1600, y: -1200, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 1280, h: 800, instance: "abcd1234", route: "/", title }, meta: { ref: "report" } }],
+        remove: [],
+      },
+      origin: { kind: "server", id: "test" },
+    });
+    await openCanvas(page, engine);
+    await newPrompt(page, engine);
+    await page.keyboard.type("@rep");
+    const row = rows(page).filter({ hasText: "@report" });
+    await expect(row).toHaveText(`@report${title}`);
+    await expect(row.getByText(title)).toHaveAttribute("title", title);
+    const [shown, menuBox] = await Promise.all([row.getByText(title).boundingBox(), menu(page).boundingBox()]);
+    expect(shown!.x + shown!.width).toBeLessThanOrEqual(menuBox!.x + menuBox!.width);
+  });
+
   test("arrow keys move the highlight and wrap, Enter inserts the ref and a space, and Enter never adds a line while it is open", async ({ page, engine }) => {
     await openCanvas(page, engine);
     const id = await newPrompt(page, engine);

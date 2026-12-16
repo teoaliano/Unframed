@@ -562,7 +562,7 @@ test("Record steps keeps what the person clicks and types in a Screen, and Save 
     await page.keyboard.press("Escape");
     await selectScreen(page, first.id);
     await toolbar.getByRole("button", { name: "Record steps" }).click();
-    await expect(iframe).toHaveAttribute("data-interactive", "true");
+    await expect(toolbar.getByTestId("screen-recording")).toHaveText("0 of 50 steps");
     await frame.getByRole("button", { name: "Menu" }).press("Enter");
     await expect(toolbar.getByTestId("screen-recording")).toHaveText("1 of 50 steps");
     await toolbar.getByTestId("screen-recording").click();
@@ -570,6 +570,104 @@ test("Record steps keeps what the person clicks and types in a Screen, and Save 
     await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeVisible();
     await expect(frame.getByRole("menuitem", { name: "Settings" })).toBeHidden();
     expect(await screenShapes(engine, project)).toHaveLength(2);
+  });
+});
+
+test("Record steps says it is starting until the Screen's reloaded page listens, and counts only from then", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/slow?ms=1500", w: 640, h: 480 } }]);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+    await toolbar.getByRole("button", { name: "Record steps" }).click();
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toHaveText("Starting…");
+    await expect(recording).toHaveAttribute("data-listening", "false");
+    await expect(recording).toHaveText("0 of 50 steps", { timeout: 30_000 });
+    await expect(recording).toHaveAttribute("data-listening", "true");
+  });
+});
+
+test("Record steps keeps keyboard focus in the toolbar: on the recording control once it starts, and back on Record steps after Discard or Save", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/app", w: 640, h: 480 } }]);
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await selectScreen(page, first.id);
+
+    const record = toolbar.getByRole("button", { name: "Record steps" });
+    await record.focus();
+    await page.keyboard.press("Enter");
+    const recording = toolbar.getByTestId("screen-recording");
+    await expect(recording).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "State" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(recording).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Discard" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(record).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(recording).toBeFocused();
+    await expect(recording).toHaveText("0 of 50 steps");
+    await frame.getByRole("button", { name: "Menu" }).press("Enter");
+    await expect(recording).toHaveText("1 of 50 steps");
+    await recording.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("the menu open");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await screenShapes(engine, project)).length).toBe(2);
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeFocused();
+  });
+});
+
+test("at 1280 by 800 a selected Screen's toolbar keeps clear of the Screen's title, idle and while recording", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const toolbar = page.getByTestId("selection-toolbar");
+    const title = page.locator(`.tl-shape[data-shape-id="${first.id}"] [data-shape-label]`);
+    await clickShape(page, first.id);
+    const record = toolbar.getByRole("button", { name: "Record steps" });
+    await expect(record).toBeEnabled({ timeout: 60_000 });
+    const apart = async () => {
+      const [bar, label] = await Promise.all([toolbar.boundingBox(), title.boundingBox()]);
+      return bar!.x >= label!.x + label!.width || bar!.x + bar!.width <= label!.x || bar!.y >= label!.y + label!.height || bar!.y + bar!.height <= label!.y;
+    };
+    await expect(title).toBeVisible();
+    await expect.poll(apart).toBe(true);
+    await record.click();
+    await expect(toolbar.getByTestId("screen-recording")).toHaveText("0 of 50 steps");
+    await expect.poll(apart).toBe(true);
+  });
+});
+
+test("at 1280 by 800 a selected Screen's pinned toolbar keeps clear of the Screen's title in every frame of a pan", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await clickShape(page, first.id);
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeEnabled({ timeout: 60_000 });
+    await expect(toolbar).toHaveAttribute("data-side", "pinned");
+    const covered = await page.evaluate(async (id) => {
+      const canvas = document.querySelector<HTMLElement>(".tl-canvas")!;
+      const room = canvas.getBoundingClientRect();
+      const frames: number[] = [];
+      for (let step = 0; step < 40; step++) {
+        canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: step < 20 ? 6 : -6, clientX: room.left + room.width / 2, clientY: room.top + room.height / 2 }));
+        await new Promise((done) => requestAnimationFrame(done));
+        const bar = document.querySelector("[data-testid=selection-toolbar]")!.getBoundingClientRect();
+        const label = document.querySelector(`.tl-shape[data-shape-id="${id}"] [data-shape-label]`)!.getBoundingClientRect();
+        if (bar.left < label.right && bar.right > label.left && bar.top < label.bottom && bar.bottom > label.top) frames.push(step);
+      }
+      return frames;
+    }, first.id);
+    expect(covered).toEqual([]);
   });
 });
 

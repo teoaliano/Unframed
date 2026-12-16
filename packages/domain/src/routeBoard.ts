@@ -2,12 +2,13 @@ import type { CodeRoute } from "./repoAnalysis/types.ts";
 import { flowLayout, type FlowLayout } from "./flows.ts";
 import { SCREEN_GAP } from "./screens.ts";
 import { withoutRestore } from "./mockRuntime.ts";
-import { isQueryPath } from "./repoAnalysis/routes.ts";
+import { compareRoutePaths, isQueryPath, routeScore, routeSegments } from "./repoAnalysis/routes.ts";
 import { titleCase } from "./repoAnalysis/text.ts";
 
 export const PLACE_MAX_SCREENS = 24;
 
 const OVER_CAP = "more than ";
+const ON_CANVAS = "already on the canvas";
 
 export interface RouteToPlace {
   readonly path: string;
@@ -20,21 +21,7 @@ export interface SkippedRoute {
   readonly reason: string;
 }
 
-const segments = (path: string): string[] => path.split(/[?#]/)[0]!.split("/").filter((part) => part !== "");
-
-const groupOf = (path: string): string => segments(path)[0] ?? "home";
-
-const fits = (pattern: string, path: string): boolean => {
-  const want = segments(pattern);
-  const have = segments(path);
-  for (let at = 0; at < want.length; at++) {
-    const part = want[at]!;
-    if (part.startsWith(":") && part.endsWith("*")) return true;
-    if (at >= have.length) return false;
-    if (!part.startsWith(":") && part !== have[at]) return false;
-  }
-  return want.length === have.length;
-};
+const groupOf = (path: string): string => routeSegments(path)[0] ?? "home";
 
 const groupsOf = (routes: ReadonlyArray<RouteToPlace>): Map<string, RouteToPlace[]> => {
   const groups = new Map<string, RouteToPlace[]>();
@@ -42,17 +29,15 @@ const groupsOf = (routes: ReadonlyArray<RouteToPlace>): Map<string, RouteToPlace
   return groups;
 };
 
-const naturally = new Intl.Collator("en", { numeric: true });
-
 const breadthFirst = (routes: ReadonlyArray<RouteToPlace>, most: number): ReadonlySet<RouteToPlace> => {
   const groups = groupsOf(routes);
-  const rank = (route: RouteToPlace): readonly [number, number] => [segments(route.path).length, isQueryPath(route.path) ? 1 : 0];
+  const rank = (route: RouteToPlace): readonly [number, number] => [routeSegments(route.path).length, isQueryPath(route.path) ? 1 : 0];
   const rounds = [...groups.values()].flatMap((group) =>
     [...group]
       .sort((a, b) => {
         const [depthA, queryA] = rank(a);
         const [depthB, queryB] = rank(b);
-        return depthA - depthB || queryA - queryB || naturally.compare(a.path, b.path);
+        return depthA - depthB || queryA - queryB || compareRoutePaths(a.path, b.path);
       })
       .map((route, round) => ({ route, round })),
   );
@@ -69,8 +54,8 @@ export const placeableRoutes = (
   const wanted: RouteToPlace[] = [];
   if (options.asked !== undefined) {
     for (const path of options.asked) {
-      const route = routes.find((candidate) => candidate.params.length === 0 && candidate.path === path) ?? routes.find((candidate) => fits(candidate.path, path));
-      wanted.push({ path, group: route?.group ?? groupOf(path), name: route?.name ?? (titleCase(segments(path).at(-1) ?? "") || "Home") });
+      const route = routes.find((candidate) => candidate.params.length === 0 && candidate.path === path) ?? routes.find((candidate) => routeScore(candidate.path, path) !== undefined);
+      wanted.push({ path, group: route?.group ?? groupOf(path), name: route?.name ?? (titleCase(routeSegments(path).at(-1) ?? "") || "Home") });
     }
   } else
     for (const route of routes) {
@@ -81,8 +66,8 @@ export const placeableRoutes = (
   const candidates: RouteToPlace[] = [];
   for (const route of wanted) {
     if (!route.path.startsWith("/")) skipped.push({ path: route.path, reason: "not a path in the app" });
-    else if (segments(route.path).some((part) => part.startsWith(":"))) skipped.push({ path: route.path, reason: "a dynamic route with no example" });
-    else if (options.shown.has(withoutRestore(route.path))) skipped.push({ path: route.path, reason: "already on the canvas" });
+    else if (routeSegments(route.path).some((part) => part.startsWith(":"))) skipped.push({ path: route.path, reason: "a dynamic route with no example" });
+    else if (options.shown.has(withoutRestore(route.path))) skipped.push({ path: route.path, reason: ON_CANVAS });
     else if (!candidates.some((candidate) => candidate.path === route.path)) candidates.push(route);
   }
   const chosen = options.asked === undefined ? breadthFirst(candidates, most) : new Set(candidates.slice(0, most));
@@ -151,7 +136,18 @@ export const routeBoardLayout = (input: { readonly x: number; readonly y: number
 
 const listed = (names: ReadonlyArray<string>): string => (names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
+const naturally = new Intl.Collator("en", { numeric: true });
+
+export const PLACED_NO_ROUTES = "Placed no Screen: Setup found no page in the code. Ask Setup to place the pages you want to see.";
+export const PLACED_NONE_TO_OPEN = "Placed no Screen: no route Setup found has a full path to open, such as /projects/1 for /projects/:id. Ask Setup to place the pages you want to see.";
+
+const nothingPlacedNote = (skipped: ReadonlyArray<SkippedRoute>): string | undefined => {
+  if (skipped.length === 0) return PLACED_NO_ROUTES;
+  return skipped.some((route) => route.reason === ON_CANVAS) ? undefined : PLACED_NONE_TO_OPEN;
+};
+
 export const placementNote = (placed: ReadonlyArray<string>, skipped: ReadonlyArray<SkippedRoute>): string | undefined => {
+  if (placed.length === 0) return nothingPlacedNote(skipped);
   const covered = new Set(placed.map(groupOf));
   const missing = [...new Set(skipped.filter((route) => route.reason.startsWith(OVER_CAP)).map((route) => groupOf(route.path)))].filter((group) => !covered.has(group));
   if (missing.length === 0) return undefined;

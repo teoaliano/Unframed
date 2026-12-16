@@ -1,10 +1,19 @@
 const OPEN = "{[(";
 const CLOSE = "}])";
 
-export const lineAt = (source: string, index: number): number => {
-  let line = 1;
-  for (let at = source.indexOf("\n"); at !== -1 && at < index; at = source.indexOf("\n", at + 1)) line++;
-  return line;
+export const lineLocator = (source: string): ((index: number) => number) => {
+  const starts = [0];
+  for (let at = source.indexOf("\n"); at !== -1; at = source.indexOf("\n", at + 1)) starts.push(at + 1);
+  return (index) => {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (starts[middle]! <= index) low = middle;
+      else high = middle - 1;
+    }
+    return low + 1;
+  };
 };
 
 const skipString = (source: string, at: number): number => {
@@ -143,9 +152,11 @@ export const joinPath = (dir: string, relative: string): string => normalisePath
 
 export const sortedPaths = (files: ReadonlyMap<string, string>): string[] => [...files.keys()].sort();
 
+const ACRONYMS: ReadonlySet<string> = new Set(["ai", "api", "cli", "csv", "faq", "html", "id", "json", "otp", "pdf", "sdk", "seo", "sms", "sso", "ui", "url"]);
+
 export const titleCase = (words: string): string =>
   words
     .split(/[-_\s]+/)
     .filter((word) => word !== "")
-    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .map((word) => (ACRONYMS.has(word.toLowerCase()) ? word.toUpperCase() : word[0]!.toUpperCase() + word.slice(1)))
     .join(" ");

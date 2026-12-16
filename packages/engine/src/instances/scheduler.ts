@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
 import type { InstanceState } from "@unframed/contracts";
 import { evictionsOverBudget, idleToStop, parseProcessTable, processTreeRss, stoppedForBudget, stoppedWhenIdle } from "@unframed/domain";
 import { activity } from "../activity.ts";
+import { processTable } from "./processes.ts";
 
 export interface ScheduledInstance {
   readonly project: string;
@@ -29,12 +29,6 @@ export interface SchedulerDeps<L extends ScheduledInstance, C> {
   readonly sampleMs: number;
   readonly budget: number;
 }
-
-const processTable = (): Promise<string> =>
-  new Promise((resolve) => {
-    if (process.platform === "win32") return resolve("");
-    execFile("ps", ["-A", "-o", "pid=,ppid=,pgid=,rss="], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => resolve(error === null ? stdout : ""));
-  });
 
 const isRemoved = (live: ScheduledInstance): boolean => live.state === "removed";
 

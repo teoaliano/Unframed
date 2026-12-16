@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessTable, processTreeRss } from "../src/index.ts";
+import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessTable, portHeldByOther, processTreeRss } from "../src/index.ts";
 
 const GB = 1024 ** 3;
 
@@ -78,5 +78,15 @@ describe("process tree memory", () => {
     expect(processTreeRss(table, 100)).toBe((1000 + 2000 + 500 + 250) * 1024);
     expect(processTreeRss(table, 200)).toBe(9999 * 1024);
     expect(processTreeRss(table, 999)).toBe(0);
+  });
+
+  it("holds a port for another program only when no listener is in the server's process tree, and never when nothing is listed or the server is not in the table", () => {
+    expect(portHeldByOther(table, 100, [102])).toBe(false);
+    expect(portHeldByOther(table, 100, [103])).toBe(false);
+    expect(portHeldByOther(table, 100, [200, 101])).toBe(false);
+    expect(portHeldByOther(table, 100, [200])).toBe(true);
+    expect(portHeldByOther(table, 100, [])).toBe(false);
+    expect(portHeldByOther(table, 999, [200])).toBe(false);
+    expect(portHeldByOther([], 100, [200])).toBe(false);
   });
 });
