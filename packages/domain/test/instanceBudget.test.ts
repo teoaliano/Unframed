@@ -175,6 +175,8 @@ describe("process tree memory", () => {
         "  302   301   300    10 ?? /usr/local/bin/node helper.js",
         "  500     1   500    10 ?? /usr/bin/ssh-agent",
         "  600     1   600    10 ?? /usr/bin/emacs --daemon",
+        "  601   600   601    10 ?? /bin/sh -c npm run dev",
+        "  602   601   601    10 ?? /usr/local/bin/node server.js",
       ].join("\n"),
     );
     const marked = new Set(rows.map((row) => row.pid));
@@ -183,6 +185,7 @@ describe("process tree memory", () => {
     expect(held([202])).toEqual([100, 101, 104]);
     expect(held([300])).toEqual([100, 101, 104, 300]);
     expect(held([500, 600])).toEqual([100, 101, 104]);
+    expect(held([302, 602])).toEqual([100, 101, 104]);
   });
 
   it("names a listener the run started that Stop leaves running because it may be the person's, and nobody once the listeners are the run's own or another program's", () => {
