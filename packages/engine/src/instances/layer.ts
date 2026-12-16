@@ -766,7 +766,7 @@ export const instancesLayer = Layer.effect(
       activity("instance.stop", { project: live.project, instance: live.stored.id, reason, from: live.state, ...(reason === "budget" ? { rssBytes: live.rss, budgetBytes: budget } : {}) });
       await Effect.runPromise(halt(live));
       if (note !== undefined) appendLog(live, `${note}\n`);
-      if (!isRemoved(live)) setState(live, "stopped", { upstreamPort: null, ...(live.restarted === undefined ? {} : { error: live.restarted }) });
+      if (!isRemoved(live)) setState(live, "stopped", { upstreamPort: null, error: live.restarted ?? live.error });
     };
 
     const repositoryLocks = new Map<string, Promise<unknown>>();
