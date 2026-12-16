@@ -90,4 +90,9 @@ describe("mentionCandidates on a Repository's canvas", () => {
       { id: "shape:s2", ref: "101", kind: "screen", preview: "Screen" },
     ]);
   });
+
+  it("shows a Screen's title whole, however long, and leaves the cut to the row's width", () => {
+    const screen = { id: "shape:s1", typeName: "shape", type: "screen", props: { title: "feature/quarterly-board-pack\n  for-finance", instance: "abcd1234", route: "/" }, meta: { ref: "100" } };
+    expect(mentionCandidates([screen], undefined, "")[0]!.preview).toBe("feature/quarterly-board-pack for-finance");
+  });
 });
