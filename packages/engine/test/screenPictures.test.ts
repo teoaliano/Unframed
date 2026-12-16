@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Instance } from "@unframed/contracts";
-import { FRAME_PART_TYPE, framePartUrl } from "@unframed/domain";
+import { FRAME_PART_TYPE, framePartUrl, screenSignature } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { stubSnapshotPng } from "../src/artifacts/snapshots.ts";
 import { PICTURE_FOLDER, pictureKey, PictureStore } from "../src/screens/pictureStore.ts";
@@ -627,6 +627,49 @@ describe("Screens queued for a picture", () => {
       screens.forget("project");
     }
   });
+
+  it("does not put back an earlier render's picture once a later pass gave the Screen a picture it already knew", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
+    const pictures = new PictureStore(async () => folder);
+    const rasters = { png: stubSnapshotPng({ variant: "full" }), w384: stubSnapshotPng({ variant: "w384" }), w128: stubSnapshotPng({ variant: "w128" }) };
+    const slow = { typeName: "shape", type: "screen", id: "shape:screen", props: { instance: "instance-1", route: "/slow", w: 1280, h: 800 } };
+    let shape = slow;
+    const known = (await pictures.putPicture("project", { ...rasters, html: "<p>Known</p>", w: 1280, h: 800 }))!;
+    await pictures.remember("project", screenSignature({ instance: "instance-1", revision: "revision-1", route: "/known", w: 1280, h: 800 }), known);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const set: string[] = [];
+    const screens = new ScreenSnapshots({
+      renderer: async (job) => ({ ...rasters, snapshot: { html: `<!doctype html><html><head></head><body><p>${job.url}</p></body></html>`, w: 1280, h: 800, parts: [] } }),
+      rasterizer: async () => {
+        await held;
+        return rasters;
+      },
+      framer: undefined,
+      pictures,
+      read: async () => [shape] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      setPicture: async (_project, _shape, key) => {
+        set.push(key);
+        shape = { ...shape, props: { ...shape.props, picture: key } } as typeof slow;
+      },
+      revision: async () => "revision-1",
+    });
+    try {
+      screens.opened("project", [slow as unknown as TLRecord]);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      shape = { ...slow, props: { ...slow.props, route: "/known" } };
+      screens.committed("project", [shape as unknown as TLRecord]);
+      await eventually(async () => set, (keys) => keys.length >= 1, 5000);
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(set).toEqual([known]);
+    } finally {
+      release();
+      screens.forget("project");
+    }
+  });
 });
 
 describe("the picture store's sweep", () => {
@@ -686,6 +729,7 @@ describe("the picture store's sweep", () => {
     const screen = () => [{ typeName: "shape", type: "screen", id: "shape:live", props: { instance: "instance-1", route: "/", w: 1280, h: 800, picture } }];
     const screens = screensOver(pictures, screen, (_shape, key) => void (picture = key));
     screens.opened("project", []);
+    const unshown = (await pictures.putPicture("project", { ...rasters, html: page("deleted Screen"), w: 1280, h: 800 }))!;
     const canvas = (n: number) => ({ url: `http://127.0.0.1/canvas-${n}.png`, type: "image/png", data: Buffer.from(`canvas ${n}`).toString("base64") });
     const capture = async (n: number) => {
       const { key } = await screens.capture("project", "shape:live", { html: `<!doctype html><html><head></head><body><p>Tick ${n}</p><img src="uf-part:0"></body></html>`, w: 1280, h: 800, parts: [canvas(n)] });
@@ -697,6 +741,7 @@ describe("the picture store's sweep", () => {
     for (let n = 1; n < 5; n++) await capture(n);
     const partOf = (n: number) => `${hash(Buffer.from(`canvas ${n}`))}.png`;
     await eventually(async () => (await readdir(join(dir, "parts"))).sort().join(), (names) => names === [1, 2, 3, 4].map(partOf).sort().join(), 5000);
+    expect(await pictures.has("project", unshown)).toBe(true);
     screens.forget("project");
   });
 });

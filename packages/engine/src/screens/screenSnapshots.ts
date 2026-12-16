@@ -236,7 +236,7 @@ export class ScreenSnapshots {
   private readonly frames = new Map<string, { readonly at: number; readonly png: Promise<Buffer | undefined> }>();
   private readonly liveKeys = new Map<string, Map<string, RecentMap<string, string>>>();
   private readonly latestRenders = new Map<string, number>();
-  private readonly sweeps = new Map<string, Promise<void>>();
+  private readonly sweeps = new Map<string, { done: Promise<void>; started: boolean; whole: boolean }>();
   private captureCount = 0;
   private renderCount = 0;
   private queue: Promise<unknown> = Promise.resolve();
@@ -248,7 +248,7 @@ export class ScreenSnapshots {
   opened(project: string, records: ReadonlyArray<TLRecord>): void {
     if (!this.projects.has(project)) {
       this.projects.set(project, { timers: new Map(), attempted: new Map() });
-      void this.sweep(project);
+      void this.sweep(project, true);
     }
     this.consider(project, records);
   }
@@ -353,18 +353,33 @@ export class ScreenSnapshots {
     } catch (error) {
       logError(`${project}: could not remove the picture ${key}: ${errorText(error)}`);
     }
-    await this.sweep(project);
+    await this.sweep(project, false);
   }
 
-  private sweep(project: string): Promise<void> {
-    const next = (this.sweeps.get(project) ?? Promise.resolve())
-      .then(async () => this.deps.pictures.sweep(project, await this.kept(project)))
-      .catch((error: unknown) => logError(`${project}: could not sweep the pictures: ${errorText(error)}`));
+  private sweep(project: string, whole: boolean): Promise<void> {
+    const earlier = this.sweeps.get(project);
+    if (earlier !== undefined && !earlier.started) {
+      earlier.whole ||= whole;
+      return earlier.done;
+    }
+    const next = { done: Promise.resolve(), started: false, whole };
+    next.done = (earlier?.done ?? Promise.resolve())
+      .then(async () => {
+        next.started = true;
+        await this.deps.pictures.sweep(project, next.whole ? await this.kept(project) : undefined);
+      })
+      .catch((error: unknown) => logError(`${project}: could not sweep the pictures: ${errorText(error)}`))
+      .finally(() => {
+        if (this.sweeps.get(project) === next) this.sweeps.delete(project);
+      });
     this.sweeps.set(project, next);
-    void next.then(() => {
-      if (this.sweeps.get(project) === next) this.sweeps.delete(project);
-    });
-    return next;
+    return next.done;
+  }
+
+  private claimRender(of: string): number {
+    const rendering = ++this.renderCount;
+    this.latestRenders.set(of, rendering);
+    return rendering;
   }
 
   private revisionOf(project: string, id: string): string {
@@ -530,13 +545,17 @@ export class ScreenSnapshots {
     const live = this.livePictures.get(of);
     const lost = shape.props.picture !== undefined && !(await this.deps.pictures.stored(project, shape.props.picture));
     if (lost && live !== undefined && live.signature === signature && (await this.deps.pictures.stored(project, live.key))) {
+      this.claimRender(of);
       await this.deps.setPicture(project, shapeId, live.key);
       return;
     }
     if (live !== undefined && live.key === shape.props.picture && live.signature === signature) return;
     const known = await this.deps.pictures.keyFor(project, signature);
     if (known !== undefined && (await this.deps.pictures.has(project, known))) {
-      if (shape.props.picture !== known) await this.deps.setPicture(project, shapeId, known);
+      if (shape.props.picture !== known) {
+        this.claimRender(of);
+        await this.deps.setPicture(project, shapeId, known);
+      }
       return;
     }
     const renderer = this.deps.renderer;
@@ -558,8 +577,7 @@ export class ScreenSnapshots {
     if (captured === undefined) activity("screen.picture", { project, shape: shapeId, ok: false, route: shape.props.route, reason: "the renderer drew nothing" });
     if (captured === undefined || this.projects.get(project) !== state) return;
     const stored = await this.storeRender(project, shapeId, shape, captured);
-    const rendering = ++this.renderCount;
-    this.latestRenders.set(of, rendering);
+    const rendering = this.claimRender(of);
     void stored()
       .then(async (key) => {
         if (key === undefined) return;

@@ -148,7 +148,7 @@ export class PictureStore {
     await Promise.all([...(["html", "full", "w384", "w128"] as const).map((variant) => pictureFile(key, variant)), `${key}.lost.json`].map((name) => rm(join(dir, name), { force: true })));
   }
 
-  async sweep(project: string, keep: ReadonlySet<string>): Promise<void> {
+  async sweep(project: string, keep?: ReadonlySet<string>): Promise<void> {
     const dir = await this.dir(project);
     if (dir === undefined) return;
     const before = Date.now() - SWEEP_GRACE_MS;
@@ -165,7 +165,7 @@ export class PictureStore {
     const needed = new Set<string>();
     for (const [key, names] of byKey) {
       const ages = await Promise.all(names.map((name) => old(join(dir, name))));
-      if (!keep.has(key) && !drawing.has(join(dir, key)) && ages.every(Boolean)) {
+      if (keep !== undefined && !keep.has(key) && !drawing.has(join(dir, key)) && ages.every(Boolean)) {
         await this.remove(project, key);
         continue;
       }
