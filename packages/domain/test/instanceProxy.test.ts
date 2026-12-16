@@ -6,6 +6,7 @@ import {
   nextCrossSite,
   htmlInjector,
   loopbackGuard,
+  ORIGIN_KEYED,
   proxiedResponseHeaders,
   rewriteLocation,
   screenBridgeSource,
@@ -151,6 +152,7 @@ describe("proxied response headers", () => {
       "content-security-policy": "script-src 'self'; img-src *; frame-ancestors http://localhost:* http://127.0.0.1:*",
       location: "http://127.0.0.1:4101/",
       "set-cookie": ["a=1; SameSite=None; Secure"],
+      "origin-agent-cluster": "?1",
     });
     expect(answered.nonce).toBeUndefined();
   });
@@ -162,8 +164,13 @@ describe("proxied response headers", () => {
 
   it("lets only a page on this machine frame the app, whether or not the app sent a CSP", () => {
     const LOOPBACK_ONLY = "frame-ancestors http://localhost:* http://127.0.0.1:*";
-    expect(proxiedResponseHeaders({ "content-security-policy": "frame-ancestors 'self'" }, { upstreamPort: 3000, proxyOrigin }).headers).toEqual({ "content-security-policy": LOOPBACK_ONLY });
-    expect(proxiedResponseHeaders({ "content-type": "text/html" }, { upstreamPort: 3000, proxyOrigin }).headers).toEqual({ "content-type": "text/html", "content-security-policy": LOOPBACK_ONLY });
+    expect(proxiedResponseHeaders({ "content-security-policy": "frame-ancestors 'self'" }, { upstreamPort: 3000, proxyOrigin }).headers).toEqual({ "content-security-policy": LOOPBACK_ONLY, "origin-agent-cluster": "?1" });
+    expect(proxiedResponseHeaders({ "content-type": "text/html" }, { upstreamPort: 3000, proxyOrigin }).headers).toEqual({ "content-type": "text/html", "content-security-policy": LOOPBACK_ONLY, "origin-agent-cluster": "?1" });
+  });
+
+  it("keys every page to its own origin, even one whose app asked to share its site's agent cluster, so each Screen's port can run in a process of its own", () => {
+    expect(proxiedResponseHeaders({ "content-type": "text/html" }, { upstreamPort: 3000, proxyOrigin }).headers["origin-agent-cluster"]).toBe(ORIGIN_KEYED);
+    expect(proxiedResponseHeaders({ "origin-agent-cluster": "?0" }, { upstreamPort: 3000, proxyOrigin }).headers["origin-agent-cluster"]).toBe("?1");
   });
 
   it("finds the script nonce so the injected tag can carry it", () => {
