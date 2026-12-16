@@ -61,8 +61,8 @@ export const parseProcessTable = (output: string): ProcessRow[] =>
     return match === null ? [] : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]), name: programName(match[5]!) }];
   });
 
-const withDescendants = (rows: ReadonlyArray<ProcessRow>, seeds: ReadonlySet<number>): Set<number> => {
-  const members = new Set(seeds);
+const descendantsOf = (rows: ReadonlyArray<ProcessRow>, seed: (row: ProcessRow) => boolean): Set<number> => {
+  const members = new Set(rows.filter(seed).map((row) => row.pid));
   for (let grew = true; grew; ) {
     grew = false;
     for (const row of rows) {
@@ -76,7 +76,7 @@ const withDescendants = (rows: ReadonlyArray<ProcessRow>, seeds: ReadonlySet<num
 };
 
 const processTree = (rows: ReadonlyArray<ProcessRow>, root: number): Set<number> =>
-  withDescendants(rows, new Set(rows.filter((row) => row.pid === root || row.pgid === root).map((row) => row.pid)));
+  descendantsOf(rows, (row) => row.pid === root || row.pgid === root);
 
 export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): number => {
   const members = processTree(rows, root);
@@ -89,9 +89,7 @@ export const instanceProcesses = (
   marked: ReadonlySet<number>,
   otherRoots: ReadonlyArray<number> = [],
 ): ReadonlySet<number> => {
-  const seeds = processTree(rows, root);
-  for (const row of rows) if (marked.has(row.pid)) seeds.add(row.pid);
-  const members = withDescendants(rows, seeds);
+  const members = descendantsOf(rows, (row) => row.pid === root || row.pgid === root || marked.has(row.pid));
   for (const other of otherRoots) for (const pid of processTree(rows, other)) members.delete(pid);
   return members;
 };
