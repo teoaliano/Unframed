@@ -25,7 +25,7 @@ if (process.env.FAKE_DEV_EXIT_CODE) {
   process.exit(Number(process.env.FAKE_DEV_EXIT_CODE));
 }
 if (process.env.FAKE_DEV_DAEMON === "launch") {
-  require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "hop", FAKE_DEV_DETACHED: String(process.pid) } }).unref();
+  require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "hop", FAKE_DEV_DETACHED: process.env.FAKE_DEV_ORPHAN ? "" : String(process.pid) } }).unref();
   setInterval(() => undefined, 1000);
   process.on("SIGTERM", () => process.exit(0));
   return;

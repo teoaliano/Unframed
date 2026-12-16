@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessTable, portHolder, processTreeRss } from "../src/index.ts";
+import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessTable, portHolder, processTreeRss, separateListeners } from "../src/index.ts";
 
 const GB = 1024 ** 3;
 
@@ -129,6 +129,37 @@ describe("process tree memory", () => {
     expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/bin/node /srv/docker-proxy-docs/server.js")], 100, [300])).toBe("node");
     expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/local/bin/node lib/docker-proxy --port 3000")], 100, [300])).toBe("node");
     expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/bin/python3 vendor/gvproxy")], 100, [300])).toBe("python3");
+  });
+
+  it("picks the run command's own listeners that sit outside its process group, which stopping that group would leave running", () => {
+    const rows = [
+      ...table,
+      ...parseProcessTable(
+        [
+          "  300     1   299    10       00:02 /usr/local/bin/node",
+          "  301   300   299    10       00:02 /usr/local/bin/node",
+          "  400     1   400    10       00:03 /bin/sh",
+          "  401   400   400    10       00:02 /usr/local/bin/node",
+          "  500     1   500    10  3-00:00:00 /usr/bin/docker-proxy -proto tcp",
+          "  600     1   600    10       00:01 /usr/local/bin/node",
+          "  700     1   700    10       00:01 /usr/local/bin/engine",
+          "  701   700   700    10       00:01 /usr/local/bin/node",
+        ].join("\n"),
+      ),
+    ];
+    const pids = (listeners: number[], otherRoots: number[] = [], keep: number[] = []) => separateListeners(rows, 100, listeners, otherRoots, keep).map((row) => [row.pid, row.pgid]);
+    expect(pids([101])).toEqual([]);
+    expect(pids([102])).toEqual([[102, 102]]);
+    expect(pids([300, 301])).toEqual([
+      [300, 299],
+      [301, 299],
+    ]);
+    expect(pids([200])).toEqual([]);
+    expect(pids([500])).toEqual([]);
+    expect(pids([401], [400])).toEqual([]);
+    expect(pids([600])).toEqual([[600, 600]]);
+    expect(pids([701], [], [700])).toEqual([]);
+    expect(separateListeners(rows, 999, [300])).toEqual([]);
   });
 
   it("reads each process's age from ps, in its day, hour, minute and second forms, and names it by the program its command line runs", () => {

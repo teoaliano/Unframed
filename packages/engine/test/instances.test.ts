@@ -318,6 +318,25 @@ describe("running an Instance", () => {
     await eventually(() => answers(live.upstreamPort!), (answering) => !answering);
   });
 
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launched in a process group of its own, so the next start gets the port", async () => {
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const live = await rpc.call("instances.start", { project, id: first.id });
+    expect(live).toMatchObject({ state: "live", error: null });
+    const daemons = execFileSync("lsof", ["-nP", "-t", `-iTCP:${live.upstreamPort}`, "-sTCP:LISTEN"], { encoding: "utf8" }).split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
+    try {
+      await rpc.call("instances.stop", { project, id: first.id });
+      await eventually(() => answers(live.upstreamPort!), (answering) => !answering);
+    } finally {
+      for (const pid of daemons) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          continue;
+        }
+      }
+    }
+  });
+
   it.skipIf(process.platform === "win32")("goes live on a port a container runtime's forwarder answers for the run command, as a Compose setup publishes it", async () => {
     const signals = await mkdtemp(join(tmpdir(), "unframed-port-"));
     const reported = join(signals, "given");

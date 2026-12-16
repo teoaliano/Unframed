@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn, type ChildProcess, type SpawnOptions } f
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
-import { parseProcessTable, portHolder } from "@unframed/domain";
+import { parseProcessTable, portHolder, separateListeners } from "@unframed/domain";
 import { isAlive, killGroup, spawnReaper, type Reaper } from "../lifeline.ts";
 import { atLowPriority } from "../lowPriority.ts";
 
@@ -12,11 +12,20 @@ const EXIT_FLUSH_MS = 200;
 const PROBE_TIMEOUT_MS = 300;
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1"] as const;
 const LOOKUP_TIMEOUT_MS = 5_000;
+const DAEMON_POLL_MS = 100;
+
+export interface Daemon {
+  readonly pid: number;
+  readonly pgid: number;
+  readonly started: string;
+}
 
 export interface Tracked {
   readonly child: ChildProcess;
   readonly exited: Promise<number | null>;
   readonly hasExited: () => boolean;
+  readonly adopt: (daemons: ReadonlyArray<Daemon>) => void;
+  readonly release: () => ReadonlyArray<Daemon>;
 }
 
 const startTimeOf = (pid: number): string | undefined => {
@@ -25,6 +34,19 @@ const startTimeOf = (pid: number): string | undefined => {
     return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
   } catch {
     return undefined;
+  }
+};
+
+const sameDaemon = (daemon: Daemon): boolean => startTimeOf(daemon.pid) === daemon.started;
+
+const signalDaemon = (daemon: Daemon, signal: NodeJS.Signals): void => {
+  for (const target of [-daemon.pgid, daemon.pid]) {
+    try {
+      process.kill(target, signal);
+      return;
+    } catch {
+      continue;
+    }
   }
 };
 
@@ -52,17 +74,21 @@ export const spawnTracked = (input: {
   const child = unix ? spawn(shell.file, shell.args, options) : spawn(input.command, { ...options, shell: true });
   let reaper: Reaper | undefined;
   const pid = child.pid;
+  let daemons: ReadonlyArray<Daemon> = [];
+  let started: string | undefined;
+  const record = () => {
+    if (pid === undefined || started === undefined) return;
+    try {
+      mkdirSync(join(input.pidFile, ".."), { recursive: true });
+      writeFileSync(input.pidFile, JSON.stringify({ pid, started, daemons }));
+    } catch {
+      rmSync(input.pidFile, { force: true });
+    }
+  };
   if (pid !== undefined) {
     reaper = spawnReaper({ kill: [pid], graceMs: REAPER_GRACE_MS });
-    const started = startTimeOf(pid);
-    if (started !== undefined) {
-      try {
-        mkdirSync(join(input.pidFile, ".."), { recursive: true });
-        writeFileSync(input.pidFile, JSON.stringify({ pid, started }));
-      } catch {
-        rmSync(input.pidFile, { force: true });
-      }
-    }
+    started = startTimeOf(pid);
+    record();
   }
   child.stdout?.setEncoding("utf8").on("data", input.onOutput);
   child.stderr?.setEncoding("utf8").on("data", input.onOutput);
@@ -73,6 +99,8 @@ export const spawnTracked = (input: {
       if (done) return;
       done = true;
       if (unix && pid !== undefined) killGroup(pid);
+      for (const daemon of daemons) if (sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
+      daemons = [];
       rmSync(input.pidFile, { force: true });
       reaper?.dismiss();
       resolve(code);
@@ -90,17 +118,38 @@ export const spawnTracked = (input: {
       finish();
     });
   });
-  return { child, exited, hasExited: () => done };
+  const adopt = (found: ReadonlyArray<Daemon>) => {
+    if (done) return;
+    daemons = found;
+    record();
+  };
+  const release = () => {
+    const held = daemons;
+    daemons = [];
+    return held;
+  };
+  return { child, exited, hasExited: () => done, adopt, release };
+};
+
+const daemonsGone = async (daemons: ReadonlyArray<Daemon>, until: Promise<"late">): Promise<void> => {
+  let late = false;
+  void until.then(() => (late = true));
+  while (!late && daemons.some((daemon) => isAlive(daemon.pid))) await new Promise((resolve) => setTimeout(resolve, DAEMON_POLL_MS));
 };
 
 export const stopTracked = async (tracked: Tracked, graceMs: number): Promise<void> => {
   if (tracked.hasExited()) return;
+  const daemons = tracked.release().filter(sameDaemon);
   signalGroup(tracked.child, "SIGTERM");
+  for (const daemon of daemons) signalDaemon(daemon, "SIGTERM");
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), graceMs)));
-  const outcome = await Promise.race([tracked.exited, late]);
+  const outcome = await Promise.race([Promise.all([tracked.exited, daemonsGone(daemons, late)]), late]);
   clearTimeout(timer);
-  if (outcome === "late") signalGroup(tracked.child, "SIGKILL");
+  if (outcome === "late") {
+    signalGroup(tracked.child, "SIGKILL");
+    for (const daemon of daemons) if (isAlive(daemon.pid)) signalDaemon(daemon, "SIGKILL");
+  }
   await tracked.exited;
 };
 
@@ -114,8 +163,9 @@ export const sweepLeftovers = (pidDir: string): void => {
   for (const name of names) {
     const path = join(pidDir, name);
     try {
-      const { pid, started } = JSON.parse(readFileSync(path, "utf8")) as { pid: number; started: string };
+      const { pid, started, daemons = [] } = JSON.parse(readFileSync(path, "utf8")) as { pid: number; started: string; daemons?: Daemon[] };
       if (Number.isInteger(pid) && pid > 1 && isAlive(pid) && startTimeOf(pid) === started) killGroup(pid);
+      for (const daemon of daemons) if (Number.isInteger(daemon.pgid) && daemon.pgid > 1 && Number.isInteger(daemon.pid) && daemon.pid > 1 && isAlive(daemon.pid) && sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
     } catch {
       continue;
     } finally {
@@ -172,6 +222,17 @@ export const processTable = (): Promise<string> => output("ps", ["-A", "-ww", "-
 
 const listenerPids = async (port: number): Promise<number[]> =>
   (await output("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"])).split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
+
+export const separateDaemons = async (port: number, tracked: Tracked, otherRoots: ReadonlyArray<number>): Promise<Daemon[]> => {
+  const root = tracked.child.pid;
+  if (root === undefined) return [];
+  const listeners = await listenerPids(port);
+  if (listeners.length === 0) return [];
+  return separateListeners(parseProcessTable(await processTable()), root, listeners, otherRoots, [process.pid]).flatMap((row) => {
+    const started = startTimeOf(row.pid);
+    return started === undefined ? [] : [{ pid: row.pid, pgid: row.pgid, started }];
+  });
+};
 
 export const heldByOther = async (port: number, tracked: Tracked, otherRoots: ReadonlyArray<number>): Promise<string | undefined> => {
   const root = tracked.child.pid;
