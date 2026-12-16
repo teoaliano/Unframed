@@ -367,11 +367,10 @@ export const preparePageCopy = (url: string, partsUrl: string, when: (run: () =>
   prepared.set(url, pending);
   pending.then(
     (copy) => ready.set(pending, copy),
-    () => undefined,
+    () => {
+      if (prepared.get(url) === pending) prepared.delete(url);
+    },
   );
-  pending.catch(() => {
-    if (prepared.get(url) === pending) prepared.delete(url);
-  });
   return pending;
 };
 
