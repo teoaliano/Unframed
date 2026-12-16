@@ -25,7 +25,7 @@ import {
 import { ChevronDown, Circle, CopyPlus, DatabaseZap, ExternalLink, Info, LayoutGrid, Lock, MonitorSmartphone, RotateCcw, Square, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useEditor, useValue, type Editor, type TLShape, type TLShapeId } from "tldraw";
-import { Button } from "~/components/ui/button";
+import { Button, InlineButton } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
@@ -301,6 +301,7 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const [busy, setBusy] = useState(false);
   const [allOrigins, setAllOrigins] = useState(false);
   const nothingYet = useId();
+  const originsNote = useId();
   const control = useRef<HTMLButtonElement>(null);
   const refocus = useRef<boolean | undefined>(undefined);
   const recording = instance?.recording ?? null;
@@ -373,14 +374,16 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
         <div className="flex flex-col gap-2 text-xs">
           <p className="m-0">{recordSaveNote(recording.file)}</p>
           {recording.otherOrigins.length > 0 && (
-            <p className="m-0 text-(--selection-toolbar-hint)" data-testid="recording-other-origins">
+            <p id={originsNote} className="m-0 text-(--selection-toolbar-hint)" data-testid="recording-other-origins">
               {otherOriginsNote(recording.otherOrigins, allOrigins)}
             </p>
           )}
           {recording.otherOrigins.length > OTHER_ORIGINS_SHOWN && (
-            <Button type="button" variant="link" size="xs" className="-ms-2.5 self-start" aria-expanded={allOrigins} onClick={() => setAllOrigins(!allOrigins)}>
-              {allOrigins ? "Show fewer" : "Show all"}
-            </Button>
+            <p className="m-0">
+              <InlineButton aria-expanded={allOrigins} aria-controls={originsNote} onClick={() => setAllOrigins(!allOrigins)}>
+                {allOrigins ? "Show fewer" : "Show all"}
+              </InlineButton>
+            </p>
           )}
           {recording.full && <p className="m-0 text-(--selection-toolbar-hint)">{RECORDING_RESPONSES_FULL}</p>}
           {recording.responses === 0 && <p id={nothingYet} className="m-0 text-(--selection-toolbar-hint)">{NOTHING_RECORDED_YET}</p>}
