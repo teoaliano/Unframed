@@ -197,7 +197,7 @@ describe("the Repository analysis model-facing text is the asset's text", () => 
     const all = sections("repository-analysis.md");
     const tools = all.filter((section) => section.name !== "Show states");
     expect(ANALYSIS_TOOL_TEXT).toEqual(Object.fromEntries(tools.map((section) => [section.name, { description: section.text, arguments: section.args }])));
-    expect(Object.keys(ANALYSIS_TOOL_TEXT)).toEqual(["repo_analyse", "code_map_read", "design_search", "route_states", "mocks_read", "mock_write", "screens_place", "states_place", "state_freeze", "instance_patch"]);
+    expect(Object.keys(ANALYSIS_TOOL_TEXT)).toEqual(["repo_analyse", "code_map_read", "design_search", "route_states", "mocks_read", "mock_write", "mocks_record", "screens_place", "states_place", "state_freeze", "instance_patch"]);
     for (const name of OUTSIDE_ANALYSIS_TOOLS) expect(ANALYSIS_TOOL_TEXT[name]).toBeDefined();
     expect(SHOW_STATES_TEMPLATE).toBe(all.find((section) => section.name === "Show states")!.text);
     const text = showStatesInstruction({ shape: "a1b2", route: "/items", branch: "trunk", worktree: "/data/worktrees/app/x", cases: 4 });

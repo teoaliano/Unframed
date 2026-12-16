@@ -110,6 +110,22 @@ describe("interrupt", () => {
   });
 });
 
+describe("interrupting a streamed reply", () => {
+  it("stops the reply where it was and settles the turn interrupted", async () => {
+    const parts = ["The first half. ", "The second half."];
+    const script = await scriptFolder({ streamed: { when: "^stream", turns: [{ text: parts.join(""), stream: { parts, gapMs: 1_500 } }] } });
+    const agent = await startAgentEngine({ script });
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "stream it");
+    await (await agent.watch(chatId)).until((chat) => chat.messages.some((message) => message.role === "assistant" && message.text.includes("The first half.")), "the first part");
+    await agent.dispatch({ type: "thread.turn.interrupt", threadId: chatId });
+    const chat = await agent.settled(chatId, 1);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(chat.latestTurn?.state).toBe("interrupted");
+    expect((await agent.watch(chatId)).chat().messages.filter((message) => message.role === "assistant").map((message) => message.text).join("")).not.toContain("The second half.");
+  });
+});
+
 describe("titling", () => {
   it("names the chat after turn 1 with the trimmed title, and never after turn 2", async () => {
     const agent = await startAgentEngine();
