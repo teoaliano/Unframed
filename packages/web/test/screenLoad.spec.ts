@@ -33,6 +33,24 @@ test("a Screen whose page is still loading its modules says Loading the page… 
   });
 });
 
+test("a loading Screen's badge keeps its text at least its own size on screen when the canvas is zoomed out", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const far = { id: "shape:far-group", typeName: "shape", type: "frame", x: first.x + 3600, y: first.y, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 400, h: 300, name: "far", color: "black" }, meta: {} };
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/modules?key=slow&ms=8000" } }, far]);
+    const screen = page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`);
+    await expect(async () => {
+      await page.mouse.click(5, 300);
+      await page.keyboard.press("Shift+1");
+      await expect.poll(async () => (await screen.boundingBox())?.width ?? Infinity, { timeout: 3_000 }).toBeLessThan(first.props.w * 0.4);
+    }).toPass({ timeout: 20_000 });
+    await clickShape(page, first.id);
+    const badge = loadingOf(page, first.id);
+    await expect(badge).toHaveText("Loading the page…", { timeout: 10_000 });
+    expect((await badge.getByText("Loading the page…").boundingBox())!.height).toBeGreaterThanOrEqual(14);
+  });
+});
+
 test("a Screen holds back Loading the page… for its first moments, so a page that paints at once never flashes it", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

@@ -29,7 +29,10 @@ class TestSocket implements TLPersistentClientSocket<ClientEvent, ServerEvent> {
   private readonly messageListeners = new Set<(msg: ServerEvent) => void>();
   private readonly statusListeners = new Set<(event: TLSocketStatusChangeEvent) => void>();
 
-  constructor(url: string, headers: Record<string, string>) {
+  private readonly sequences: Record<string, number>;
+
+  constructor(url: string, headers: Record<string, string>, sequences: Record<string, number> = {}) {
+    this.sequences = sequences;
     this.ws = new WebSocket(url, { headers });
     this.ws.on("open", () => this.setStatus({ status: "online" }));
     this.ws.on("message", (data) => {
@@ -53,7 +56,8 @@ class TestSocket implements TLPersistentClientSocket<ClientEvent, ServerEvent> {
 
   sendMessage(msg: ClientEvent) {
     if (this.ws.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify(msg));
+    const schema = msg.type === "connect" ? (msg.schema as { sequences: Record<string, number> }) : undefined;
+    this.ws.send(JSON.stringify(schema === undefined ? msg : { ...msg, schema: { ...schema, sequences: { ...schema.sequences, ...this.sequences } } }));
   }
 
   onReceiveMessage(callback: (msg: ServerEvent) => void) {
@@ -120,11 +124,11 @@ const until = <T>(check: () => T | undefined | false, timeoutMs: number, what: s
 export const connectTab = async (
   port: number,
   project: string,
-  options: { sessionId?: string; headers?: Record<string, string>; path?: string } = {},
+  options: { sessionId?: string; headers?: Record<string, string>; path?: string; sequences?: Record<string, number> } = {},
 ): Promise<SyncTab> => {
   const sessionId = options.sessionId ?? `test-${randomUUID()}`;
   const path = options.path ?? `/sync/${encodeURIComponent(project)}?sessionId=${encodeURIComponent(sessionId)}`;
-  const socket = new TestSocket(`ws://127.0.0.1:${port}${path}`, { host: `localhost:${port}`, ...options.headers });
+  const socket = new TestSocket(`ws://127.0.0.1:${port}${path}`, { host: `localhost:${port}`, ...options.headers }, options.sequences);
   const store = new Store<TLRecord>({ schema: canvasSchema() as never, props: {} });
   let resolveLoaded!: () => void;
   let rejectLoaded!: (error: Error) => void;

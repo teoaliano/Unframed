@@ -10,6 +10,7 @@ const KIND_WORDS: Readonly<Record<string, string>> = { prompt: "Prompt", group: 
 export const ShapeLabel = ({
   shapeId,
   text,
+  detail,
   kind,
   width,
   name,
@@ -18,6 +19,7 @@ export const ShapeLabel = ({
 }: {
   readonly shapeId: TLShapeId;
   readonly text: string;
+  readonly detail?: string | undefined;
   readonly kind: string;
   readonly width: number;
   readonly name?: string | undefined;
@@ -63,16 +65,23 @@ export const ShapeLabel = ({
         );
       }}
       onPointerMove={(event) => {
-        const shown = event.currentTarget.querySelector<HTMLElement>("[data-label-text]");
-        event.currentTarget.title = shown && shown.scrollWidth > shown.clientWidth ? text : "";
+        const cut = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-label-text], [data-label-detail]")].some((shown) => shown.scrollWidth > shown.clientWidth);
+        event.currentTarget.title = cut ? (detail === undefined ? text : `${text} ${detail}`) : "";
       }}
     >
       {open ? (
         <RenameField shapeId={shapeId} current={name} kind={KIND_WORDS[kind] ?? kind} />
       ) : (
-        <span data-label-text="" className="min-w-0 truncate">
-          {text}
-        </span>
+        <>
+          <span data-label-text="" className="min-w-0 truncate">
+            {text}
+          </span>
+          {detail !== undefined && (
+            <span data-label-detail="" className="max-w-full min-w-0 shrink-0 truncate ps-1">
+              {` ${detail}`}
+            </span>
+          )}
+        </>
       )}
       {!open && after}
       {!open && end !== undefined && <span className="pointer-events-auto ml-auto flex shrink-0 items-center pl-2">{end}</span>}

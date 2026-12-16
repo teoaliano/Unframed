@@ -103,12 +103,36 @@ test("a Screen whose server fails shows the failure with the log's last lines", 
   });
 });
 
+test("a failed dev server's log in the smallest Screen wraps its long lines and keeps its last line in view", async ({ page }) => {
+  const line = "Error: Cannot find module /Users/someone/projects/my-app/node_modules/.pnpm/some-package@1.2.3/node_modules/some-package/dist/index.js";
+  await withRepository(page, { FAKE_DEV_EXIT_CODE: "1", FAKE_DEV_EXIT_LINE: line }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, w: 240, h: 160 } }]);
+    const overlay = page.locator("[data-testid=screen] [data-testid=screen-overlay]");
+    await expect(overlay).toHaveAttribute("data-overlay", "failed", { timeout: 30_000 });
+    const log = overlay.locator("[data-testid=screen-log]");
+    await expect(log).toContainText("fake dev server: giving up");
+    await expect
+      .poll(() =>
+        log.evaluate((element) => {
+          const box = element.closest("[data-testid=screen-overlay]")!.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const lines = [...range.getClientRects()];
+          const last = lines[lines.length - 1]!;
+          return { wide: element.scrollWidth <= element.clientWidth, last: last.bottom <= box.bottom && last.top >= box.top, inside: lines.every((line) => line.right <= box.right + 0.5) };
+        }),
+      )
+      .toEqual({ wide: true, last: true, inside: true });
+  });
+});
+
 test("a Screen tags mocks and lists warnings from Setup, and says when its Instance is removed or its Repository is gone", async ({ page }) => {
   await withRepository(page, {}, async (engine, project, root) => {
     const screen = page.locator("[data-testid=screen]");
     saveSetup(engine, project, { mocks: ["mock user", "fixtures"], warnings: ["Payments are stubbed."] });
     await page.reload();
-    await expect(page.locator("[data-label-kind=screen] [data-label-text]")).toContainText("⚠ 1");
+    await expect(page.locator("[data-label-kind=screen]")).toContainText("⚠ 1");
     await expect(screen.getByTestId("screen-warnings-badge")).toHaveCount(0);
     await clickShape(page, (await screenShapes(engine, project))[0].id);
     const notes = page.getByTestId("screen-setup-notes");
@@ -136,7 +160,7 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
     const OAUTH = "OAuth only works on localhost:3000";
     saveSetup(engine, project, { mocks: ["mock user"], notes: ["Each Instance needs two free ports."], warnings: [] });
     await page.reload();
-    const label = page.locator("[data-label-kind=screen] [data-label-text]");
+    const label = page.locator("[data-label-kind=screen]");
     await expect(label).not.toContainText("⚠");
     const [first] = await screenShapes(engine, project);
     await clickShape(page, first.id);
@@ -166,7 +190,7 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
     await expect(notes).toHaveAttribute("aria-label", "From Setup");
     await expect(label).not.toContainText("⚠");
     await page.reload();
-    await expect(page.locator("[data-label-kind=screen] [data-label-text]")).not.toContainText("⚠");
+    await expect(page.locator("[data-label-kind=screen]")).not.toContainText("⚠");
     await clickShape(page, first.id);
     await expect(page.getByTestId("screen-setup-notes")).toHaveAttribute("aria-label", "From Setup");
   });
@@ -225,6 +249,7 @@ test("a Repository whose folder moved says so on its Screens, and Locate Reposit
     await page.getByRole("menuitem", { name: "Locate Repository…" }).click();
     await expect(page.getByText(`Found the Repository at ${moved}.`)).toBeVisible();
     await expect(screen.locator("[data-testid=screen-overlay]")).toHaveCount(0);
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await clickShape(page, (await screenShapes(engine, "my-app"))[0].id);
     await expect(page.frameLocator("[data-screen-of] iframe[data-screen-frame]").getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "All projects" }).click();

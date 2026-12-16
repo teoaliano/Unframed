@@ -780,6 +780,27 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
   });
 }
 
+export function modalGate(win: any): void {
+  if (win.parent === win) return;
+  const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+  let allowed = false;
+  const gate = (name: string, refused: unknown) => {
+    const native = win[name];
+    if (typeof native !== "function") return;
+    win[name] = function (this: unknown, ...args: unknown[]) {
+      return allowed ? native.apply(win, args) : refused;
+    };
+  };
+  gate("alert", undefined);
+  gate("confirm", false);
+  gate("prompt", null);
+  win.addEventListener("message", (event: any) => {
+    if (event.source !== win.parent || typeof event.origin !== "string" || !LOOPBACK.test(event.origin)) return;
+    const data = event.data;
+    if (data !== null && typeof data === "object" && data.type === "unframed:screen:modals") allowed = data.allowed === true;
+  });
+}
+
 export function readableCanvases(win: any): void {
   if (win.parent === win && win.navigator?.webdriver !== true) return;
   const WEBGL = /^(webgl2?|experimental-webgl)$/;
@@ -848,6 +869,7 @@ const patchCookieStore = (win: any): void => {
 export const screenBridgeSource = (): string =>
   [
     `(${readableCanvases.toString()})(window);`,
+    `(${modalGate.toString()})(window);`,
     `(${nearLazyLoads.toString()})(window, ${LAZY_LOAD_MARGIN_PX});`,
     `(${patchDocumentCookie.toString()})(window, ${crossSiteCookie.toString()});`,
     `(${patchCookieStore.toString()})(window);`,

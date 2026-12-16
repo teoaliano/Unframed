@@ -8,10 +8,30 @@ import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
 
+test("a narrow Screen's label cuts its branch first and keeps its state whole, with the full label on hover", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const state = "the account settings menu open";
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, w: 240, h: 160, state, steps: [{ action: "click", target: { role: "button", name: "Menu" } }] } }]);
+    const label = page.locator(`[data-shape-id="${first.id}"] [data-shape-label]`);
+    const detail = label.locator("[data-label-detail]");
+    await expect(detail).toHaveText(`· ${state}`);
+    expect(await detail.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await label.locator("[data-label-text]").evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    const card = (await page.locator(`[data-shape-id="${first.id}"] [data-testid=screen]`).boundingBox())!;
+    await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
+    await expect(label).toBeVisible();
+    const box = (await label.boundingBox())!;
+    await page.mouse.move(box.x + 4, box.y + box.height / 2);
+    await page.mouse.move(box.x + 8, box.y + box.height / 2);
+    await expect(label).toHaveAttribute("title", `${first.props.title} · ${state}`);
+  });
+});
+
 test("a Screen's label reads as its branch and its route, or its state when it holds one", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const screen = page.locator("[data-testid=screen]");
-    const label = screen.locator("[data-shape-label] [data-label-text]");
+    const label = screen.locator("[data-shape-label]");
     const [first] = await screenShapes(engine, project);
     await expect(label).toHaveText(`${first.props.title} · /`);
     await putShapes(engine, project, [{ ...first, props: { ...first.props, state: "the menu open", steps: [{ action: "click", target: { role: "button", name: "Menu" } }] } }]);
@@ -95,7 +115,7 @@ test("navigating inside a live Screen leaves its saved route alone; Keep this pa
     await expect(keep).toBeEnabled();
     await page.waitForTimeout(500);
     await expect(screen).toHaveAttribute("data-route", "/app");
-    await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${first.props.title} · /app`);
+    await expect(screen.locator("[data-shape-label]")).toHaveText(`${first.props.title} · /app`);
     expect((await savedProps(engine, project, first.id)).route).toBe("/app");
 
     await frameOf(page).locator("body").evaluate(() => history.back());
@@ -105,7 +125,7 @@ test("navigating inside a live Screen leaves its saved route alone; Keep this pa
     await expect(keep).toBeEnabled();
     await keep.click();
     await expect(screen).toHaveAttribute("data-route", "/app/about");
-    await expect(screen.locator("[data-shape-label] [data-label-text]")).toHaveText(`${first.props.title} · /app/about`);
+    await expect(screen.locator("[data-shape-label]")).toHaveText(`${first.props.title} · /app/about`);
     await expect.poll(async () => (await savedProps(engine, project, first.id)).route).toBe("/app/about");
     await expect(frameOf(page).locator("#where")).toHaveText("/app/about");
     await expect(keep).toBeDisabled();

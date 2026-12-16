@@ -224,11 +224,23 @@ export const describeStep = (step: ScreenStep): string => {
   }
 };
 
-export const screenLabel = (input: { readonly branch: string; readonly route: string; readonly state?: string | undefined; readonly warnings?: number }): string => {
+interface ScreenLabelInput {
+  readonly branch: string;
+  readonly route: string;
+  readonly state?: string | undefined;
+  readonly warnings?: number;
+}
+
+export const screenLabelParts = (input: ScreenLabelInput): { readonly text: string; readonly detail?: string | undefined } => {
   const where = input.state?.trim() || input.route;
-  const label = input.branch === "" ? where : `${input.branch} · ${where}`;
   const warnings = input.warnings ?? 0;
-  return warnings === 0 ? label : `${label} · ⚠ ${warnings}`;
+  const tail = warnings === 0 ? where : `${where} · ⚠ ${warnings}`;
+  return input.branch === "" ? { text: tail } : { text: input.branch, detail: `· ${tail}` };
+};
+
+export const screenLabel = (input: ScreenLabelInput): string => {
+  const { text, detail } = screenLabelParts(input);
+  return detail === undefined ? text : `${text} ${detail}`;
 };
 
 const changeCount = new Intl.NumberFormat("en-US");

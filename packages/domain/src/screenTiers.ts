@@ -14,6 +14,7 @@ export interface TierEntry {
   readonly frame: FrameState;
   readonly level: PictureLevel;
   readonly near: boolean;
+  readonly visible: boolean;
   readonly distance: number;
   readonly pictured: boolean;
   readonly page: PageCopyState;
@@ -26,6 +27,7 @@ export interface ViewScreen {
   readonly width: number;
   readonly dpr: number;
   readonly near: boolean;
+  readonly visible: boolean;
   readonly distance: number;
   readonly pictured: boolean;
 }
@@ -63,10 +65,10 @@ export const tierOf = (entry: TierEntry): ScreenTier =>
 
 export const emptyTiers = (): TierState => ({ entries: new Map(), active: undefined, held: undefined, parked: [], moving: false, pending: undefined });
 
-const FRESH: TierEntry = { frame: "none", level: "small", near: true, distance: 0, pictured: false, page: "none", capture: false, used: false };
+const FRESH: TierEntry = { frame: "none", level: "small", near: true, visible: true, distance: 0, pictured: false, page: "none", capture: false, used: false };
 
 const same = (a: TierEntry, b: TierEntry): boolean =>
-  a.frame === b.frame && a.level === b.level && a.near === b.near && a.distance === b.distance && a.pictured === b.pictured && a.page === b.page && a.capture === b.capture && a.used === b.used;
+  a.frame === b.frame && a.level === b.level && a.near === b.near && a.visible === b.visible && a.distance === b.distance && a.pictured === b.pictured && a.page === b.page && a.capture === b.capture && a.used === b.used;
 
 class Draft {
   readonly entries: Map<string, TierEntry>;
@@ -142,7 +144,16 @@ const deactivate = (draft: Draft) => {
   else if (entry.frame === "live" || entry.frame === "warming") dropFrame(draft, id);
 };
 
-const activate = (draft: Draft, id: string) => {
+const dropWarming = (draft: Draft) => {
+  for (const [id, entry] of draft.entries) if (entry.frame === "warming") draft.set(id, { frame: "none", used: false });
+};
+
+const warm = (draft: Draft, id: string) => {
+  dropWarming(draft);
+  draft.set(id, { frame: "warming", used: false });
+};
+
+const activate = (draft: Draft, id: string, shown: boolean) => {
   if (draft.active === id) return;
   const frame = draft.get(id).frame;
   const kept = frame === "parked" || frame === "demoting";
@@ -153,8 +164,13 @@ const activate = (draft: Draft, id: string) => {
     draft.set(id, { frame: "live", capture: false });
     return;
   }
-  for (const [other, entry] of draft.entries) if (other !== id && entry.frame === "warming") draft.set(other, { frame: "none", used: false });
-  draft.set(id, { frame: "warming", used: false });
+  if (shown || draft.get(id).visible) warm(draft, id);
+  else dropWarming(draft);
+};
+
+const warmWhenShown = (draft: Draft) => {
+  const id = draft.active;
+  if (id !== undefined && draft.entries.has(id) && draft.get(id).frame === "none" && draft.get(id).visible) warm(draft, id);
 };
 
 const applyView = (draft: Draft, screens: ReadonlyArray<ViewScreen>) => {
@@ -164,9 +180,10 @@ const applyView = (draft: Draft, screens: ReadonlyArray<ViewScreen>) => {
     const entry = draft.get(screen.id);
     const level = pictureLevel(screen.width, screen.dpr);
     const page = entry.page === "missing" ? "missing" : wantsPage({ ...entry, level, near: screen.near, pictured: screen.pictured }) ? (entry.page === "none" ? "queued" : entry.page) : "none";
-    draft.set(screen.id, { level, near: screen.near, distance: screen.distance, pictured: screen.pictured, page });
+    draft.set(screen.id, { level, near: screen.near, visible: screen.visible, distance: screen.distance, pictured: screen.pictured, page });
   }
   for (const id of [...draft.entries.keys()]) if (!seen.has(id)) forget(draft, id);
+  warmWhenShown(draft);
 };
 
 const forget = (draft: Draft, id: string) => {
@@ -214,17 +231,17 @@ export const reduceTiers = (state: TierState, event: TierEvent): TierState => {
       }
       break;
     case "activate":
-      if (draft.held === undefined) activate(draft, event.id);
+      if (draft.held === undefined) activate(draft, event.id, false);
       break;
     case "edited":
-      if (draft.active === undefined) activate(draft, event.id);
+      if (draft.active === undefined) activate(draft, event.id, false);
       break;
     case "deactivate":
       if (draft.held === undefined) deactivate(draft);
       break;
     case "hold":
       draft.held = event.id;
-      if (event.id !== undefined) activate(draft, event.id);
+      if (event.id !== undefined) activate(draft, event.id, true);
       break;
     case "ready":
       if (draft.active === event.id && draft.get(event.id).frame === "warming") draft.set(event.id, { frame: "live" });

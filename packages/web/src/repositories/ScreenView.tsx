@@ -71,6 +71,9 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
   editing.current = edit;
   const posting = useRef(onPost);
   posting.current = onPost;
+  const allowed = interactive && !parked;
+  const modals = useRef(allowed);
+  modals.current = allowed;
   const target = new URL(url).origin;
   const post = (message: unknown) => {
     try {
@@ -98,6 +101,7 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
         handlers.current.onBridge(true);
         handlers.current.onReady(typeof data.route === "string" ? data.route : undefined, data.state === true, again);
         post({ type: "unframed:dials:hello" });
+        post({ type: "unframed:screen:modals", allowed: modals.current });
       } else if (data.type === "unframed:screen:paint") handlers.current.onPainted();
       else if (data.type === "unframed:screen:route" && typeof data.route === "string") handlers.current.onRoute(data.route, data.replaying === true);
       else if (data.type === "unframed:screen:input") handlers.current.onInput();
@@ -130,6 +134,9 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       post({ type: "unframed:edit:reset" });
     };
   }, [editReady]);
+  useEffect(() => {
+    post({ type: "unframed:screen:modals", allowed });
+  }, [allowed]);
   const serialised = JSON.stringify(dials ?? null);
   useEffect(() => {
     if (nonEmpty(dials)) post({ type: "unframed:dials:set", values: dials });
@@ -170,13 +177,13 @@ const useSetupChat = (project: string): SetupChatState | undefined => {
 
 export const ScreenProgressBadge = ({ label, testId, overlay }: { readonly label: string; readonly testId: string; readonly overlay?: string }) => (
   <div
-    className="pointer-events-none absolute top-2 right-2 flex items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm"
+    className="pointer-events-none absolute top-2 right-2 flex max-w-[calc((100%-(--spacing(4)))/var(--badge-scale))] origin-top-right items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm [--badge-scale:max(1,calc(1/var(--screen-scale,var(--tl-zoom,1))))] [scale:var(--badge-scale)]"
     data-testid={testId}
     data-overlay={overlay}
     data-compact="true"
   >
     <Spinner size="sm" tone="muted" />
-    <span>{label}</span>
+    <span className="min-w-0 truncate">{label}</span>
   </div>
 );
 
@@ -201,9 +208,11 @@ export const ScreenOverlay = ({ project, instance, pictured = false, quiet = fal
       <span className="font-medium text-(--artifact-card-title)">{overlay.kind === "failed" ? overlay.message : overlay.label}</span>
       {(overlay.kind === "progress" || overlay.kind === "waiting") && overlay.detail !== undefined && <span data-testid="screen-overlay-detail">{overlay.detail}</span>}
       {overlay.kind === "failed" && overlay.log !== "" && (
-        <pre className="max-w-full overflow-hidden text-start font-mono text-xs whitespace-pre-wrap" data-testid="screen-log">
-          {overlay.log}
-        </pre>
+        <div className="flex min-h-0 w-full flex-col justify-end overflow-hidden">
+          <pre className="m-0 text-start font-mono text-xs whitespace-pre-wrap wrap-anywhere" data-testid="screen-log">
+            {overlay.log}
+          </pre>
+        </div>
       )}
     </div>
   );
