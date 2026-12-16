@@ -219,9 +219,9 @@ export const scriptedAdapter = (scriptPath: string, context: AdapterContext): Pr
     if (step.usage) emit(input.chatId, { type: "thread.token-usage.updated", ...turn, payload: { usage: { ...step.usage } } });
     if (text !== "") {
       const itemId = `message-${++items}`;
-      const stream = refused ? undefined : step.stream;
-      for (const [index, delta] of (stream?.parts ?? [text]).entries()) {
-        if (index > 0) await new Promise((resolve) => setTimeout(resolve, stream!.gapMs));
+      const { parts, gapMs } = refused || step.stream === undefined ? { parts: [text], gapMs: 0 } : step.stream;
+      for (const [index, delta] of parts.entries()) {
+        if (index > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
         emit(input.chatId, { type: "content.delta", ...turn, itemId, payload: { streamKind: "assistant_text", delta } });
       }
       emit(input.chatId, { type: "item.completed", ...turn, itemId, payload: { itemType: "assistant_message", status: "completed" } });
