@@ -173,11 +173,10 @@ export const processTable = (): Promise<string> => output("ps", ["-A", "-o", "pi
 const listenerPids = async (port: number): Promise<number[]> =>
   (await output("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"])).split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
 
-export const heldByOther = async (port: number, tracked: Tracked, others: ReadonlyArray<Tracked>): Promise<string | undefined> => {
+export const heldByOther = async (port: number, tracked: Tracked, otherRoots: ReadonlyArray<number>): Promise<string | undefined> => {
   const root = tracked.child.pid;
   if (root === undefined) return undefined;
   const listeners = await listenerPids(port);
   if (listeners.length === 0) return undefined;
-  const otherRoots = others.flatMap((other) => (other.child.pid === undefined ? [] : [other.child.pid]));
   return portHolder(parseProcessTable(await processTable()), root, listeners, otherRoots);
 };

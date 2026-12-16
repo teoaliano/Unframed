@@ -89,7 +89,7 @@ export const portHolder = (
   const self = rows.find((row) => row.pid === root);
   if (listeners.length === 0 || self === undefined) return undefined;
   const members = processTree(rows, root);
-  const others = new Set(otherRoots.filter((other) => other !== root).flatMap((other) => [...processTree(rows, other)]));
+  const others = new Set(otherRoots.flatMap((other) => [...processTree(rows, other)]));
   const row = (pid: number) => rows.find((each) => each.pid === pid);
   const own = (pid: number) => {
     if (others.has(pid)) return false;
