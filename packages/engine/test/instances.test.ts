@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
-import { getPriority } from "node:os";
+import { getPriority, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
@@ -269,6 +269,27 @@ describe("running an Instance", () => {
       new RegExp(`^The dev server listened on port ${pinned}, never on port \\d+, the port Unframed gave it\\. Make its run command listen on \\$PORT or the --port flag\\.$`),
     );
     expect(await answers(pinned)).toBe(false);
+  });
+
+  it("does not take another program answering on the port it gave the dev server for that server, and reports the port the server listened on", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-port-"));
+    const reported = join(signals, "given");
+    const go = join(signals, "go");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_LISTEN_PORT: "0", FAKE_DEV_REPORT_PORT: reported, FAKE_DEV_AWAIT: go, UNFRAMED_TEST_INSTANCE_MOVED_SETTLE_MS: "500" });
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const given = Number(await eventually(() => readFile(reported, "utf8").catch(() => ""), (text) => text !== ""));
+    const squatter = net.createServer((socket) => socket.end());
+    await new Promise<void>((resolve) => squatter.listen(given, "127.0.0.1", resolve));
+    try {
+      await eventually(() => answers(given), Boolean);
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await writeFile(go, "");
+      const failed = await starting;
+      expect(failed.state).toBe("failed");
+      expect(failed.error).toMatch(new RegExp(`^The dev server listened on port \\d+, never on port ${given}, the port Unframed gave it\\.`));
+    } finally {
+      await new Promise((resolve) => squatter.close(resolve));
+    }
   });
 
   it("waits for its own port when the dev command prints and opens another server first, as an app with its backend on the next port does", async () => {

@@ -113,6 +113,26 @@ describe("views a query parameter chooses", () => {
     expect(map.routes.find((route) => route.path === "/?view=settings")).toMatchObject({ file: "src/App.tsx", line: 4, params: [] });
   });
 
+  it("keeps known acronyms upper case in the names of views and routes", () => {
+    const map = codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"next":"15"}}',
+        "app/page.tsx": "export default function Home() { return null; }",
+        "app/settings/page.tsx": 'export default function Settings() { const params = useSearchParams(); const tab = params.get("tab"); return tab === "sso" ? <Sso /> : tab === "api-keys" ? <Keys /> : tab === "apiUsage" ? <Usage /> : tab === "idle" ? <Idle /> : null; }',
+        "app/faq/page.tsx": "export default function Faq() { return null; }",
+      }),
+    );
+    expect(map.routes.map((route) => [route.path, route.name])).toEqual([
+      ["/", "Home"],
+      ["/faq", "FAQ"],
+      ["/settings", "Settings"],
+      ["/settings?tab=api-keys", "API Keys"],
+      ["/settings?tab=apiUsage", "API Usage"],
+      ["/settings?tab=idle", "Idle"],
+      ["/settings?tab=sso", "SSO"],
+    ]);
+  });
+
   it("reads Next search params on the page that owns them, and drops the views the code no longer has", () => {
     const files = tree({
       "package.json": '{"dependencies":{"next":"15"}}',
@@ -163,6 +183,18 @@ describe("views a query parameter chooses", () => {
         "src/App.tsx": "query$".repeat(4000),
         "src/b.ts": "new URLSearchParams(" + "a".repeat(64_000),
         "src/c.ts": Array.from({ length: 3000 }, (_, at) => `const v${at} = params.get("p${at}");`).join("\n"),
+      }),
+    );
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it("scans a file of tens of thousands of comparisons and links in time that grows with the file, not with its square", () => {
+    const started = performance.now();
+    codeMapOf(
+      tree({
+        "package.json": '{"dependencies":{"react":"19"},"devDependencies":{"vite":"6"}}',
+        "src/App.tsx": ['const v = params.get("v");', ...Array.from({ length: 30_000 }, () => "v === 'a';")].join("\n"),
+        "src/links.ts": Array.from({ length: 30_000 }, () => "'/a?v=x';").join("\n"),
       }),
     );
     expect(performance.now() - started).toBeLessThan(1500);

@@ -413,6 +413,10 @@ code {
   padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 1.5);
   color: var(--chat-markdown-inline-code-foreground);
   font-size: var(--text-xs);
+  overflow-wrap: break-word;
+  word-break: normal;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .chat-markdown pre {
