@@ -217,7 +217,7 @@ export class AgentRuntime {
   private readonly projects = new Map<string, Promise<ProjectAgent>>();
   private readonly chatProjects = new Map<string, string>();
   private readonly activeTurns = new Map<string, ActiveTurn>();
-  private readonly checkpointed = new Map<string, { readonly turnId: string; readonly turnCount: number; readonly instance: string }>();
+  private readonly checkpointed = new Map<string, { readonly turnId: string; readonly instance: string }>();
   private readonly heldMentions = new Map<string, Array<{ readonly project: string; readonly threadId: string; readonly provider: AgentProvider }>>();
   private readonly paidRuns = new Map<string, number>();
   private readonly adapters = new Map<AgentProvider, ProviderAdapter>();
@@ -388,7 +388,7 @@ export class AgentRuntime {
   private async checkpointTurn(chatId: string, turn: { readonly turnId: string; readonly turnCount: number }, working: { readonly instance: string; readonly repository: AgentRepository }): Promise<void> {
     try {
       await working.repository.checkpoint(working.instance, chatId, turn.turnCount);
-      this.checkpointed.set(chatId, { ...turn, instance: working.instance });
+      this.checkpointed.set(chatId, { turnId: turn.turnId, instance: working.instance });
     } catch (error) {
       logError(`chat ${chatId}: could not checkpoint Instance ${working.instance}: ${errorText(error)}`);
     }
