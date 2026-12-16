@@ -117,7 +117,9 @@ const COMPONENTS: Components = {
 
 interface MarkdownNode {
   type: string;
+  tagName?: string;
   value?: string;
+  properties?: Record<string, unknown>;
   children?: MarkdownNode[];
 }
 
@@ -140,6 +142,33 @@ const htmlAsText = () => (tree: MarkdownNode) => {
   walk(tree);
 };
 
+const BREAK_AFTER_RUN = /[^\s/-][/-]+(?=[^/-])/g;
+
+const breakable = (text: MarkdownNode): MarkdownNode[] => {
+  const value = text.value ?? "";
+  const nodes: MarkdownNode[] = [];
+  let from = 0;
+  for (const match of value.matchAll(BREAK_AFTER_RUN)) {
+    const at = match.index + match[0].length;
+    nodes.push({ type: "text", value: value.slice(from, at) }, { type: "element", tagName: "wbr", properties: {}, children: [] });
+    from = at;
+  }
+  if (from < value.length) nodes.push({ type: "text", value: value.slice(from) });
+  return nodes;
+};
+
+const inlineCodeBreaks = () => (tree: MarkdownNode) => {
+  const walk = (node: MarkdownNode) => {
+    if (node.tagName === "pre") return;
+    if (node.type === "element" && node.tagName === "code") {
+      node.children = (node.children ?? []).flatMap((child) => (child.type === "text" ? breakable(child) : [child]));
+      return;
+    }
+    node.children?.forEach(walk);
+  };
+  walk(tree);
+};
+
 /** Drops `javascript:` and every other unsafe scheme, as react-markdown does. */
 const urlTransform = (url: string): string => defaultUrlTransform(url);
 
@@ -150,7 +179,7 @@ const urlTransform = (url: string): string => defaultUrlTransform(url);
  */
 export const ChatMarkdown = memo(({ text }: { readonly text: string }) => (
   <div className="chat-markdown w-full min-w-0 text-sm leading-6 text-(--chat-markdown-foreground) [overflow-wrap:anywhere] [word-break:break-word]">
-    <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, htmlAsText]} components={COMPONENTS} urlTransform={urlTransform}>
+    <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, htmlAsText]} rehypePlugins={[inlineCodeBreaks]} components={COMPONENTS} urlTransform={urlTransform}>
       {text}
     </ReactMarkdown>
   </div>

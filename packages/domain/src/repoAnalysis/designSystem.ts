@@ -1,5 +1,5 @@
 import type { DesignComponent, DesignSystemIndex, DesignToken, DesignTokenKind, SourceFiles } from "./types.ts";
-import { entriesOf, firstBrace, lineAt, matchingClose, objectEntries, sortedPaths } from "./text.ts";
+import { entriesOf, firstBrace, lineLocator, matchingClose, objectEntries, sortedPaths } from "./text.ts";
 
 const COMPONENT_FILE = /\.(?:tsx|jsx)$/;
 const SFC_FILE = /\.(?:vue|svelte)$/;
@@ -130,12 +130,13 @@ const componentsOf = (files: SourceFiles): DesignComponent[] => {
     }
     if (!COMPONENT_FILE.test(path)) continue;
     const variants = cvaVariants(source);
+    const lineOf = lineLocator(source);
     for (const definition of definitionsIn(source)) {
       const related = variants.find((entry) => entry.name.toLowerCase().startsWith(definition.name.toLowerCase())) ?? (variants.length === 1 ? variants[0] : undefined);
       components.push({
         name: definition.name,
         file: path,
-        line: lineAt(source, definition.at),
+        line: lineOf(definition.at),
         props: propsOf(source, definition.name, definition.at),
         variants: related?.variants ?? {},
         ...usageOf(usages, definition.name, path),
@@ -166,11 +167,12 @@ const kindOf = (name: string, value: string, section?: string): DesignTokenKind 
 const cssTokens = (path: string, source: string): DesignToken[] => {
   const tokens: DesignToken[] = [];
   const clean = source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+  const lineOf = lineLocator(source);
   for (const match of clean.matchAll(/(--[\w-]+)\s*:\s*([^;{}]+);/g)) {
     const before = clean.slice(Math.max(0, match.index - 1), match.index);
     if (before !== "" && !/[\s;{]/.test(before)) continue;
     const value = match[2]!.trim().replace(/\s+/g, " ");
-    tokens.push({ name: match[1]!, value, file: path, line: lineAt(source, match.index), kind: kindOf(match[1]!, value), source: "css" });
+    tokens.push({ name: match[1]!, value, file: path, line: lineOf(match.index), kind: kindOf(match[1]!, value), source: "css" });
   }
   return tokens;
 };
@@ -184,6 +186,7 @@ const tailwindTokens = (path: string, source: string): DesignToken[] => {
   const theme = /\btheme\s*:\s*\{/.exec(source);
   if (theme === null) return tokens;
   const themeOpen = theme.index + theme[0].length - 1;
+  const lineOf = lineLocator(source);
   const scopes = [themeOpen];
   const extend = objectEntries(source, themeOpen).find((entry) => entry.key === "extend");
   if (extend !== undefined) {
@@ -200,12 +203,12 @@ const tailwindTokens = (path: string, source: string): DesignToken[] => {
         if (nested !== -1 && section.key === "colors") {
           for (const shade of objectEntries(source, nested)) {
             const name = shade.key === "DEFAULT" ? entry.key : `${entry.key}-${shade.key}`;
-            tokens.push({ name, value: literal(shade.value), file: path, line: lineAt(source, shade.at), kind: "color", source: "tailwind" });
+            tokens.push({ name, value: literal(shade.value), file: path, line: lineOf(shade.at), kind: "color", source: "tailwind" });
           }
           continue;
         }
         const value = literal(entry.value);
-        tokens.push({ name: entry.key, value, file: path, line: lineAt(source, entry.at), kind: kindOf(entry.key, value, section.key), source: "tailwind" });
+        tokens.push({ name: entry.key, value, file: path, line: lineOf(entry.at), kind: kindOf(entry.key, value, section.key), source: "tailwind" });
       }
     }
   }

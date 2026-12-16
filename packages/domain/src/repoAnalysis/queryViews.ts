@@ -1,7 +1,7 @@
 import type { CodeRoute, SourceFiles } from "./types.ts";
 import { importClosure } from "./imports.ts";
-import { isQueryPath, routeOf } from "./routes.ts";
-import { lineAt, sortedPaths } from "./text.ts";
+import { compareRoutePaths, isQueryPath, routeOf } from "./routes.ts";
+import { lineLocator, sortedPaths } from "./text.ts";
 
 const CODE = /\.(?:tsx|jsx|ts|js|mjs|vue|svelte)$/;
 const VALUE = /^[A-Za-z][\w-]*$/;
@@ -36,11 +36,11 @@ const escape = (text: string): string => text.replace(/[$]/g, "\\$");
 const SWITCH = /\bswitch\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/;
 const CASE = new RegExp(`\\bcase\\s+${QUOTE}([^'"\`]*)${QUOTE}`, "g");
 
-const comparedWith = (source: string, lines: ReadonlyArray<string>, name: string): Array<{ readonly value: string; readonly line: number }> => {
+const comparedWith = (source: string, lines: ReadonlyArray<string>, lineOf: (index: number) => number, name: string): Array<{ readonly value: string; readonly line: number }> => {
   const word = escape(name);
   const found: Array<{ readonly value: string; readonly line: number }> = [];
-  for (const match of source.matchAll(new RegExp(`(?<![\\w$.])${word}\\s*[!=]==?\\s*${QUOTE}([^'"\`]*)${QUOTE}`, "g"))) found.push({ value: match[1]!, line: lineAt(source, match.index) });
-  for (const match of source.matchAll(new RegExp(`${QUOTE}([^'"\`]*)${QUOTE}\\s*[!=]==?\\s*${word}(?![\\w$])`, "g"))) found.push({ value: match[1]!, line: lineAt(source, match.index) });
+  for (const match of source.matchAll(new RegExp(`(?<![\\w$.])${word}\\s*[!=]==?\\s*${QUOTE}([^'"\`]*)${QUOTE}`, "g"))) found.push({ value: match[1]!, line: lineOf(match.index) });
+  for (const match of source.matchAll(new RegExp(`${QUOTE}([^'"\`]*)${QUOTE}\\s*[!=]==?\\s*${word}(?![\\w$])`, "g"))) found.push({ value: match[1]!, line: lineOf(match.index) });
   lines.forEach((line, index) => {
     if (SWITCH.exec(line)?.[1] !== name) return;
     let depth = 0;
@@ -64,11 +64,12 @@ const sitesIn = (file: string, source: string): { readonly sites: Site[]; readon
   const read = new Set<string>();
   const defaults = new Set<string>();
   const lines = source.split("\n");
+  const lineOf = lineLocator(source);
   const locals = new Map<string, Array<{ readonly value: string; readonly line: number }>>();
   const comparedOnce = (name: string) => {
     const known = locals.get(name);
     if (known !== undefined) return known;
-    const found = locals.size < MAX_LOCALS ? comparedWith(source, lines, name) : [];
+    const found = locals.size < MAX_LOCALS ? comparedWith(source, lines, lineOf, name) : [];
     locals.set(name, found);
     return found;
   };
@@ -81,7 +82,7 @@ const sitesIn = (file: string, source: string): { readonly sites: Site[]; readon
       read.add(param);
       const end = match.index + match[0].length;
       const direct = stickyAt(COMPARED, source, end);
-      if (direct !== null) add(param, direct[1]!, lineAt(source, match.index));
+      if (direct !== null) add(param, direct[1]!, lineOf(match.index));
       const fallback = stickyAt(DEFAULTED, source, end);
       if (fallback !== null) defaults.add(`${param}=${fallback[1]}`);
       const assigned = ASSIGNED.exec(source.slice(Math.max(0, match.index - 80), match.index));
@@ -102,13 +103,14 @@ const sitesIn = (file: string, source: string): { readonly sites: Site[]; readon
 
 const linksIn = (file: string, source: string): Site[] => {
   const links: Site[] = [];
+  const lineOf = lineLocator(source);
   for (const match of source.matchAll(/(['"`])(\/[\w\-/]*)?\?([^'"`\s]*)\1/g)) {
     const query = match[3]!;
     if (query.includes("${")) continue;
     for (const pair of query.split("&")) {
       const [param, value] = pair.split("=");
       if (param === undefined || value === undefined || !/^[A-Za-z_$][\w$-]*$/.test(param)) continue;
-      links.push({ param, value, file, line: lineAt(source, match.index), ...(match[2] === undefined ? {} : { base: match[2] }) });
+      links.push({ param, value, file, line: lineOf(match.index), ...(match[2] === undefined ? {} : { base: match[2] }) });
     }
   }
   return links;
@@ -130,7 +132,7 @@ export const queryViewsOf = (files: SourceFiles, routes: ReadonlyArray<CodeRoute
   const ownerOf = (file: string): CodeRoute | undefined => {
     const own = statics.find((route) => (route.entry ?? route.file) === file);
     if (own !== undefined) return own;
-    const holding = statics.filter((route) => closureOf(route).has(file)).sort((a, b) => closureOf(a).size - closureOf(b).size || a.path.length - b.path.length || (a.path < b.path ? -1 : 1));
+    const holding = statics.filter((route) => closureOf(route).has(file)).sort((a, b) => closureOf(a).size - closureOf(b).size || a.path.length - b.path.length || compareRoutePaths(a.path, b.path));
     return holding[0] ?? statics.find((route) => route.path === "/");
   };
   const read = new Set<string>();

@@ -33,7 +33,9 @@ if (process.env.FAKE_DEV_LINGER_MS && !process.env.FAKE_DEV_DETACHED) {
   return;
 }
 const flag = args.indexOf("--port");
-const port = Number(process.env.FAKE_DEV_LISTEN_PORT || (flag >= 0 ? args[flag + 1] : process.env.PORT) || 3000);
+const given = flag >= 0 ? args[flag + 1] : process.env.PORT;
+if (process.env.FAKE_DEV_REPORT_PORT) require("node:fs").writeFileSync(process.env.FAKE_DEV_REPORT_PORT, String(given));
+const port = Number(process.env.FAKE_DEV_LISTEN_PORT || given || 3000);
 const host = process.env.FAKE_DEV_HOST || "127.0.0.1";
 if (process.env.FAKE_DEV_TAKEN_TIMES) {
   const fs = require("node:fs");
@@ -311,7 +313,9 @@ server.on("upgrade", (req, socket) => {
   socket.write(Buffer.concat([Buffer.from([0x81, payload.length]), payload]));
   socket.on("error", () => {});
 });
-setTimeout(() => server.listen(port, host, () => console.log("  ➜  Local:   http://localhost:" + port + "/")), Number(process.env.FAKE_DEV_LISTEN_DELAY_MS || 0));
+const listen = () => server.listen(port, host, () => console.log("  ➜  Local:   http://localhost:" + server.address().port + "/"));
+const awaited = () => (require("node:fs").existsSync(process.env.FAKE_DEV_AWAIT) ? listen() : setTimeout(awaited, 50));
+setTimeout(process.env.FAKE_DEV_AWAIT ? awaited : listen, Number(process.env.FAKE_DEV_LISTEN_DELAY_MS || 0));
 const linger = () => setTimeout(() => process.exit(0), Number(process.env.FAKE_DEV_LINGER_MS));
 process.on("SIGTERM", () => (process.env.FAKE_DEV_DETACHED ? linger() : process.exit(0)));
 if (process.env.FAKE_DEV_DETACHED) {
