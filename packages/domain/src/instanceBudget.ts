@@ -116,17 +116,9 @@ export const instanceProcesses = (rows: ReadonlyArray<ProcessRow>, evidence: Run
   const { root, marked } = evidence;
   const spared = (row: ProcessRow) => row.pgid !== root && (row.terminal || SHARED_PROGRAMS.has(row.name));
   const listening = new Set(evidence.listeners);
-  const byPid = new Map(rows.map((row) => [row.pid, row]));
-  const underSpared = (row: ProcessRow): boolean => {
-    const seen = new Set<number>();
-    for (let parent = byPid.get(row.ppid); parent !== undefined && parent.pid > 1 && parent.pgid !== root && !seen.has(parent.pid); parent = byPid.get(parent.ppid)) {
-      if (spared(parent)) return true;
-      seen.add(parent.pid);
-    }
-    return false;
-  };
+  const underSpared = reach(rows, spared);
   const members = reach(rows, (row) => row.pid === root || row.pgid === root, (row) => !spared(row));
-  for (const pid of reach(rows, (row) => listening.has(row.pid) && marked.has(row.pid) && !underSpared(row), (row) => marked.has(row.pid) && !spared(row))) members.add(pid);
+  for (const pid of reach(rows, (row) => listening.has(row.pid) && marked.has(row.pid) && !underSpared.has(row.pid), (row) => marked.has(row.pid) && !spared(row))) members.add(pid);
   for (const pid of othersOf(rows, evidence.otherRoots)) members.delete(pid);
   return members;
 };
