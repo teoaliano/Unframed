@@ -164,8 +164,10 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const recording = useValue("screen recording", () => recordings.of(project).get().has(shapeId), [project, shapeId]);
   const reloaded = useRef(false);
+  const outdated = useRef(false);
   useEffect(() => {
     reloaded.current = false;
+    outdated.current = recording;
     post.current?.({ type: "unframed:screen:record", on: recording });
   }, [recording]);
   const capture = (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => {
@@ -227,7 +229,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     parked,
     onReady: () => {
       dispatchTier(project, { type: "ready", id: shapeId });
-      if (recordingOf(project, shapeId) === undefined) return;
+      if (recordingOf(project, shapeId) === undefined || outdated.current) return;
       reloaded.current = true;
       post.current?.({ type: "unframed:screen:record", on: true });
     },
@@ -238,6 +240,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
     onSnapshot: capture,
     onPost: (next) => {
       post.current = next;
+      if (next !== undefined) outdated.current = false;
     },
     onPage: (route) => entry.page.set(route),
     onUsed: (used) => dispatchTier(project, { type: "used", id: shapeId, used }),
