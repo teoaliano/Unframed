@@ -21,7 +21,6 @@ function ProjectTabs({ className, onValueChange, ...props }: TabsPrimitive.Root.
   );
 }
 
-/** The row of tabs, with a divider before the first tab. One click handler serves every tab, so a tab adds no listener. */
 const watchOverflow = (element: HTMLElement): (() => void) => {
   const measure = () => {
     element.toggleAttribute("data-overflow-start", element.scrollLeft > 0);
@@ -48,6 +47,7 @@ const watchOverflow = (element: HTMLElement): (() => void) => {
   };
 };
 
+/** The row of tabs, with a divider before the first tab. One click handler serves every tab, so a tab adds no listener. */
 function ProjectTabsList({ className, onClick, ref, ...props }: TabsPrimitive.List.Props) {
   const change = React.use(ChangeContext);
   const own = React.useRef<HTMLDivElement | null>(null);
