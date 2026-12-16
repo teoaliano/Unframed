@@ -3,6 +3,8 @@ import {
   checkSteps,
   KEEP_SCREEN_PAGE,
   mapFlowInstruction,
+  NOTHING_RECORDED_YET,
+  OTHER_ORIGINS_SHOWN,
   otherOriginsNote,
   RECORD_RESPONSES,
   recordedResponsesLabel,
@@ -21,7 +23,7 @@ import {
   STOP_RECORDING_RESPONSES,
 } from "@unframed/domain";
 import { ChevronDown, Circle, CopyPlus, DatabaseZap, ExternalLink, Info, LayoutGrid, Lock, MonitorSmartphone, RotateCcw, Square, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useEditor, useValue, type Editor, type TLShape, type TLShapeId } from "tldraw";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -297,6 +299,8 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const instance = useScreenInstance(editor, shapeId);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [allOrigins, setAllOrigins] = useState(false);
+  const nothingYet = useId();
   const control = useRef<HTMLButtonElement>(null);
   const refocus = useRef<boolean | undefined>(undefined);
   const recording = instance?.recording ?? null;
@@ -351,7 +355,13 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       </Tip>
     );
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setAllOrigins(false);
+      }}
+    >
       <Tip label={STOP_RECORDING_RESPONSES}>
         <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label={STOP_RECORDING_RESPONSES} data-testid="screen-recording-responses" />}>
           <Square aria-hidden />
@@ -361,13 +371,23 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded responses">
         <div className="flex flex-col gap-2 text-xs">
           <p className="m-0">{recordSaveNote(recording.file)}</p>
-          {recording.otherOrigins.length > 0 && <p className="m-0 text-(--selection-toolbar-hint)" data-testid="recording-other-origins">{otherOriginsNote(recording.otherOrigins)}</p>}
+          {recording.otherOrigins.length > 0 && (
+            <p className="m-0 text-(--selection-toolbar-hint)" data-testid="recording-other-origins">
+              {otherOriginsNote(recording.otherOrigins, allOrigins)}
+            </p>
+          )}
+          {recording.otherOrigins.length > OTHER_ORIGINS_SHOWN && (
+            <Button type="button" variant="link" size="xs" className="-ms-2.5 self-start" aria-expanded={allOrigins} onClick={() => setAllOrigins(!allOrigins)}>
+              {allOrigins ? "Show fewer" : "Show all"}
+            </Button>
+          )}
           {recording.full && <p className="m-0 text-(--selection-toolbar-hint)">{RECORDING_RESPONSES_FULL}</p>}
+          {recording.responses === 0 && <p id={nothingYet} className="m-0 text-(--selection-toolbar-hint)">{NOTHING_RECORDED_YET}</p>}
           <span className="flex justify-end gap-1.5">
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => stop(false)}>
               Discard
             </Button>
-            <Button type="button" size="sm" disabled={busy || recording.responses === 0} onClick={() => stop(true)}>
+            <Button type="button" size="sm" disabled={busy || recording.responses === 0} aria-describedby={recording.responses === 0 ? nothingYet : undefined} onClick={() => stop(true)}>
               Save as mock file
             </Button>
           </span>

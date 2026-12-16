@@ -3,7 +3,9 @@ import {
   credentialHeader,
   keptHeaders,
   mockFileSummary,
+  mockReloadSource,
   mockRuntimeSource,
+  MOCKS_RECORD_BYTES,
   RECORD_BODY_CHARS,
   RECORD_KEEP,
   recordedExchanges,
@@ -11,6 +13,7 @@ import {
   recordFileName,
   recordingKept,
   recordOrigins,
+  recordConfig,
   recordPrefix,
   RECORDED_ANSWER_CHARS,
   REDACTED,
@@ -243,6 +246,23 @@ describe("a recorded mock file", () => {
     expect(small.handlers).toEqual([{ method: "GET", pattern: "/api/b" }]);
     expect(small.left).toEqual([{ method: "GET", url: "/api/a", reason: expect.stringContaining("mock file would be over") }]);
   });
+
+  it("fits a recording of many large responses into the file without rebuilding it once per response it leaves out", () => {
+    const many = Array.from({ length: RECORD_KEEP }, (_, at) => exchange("GET", `/api/item${at}`, { text: String(at % 10).repeat(RECORDED_ANSWER_CHARS - 1_000) }));
+    const began = performance.now();
+    const file = recordedMockFile(many, { maxBytes: 512_000 });
+    expect(performance.now() - began).toBeLessThan(2_000);
+    expect(new TextEncoder().encode(file.source).length).toBeLessThanOrEqual(512_000);
+    expect(file.responses).toBe(5);
+    expect(file.left).toHaveLength(RECORD_KEEP - 5);
+    expect(file.left.every((left) => left.reason.includes("mock file would be over"))).toBe(true);
+  });
+
+  it("lists a stream of events as left out", () => {
+    const file = recordedMockFile([exchange("GET", "/api/a", {}), { method: "GET", url: "/api/events", status: 200, headers: { "content-type": "text/event-stream" }, body: null, left: "stream" }], { maxBytes: 512_000 });
+    expect(file.left).toEqual([{ method: "GET", url: "/api/events", reason: expect.stringContaining("stream of events") }]);
+    expect(recordedExchanges([{ method: "GET", url: "/api/events", status: 200, headers: {}, left: "stream" }], { pageOrigin: PAGE, origins: [] }).kept).toEqual([{ method: "GET", url: "/api/events", status: 200, headers: {}, body: null, left: "stream" }]);
+  });
 });
 
 describe("the runtime while recording", () => {
@@ -282,6 +302,106 @@ describe("the runtime while recording", () => {
       { method: "GET", url: `${PAGE}/api/big`, status: 200, headers: { "content-type": "text/plain" }, left: "size" },
       { method: "GET", url: `${PAGE}/logo.png`, status: 200, headers: { "content-type": "image/png" }, left: "type" },
     ]);
+  });
+
+  it("splits what it sends so no post is over the size the engine reads, and keeps every response", async () => {
+    const posted: string[] = [];
+    const location = { origin: PAGE, href: `${PAGE}/`, search: "", pathname: "/", hash: "", host: "localhost:4100", protocol: "http:" };
+    const win: any = {
+      location,
+      document: { currentScript: null, readyState: "complete" },
+      console: { error: () => undefined },
+      setTimeout,
+      URL,
+      Response,
+      TextEncoder,
+      __unframedRecord: recordConfig({ origins: [], file: "recorded.mock.js" }),
+      fetch: async (url: string, init?: { body?: string }) => {
+        if (String(url) === "/__unframed/mocks/record") {
+          posted.push(init!.body!);
+          return new Response(null, { status: 204 });
+        }
+        if (String(url).includes("huge-header")) return new Response("{}", { headers: { "content-type": "application/json", "x-note": "h".repeat(MOCKS_RECORD_BYTES) } });
+        return new Response(JSON.stringify({ text: "é".repeat(RECORD_BODY_CHARS / 2 - 100) }), { headers: { "content-type": "application/json" } });
+      },
+    };
+    new Function("window", "console", mockRuntimeSource([]))(win, win.console);
+    for (let at = 0; at < 10; at++) await win.fetch(`/api/page${at}`);
+    await win.fetch("/api/huge-header");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(posted.length).toBeGreaterThan(1);
+    for (const body of posted) expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(MOCKS_RECORD_BYTES);
+    const sent = posted.flatMap((body) => JSON.parse(body));
+    expect(sent.map((item: { url: string }) => item.url)).toEqual([...Array.from({ length: 10 }, (_, at) => `${PAGE}/api/page${at}`), `${PAGE}/api/huge-header`]);
+    expect(sent.slice(0, 10).every((item: { body?: string }) => typeof item.body === "string")).toBe(true);
+    expect(sent[10]).toEqual({ method: "GET", url: `${PAGE}/api/huge-header`, status: 200, left: "size" });
+  });
+
+  it("never reads the body of a stream of events", async () => {
+    const posted: string[] = [];
+    const location = { origin: PAGE, href: `${PAGE}/`, search: "", pathname: "/", hash: "", host: "localhost:4100", protocol: "http:" };
+    const win: any = {
+      location,
+      document: { currentScript: null, readyState: "complete" },
+      console: { error: () => undefined },
+      setTimeout,
+      URL,
+      Response,
+      __unframedRecord: recordConfig({ origins: [], file: "recorded.mock.js" }),
+      fetch: async (url: string, init?: { body?: string }) => {
+        if (String(url) === "/__unframed/mocks/record") {
+          posted.push(init!.body!);
+          return new Response(null, { status: 204 });
+        }
+        return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("data: 1\n\n")) }), { headers: { "content-type": "text/event-stream; charset=utf-8" } });
+      },
+    };
+    new Function("window", "console", mockRuntimeSource([]))(win, win.console);
+    await win.fetch("/api/events");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(posted.flatMap((body) => JSON.parse(body))).toEqual([{ method: "GET", url: `${PAGE}/api/events`, status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, left: "stream" }]);
+  });
+
+  it("stops recording and loads the recorded file in a page that holds a state, once its sources reload", async () => {
+    const posted: string[] = [];
+    const sockets: any[] = [];
+    const recorded = { name: "recorded.mock.js", source: 'unframed.mock(({ http }) => { http.get("/api/items", () => ["saved"]); });' };
+    let served = "";
+    const location = { origin: PAGE, href: `${PAGE}/`, search: "", pathname: "/", hash: "", host: "localhost:4100", protocol: "http:" };
+    const win: any = {
+      location,
+      document: { currentScript: null, readyState: "complete", createElement: () => ({}), head: { appendChild: () => new Function("window", served)(win) } },
+      console: { error: () => undefined },
+      setTimeout,
+      URL,
+      Response,
+      WebSocket: function (this: any) {
+        sockets.push(this);
+      },
+      __unframedRestore: { local: {}, session: {} },
+      __unframedRecord: recordConfig({ origins: [], file: "recorded.mock.js" }),
+      fetch: async (url: string, init?: { body?: string }) => {
+        if (String(url) === "/__unframed/mocks/record") {
+          posted.push(init!.body!);
+          return new Response(null, { status: 204 });
+        }
+        if (String(url).startsWith("/__unframed/")) return new Response(null, { status: 204 });
+        return new Response('["real"]', { headers: { "content-type": "application/json" } });
+      },
+    };
+    new Function("window", "console", mockRuntimeSource([recorded]))(win, win.console);
+    expect(await (await win.fetch("/api/items")).json()).toEqual(["real"]);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(posted).toHaveLength(1);
+    served = mockReloadSource([recorded], undefined);
+    sockets[0].onmessage({ data: "changed" });
+    expect(win.__unframedMockFiles.recording()).toBeNull();
+    expect(await (await win.fetch("/api/items")).json()).toEqual(["saved"]);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(posted).toHaveLength(1);
+    served = mockReloadSource([recorded], { origins: [], file: "recorded.mock.js" });
+    sockets[0].onmessage({ data: "changed" });
+    expect(await (await win.fetch("/api/items")).json()).toEqual(["real"]);
   });
 
   it("sends nothing when no recording is on", async () => {

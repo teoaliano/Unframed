@@ -50,3 +50,37 @@ test("Record API responses on a Screen counts the real answers its pages get, an
     expect(await readFile(file, "utf8")).toBe(source);
   });
 });
+
+test("The recorded responses popover says how to record when nothing is recorded yet, and names the first few other origins with the rest behind Show all", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/page-text", w: 640, h: 480 } }]);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await clickShape(page, first.id);
+    const iframe = page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
+    await expect(iframe).toHaveAttribute("data-interactive", "true");
+    await toolbar.getByRole("button", { name: "Record API responses" }).click();
+    const recording = toolbar.getByTestId("screen-recording-responses");
+    await expect(recording).toHaveText("0 responses");
+    await recording.click();
+    const popup = page.getByRole("dialog", { name: "Save the recorded responses" });
+    const save = popup.getByRole("button", { name: "Save as mock file" });
+    await expect(save).toBeDisabled();
+    await expect(save).toHaveAccessibleDescription("Load or use the Screen to record responses.");
+
+    const origins = Array.from({ length: 14 }, (_, at) => `https://cdn${at}.example.com`);
+    const frame = await (await iframe.elementHandle())!.contentFrame();
+    await frame!.evaluate(
+      (urls) => fetch("/__unframed/mocks/record", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(urls.map((url) => ({ method: "GET", url: `${url}/x.json`, other: true }))) }),
+      origins,
+    );
+    const note = popup.getByTestId("recording-other-origins");
+    await expect(note).toContainText(`Not recorded, from 14 other origins: ${origins.slice(0, 3).join(", ")} and 11 more.`);
+    await expect(note).not.toContainText(origins[3]!);
+    await popup.getByRole("button", { name: "Show all" }).click();
+    await expect(note).toContainText(origins.join(", "));
+    await expect(popup.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
+    await expect(save).toBeDisabled();
+    await popup.getByRole("button", { name: "Discard" }).click();
+  });
+});
