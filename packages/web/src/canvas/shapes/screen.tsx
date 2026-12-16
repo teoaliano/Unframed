@@ -157,7 +157,6 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     owner: editor,
     props,
     interactive: ready && settled && tier === "live",
-    selected,
     editor: false,
     write,
   });
