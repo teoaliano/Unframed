@@ -708,6 +708,38 @@ test("at 1280 by 800 a selected Screen's pinned toolbar keeps clear of the Scree
   });
 });
 
+for (const [title, route] of [["short", "/"], ["long", "/settings/advanced/options/with/every/drawer/open/and/more"]] as const) {
+  test(`at 1280 by 800 a pinned Screen toolbar stays beside or below a ${title} title until it moves above the Screen, in one step, as a pan brings the Screen down`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await withRepository(page, {}, async (engine, project) => {
+      const [first] = await screenShapes(engine, project);
+      await putShapes(engine, project, [{ ...first, props: { ...first.props, route } }]);
+      const toolbar = page.getByTestId("selection-toolbar");
+      await clickShape(page, first.id);
+      await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeEnabled({ timeout: 60_000 });
+      await expect(toolbar).toHaveAttribute("data-side", "pinned");
+      const frames = await page.evaluate(async (id) => {
+        const canvas = document.querySelector<HTMLElement>(".tl-canvas")!;
+        const room = canvas.getBoundingClientRect();
+        const seen: Array<{ side: string; left: number; top: number; beside: boolean; below: boolean }> = [];
+        for (let step = 0; step < 30; step++) {
+          canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -6, clientX: room.left + room.width / 2, clientY: room.top + room.height / 2 }));
+          await new Promise((done) => requestAnimationFrame(done));
+          const element = document.querySelector<HTMLElement>("[data-testid=selection-toolbar]")!;
+          const bar = element.getBoundingClientRect();
+          const label = document.querySelector(`.tl-shape[data-shape-id="${id}"] [data-shape-label]`)!.getBoundingClientRect();
+          seen.push({ side: element.dataset.side ?? "", left: bar.left, top: bar.top, beside: bar.left >= label.right, below: bar.top >= label.bottom });
+        }
+        return seen;
+      }, first.id);
+      expect(frames.filter((frame) => frame.side === "pinned" && !frame.beside && !frame.below)).toEqual([]);
+      expect(frames.at(-1)?.side).toBe("above");
+      const jumps = frames.slice(1).filter((frame, at) => Math.abs(frame.left - frames[at]!.left) > 1 || frame.top < frames[at]!.top - 1);
+      expect(jumps.length).toBeLessThanOrEqual(1);
+    });
+  });
+}
+
 test("Record steps counts the Screen's own steps against the 50 a state takes, keeps no step past it, and still saves the 50 it kept", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

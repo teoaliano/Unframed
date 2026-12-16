@@ -9,6 +9,7 @@ import {
   resizeBox,
   useEditor,
   useValue,
+  Vec,
   type Editor,
   type Geometry2d,
   type TLFrameShape,
@@ -26,6 +27,31 @@ const LABEL_BAND = 22;
 const LABEL_CHAR_WIDTH = 8;
 
 const labelWidth = (shape: TLFrameShape) => Math.min(shape.props.w, LABEL_CHAR_WIDTH * (shape.props.name.length + 1) + 8);
+
+const ARC_STEPS = 8;
+
+let cornerRadius: number | undefined;
+
+const groupRadius = (): number => {
+  cornerRadius ??= Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--radius-xl")) || 0;
+  return cornerRadius;
+};
+
+const roundedRect = (w: number, h: number, radius: number): Vec[] => {
+  const r = Math.min(radius, w / 2, h / 2);
+  const corners = [
+    { x: w - r, y: r, from: -Math.PI / 2 },
+    { x: w - r, y: h - r, from: 0 },
+    { x: r, y: h - r, from: Math.PI / 2 },
+    { x: r, y: r, from: Math.PI },
+  ];
+  return corners.flatMap(({ x, y, from }) =>
+    Array.from({ length: ARC_STEPS + 1 }, (_, step) => {
+      const angle = from + (step / ARC_STEPS) * (Math.PI / 2);
+      return new Vec(x + r * Math.cos(angle), y + r * Math.sin(angle));
+    }),
+  );
+};
 
 /** A recipe group's chip, after its name: what its Generate makes. A click opens the composer on the recipe. */
 const RecipeChip = ({ shape, recipe }: { readonly shape: TLFrameShape; readonly recipe: GroupRecipe }) => {
@@ -93,6 +119,12 @@ export class GroupShapeUtil extends FrameShapeUtil {
 
   override canReceiveNewChildrenOfType(shape: TLFrameShape, type: TLShape["type"]) {
     return !shape.isLocked && mayBeGroupMember(type);
+  }
+
+  override getClipPath(shape: TLFrameShape): Vec[] {
+    const { w, h } = shape.props;
+    if (this.editor.getSelectedShapeIds().includes(shape.id)) return [new Vec(0, 0), new Vec(w, 0), new Vec(w, h), new Vec(0, h)];
+    return roundedRect(w, h, groupRadius());
   }
 
   override getGeometry(shape: TLFrameShape): Geometry2d {

@@ -14,7 +14,10 @@ export const ScreenPreview = ({ shapeId, props, edit, overlay }: { readonly shap
   const write = (next: ScreenShapeProps) => doc.update(shapeId, { ...next, steps: undefined, mocks: undefined, seed: undefined, state: undefined }, "keep this page");
   const status = useScreenSlot(project, shapeId, {
     element,
-    clip: () => element.current?.parentElement?.getBoundingClientRect() ?? null,
+    clip: () => {
+      const rect = element.current?.parentElement?.getBoundingClientRect();
+      return rect === undefined ? null : { rect };
+    },
     owner: doc,
     props,
     interactive: true,

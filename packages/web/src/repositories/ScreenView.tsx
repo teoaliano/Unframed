@@ -177,15 +177,29 @@ const useSetupChat = (project: string): SetupChatState | undefined => {
   return chat.status === "running" ? "running" : "idle";
 };
 
+const COUNTER_SCALE = "[zoom:max(1,calc(1/var(--screen-scale,var(--tl-zoom,1))))]";
+
 export const ScreenProgressBadge = ({ label, testId, overlay }: { readonly label: string; readonly testId: string; readonly overlay?: string }) => (
-  <div
-    className="pointer-events-none absolute top-2 right-2 flex max-w-[calc((100%-(--spacing(4)))/var(--badge-scale))] origin-top-right items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm [--badge-scale:max(1,calc(1/var(--screen-scale,var(--tl-zoom,1))))] [scale:var(--badge-scale)]"
-    data-testid={testId}
-    data-overlay={overlay}
-    data-compact="true"
-  >
-    <Spinner size="sm" tone="muted" />
-    <span className="min-w-0 truncate">{label}</span>
+  <div className="pointer-events-none absolute inset-2 flex items-start justify-end">
+    <div
+      className={`flex min-w-0 max-w-full items-center gap-2 rounded-md bg-(--artifact-card-surface) px-2 py-1 font-sans text-xs font-medium text-(--artifact-card-title) shadow-sm ${COUNTER_SCALE}`}
+      data-testid={testId}
+      data-overlay={overlay}
+      data-compact="true"
+    >
+      <Spinner size="sm" tone="muted" />
+      <span className="min-w-0 truncate">{label}</span>
+    </div>
+  </div>
+);
+
+export const ScreenNote = ({ text, testId }: { readonly text: string; readonly testId: string }) => (
+  <div className="pointer-events-none absolute inset-2 flex items-end">
+    <span className={`flex min-w-0 max-w-full rounded bg-(--artifact-card-surface) ${COUNTER_SCALE}`}>
+      <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid={testId}>
+        <span className="truncate leading-normal">{text}</span>
+      </Badge>
+    </span>
   </div>
 );
 
@@ -461,13 +475,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
 export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: string; readonly shapeId: string; readonly live: boolean }) => {
   const bridge = useValue("screen bridge", () => repositoryState(project).bridges.get().get(shapeId), [project, shapeId]);
   if (!live || bridge !== false) return null;
-  return (
-    <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1">
-      <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid="screen-state-note">
-        <span className="truncate">{NO_STATE_BRIDGE}</span>
-      </Badge>
-    </div>
-  );
+  return <ScreenNote text={NO_STATE_BRIDGE} testId="screen-state-note" />;
 };
 
 export const ScreenPlaceholder = ({ project, shapeId, props, painted }: { readonly project: string; readonly shapeId: string; readonly props: ScreenShapeProps; readonly painted: boolean }) => {

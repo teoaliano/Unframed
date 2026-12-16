@@ -71,6 +71,9 @@ export const placeBeside = (target: ScreenBox, size: { readonly w: number; reado
 const overlapsBox = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, box: ScreenBox): boolean =>
   place.left < box.x + box.w + MARGIN && place.left + size.w > box.x - MARGIN && place.top < box.y + box.h + MARGIN && place.top + size.h > box.y - MARGIN;
 
+const titleInRow = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, title: ScreenBox): boolean =>
+  place.left < title.x + title.w + MARGIN && place.left + size.w > title.x - MARGIN && place.top < title.y + title.h + MARGIN;
+
 /**
  * Keeps a box off the top band (the top-left card and the tab strip), off a Screen's title label when one is given, off tldraw's style panel and off the Parameters panel. A box over a band moves to the band's
  * right when it fits there, else below the band. A box then left under either panel moves to the
@@ -78,8 +81,8 @@ const overlapsBox = (place: { readonly left: number; readonly top: number }, siz
  */
 const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom, label?: ScreenBox): { readonly left: number; readonly top: number } => {
   let at = place;
-  for (const band of [canvas.card, label]) {
-    if (band && overlapsBox(at, size, band)) {
+  for (const [band, hits] of [[canvas.card, overlapsBox], [label, titleInRow]] as const) {
+    if (band && hits(at, size, band)) {
       const right = band.x + band.w + MARGIN;
       at = right + size.w <= canvas.w - MARGIN ? { left: right, top: at.top } : { left: at.left, top: band.y + band.h + MARGIN };
     }

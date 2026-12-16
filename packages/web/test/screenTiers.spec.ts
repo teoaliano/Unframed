@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { PICTURE_TOO_BIG, SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
-import { clickShape } from "./generation.ts";
+import { clickShape, selectGroup } from "./generation.ts";
 import { putShapes, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
 
 const IDS = ["shape:tier-a", "shape:tier-b", "shape:tier-c"];
@@ -421,23 +421,190 @@ test("a Screen whose page is too big to picture says so on its card when it is l
   });
 });
 
-test("a live Screen inside a group is clipped to the group, as its card is", async ({ page }) => {
-  await withRepository(page, {}, async (engine, project) => {
+const pixelAt = async (page: Page, x: number, y: number): Promise<[number, number, number]> => {
+  const png = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
+  return page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: "image/png" }));
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    return [r!, g!, b!] as [number, number, number];
+  }, png.toString("base64"));
+};
+
+const colourOf = (page: Page, element: Locator): Promise<[number, number, number]> =>
+  element.evaluate((node) => {
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    context.fillStyle = getComputedStyle(node).color;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    return [r!, g!, b!] as [number, number, number];
+  });
+
+const contrast = (a: [number, number, number], b: [number, number, number]) => {
+  const luminance = (rgb: [number, number, number]) => {
+    const [r, g, b] = rgb.map((channel) => {
+      const c = channel / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (light + 0.05) / (dark + 0.05);
+};
+
+const distance = (a: [number, number, number], b: [number, number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+const brightness = ([r, g, b]: [number, number, number]) => (r + g + b) / 3;
+
+test("in dark mode the too-big-to-picture note reads at 4.5:1 over a white page picture", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/huge", w: 640, h: 400 } }]);
+    await clickShape(page, first.id);
+    await expect(page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).locator("#huge")).toHaveText("Huge page", { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    const note = screen.getByTestId("screen-picture-note");
+    await expect(note).toHaveText(PICTURE_TOO_BIG, { timeout: 30_000 });
+    await page.waitForTimeout(300);
+    const box = (await note.boundingBox())!;
+    const ground = await pixelAt(page, box.x + 2, box.y + box.height / 2);
+    expect(brightness(await pixelAt(page, box.x + box.width / 2, box.y - 12))).toBeGreaterThan(200);
+    expect(contrast(await colourOf(page, note), ground)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+test("a Screen inside a group is clipped to the group's rounded corner, live and as a card, and to a square one while the group is selected", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
     const group = { id: "shape:clip-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 600, h: 400, name: "clip", color: "black" }, meta: {} };
     await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 100, y: 100, props: { ...first.props, w: 640, h: 400 } }]);
     await page.mouse.click(5, 300);
     await page.keyboard.press("Shift+1");
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    const frame = page.locator(`[data-shape-id="${group.id}"] [data-testid=group-frame]`);
+    const zoomIntoCorner = async () => {
+      const fitted = (await frame.boundingBox())!;
+      await page.mouse.move(fitted.x + fitted.width - 40, fitted.y + fitted.height - 40);
+      await page.keyboard.down("Control");
+      for (let step = 0; step < 40 && ((await frame.boundingBox())?.width ?? 0) < group.props.w * 2.5; step++) {
+        await page.mouse.wheel(0, -40);
+        await page.waitForTimeout(60);
+      }
+      await page.keyboard.up("Control");
+      await page.waitForTimeout(300);
+      const box = (await frame.boundingBox())!;
+      const zoom = box.width / group.props.w;
+      expect(zoom).toBeGreaterThanOrEqual(2.5);
+      return {
+        corner: { x: box.x + box.width - 3 * zoom, y: box.y + box.height - 3 * zoom },
+        inside: { x: box.x + box.width - 20 * zoom, y: box.y + box.height - 20 * zoom },
+        outside: { x: box.x + box.width + 6 * zoom, y: box.y + box.height - 60 * zoom },
+      };
+    };
+    const shade = async (at: { x: number; y: number }) => brightness(await pixelAt(page, at.x, at.y));
+
+    const { corner, inside, outside } = await zoomIntoCorner();
+    await expect.poll(() => shade(inside)).toBeGreaterThan(200);
+    await expect.poll(() => shade(corner)).toBeLessThan(128);
+
     await clickShape(page, first.id);
-    await expect(screenOf(page, first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
-    const host = page.locator(`[data-screen-of="${first.id}"]`);
-    await expect(host).toHaveCSS("visibility", "visible");
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "visible");
+    await expect.poll(() => shade(inside)).toBeGreaterThan(200);
+    await expect.poll(() => shade(outside)).toBeLessThan(128);
+    await expect.poll(() => shade(corner)).toBeLessThan(128);
+
+    await page.keyboard.press("Escape");
+    await expect(screen).toHaveAttribute("data-tier", "parked");
+    await page.keyboard.press("Shift+1");
+    await page.waitForTimeout(300);
+    await selectGroup(page, group.id);
+    await expect(frame).toHaveAttribute("data-selected", "true");
+    const square = await zoomIntoCorner();
+    await expect.poll(() => shade(square.corner)).toBeGreaterThan(200);
+  });
+});
+
+test("a brush dragged across a live Screen paints over its frame", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    await clickShape(page, first.id);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "visible");
+    await page.mouse.move(5, 300);
+    let box = (await screen.boundingBox())!;
     await expect
       .poll(async () => {
-        const inset = /inset\(([-\d.]+)px ([-\d.]+)px ([-\d.]+)px ([-\d.]+)px\)/.exec(await host.evaluate((element: HTMLElement) => element.style.clipPath));
-        return inset !== null && [0, 140, 100, 0].every((expected, side) => Math.abs(Number(inset[side + 1]) - expected) <= 2);
+        const [was, now] = [box, (await screen.boundingBox())!];
+        box = now;
+        return Math.abs(was.x - now.x) + Math.abs(was.width - now.width);
       })
-      .toBe(true);
+      .toBe(0);
+    const probe = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.7 };
+    const before = await pixelAt(page, probe.x, probe.y);
+
+    await page.keyboard.down("Shift");
+    await page.mouse.move(box.x - 40, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.6, { steps: 4 });
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.8, { steps: 4 });
+    await expect(screen).toHaveAttribute("data-tier", "live");
+    await expect.poll(async () => distance(await pixelAt(page, probe.x, probe.y), before)).toBeGreaterThan(6);
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+  });
+});
+
+test("after the camera pans a live Screen, a brush still paints over the part of its frame that came into view", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    await clickShape(page, first.id);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "visible");
+    const settled = async () => {
+      let box = (await screen.boundingBox())!;
+      await expect
+        .poll(async () => {
+          const [was, now] = [box, (await screen.boundingBox())!];
+          box = now;
+          return Math.abs(was.x - now.x) + Math.abs(was.width - now.width);
+        })
+        .toBe(0);
+      return box;
+    };
+    await page.mouse.move(5, 300);
+    const was = await settled();
+    await page.mouse.move(was.x + was.width / 2, was.y + was.height / 2);
+    await page.mouse.wheel(was.width / 5, 0);
+    await page.mouse.move(5, 300);
+    const box = await settled();
+    expect(was.x - box.x).toBeGreaterThan(box.width / 6);
+    await expect(screen).toHaveAttribute("data-tier", "live");
+    const probe = { x: was.x - 40, y: box.y + box.height * 0.6 };
+    const before = await pixelAt(page, probe.x, probe.y);
+
+    await page.keyboard.down("Shift");
+    await page.mouse.move(probe.x - 20, box.y + box.height + 20);
+    await page.mouse.down();
+    await page.mouse.move(probe.x + 60, box.y + box.height * 0.3, { steps: 4 });
+    await expect.poll(async () => distance(await pixelAt(page, probe.x, probe.y), before)).toBeGreaterThan(6);
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
   });
 });
 
