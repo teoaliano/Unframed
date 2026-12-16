@@ -140,8 +140,13 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
               <span className="inline-flex w-4 text-(--recap-card-muted)">
                 <FileCode aria-hidden className="size-3.5" />
               </span>
-              <span className="min-w-0 truncate" title={file.path}>
-                {file.path}
+              <span className="flex min-w-0" title={file.path}>
+                {file.path.includes("/") && (
+                  <span dir="rtl" className="min-w-0 truncate">
+                    <bdi dir="ltr">{file.path.slice(0, file.path.lastIndexOf("/") + 1)}</bdi>
+                  </span>
+                )}
+                <span className="max-w-full shrink-0 truncate">{file.path.slice(file.path.lastIndexOf("/") + 1)}</span>
               </span>
               {file.change !== "modified" && <span className="text-xs text-(--recap-card-muted)">{file.change === "added" ? "new" : "deleted"}</span>}
             </li>
