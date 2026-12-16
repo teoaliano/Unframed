@@ -549,13 +549,14 @@ export class ScreenSnapshots {
       await this.deps.setPicture(project, shapeId, live.key);
       return;
     }
-    if (live !== undefined && live.key === shape.props.picture && live.signature === signature) return;
+    if (live !== undefined && live.key === shape.props.picture && live.signature === signature) {
+      this.claimRender(of);
+      return;
+    }
     const known = await this.deps.pictures.keyFor(project, signature);
     if (known !== undefined && (await this.deps.pictures.has(project, known))) {
-      if (shape.props.picture !== known) {
-        this.claimRender(of);
-        await this.deps.setPicture(project, shapeId, known);
-      }
+      this.claimRender(of);
+      if (shape.props.picture !== known) await this.deps.setPicture(project, shapeId, known);
       return;
     }
     const renderer = this.deps.renderer;

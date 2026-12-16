@@ -628,7 +628,10 @@ describe("Screens queued for a picture", () => {
     }
   });
 
-  it("does not put back an earlier render's picture once a later pass gave the Screen a picture it already knew", async () => {
+  it.each([
+    ["gave the Screen a picture it already knew", false],
+    ["found the Screen already showing the picture it knew", true],
+  ])("does not put back an earlier render's picture once a later pass %s", async (_case, shown) => {
     const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
     const pictures = new PictureStore(async () => folder);
     const rasters = { png: stubSnapshotPng({ variant: "full" }), w384: stubSnapshotPng({ variant: "w384" }), w128: stubSnapshotPng({ variant: "w128" }) };
@@ -659,12 +662,13 @@ describe("Screens queued for a picture", () => {
     try {
       screens.opened("project", [slow as unknown as TLRecord]);
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      shape = { ...slow, props: { ...slow.props, route: "/known" } };
+      shape = { ...slow, props: { ...slow.props, route: "/known", ...(shown ? { picture: known } : {}) } };
       screens.committed("project", [shape as unknown as TLRecord]);
-      await eventually(async () => set, (keys) => keys.length >= 1, 5000);
+      if (shown) await new Promise((resolve) => setTimeout(resolve, 1500));
+      else await eventually(async () => set, (keys) => keys.length >= 1, 5000);
       release();
       await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(set).toEqual([known]);
+      expect(set).toEqual(shown ? [] : [known]);
     } finally {
       release();
       screens.forget("project");
