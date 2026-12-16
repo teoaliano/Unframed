@@ -115,4 +115,34 @@ describe("an Instance's checkpoints", () => {
     expect(checkpoints(agent.root)).toEqual([]);
     await expect(agent.rpc.call("instances.rollBack", call(1))).rejects.toMatchObject({ code: "conflict" });
   });
+
+  it("rolls back past a git repository added inside the worktree and keeps a file the roll back makes ignored again", { timeout: 120_000 }, async () => {
+    const ignore = ".env*\nnode_modules/\npackage-lock.json\ninstalled.txt\n";
+    const agent = await startRepositoryAgent({}, {}, { ".gitignore": ignore });
+    const { worktree } = agent.instance;
+    await writeFile(join(worktree, ".env"), "SECRET=1\n");
+    await agent.script("unignore", { when: "^unignore", turns: [{ text: "Done.", files: { ".gitignore": "node_modules/\npackage-lock.json\ninstalled.txt\n", "src/added.ts": "export const y = 2;\n" } }] });
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "unignore the env", { selection: [agent.screen.id] });
+    await agent.settled(chatId, 1);
+
+    const nested = join(worktree, "vendor", "lib");
+    await mkdir(nested, { recursive: true });
+    git(nested, "init", "-q");
+    await writeFile(join(nested, "lib.js"), "export {};\n");
+    git(nested, "add", "lib.js");
+    git(nested, "commit", "-q", "-m", "lib");
+
+    const call = { project: agent.project, id: agent.instance.id, chat: chatId, turn: 1 };
+    expect((await agent.rpc.call("instances.checkpointChanges", call)).files).toEqual(expect.arrayContaining([{ path: ".env", change: "added" }, { path: "vendor/lib", change: "added" }]));
+    expect((await agent.rpc.call("instances.rollBack", call)).files).toEqual([
+      { path: ".gitignore", change: "modified" },
+      { path: "src/added.ts", change: "added" },
+      { path: "vendor/lib", change: "added" },
+    ]);
+    expect(await read(agent, ".gitignore")).toBe(ignore);
+    expect(await read(agent, ".env")).toBe("SECRET=1\n");
+    expect(existsSync(join(worktree, "src", "added.ts"))).toBe(false);
+    expect(existsSync(join(worktree, "vendor"))).toBe(false);
+  });
 });

@@ -80,23 +80,57 @@ const removeEmptyParents = async (worktree: string, file: string): Promise<void>
   }
 };
 
-const RESTORE_BATCH = 100;
+const BATCH = 100;
+
+const batches = <A>(items: ReadonlyArray<A>): A[][] => Array.from({ length: Math.ceil(items.length / BATCH) }, (_, index) => items.slice(index * BATCH, (index + 1) * BATCH));
+
+const literal = (path: string) => `:(literal)${path}`;
+
+const restoreFrom = (git: Git, at: CheckpointPlace, commit: string, files: ReadonlyArray<CodeChange>) =>
+  Effect.gen(function* () {
+    for (const batch of batches(files.map((file) => literal(file.path)))) {
+      const restored = yield* git(at.worktree, ["restore", `--source=${commit}`, "--worktree", "--", ...batch]);
+      if (gitOutput(restored) === undefined) return yield* gitFailure("Could not roll the Instance back", restored);
+    }
+  });
+
+const ignoredAmong = (git: Git, at: CheckpointPlace, paths: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const ignored: string[] = [];
+    for (const batch of batches(paths)) {
+      const listed = yield* git(at.worktree, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", "--", ...batch.map(literal)]);
+      const names = gitStdout(listed);
+      if (names === undefined) return yield* gitFailure("Could not read the Instance's ignored files", listed);
+      ignored.push(...nulList(names));
+    }
+    return (path: string) => ignored.some((entry) => entry === path || (entry.endsWith("/") && (path.startsWith(entry) || `${path}/` === entry)));
+  });
+
+const removeAdded = (worktree: string, target: string) =>
+  Effect.flatMap(
+    Effect.promise(() => rm(target, { recursive: true, force: true }).then(() => removeEmptyParents(worktree, target)).then(() => undefined, (error: unknown) => (error instanceof Error ? error.message : String(error)))),
+    (failure) => (failure === undefined ? Effect.void : unframedError("internal", `Could not roll the Instance back: ${failure}`)),
+  );
+
+const isIgnoreFile = (file: CodeChange) => file.path === ".gitignore" || file.path.endsWith("/.gitignore");
 
 export const rollBack = (git: Git, at: CheckpointPlace, ref: string) =>
   Effect.gen(function* () {
     const { commit, files } = yield* changesSince(git, at, ref);
     const worktree = resolve(at.worktree);
-    for (const file of files.filter((candidate) => candidate.change === "added")) {
+    const restored = files.filter((file) => file.change !== "added");
+    yield* restoreFrom(git, at, commit, restored.filter(isIgnoreFile));
+    const added = files.filter((file) => file.change === "added");
+    const ignored = yield* ignoredAmong(git, at, added.map((file) => file.path));
+    const removed: CodeChange[] = [];
+    for (const file of added) {
       const target = inside(worktree, file.path);
-      if (target === undefined) continue;
-      yield* Effect.promise(() => rm(target, { force: true }).then(() => removeEmptyParents(worktree, target)));
+      if (target === undefined || ignored(file.path)) continue;
+      yield* removeAdded(worktree, target);
+      removed.push(file);
     }
-    const restore = files.filter((candidate) => candidate.change !== "added").map((file) => `:(literal)${file.path}`);
-    for (let start = 0; start < restore.length; start += RESTORE_BATCH) {
-      const restored = yield* git(at.worktree, ["restore", `--source=${commit}`, "--worktree", "--", ...restore.slice(start, start + RESTORE_BATCH)]);
-      if (gitOutput(restored) === undefined) return yield* gitFailure("Could not roll the Instance back", restored);
-    }
-    return files satisfies ReadonlyArray<CodeChange>;
+    yield* restoreFrom(git, at, commit, restored.filter((file) => !isIgnoreFile(file)));
+    return [...restored, ...removed].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) satisfies ReadonlyArray<CodeChange>;
   });
 
 export const forgetCheckpoint = (git: Git, worktree: string, ref: string) => Effect.asVoid(git(worktree, ["update-ref", "-d", ref]));
