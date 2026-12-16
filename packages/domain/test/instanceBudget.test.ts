@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessDetails, parseProcessTable, portHolder, processTreeRss } from "../src/index.ts";
+import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessTable, portHolder, processTreeRss } from "../src/index.ts";
 
 const GB = 1024 ** 3;
 
@@ -67,11 +67,21 @@ describe("idle stop", () => {
 });
 
 describe("process tree memory", () => {
-  const table = parseProcessTable(["  PID  PPID  PGID   RSS", "  100     1   100  1000", "  101   100   100  2000", "  102   101   102   500", "  103     1   100   250", "  200     1   200  9999", "garbage"].join("\n"));
+  const table = parseProcessTable(
+    [
+      "  PID  PPID  PGID   RSS     ELAPSED COMMAND",
+      "  100     1   100  1000       00:05 /bin/sh",
+      "  101   100   100  2000       00:05 /bin/sh",
+      "  102   101   102   500       00:05 /bin/sh",
+      "  103     1   100   250       00:05 /bin/sh",
+      "  200     1   200  9999  1-02:03:04 /usr/local/bin/node",
+      "garbage",
+    ].join("\n"),
+  );
 
   it("parses ps output, skipping lines that are not rows", () => {
     expect(table).toHaveLength(5);
-    expect(table[0]).toEqual({ pid: 100, ppid: 1, pgid: 100, rssKb: 1000 });
+    expect(table[0]).toEqual({ pid: 100, ppid: 1, pgid: 100, rssKb: 1000, ageSeconds: 5, name: "sh" });
   });
 
   it("sums the RSS of the process, its descendants and its process group, in bytes", () => {
@@ -81,45 +91,42 @@ describe("process tree memory", () => {
   });
 
   it("names the program holding a port only when no listener is the dev server's own, and never when nothing is listed or the server is not in the table", () => {
-    const details = parseProcessDetails(["  100    00:05 /bin/sh", "  200 1-02:03:04 /usr/local/bin/node", "  300    00:02 /usr/local/bin/node"].join("\n"));
-    expect(portHolder(table, 100, [102], details)).toBeUndefined();
-    expect(portHolder(table, 100, [103], details)).toBeUndefined();
-    expect(portHolder(table, 100, [200, 101], details)).toBeUndefined();
-    expect(portHolder(table, 100, [200], details)).toBe("node");
-    expect(portHolder(table, 100, [], details)).toBeUndefined();
-    expect(portHolder(table, 999, [200], details)).toBeUndefined();
-    expect(portHolder([], 100, [200], details)).toBeUndefined();
-    expect(portHolder(table, 100, [201], details)).toBe("process 201");
+    expect(portHolder(table, 100, [102])).toBeUndefined();
+    expect(portHolder(table, 100, [103])).toBeUndefined();
+    expect(portHolder(table, 100, [200, 101])).toBeUndefined();
+    expect(portHolder(table, 100, [200])).toBe("node");
+    expect(portHolder(table, 100, [])).toBeUndefined();
+    expect(portHolder(table, 999, [200])).toBeUndefined();
+    expect(portHolder([], 100, [200])).toBeUndefined();
+    expect(portHolder(table, 100, [201])).toBe("process 201");
   });
 
   it("takes a listener that started with or after the run command, as a daemon the command launched, for the command's own", () => {
-    const rows = [...table, { pid: 300, ppid: 1, pgid: 300, rssKb: 10 }];
-    expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300    00:02 /usr/local/bin/node"))).toBeUndefined();
-    expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300    00:05 /usr/local/bin/node"))).toBeUndefined();
-    expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300    00:06 /usr/local/bin/node"))).toBe("node");
+    const withDaemon = (age: string) => [...table, ...parseProcessTable(`  300     1   300    10       ${age} /usr/local/bin/node`)];
+    expect(portHolder(withDaemon("00:02"), 100, [300])).toBeUndefined();
+    expect(portHolder(withDaemon("00:05"), 100, [300])).toBeUndefined();
+    expect(portHolder(withDaemon("00:06"), 100, [300])).toBe("node");
   });
 
   it("names a listener inside another Instance's run command as the holder, however young it is", () => {
-    const rows = [...table, { pid: 400, ppid: 1, pgid: 400, rssKb: 10 }, { pid: 401, ppid: 400, pgid: 400, rssKb: 10 }];
-    const details = parseProcessDetails("  100    00:05 /bin/sh\n  400    00:03 /bin/sh\n  401    00:02 /usr/local/bin/node");
-    expect(portHolder(rows, 100, [401], details)).toBeUndefined();
-    expect(portHolder(rows, 100, [401], details, [400])).toBe("node");
-    expect(portHolder(rows, 100, [102], details, [400])).toBeUndefined();
+    const rows = [...table, ...parseProcessTable(["  400     1   400    10       00:03 /bin/sh", "  401   400   400    10       00:02 /usr/local/bin/node"].join("\n"))];
+    expect(portHolder(rows, 100, [401])).toBeUndefined();
+    expect(portHolder(rows, 100, [401], [400])).toBe("node");
+    expect(portHolder(rows, 100, [102], [400])).toBeUndefined();
   });
 
   it("takes a container runtime's port forwarder for the run command's own, whenever it started, even with its name cut short", () => {
-    const rows = [...table, { pid: 300, ppid: 1, pgid: 300, rssKb: 10 }];
     for (const name of ["/Applications/Docker.app/Contents/MacOS/com.docker.backend", "com.docker.backe", "docker-proxy", "rootlesskit", "gvproxy"]) {
-      expect(portHolder(rows, 100, [300], parseProcessDetails(`  100    00:05 /bin/sh\n  300 3-00:00:00 ${name}`))).toBeUndefined();
+      expect(portHolder([...table, ...parseProcessTable(`  300     1   300    10  3-00:00:00 ${name}`)], 100, [300])).toBeUndefined();
     }
-    expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300 3-00:00:00 docker"))).toBe("docker");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 docker")], 100, [300])).toBe("docker");
   });
 
   it("reads each process's age from ps, in its day, hour, minute and second forms, with spaces in the command", () => {
-    expect(parseProcessDetails(["  7   1-02:03:04 /Applications/My App.app/Contents/MacOS/My App", "  8    02:03:04 sh", "9 00:04 node", "garbage"].join("\n"))).toEqual([
-      { pid: 7, ageSeconds: 93784, name: "My App" },
-      { pid: 8, ageSeconds: 7384, name: "sh" },
-      { pid: 9, ageSeconds: 4, name: "node" },
+    expect(parseProcessTable(["  7   1   7  100   1-02:03:04 /Applications/My App.app/Contents/MacOS/My App", "  8   1   8  100    02:03:04 sh", "9 1 9 100 00:04 node", "garbage"].join("\n"))).toEqual([
+      { pid: 7, ppid: 1, pgid: 7, rssKb: 100, ageSeconds: 93784, name: "My App" },
+      { pid: 8, ppid: 1, pgid: 8, rssKb: 100, ageSeconds: 7384, name: "sh" },
+      { pid: 9, ppid: 1, pgid: 9, rssKb: 100, ageSeconds: 4, name: "node" },
     ]);
   });
 });

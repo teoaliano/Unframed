@@ -38,12 +38,21 @@ export interface ProcessRow {
   readonly ppid: number;
   readonly pgid: number;
   readonly rssKb: number;
+  readonly ageSeconds: number;
+  readonly name: string;
 }
+
+const elapsedSeconds = (etime: string): number => {
+  const [days, clock] = etime.includes("-") ? etime.split("-") : ["0", etime];
+  return Number(days) * 86_400 + clock!.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+};
 
 export const parseProcessTable = (output: string): ProcessRow[] =>
   output.split(/\r?\n/).flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(line);
-    return match === null ? [] : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]) }];
+    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+(.+?)\s*$/.exec(line);
+    return match === null
+      ? []
+      : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]), ageSeconds: elapsedSeconds(match[5]!), name: match[6]!.split("/").at(-1)! }];
   });
 
 const processTree = (rows: ReadonlyArray<ProcessRow>, root: number): ReadonlySet<number> => {
@@ -65,23 +74,6 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
   return rows.reduce((sum, row) => (members.has(row.pid) ? sum + row.rssKb * 1024 : sum), 0);
 };
 
-export interface ProcessDetail {
-  readonly pid: number;
-  readonly ageSeconds: number;
-  readonly name: string;
-}
-
-const elapsedSeconds = (etime: string): number => {
-  const [days, clock] = etime.includes("-") ? etime.split("-") : ["0", etime];
-  return Number(days) * 86_400 + clock!.split(":").reduce((total, part) => total * 60 + Number(part), 0);
-};
-
-export const parseProcessDetails = (output: string): ProcessDetail[] =>
-  output.split(/\r?\n/).flatMap((line) => {
-    const match = /^\s*(\d+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+(.+?)\s*$/.exec(line);
-    return match === null ? [] : [{ pid: Number(match[1]), ageSeconds: elapsedSeconds(match[2]!), name: match[3]!.split("/").at(-1)! }];
-  });
-
 const PORT_FORWARDERS = ["com.docker.backend", "com.docker.vpnkit", "vpnkit-bridge", "docker-proxy", "rootlesskit", "gvproxy", "OrbStack Helper"];
 
 const SHORTEST_CUT_NAME = 15;
@@ -92,22 +84,21 @@ export const portHolder = (
   rows: ReadonlyArray<ProcessRow>,
   root: number,
   listeners: ReadonlyArray<number>,
-  details: ReadonlyArray<ProcessDetail>,
   otherRoots: ReadonlyArray<number> = [],
 ): string | undefined => {
-  if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return undefined;
+  const self = rows.find((row) => row.pid === root);
+  if (listeners.length === 0 || self === undefined) return undefined;
   const members = processTree(rows, root);
   const others = new Set(otherRoots.filter((other) => other !== root).flatMap((other) => [...processTree(rows, other)]));
-  const detail = (pid: number) => details.find((each) => each.pid === pid);
-  const rootAge = detail(root)?.ageSeconds;
+  const row = (pid: number) => rows.find((each) => each.pid === pid);
   const own = (pid: number) => {
     if (others.has(pid)) return false;
     if (members.has(pid)) return true;
-    const listener = detail(pid);
-    return listener !== undefined && (isPortForwarder(listener.name) || (rootAge !== undefined && listener.ageSeconds <= rootAge));
+    const listener = row(pid);
+    return listener !== undefined && (isPortForwarder(listener.name) || listener.ageSeconds <= self.ageSeconds);
   };
   if (listeners.some(own)) return undefined;
-  return detail(listeners[0]!)?.name ?? `process ${listeners[0]}`;
+  return row(listeners[0]!)?.name ?? `process ${listeners[0]}`;
 };
 
 const NOT_SOURCE = new Set([".git", "node_modules", ".next", ".turbo", ".svelte-kit", ".vite", ".nuxt", ".output", ".astro", ".vercel", ".cache", ".parcel-cache", "dist", "build", "coverage"]);
