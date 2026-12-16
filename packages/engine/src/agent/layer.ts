@@ -51,7 +51,7 @@ import { analyseWorktree } from "../repositories/analysis.ts";
 import { makeGit } from "../repositories/git.ts";
 import { LoginShell } from "../loginShell.ts";
 import { instancePatch, resolveInstanceTarget } from "../instances/instancePatch.ts";
-import { captureCheckpoint, changesSince, forgetCheckpoint } from "../instances/checkpoints.ts";
+import { captureCheckpoint, changesSince } from "../instances/checkpoints.ts";
 import { chromeFreezer, chromeRestoreProver } from "../screens/frozenStates.ts";
 
 export class Agents extends Context.Service<
@@ -243,7 +243,7 @@ export const agentsLayer = Layer.effect(
                 const at = yield* instanceTarget(project, id);
                 const ref = checkpointRef(id, chatId, turn);
                 const { files } = yield* changesSince(git, at, ref);
-                if (files.length === 0) yield* forgetCheckpoint(git, at.worktree, ref);
+                if (files.length === 0) yield* git(at.worktree, ["update-ref", "-d", ref]);
                 return files;
               }),
             ),

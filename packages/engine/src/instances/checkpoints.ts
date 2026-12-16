@@ -133,8 +133,6 @@ export const rollBack = (git: Git, at: CheckpointPlace, ref: string) =>
     return [...restored, ...removed].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) satisfies ReadonlyArray<CodeChange>;
   });
 
-export const forgetCheckpoint = (git: Git, worktree: string, ref: string) => Effect.asVoid(git(worktree, ["update-ref", "-d", ref]));
-
 export const pruneCheckpoints = (git: Git, root: string, instance: string) =>
   Effect.gen(function* () {
     const listed = gitStdout(yield* git(root, ["for-each-ref", "--format=%(refname)", instanceCheckpointRefs(instance)])) ?? "";
