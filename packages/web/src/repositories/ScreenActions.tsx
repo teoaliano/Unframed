@@ -355,7 +355,7 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       <Tip label={STOP_RECORDING_RESPONSES}>
         <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label={STOP_RECORDING_RESPONSES} data-testid="screen-recording-responses" />}>
           <Square aria-hidden />
-          <span className="tabular-nums">{recordedResponsesLabel(recording.responses)}</span>
+          <span className="min-w-27 text-start tabular-nums">{recordedResponsesLabel(recording.responses)}</span>
         </PopoverTrigger>
       </Tip>
       <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded responses">
