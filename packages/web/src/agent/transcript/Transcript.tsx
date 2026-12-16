@@ -103,6 +103,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
   const engine = useEngine();
   const repositoriesOn = useFeature("repositories");
   const [rollingBack, setRollingBack] = useState<{ readonly id: string; readonly turn: number; readonly files: ReadonlyArray<CodeChange> } | null>(null);
+  const [rollBackOpen, setRollBackOpen] = useState(false);
   const running = chat?.latestTurn?.state === "running";
 
   const seenRewinds = useRef<Set<string> | undefined>(undefined);
@@ -192,7 +193,10 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
     client.setUi({ error: undefined });
     engine
       .call("instances.checkpointChanges", { project: client.project, id: instance, chat: chat.id, turn: turn.turnCount })
-      .then(({ files }) => setRollingBack({ id: instance, turn: turn.turnCount, files }))
+      .then(({ files }) => {
+        setRollingBack({ id: instance, turn: turn.turnCount, files });
+        setRollBackOpen(true);
+      })
       .catch((error: unknown) => client.reportError(error));
   };
   const recap = (turn: ChatTurn) => {
@@ -253,10 +257,8 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
         })}
         <SetupCard project={client.project} chat={chat} />
         <ConfirmDialog
-          open={rollingBack !== null}
-          onOpenChange={(open) => {
-            if (!open) setRollingBack(null);
-          }}
+          open={rollBackOpen}
+          onOpenChange={setRollBackOpen}
           title="Roll back the code?"
           description={rollBackSentence(rollingBack?.files ?? [])}
           actions={
