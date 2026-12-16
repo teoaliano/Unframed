@@ -164,3 +164,4 @@ export * from "./canvasGesture.ts";
 export * from "./homeFolders.ts";
 export * from "./sameIds.ts";
 export * from "./frameGaps.ts";
+export * from "./instanceCheckpoints.ts";

@@ -33,7 +33,7 @@ export const ConfirmDialog = ({
     <AlertDialogPopup className="max-w-(--confirm-dialog-width)">
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
+        <AlertDialogDescription className="wrap-anywhere">{description}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
