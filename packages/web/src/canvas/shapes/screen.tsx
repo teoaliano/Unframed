@@ -53,7 +53,8 @@ const PageCopy = ({ editor, project, shapeId, pictureKey, w, h }: { readonly edi
     const element = host.current;
     if (element === null) return;
     const url = pictureUrl(project, pictureKey, "html");
-    const shown = tierEntry(project, shapeId)?.page === "built" ? preparedPageCopy(url) : undefined;
+    const entry = tierEntry(project, shapeId);
+    const shown = entry?.page === "built" && entry.visible ? preparedPageCopy(url) : undefined;
     if (shown !== undefined) {
       const unmountShown = mountPageCopy(element, shown, { w, h });
       setBuilt(true);
