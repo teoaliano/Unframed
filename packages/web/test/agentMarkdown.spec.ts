@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import type { Locator } from "@playwright/test";
 import { join } from "node:path";
 import { openCanvas } from "./canvas.ts";
 import { putRecords } from "./media.ts";
@@ -7,6 +8,26 @@ import { test } from "./fixtures.ts";
 
 // Copy code and Copy as Markdown write the system clipboard: this runs in the clipboard project (playwright.config.ts).
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+const lineBreaks = (code: Locator): Promise<string[]> =>
+  code.evaluate((element) => {
+    const range = document.createRange();
+    const breaks: string[] = [];
+    let top: number | undefined;
+    let before = "";
+    for (const text of [...element.childNodes].filter((node): node is Text => node.nodeType === Node.TEXT_NODE)) {
+      for (let at = 0; at < text.length; at++) {
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        const rect = range.getClientRects()[0];
+        if (rect === undefined) continue;
+        if (top !== undefined && rect.top > top + 1) breaks.push(before + text.data[at]);
+        top = rect.top;
+        before = text.data[at]!;
+      }
+    }
+    return breaks;
+  });
 
 test("a reply renders as markdown: headings, a table to copy, a task list, a code block to copy, a quote and a link to a new tab", async ({ page }) => {
   const markdown = JSON.parse(await readFile(join(FIXTURES, "markdown.json"), "utf8"));
@@ -80,7 +101,7 @@ test("HTML in a reply shows as text and never runs; the person's own **text** st
   }
 });
 
-test("long inline code in a reply wraps only after a slash or a dash, and every line of it keeps its chip", async ({ page }) => {
+test("long inline code in a reply wraps only after a slash, a dash or an underscore, or before a capital, and every line of it keeps its chip", async ({ page }) => {
   const path = "/Users/someone/Projects/unframed-workspace/packages/engine/src/repositories/analysis-tools/placement/after-setup/sections/every-route/analysisTools.ts";
   const url = "postgres://localhost:5432/unframed-development-database/with-a-much-longer-name-than-fits/and-a-schema-name/and-a-table-name-that-goes-on-and-on";
   const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^where", turns: [{ text: `The file is \`${path}\` and the database is \`${url}\`.` }] } }) });
@@ -91,36 +112,22 @@ test("long inline code in a reply wraps only after a slash or a dash, and every 
     const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
     await expect(codes).toHaveText([path, url]);
     for (const code of await codes.all()) {
-      const wrapped = await code.evaluate((element) => {
-        const range = document.createRange();
-        const breaks: string[] = [];
-        let top: number | undefined;
-        let before = "";
-        for (const text of [...element.childNodes].filter((node): node is Text => node.nodeType === Node.TEXT_NODE)) {
-          for (let at = 0; at < text.length; at++) {
-            range.setStart(text, at);
-            range.setEnd(text, at + 1);
-            const rect = range.getClientRects()[0];
-            if (rect === undefined) continue;
-            if (top !== undefined && rect.top > top + 1) breaks.push(before + text.data[at]);
-            top = rect.top;
-            before = text.data[at]!;
-          }
-        }
+      const breaks = await lineBreaks(code);
+      const decoration = await code.evaluate((element) => {
         const style = getComputedStyle(element) as CSSStyleDeclaration & { webkitBoxDecorationBreak?: string };
-        return { breaks, decoration: style.boxDecorationBreak || style.webkitBoxDecorationBreak };
+        return style.boxDecorationBreak || style.webkitBoxDecorationBreak;
       });
-      expect(wrapped.breaks.length).toBeGreaterThan(0);
-      for (const pair of wrapped.breaks) expect(pair[0], `broke between "${pair}"`).toMatch(/[/-]/);
-      expect(wrapped.decoration).toBe("clone");
+      expect(breaks.length).toBeGreaterThan(0);
+      for (const pair of breaks) expect(pair, `broke between "${pair}"`).toMatch(/^[/_-]|^[a-z][A-Z]$/);
+      expect(decoration).toBe("clone");
     }
   } finally {
     await agent.dispose();
   }
 });
 
-test("inline code never offers a break right after its leading slashes or dashes, so a short route or flag stays whole", async ({ page }) => {
-  const chips = ["/api", "--experimental-https", "pnpm dev -- --port 3000", "/[team]/settings/", "postgres://localhost:5432/team-board"];
+test("inline code never offers a break right after its leading slashes, dashes or underscores, so a short route or flag stays whole", async ({ page }) => {
+  const chips = ["/api", "__dirname", "--experimental-https", "pnpm dev -- --port 3000", "/[team]/settings/", "postgres://localhost:5432/team-board"];
   const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^which", turns: [{ text: chips.map((chip) => `\`${chip}\``).join(" and ") }] } }) });
   try {
     await openCanvas(page, agent);
@@ -129,21 +136,45 @@ test("inline code never offers a break right after its leading slashes or dashes
     const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
     await expect(codes).toHaveText(chips);
     const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
-    expect(breaks).toEqual(["/api", "--experimental-|https", "pnpm dev -- --port 3000", "/[team]/|settings/", "postgres://|localhost:5432/|team-|board"]);
+    expect(breaks).toEqual(["/api", "__dirname", "--experimental-|https", "pnpm dev -- --port 3000", "/[team]/|settings/", "postgres://|localhost:5432/|team-|board"]);
   } finally {
     await agent.dispose();
   }
 });
 
-test("a runaway line of dashes or slashes in inline code renders at once", async ({ page }) => {
+test("long env names and camelCase identifiers in inline code wrap after an underscore or before a capital, never mid-word", async ({ page }) => {
+  const env = "NEXT_PUBLIC_SUPABASE_ANON_KEY_FOR_LOCAL_DEVELOPMENT_ONLY_WITH_A_MUCH_LONGER_NAME_THAN_FITS_IN_THE_PANEL";
+  const hook = "useRepositorySetupAnalysisWithEveryRouteAndEverySectionPlacedAfterTheFirstScreenLoadsCompletely";
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^names", turns: [{ text: `Set \`${env}\` and call \`${hook}\`.` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "names please");
+    const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(codes).toHaveText([env, hook]);
+    const [envBreaks, hookBreaks] = await Promise.all((await codes.all()).map(lineBreaks));
+    expect(envBreaks!.length).toBeGreaterThan(0);
+    for (const pair of envBreaks!) expect(pair[0], `broke between "${pair}"`).toBe("_");
+    expect(hookBreaks!.length).toBeGreaterThan(0);
+    for (const pair of hookBreaks!) expect(pair, `broke between "${pair}"`).toMatch(/^[a-z][A-Z]$/);
+    const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
+    expect(breaks[0]).toBe(env.replaceAll("_", "_|"));
+    expect(breaks[1]).toBe(hook.replace(/([a-z])(?=[A-Z])/g, "$1|"));
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("a runaway line of dashes, slashes or underscores in inline code renders at once", async ({ page }) => {
   const dashes = "-".repeat(200_000);
   const slashes = `a${"/".repeat(200_000)}b`;
-  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^runaway", turns: [{ text: `\`${dashes}\` then \`${slashes}\`` }] } }) });
+  const underscores = `a${"_".repeat(200_000)}`;
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^runaway", turns: [{ text: `\`${dashes}\` then \`${slashes}\` then \`${underscores}\`` }] } }) });
   try {
     await openCanvas(page, agent);
     const panel = await openNewChat(page);
     await say(panel, "runaway output");
-    await expect(panel.locator("[data-role='assistant'] .chat-markdown code")).toHaveText([dashes, slashes], { timeout: 10_000 });
+    await expect(panel.locator("[data-role='assistant'] .chat-markdown code")).toHaveText([dashes, slashes, underscores], { timeout: 10_000 });
   } finally {
     await agent.dispose();
   }
