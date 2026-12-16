@@ -378,17 +378,6 @@ test("a Screen whose page is too big to picture says so on its card when it is l
   });
 });
 
-const pixelAt = async (page: Page, x: number, y: number): Promise<[number, number, number]> => {
-  const png = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
-  return page.evaluate(async (base64) => {
-    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: "image/png" }));
-    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
-    context.drawImage(bitmap, 0, 0);
-    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-    return [r!, g!, b!] as [number, number, number];
-  }, png.toString("base64"));
-};
-
 const rowAt = async (page: Page, x: number, y: number, width: number): Promise<Array<[number, number, number]>> => {
   const png = await page.screenshot({ clip: { x, y, width, height: 1 } });
   return page.evaluate(async (base64) => {
@@ -399,6 +388,8 @@ const rowAt = async (page: Page, x: number, y: number, width: number): Promise<A
     return Array.from({ length: bitmap.width }, (_, at) => [data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!] as [number, number, number]);
   }, png.toString("base64"));
 };
+
+const pixelAt = async (page: Page, x: number, y: number): Promise<[number, number, number]> => (await rowAt(page, Math.round(x), Math.round(y), 1))[0]!;
 
 const colourOf = (page: Page, element: Locator): Promise<[number, number, number]> =>
   element.evaluate((node) => {
