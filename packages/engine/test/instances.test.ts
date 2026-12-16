@@ -75,6 +75,21 @@ const addRepository = async (env: Record<string, string | undefined> = {}) => {
   return { root, engine, rpc, project: added.name, added, first };
 };
 
+const withDaemons = async (port: number, run: () => Promise<void>) => {
+  const daemons = execFileSync("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" }).split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
+  try {
+    await run();
+  } finally {
+    for (const pid of daemons) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        continue;
+      }
+    }
+  }
+};
+
 const info = async (port: number) => JSON.parse((await rawRequest(port, "/__fake/info")).text) as { argv: string[]; envPort: string; cwd: string; pid: number };
 
 describe("creating an Instance", () => {
@@ -317,6 +332,43 @@ describe("running an Instance", () => {
     expect(await info(live.upstreamPort!)).toMatchObject({ envPort: String(live.upstreamPort) });
     await rpc.call("instances.stop", { project, id: first.id });
     await eventually(() => answers(live.upstreamPort!), (answering) => !answering);
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launched in a process group of its own, so the next start gets the port", async () => {
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const live = await rpc.call("instances.start", { project, id: first.id });
+    expect(live).toMatchObject({ state: "live", error: null });
+    await withDaemons(live.upstreamPort!, async () => {
+      await rpc.call("instances.stop", { project, id: first.id });
+      await eventually(() => answers(live.upstreamPort!), (answering) => !answering);
+    });
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launched in a process group of its own when the run command exits by itself", async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-launcher-"));
+    const launcher = join(signals, "pid");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_LAUNCHER_PID: launcher, UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const live = await rpc.call("instances.start", { project, id: first.id });
+    expect(live).toMatchObject({ state: "live", error: null });
+    await withDaemons(live.upstreamPort!, async () => {
+      process.kill(Number(await readFile(launcher, "utf8")), "SIGTERM");
+      await eventually(() => rpc.call("instances.status", { project, id: first.id }), (instance) => instance.state === "failed");
+      await eventually(() => answers(live.upstreamPort!), (answering) => !answering, 10_000);
+    });
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launched in a process group of its own when the next engine starts after a crash", async () => {
+    const { engine, rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const live = await rpc.call("instances.start", { project, id: first.id });
+    expect(live).toMatchObject({ state: "live", error: null });
+    await withDaemons(live.upstreamPort!, async () => {
+      await engine.stop("SIGKILL");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await answers(live.upstreamPort!)).toBe(true);
+      const next = await startEngine({ dataDir: engine.dataDir, env: await repoEngineEnv() });
+      await next.rpc();
+      await eventually(() => answers(live.upstreamPort!), (answering) => !answering, 10_000);
+    });
   });
 
   it.skipIf(process.platform === "win32")("goes live on a port a container runtime's forwarder answers for the run command, as a Compose setup publishes it", async () => {

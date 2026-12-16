@@ -21,7 +21,6 @@ export const ScreenPreview = ({ shapeId, props, edit, overlay }: { readonly shap
     owner: doc,
     props,
     interactive: true,
-    selected: false,
     editor: true,
     write,
     edit,

@@ -109,3 +109,34 @@ test("a board of 200 Screens of a busy page pans, zooms and duplicates within th
     expect(most).toBeLessThanOrEqual(1);
   });
 });
+
+test("a live Screen keeps its frame rate while another Screen's page keeps the CPU busy, because each Screen's page runs in a process of its own", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const pulse = { ...first, props: { ...first.props, route: "/pulse", w: 390, h: 300 } };
+    const hog = { ...first, id: "shape:hog", index: "a2V", x: first.x + 470, props: { ...first.props, route: "/hog", w: 390, h: 300 } };
+    await putShapes(engine, project, [pulse, hog]);
+    const frameOf = (id: string) => page.frameLocator(`[data-screen-of="${id}"] iframe[data-screen-frame]`);
+    const screenOf = (id: string) => page.locator(`[data-shape-id="${id}"] [data-testid=screen]`);
+    await page.keyboard.press("Shift+1");
+    await clickShape(page, hog.id);
+    await expect(frameOf(hog.id).locator("#hog")).toHaveText("Hog", { timeout: 30_000 });
+    await expect(screenOf(hog.id)).toHaveAttribute("data-tier", "live", { timeout: 30_000 });
+    await clickShape(page, first.id);
+    await expect(screenOf(first.id)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(screenOf(hog.id)).toHaveAttribute("data-tier", "parked", { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${hog.id}"] iframe[data-screen-frame]`)).toHaveCount(1);
+    const origins = await Promise.all([first.id, hog.id].map((id) => frameOf(id).locator("body").evaluate(() => ({ origin: location.origin, keyed: (window as any).originAgentCluster === true }))));
+    expect(new Set(origins.map((each) => each.origin)).size).toBe(2);
+    expect(origins.map((each) => each.keyed)).toEqual([true, true]);
+    const gaps = await frameOf(first.id).locator("body").evaluate(async () => {
+      (window as any).__gaps = [];
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      return (window as any).__gaps as number[];
+    });
+    const sorted = [...gaps].sort((a, b) => a - b);
+    const stats = { median: sorted[Math.floor(sorted.length / 2)] ?? Infinity, over33: gaps.filter((gap) => gap > 33).length / Math.max(1, gaps.length), frames: gaps.length };
+    console.log(`live Screen beside a busy parked Screen: median ${stats.median.toFixed(2)} ms, over 33 ms ${(stats.over33 * 100).toFixed(2)} % of ${stats.frames} frames`);
+    expectFrameBudget(stats, "live Screen beside a busy parked Screen", BUDGET);
+  });
+});

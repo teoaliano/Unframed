@@ -175,6 +175,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
           if ("error" in checked) return Effect.fail(unframedError("bad_request", checked.error, { reason: "broken-state" }));
           return checked.state === undefined ? Effect.succeed({ token: null as string | null }) : Effect.map(instances.stateToken(project, instance, checked.state), (token): { token: string | null } => ({ token }));
         }),
+      "instances.screenPort": ({ project, instance, shape }) => featureOn("repositories", () => Effect.map(instances.screenPort(project, instance, shape), (port) => ({ port }))),
       "repositories.setup": ({ project, warning }) => featureOn("repositories", () => Effect.map(agents.openSetup(project, warning), (chatId) => ({ chatId }))),
       "repositories.dismissWarning": ({ project, warning }) => featureOn("repositories", () => Effect.map(repositories.dismissWarning(project, warning), (repository) => ({ repository }))),
       "repositories.confirmLogin": ({ project }) => featureOn("repositories", () => Effect.map(agents.confirmLogin(project), (waiting) => ({ waiting }))),
@@ -192,7 +193,8 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "instances.recordStop": ({ project, id, save }) => featureOn("repositories", () => instances.recordStop(project, id, save)),
       "screens.showStates": ({ project, shape }) => featureOn("repositories", () => agents.showStates(project, shape)),
       "instances.gitAction": ({ project, id, action }) => featureOn("repositories", () => instanceGit.act(project, id, action)),
-      "screens.capture": ({ project, shape, w, h, html, parts }) => featureOn("repositories", () => artifacts.screenCapture(project, shape, { w, h, html, parts })),
+      "screens.capture": ({ project, shape, w, h, html, parts, lost }) => featureOn("repositories", () => artifacts.screenCapture(project, shape, { w, h, html, parts, lost })),
+      "screens.pictureLost": ({ project, key }) => featureOn("repositories", () => artifacts.pictureLost(project, key)),
       "instances.create": ({ project, base, branch }) =>
         featureOn("repositories", () => instances.create(project, { ...(base === undefined ? {} : { base }), ...(branch === undefined ? {} : { branch }) })),
       "instances.remove": ({ project, id, force, deleteBranch }) =>

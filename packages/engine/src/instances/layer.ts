@@ -10,6 +10,7 @@ import {
   INSTANCE_IDLE_MS,
   lastLines,
   INSTANCE_NOT_FOUND,
+  INSTANCE_NOT_LIVE,
   INSTANCE_REMOVED,
   NOT_RECORDING,
   NO_PRESTART,
@@ -68,7 +69,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
+import { answers, freePort, heldByOther, separateDaemons, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
@@ -118,6 +119,7 @@ export class Instances extends Context.Service<
     readonly changes: (project: string) => Stream.Stream<Instance, UnframedError>;
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Effect.Effect<string, UnframedError>;
+    readonly screenPort: (project: string, id: string, shape: string) => Effect.Effect<number, UnframedError>;
     readonly noteChanges: (project: string, id: string, count: number) => void;
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
     readonly recordStart: (project: string, id: string, settings: RecordSettings) => Effect.Effect<Instance, UnframedError>;
@@ -137,6 +139,7 @@ interface Live {
   process: Tracked | undefined;
   proxy: InstanceProxy | undefined;
   lastProxyPort: number | null;
+  readonly screenPorts: Map<string, number>;
   watcher: FSWatcher | undefined;
   touchTimer: NodeJS.Timeout | undefined;
   changes: number;
@@ -251,6 +254,7 @@ export const instancesLayer = Layer.effect(
       process: undefined,
       proxy: undefined,
       lastProxyPort: null,
+      screenPorts: new Map(),
       watcher: undefined,
       touchTimer: undefined,
       changes: 0,
@@ -472,6 +476,7 @@ export const instancesLayer = Layer.effect(
           const verdict = yield* Effect.promise(() => awaitListening(live, tracked, port, () => output, single));
           if (verdict.kind === "live") {
             const upstream = verdict.port;
+            tracked.adopt(yield* Effect.promise(() => separateDaemons(upstream, tracked, rootsOfOthers(live))));
             if (upstream !== port) {
               activity("instance.movedPort", { project: live.project, instance: live.stored.id, from: port, to: upstream });
               appendLog(live, `${singlePortMoved(port, upstream)}\n`);
@@ -974,6 +979,16 @@ export const instancesLayer = Layer.effect(
 
     const stateToken = (project: string, id: string, payload: ScreenStatePayload) => Effect.map(find(project, id), ({ live }) => live.tokens.issue(payload));
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, mockLog, recordStart, recordStop, shareSetupFiles });
+    const screenPort = (project: string, id: string, shape: string) =>
+      Effect.gen(function* () {
+        const { live } = yield* find(project, id);
+        const proxy = live.proxy;
+        if (live.state !== "live" || proxy === undefined) return yield* unframedError("conflict", INSTANCE_NOT_LIVE);
+        const port = yield* Effect.tryPromise({ try: () => proxy.screenPort(shape, live.screenPorts.get(shape)), catch: (error) => unframedError("internal", proxyFailed(errorText(error))) });
+        live.screenPorts.set(shape, port);
+        return port;
+      });
+
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, mockLog, recordStart, recordStop, shareSetupFiles });
   }),
 );

@@ -111,6 +111,17 @@ export const busyBoard = async (engine: TestEngine) => {
   await putRecords(engine, [...images, ...groups, ...prompts, ...marks]);
 };
 
+export const groupedBoard = async (engine: TestEngine, groups: number, members: number) => {
+  const images = await imageRecords(engine, groups * members, { natural: { w: 256, h: 256 }, width: 160, columns: members, pitch: { x: 200, y: 200 }, origin: { x: 20, y: 20 } });
+  const frames = Array.from({ length: groups }, (_, group) => ({ ...shape(`shape:grouped-${group}`, "frame", 0, group * 220), props: { w: members * 200 + 20, h: 200, name: String(4000 + group), color: "black" }, meta: {} }));
+  const grouped = images.map((record) => {
+    if (record.typeName !== "shape") return record;
+    const index = Number(record.id.replace("shape:img-", ""));
+    return { ...record, parentId: `shape:grouped-${Math.floor(index / members)}`, y: 20 };
+  });
+  await putRecords(engine, [...frames, ...grouped]);
+};
+
 /** Opens the app with the frame meter, waits for `shapes` shapes, fits them and lets loading settle. */
 export const openMetered = async (page: Page, engine: TestEngine, shapes: number) => {
   await page.goto(`${engine.origin}/?fps=1`);

@@ -1,5 +1,5 @@
 import { UnframedError, type ScreenCapturePart, type ScreenShapeProps, type ScreenStep } from "@unframed/contracts";
-import { checkSteps, describeStep, fixStateInstruction, hasSavedState, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { checkSteps, describeStep, fixStateInstruction, hasSavedState, lostDetail, lostWords, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -13,6 +13,7 @@ import { countScreens } from "../fps/screens.ts";
 import { useAskAgent } from "./askAgent.ts";
 import { noteBridge, repositoryState } from "./store.ts";
 import { ScreenPicture } from "./ScreenPicture.tsx";
+import { usePictureLost } from "./pictureLost.ts";
 import { recordActivity } from "../activity.ts";
 
 export const SCREEN_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals";
@@ -42,6 +43,7 @@ export interface PageSnapshotMessage {
   readonly w: number;
   readonly h: number;
   readonly parts: ReadonlyArray<ScreenCapturePart>;
+  readonly lost?: unknown;
 }
 
 export type FramePost = (message: unknown) => void;
@@ -193,10 +195,10 @@ export const ScreenProgressBadge = ({ label, testId, overlay }: { readonly label
   </div>
 );
 
-export const ScreenNote = ({ text, testId }: { readonly text: string; readonly testId: string }) => (
+export const ScreenNote = ({ text, testId, detail }: { readonly text: string; readonly testId: string; readonly detail?: string }) => (
   <div className="pointer-events-none absolute inset-2 flex items-end">
     <span className={`flex min-w-0 max-w-full rounded bg-(--artifact-card-surface) ${COUNTER_SCALE}`}>
-      <Badge size="sm" variant="warning" className="min-w-0 shrink" data-testid={testId}>
+      <Badge size="sm" variant="warning" className={detail === undefined ? "min-w-0 shrink" : "pointer-events-auto min-w-0 shrink"} data-testid={testId} title={detail}>
         <span className="truncate leading-normal">{text}</span>
       </Badge>
     </span>
@@ -340,15 +342,20 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     if (now !== undefined && now.route === want.route && now.stateKey === want.stateKey && now.port === want.port && now.reloads === want.reloads) return;
     shown.current = want;
     const seq = ++loads.current;
-    const begin = (token: string | null) => {
-      if (seq !== loads.current) return;
-      setFailure(undefined);
-      if (token !== null) countScreens("replays");
-      frameState.current = { applied: false, route: undefined };
-      stepsPending.current = false;
-      recordActivity("screen.frame.load", { project, shape: shapeId, route: props.route, port: proxyPort, state: token !== null, reloads });
-      setLoad({ url: screenUrl(proxyPort, token === null ? props.route : stateRoute(props.route, token), previewHostFor(window.location.hostname)), n: seq, token: token !== null });
-    };
+    const port = engine.call("instances.screenPort", { project, instance: props.instance, shape: shapeId }).then(
+      (answer) => answer.port,
+      () => proxyPort,
+    );
+    const begin = (token: string | null) =>
+      void port.then((at) => {
+        if (seq !== loads.current) return;
+        setFailure(undefined);
+        if (token !== null) countScreens("replays");
+        frameState.current = { applied: false, route: undefined };
+        stepsPending.current = false;
+        recordActivity("screen.frame.load", { project, shape: shapeId, route: props.route, port: at, state: token !== null, reloads });
+        setLoad({ url: screenUrl(at, token === null ? props.route : stateRoute(props.route, token), previewHostFor(window.location.hostname)), n: seq, token: token !== null });
+      });
     if (!holdsState) begin(null);
     else
       engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [], ...(props.seed === undefined ? {} : { seed: props.seed }) }).then(
@@ -476,6 +483,13 @@ export const ScreenStateNote = ({ project, shapeId, live }: { readonly project: 
   const bridge = useValue("screen bridge", () => repositoryState(project).bridges.get().get(shapeId), [project, shapeId]);
   if (!live || bridge !== false) return null;
   return <ScreenNote text={NO_STATE_BRIDGE} testId="screen-state-note" />;
+};
+
+export const ScreenLostNote = ({ project, shapeId, pictureKey }: { readonly project: string; readonly shapeId: string; readonly pictureKey: string }) => {
+  const lost = usePictureLost(project, shapeId, pictureKey);
+  if (lost === null || lost === undefined) return null;
+  const text = lostWords(lost);
+  return text === "" ? null : <ScreenNote testId="screen-lost-note" text={text} detail={lostDetail(lost)} />;
 };
 
 export const ScreenPlaceholder = ({ project, shapeId, props, painted }: { readonly project: string; readonly shapeId: string; readonly props: ScreenShapeProps; readonly painted: boolean }) => {

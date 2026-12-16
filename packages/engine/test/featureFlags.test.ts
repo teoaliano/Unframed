@@ -121,6 +121,7 @@ describe("UNFRAMED_FEATURES", () => {
     await expect(rpc.call("instances.patch", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.recordStart", instance)).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.recordStop", { ...instance, save: true })).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("instances.screenPort", { project: "app", instance: instance.id, shape: "shape:s" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("screens.showStates", { project: "app", shape: "shape:s" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("instances.gitAction", { ...instance, action: "commit" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("repositories.read", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
@@ -129,6 +130,7 @@ describe("UNFRAMED_FEATURES", () => {
     await expect(rpc.call("repositories.dismissWarning", { project: "app", warning: "x" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("screens.stateToken", { project: "app", instance: instance.id, steps: [], mocks: [{ url: "/api" }] })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("screens.capture", { project: "app", shape: "shape:sc1", w: 1280, h: 800, html: "<p>copy</p>", parts: [] })).rejects.toMatchObject(REPOSITORIES_OFF);
+    await expect(rpc.call("screens.pictureLost", { project: "app", key: "0".repeat(40) })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("repositories.confirmLogin", { project: "app" })).rejects.toMatchObject(REPOSITORIES_OFF);
     await expect(rpc.call("repositories.setupVerdict", { project: "app", accepted: true })).rejects.toMatchObject(REPOSITORIES_OFF);
     const states = rpc.subscribe("instances.subscribe", { project: "app" });

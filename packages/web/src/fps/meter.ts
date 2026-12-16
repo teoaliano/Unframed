@@ -1,23 +1,20 @@
-import { setRenderSink } from "./renders.ts";
+import { setClipSink, setRenderSink } from "./renders.ts";
 import { screenCounts } from "./screens.ts";
 
-/** One settled gesture: every frame gap while it ran, and which shape components rendered. */
 export interface Gesture {
   readonly kind: "drag" | "wheel" | "keys";
   readonly frameTime: number;
   readonly gaps: number[];
   readonly median: number;
-  /** Frames that took longer than one display frame, and longer than two. */
   readonly overOne: number;
   readonly overTwo: number;
   readonly renders: Record<string, number>;
+  readonly clips: Record<string, number>;
 }
 
 const IDLE_FRAMES = 30;
-/** A gesture ends this long after its last input, so trailing animation frames count too. */
 const SETTLE_MS = 300;
-/** A frame counts as late past this share of a display frame, which absorbs timer jitter. */
-const LATE = 1.5;
+const LATE_GAP_RATIO = 1.5;
 
 const median = (values: ReadonlyArray<number>): number => {
   if (values.length === 0) return 0;
@@ -26,16 +23,11 @@ const median = (values: ReadonlyArray<number>): number => {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 };
 
-/**
- * The `?fps=1` frame meter. It learns the display's frame time from idle frames, then
- * measures each gesture (a drag, a run of wheel events, a run of keys) from its first
- * input until it settles, and shows the last one in a small readout.
- */
 const start = () => {
   let frameTime = 0;
   const idle: number[] = [];
   let last = 0;
-  let current: { kind: Gesture["kind"]; gaps: number[]; renders: Record<string, number>; lastInput: number; dragging: boolean } | undefined;
+  let current: { kind: Gesture["kind"]; gaps: number[]; renders: Record<string, number>; clips: Record<string, number>; lastInput: number; dragging: boolean } | undefined;
   const settled: Gesture[] = [];
 
   const readout = document.createElement("div");
@@ -54,7 +46,7 @@ const start = () => {
     const counts = screenCounts();
     if (counts === undefined) return;
     screens.hidden = false;
-    screens.textContent = `screens: live ${counts.live} · warming ${counts.warming} · parked ${counts.parked} · snapshot ${counts.snapshot} · picture ${counts.picture} · replays ${counts.replays} · retries ${counts.retries} · failed ${counts.failed}`;
+    screens.textContent = `screens: live ${counts.live} · warming ${counts.warming} · parked ${counts.parked} · snapshot ${counts.snapshot} · picture ${counts.picture} · replays ${counts.replays} · retries ${counts.retries} · failed ${counts.failed} · lossy ${counts.lossy}`;
   }, 500);
 
   const finish = () => {
@@ -65,9 +57,10 @@ const start = () => {
       frameTime,
       gaps,
       median: median(gaps),
-      overOne: gaps.filter((gap) => gap > frameTime * LATE).length,
-      overTwo: gaps.filter((gap) => gap > frameTime * (1 + LATE)).length,
+      overOne: gaps.filter((gap) => gap > frameTime * LATE_GAP_RATIO).length,
+      overTwo: gaps.filter((gap) => gap > frameTime * (1 + LATE_GAP_RATIO)).length,
       renders: current.renders,
+      clips: current.clips,
     };
     settled.push(gesture);
     current = undefined;
@@ -77,7 +70,7 @@ const start = () => {
   const input = (kind: Gesture["kind"], dragging?: boolean) => {
     if (frameTime === 0) return;
     if (current && current.kind !== kind && !current.dragging) finish();
-    current ??= { kind, gaps: [], renders: {}, lastInput: 0, dragging: false };
+    current ??= { kind, gaps: [], renders: {}, clips: {}, lastInput: 0, dragging: false };
     current.lastInput = performance.now();
     if (dragging !== undefined) current.dragging = dragging;
   };
@@ -103,6 +96,9 @@ const start = () => {
 
   setRenderSink((shapeId) => {
     if (current) current.renders[shapeId] = (current.renders[shapeId] ?? 0) + 1;
+  });
+  setClipSink((shapeId) => {
+    if (current) current.clips[shapeId] = (current.clips[shapeId] ?? 0) + 1;
   });
 
   const options = { capture: true, passive: true } as const;

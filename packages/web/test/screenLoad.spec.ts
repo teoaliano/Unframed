@@ -147,12 +147,12 @@ test("with ?fps=1 the meter counts Screens by tier, and replays, retries and fai
     await expect(screen).toHaveAttribute("data-level", "page");
     await expect(screen.locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
     const line = page.locator("[data-fps-screens]");
-    await expect(line).toHaveText("screens: live 0 · warming 0 · parked 0 · snapshot 1 · picture 0 · replays 0 · retries 0 · failed 0");
+    await expect(line).toHaveText("screens: live 0 · warming 0 · parked 0 · snapshot 1 · picture 0 · replays 0 · retries 0 · failed 0 · lossy 0");
     const [first] = await screenShapes(engine, project);
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/flaky?key=meter&fails=99", w: 640, h: 480, ...OPEN_MENU } }]);
     await clickShape(page, first.id);
     await expect(page.getByTestId("screen-state-failed")).toBeVisible({ timeout: 30_000 });
-    await expect(line).toHaveText("screens: live 1 · warming 0 · parked 0 · snapshot 0 · picture 0 · replays 2 · retries 1 · failed 1");
-    expect(await page.evaluate(() => (window as any).__fps.screens())).toEqual({ live: 1, warming: 0, parked: 0, snapshot: 0, picture: 0, replays: 2, retries: 1, failed: 1 });
+    await expect(line).toHaveText("screens: live 1 · warming 0 · parked 0 · snapshot 0 · picture 0 · replays 2 · retries 1 · failed 1 · lossy 0");
+    expect(await page.evaluate(() => (window as any).__fps.screens())).toEqual({ live: 1, warming: 0, parked: 0, snapshot: 0, picture: 0, replays: 2, retries: 1, failed: 1, lossy: 0 });
   });
 });

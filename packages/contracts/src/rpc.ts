@@ -60,7 +60,9 @@ import {
   RepositoriesConfirmLogin,
   RepositoriesSetupVerdict,
   ScreensCapture,
+  ScreensPictureLost,
   ScreensStateToken,
+  InstancesScreenPort,
 } from "./repositories.ts";
 
 const Empty = Schema.Struct({});
@@ -398,7 +400,9 @@ export const UnframedRpcs = RpcGroup.make(
   RepositoriesConfirmLogin,
   RepositoriesSetupVerdict,
   ScreensCapture,
+  ScreensPictureLost,
   ScreensStateToken,
+  InstancesScreenPort,
   SettingsRemoveKey,
   OAuthStart,
   OAuthPending,

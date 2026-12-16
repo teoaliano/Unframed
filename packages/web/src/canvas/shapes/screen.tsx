@@ -1,6 +1,6 @@
 import type { ScreenMock, ScreenSeed, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { openSetupWarnings, PICTURE_TOO_BIG, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabelParts, tierOf } from "@unframed/domain";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
 import { useCanvasProject } from "../../context.ts";
@@ -12,7 +12,7 @@ import { ScreenPicture } from "../../repositories/ScreenPicture.tsx";
 import { forgetScreenFrame, useScreenSlot } from "../../repositories/framePool.tsx";
 import { repositoryState, useRepositorySetup } from "../../repositories/store.ts";
 import { dispatchTier, screenLevel, tierEntry } from "../../repositories/tiers.ts";
-import { ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
+import { ScreenLostNote, ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
@@ -139,6 +139,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     editor.markHistoryStoppingPoint("keep this page");
     editor.store.put([{ ...current, props: next } as TLShape]);
   };
+  const upright = useCallback(() => editor.getShapePageTransform(shape.id).rotation() === 0, [editor, shape.id]);
   const status = useScreenSlot(project, shape.id, {
     element,
     clip: () => {
@@ -153,11 +154,10 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       });
       return { rect: maskedRect(rect, outline), outline };
     },
-    upright: () => editor.getShapePageTransform(shape.id).rotation() === 0,
+    upright,
     owner: editor,
     props,
     interactive: ready && settled && tier === "live",
-    selected,
     editor: false,
     write,
   });
@@ -174,7 +174,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     shownKey.current = key;
     dispatchTier(project, { type: "picture", id: shape.id });
   }, [key, project, shape.id]);
-  const revealed = tier === "live" && status.settled;
+  const revealed = tier === "live" && status.revealed;
   const tooBig = useValue("screen picture too big", () => repositoryState(project).tooBig.get().has(shape.id), [project, shape.id]);
   const showPage = repositories && key !== undefined && level === "page" && (entry?.page === "loading" || entry?.page === "built");
   const size = level === "tiny" ? "tiny" : level === "small" ? "small" : !repositories || entry?.page === "missing" ? "full" : "small";
@@ -198,6 +198,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       <div ref={element} className="absolute inset-0 overflow-hidden" style={{ contain: "strict" }} data-screen-slot="">
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
+        {repositories && !revealed && !tooBig && key !== undefined && level !== undefined && <ScreenLostNote project={project} shapeId={shape.id} pictureKey={key} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
         {tooBig && !revealed && <ScreenNote text={PICTURE_TOO_BIG} testId="screen-picture-note" />}
       </div>

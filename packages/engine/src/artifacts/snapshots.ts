@@ -7,12 +7,13 @@ import type { TLRecord } from "@tldraw/tlschema";
 import { errorText, logError } from "../log.ts";
 import { ArtifactLoads } from "./artifactLoads.ts";
 import { ensurePinnedComponents } from "./artifactStore.ts";
-import type { HeadlessChrome } from "./headlessChrome.ts";
+import { type HeadlessChrome, pageShot } from "./headlessChrome.ts";
 
 export const SNAPSHOT_FOLDER = join(".cache", "snapshots");
 
 const DEBOUNCE_MS = 1000;
 const SETTLE_MS = 500;
+const LOAD_TIMEOUT_MS = 20_000;
 
 interface SnapshotJob {
   readonly project: string;
@@ -62,9 +63,7 @@ export const stubSnapshotRenderer: SnapshotRenderer = async (job) => {
 export const chromeSnapshotRenderer =
   (chrome: HeadlessChrome): SnapshotRenderer =>
   (job) =>
-    chrome.inOwnContext(async (page) => {
-      await page.setViewport({ width: Math.max(1, Math.round(job.w)), height: Math.max(1, Math.round(job.h)), deviceScaleFactor: 2 });
-      await page.goto(job.url, { waitUntil: "load", timeout: 20_000 });
+    chrome.loadedPage({ url: job.url, w: job.w, h: job.h, scale: 2, timeoutMs: LOAD_TIMEOUT_MS }, async (page) => {
       if (job.mode !== null) await page.evaluate(`window.postMessage({ type: "unframed:tokens:mode", mode: ${JSON.stringify(job.mode)} }, window.location.origin)`);
       if (job.dials !== undefined && Object.keys(job.dials).length > 0) {
         await page.evaluate(`window.postMessage({ type: "unframed:dials:set", values: ${JSON.stringify(job.dials)} }, window.location.origin)`);
@@ -77,7 +76,7 @@ export const chromeSnapshotRenderer =
         );
       }
       await sleep(SETTLE_MS);
-      return Buffer.from(await page.screenshot({ type: "png" }));
+      return await pageShot(page);
     });
 
 interface Seen {

@@ -1,8 +1,8 @@
 import type { ScreenShapeProps, ScreenStep } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, followNavigation, listening, newRecording, recordStep, type Recording, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, followNavigation, listening, newRecording, recordStep, type Recording, frameProgress, LIVE_UPLOAD_GAP_MS, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, react, useValue, type Atom, type Editor } from "tldraw";
-import { captureFits } from "@unframed/domain";
+import { captureFits, lostOf, sameCapture } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
@@ -11,6 +11,7 @@ import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
 import { installFocusDemand, installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
+import { notePictureLost } from "./pictureLost.ts";
 import { notePictureTooBig, repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, screenCanvasOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 import { recordActivity } from "../activity.ts";
@@ -22,7 +23,6 @@ interface ScreenSlot {
   readonly owner: StoreOwner;
   readonly props: ScreenShapeProps;
   readonly interactive: boolean;
-  readonly selected: boolean;
   readonly editor: boolean;
   readonly write: (next: ScreenShapeProps) => void;
   readonly edit?: ScreenEditHooks | undefined;
@@ -32,6 +32,7 @@ interface ScreenSlot {
 interface PoolEntry {
   readonly slots: Atom<ReadonlyArray<{ readonly token: object; readonly slot: ScreenSlot }>>;
   readonly status: Atom<FrameStatus>;
+  readonly shown: Atom<boolean>;
   readonly resets: Atom<number>;
   readonly page: Atom<string | undefined>;
   readonly last: { current: ScreenSlot };
@@ -44,7 +45,7 @@ const pools = perProject<ReadonlyMap<string, PoolEntry>>("screen frames", () => 
 const poolOf = pools.of;
 
 const entryOf = (project: string, shapeId: string, slot: ScreenSlot): PoolEntry =>
-  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), resets: atom(`screen resets ${shapeId}`, 0), page: atom(`screen page ${shapeId}`, undefined), last: { current: slot } };
+  poolOf(project).get().get(shapeId) ?? { slots: atom(`screen slots ${shapeId}`, []), status: atom(`screen status ${shapeId}`, NOT_LOADED), shown: atom(`screen shown ${shapeId}`, false), resets: atom(`screen resets ${shapeId}`, 0), page: atom(`screen page ${shapeId}`, undefined), last: { current: slot } };
 
 const register = (project: string, shapeId: string, entry: PoolEntry): void => {
   const pool = poolOf(project);
@@ -125,7 +126,9 @@ const activeSlot = (slots: ReadonlyArray<{ readonly slot: ScreenSlot }>): Screen
 
 const slotOf = (entry: PoolEntry): ScreenSlot => activeSlot(entry.slots.get()) ?? entry.last.current;
 
-export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus => {
+const upright = (slot: ScreenSlot): boolean => slot.upright?.() !== false;
+
+export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot): FrameStatus & { readonly revealed: boolean } => {
   const [token] = useState(() => ({}));
   const entry = useMemo(() => entryOf(project, shapeId, slot), [project, shapeId]);
   useLayoutEffect(() => {
@@ -144,7 +147,9 @@ export const useScreenSlot = (project: string, shapeId: string, slot: ScreenSlot
     },
     [entry, token],
   );
-  return useValue("screen frame status", () => entry.status.get(), [entry]);
+  const status = useValue("screen frame status", () => entry.status.get(), [entry]);
+  const revealed = useValue("screen frame revealed", () => entry.status.get().settled && upright(slot) && entry.shown.get(), [entry, slot.upright]);
+  return { ...status, revealed };
 };
 
 const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: string; readonly shapeId: string; readonly entry: PoolEntry; readonly host: (shapeId: string, element: HTMLDivElement | null) => void }) => {
@@ -159,8 +164,11 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const demoting = tier?.frame === "demoting";
   const self = useRef<HTMLDivElement | null>(null);
   const post = useRef<FramePost | undefined>(undefined);
-  const sent = useRef<string | undefined>(undefined);
+  const sent = useRef<PageSnapshotMessage | undefined>(undefined);
   const finals = useRef(0);
+  const uploadedAt = useRef(-Infinity);
+  const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(held.current), []);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const recording = useValue("screen recording", () => recordings.of(project).get().has(shapeId), [project, shapeId]);
   const reloaded = useRef(false);
@@ -185,20 +193,33 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       }
       return;
     }
-    if (!final && snapshot.html === sent.current) return;
-    sent.current = snapshot.html;
+    if (!final && sameCapture(sent.current, snapshot)) return;
+    sent.current = snapshot;
+    const upload = () => {
+      uploadedAt.current = Date.now();
+      return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts], lost: lostOf(snapshot.lost) }).then((answer) => {
+        notePictureLost(project, answer.key, answer.lost);
+        return answer;
+      });
+    };
+    clearTimeout(held.current);
+    held.current = undefined;
+    if (!final) {
+      const send = () => {
+        if (tierEntry(project, shapeId)?.used !== true && captureFits(snapshot.html, snapshot.parts)) upload().catch(() => undefined);
+      };
+      const wait = uploadedAt.current + LIVE_UPLOAD_GAP_MS - Date.now();
+      if (wait > 0) held.current = setTimeout(send, wait);
+      else send();
+      return;
+    }
     if (!captureFits(snapshot.html, snapshot.parts)) {
-      if (!final) return;
       recordActivity("screen.capture.tooBig", { project, shape: shapeId });
       notePictureTooBig(project, shapeId, true);
       dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
     }
-    const stored = engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts] });
-    if (!final) {
-      stored.catch(() => undefined);
-      return;
-    }
+    const stored = upload();
     const seq = ++finals.current;
     setLanded(undefined);
     stored.then(
@@ -309,6 +330,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   useEffect(
     () => () => {
       entry.status.set(NOT_LOADED);
+      entry.shown.set(false);
     },
     [entry],
   );
@@ -331,7 +353,6 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       {progress !== undefined && overdue && <ScreenProgressBadge label={progress} testId="screen-loading" />}
       <ScreenStateNote project={project} shapeId={shapeId} live={frame.status.live} />
       {slot?.overlay}
-      {slot?.selected === true && <div className="pointer-events-none absolute inset-0 border-(length:--screen-ring) border-(--selection-stroke)" data-screen-ring="" />}
     </div>
   );
 };
@@ -344,13 +365,15 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
   let origin: DOMRect | undefined;
   const writes: Array<() => void> = [];
   for (const [shapeId, host] of hosts) {
-    const slot = activeSlot(entries.get(shapeId)?.slots.get() ?? []);
+    const entry = entries.get(shapeId);
+    const slot = activeSlot(entry?.slots.get() ?? []);
     const element = slot?.element.current;
-    if (slot === undefined || !element || element.offsetWidth === 0 || host.dataset.parked === "true" || slot.upright?.() === false) {
+    if (slot === undefined || !element || element.offsetWidth === 0 || host.dataset.parked === "true" || !upright(slot)) {
       if (host.style.visibility !== "hidden")
         writes.push(() => {
           host.style.visibility = "hidden";
         });
+      entry?.shown.set(false);
       placed.delete(host);
       continue;
     }
@@ -375,16 +398,19 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
         ? `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`
         : `polygon(${outline.map((point) => `${(point.x - rect.left) / scale.x}px ${(point.y - rect.top) / scale.y}px`).join(", ")})`;
     const key = `${w} ${h} ${at.x} ${at.y} ${scale.x} ${scale.y} ${clipPath} ${visible}`;
-    if (placed.get(host) === key && host.style.visibility === (visible ? "visible" : "hidden")) continue;
+    if (placed.get(host) === key && host.style.visibility === (visible ? "visible" : "hidden")) {
+      entry?.shown.set(visible);
+      continue;
+    }
     placed.set(host, key);
     writes.push(() => {
       host.style.width = `${w}px`;
       host.style.height = `${h}px`;
       host.style.transform = `translate(${at.x}px, ${at.y}px) scale(${scale.x}, ${scale.y})`;
       host.style.clipPath = clipPath;
-      host.style.setProperty("--screen-ring", `${1 / scale.x}px`);
       host.style.setProperty("--screen-scale", String(scale.x));
       host.style.visibility = visible ? "visible" : "hidden";
+      entry?.shown.set(visible);
     });
   }
   for (const write of writes) write();
@@ -405,7 +431,8 @@ export const shownFrames = (project: string): string[] => {
   const framed = tiersOf(project).get().entries;
   return [...poolOf(project).get()].flatMap(([shapeId, entry]) => {
     const frame = framed.get(shapeId)?.frame ?? "none";
-    return frame !== "none" && frame !== "parked" && entry.status.get().settled && activeSlot(entry.slots.get())?.editor === false ? [shapeId] : [];
+    const slot = activeSlot(entry.slots.get());
+    return frame !== "none" && frame !== "parked" && entry.status.get().settled && slot?.editor === false && upright(slot) ? [shapeId] : [];
   });
 };
 
