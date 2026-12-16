@@ -21,11 +21,10 @@ type ScreenShape = TLShape<"screen">;
 
 const SCREEN_MIN = { w: 240, h: 160 };
 
-const maskedRect = (editor: Editor, rect: DOMRect, mask: ReadonlyArray<{ readonly x: number; readonly y: number }>): DOMRect => {
-  if (mask.length === 0) return new DOMRect(rect.left, rect.top, 0, 0);
-  const points = mask.map((point) => editor.pageToViewport(point));
-  const xs = points.map((point) => rect.left + point.x);
-  const ys = points.map((point) => rect.top + point.y);
+const maskedRect = (rect: DOMRect, outline: ReadonlyArray<{ readonly x: number; readonly y: number }>): DOMRect => {
+  if (outline.length === 0) return new DOMRect(rect.left, rect.top, 0, 0);
+  const xs = outline.map((point) => point.x);
+  const ys = outline.map((point) => point.y);
   const left = Math.max(rect.left, Math.min(...xs));
   const top = Math.max(rect.top, Math.min(...ys));
   return new DOMRect(left, top, Math.max(0, Math.min(rect.right, Math.max(...xs)) - left), Math.max(0, Math.min(rect.bottom, Math.max(...ys)) - top));
@@ -139,16 +138,12 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       if (canvas.current === null) return null;
       const rect = canvas.current.getBoundingClientRect();
       const mask = editor.getShapeMask(shape.id);
-      return mask === undefined ? rect : maskedRect(editor, rect, mask);
-    },
-    outline: () => {
-      const mask = editor.getShapeMask(shape.id);
-      if (mask === undefined || canvas.current === null) return undefined;
-      const rect = canvas.current.getBoundingClientRect();
-      return mask.map((point) => {
+      if (mask === undefined) return { rect };
+      const outline = mask.map((point) => {
         const at = editor.pageToViewport(point);
         return { x: rect.left + at.x, y: rect.top + at.y };
       });
+      return { rect: maskedRect(rect, outline), outline };
     },
     upright: () => editor.getShapePageTransform(shape.id).rotation() === 0,
     owner: editor,

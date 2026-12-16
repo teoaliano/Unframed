@@ -17,8 +17,7 @@ import { recordActivity } from "../activity.ts";
 
 interface ScreenSlot {
   readonly element: RefObject<HTMLElement | null>;
-  readonly clip: () => DOMRect | null;
-  readonly outline?: () => ReadonlyArray<{ readonly x: number; readonly y: number }> | undefined;
+  readonly clip: () => { readonly rect: DOMRect; readonly outline?: ReadonlyArray<{ readonly x: number; readonly y: number }> } | null;
   readonly upright?: () => boolean;
   readonly owner: StoreOwner;
   readonly props: ScreenShapeProps;
@@ -354,7 +353,8 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     }
     origin ??= layer.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
-    const clip = slot.clip() ?? origin;
+    const clipped = slot.clip();
+    const clip = clipped?.rect ?? origin;
     const w = slot.editor ? element.offsetWidth : Math.max(1, Math.round(slot.props.w));
     const h = slot.editor ? element.offsetHeight : Math.max(1, Math.round(slot.props.h));
     const scale = { x: rect.width / w, y: rect.height / h };
@@ -366,7 +366,7 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
     };
     const visible = inset.top + inset.bottom < h && inset.left + inset.right < w;
     const at = { x: rect.left - origin.left, y: rect.top - origin.top };
-    const outline = slot.outline?.();
+    const outline = clipped?.outline;
     const clipPath =
       outline === undefined
         ? `inset(${inset.top}px ${inset.right}px ${inset.bottom}px ${inset.left}px)`
