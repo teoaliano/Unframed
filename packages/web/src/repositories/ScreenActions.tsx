@@ -1,7 +1,7 @@
 import type { ScreenShapeProps } from "@unframed/contracts";
 import { checkSteps, KEEP_SCREEN_PAGE, mapFlowInstruction, recordingLabel, RECORDING_FULL, openSetupWarnings, previewHostFor, SCREEN_VIEWPORTS, screenUrl, setupNotes, setupTag, showStatesInstruction } from "@unframed/domain";
 import { ChevronDown, Circle, CopyPlus, ExternalLink, Info, LayoutGrid, Lock, MonitorSmartphone, RotateCcw, Square, TriangleAlert, WandSparkles, Workflow } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useEditor, useValue, type Editor, type TLShape, type TLShapeId } from "tldraw";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -25,7 +25,7 @@ const updateScreen = (editor: Editor, shapeId: TLShapeId, patch: Partial<ScreenS
   editor.store.put([{ ...shape, props: { ...shape.props, ...patch } } as TLShape]);
 };
 
-export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
+export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
   const project = useCanvasProject();
   const url = useValue(
     "screen url",
@@ -38,31 +38,31 @@ export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm" }: { readonly o
   );
   return (
     <Tip label="Open in browser">
-      <Button variant="ghost" size={size} className="shrink-0" aria-label="Open in browser" disabled={url === undefined} onClick={() => url !== undefined && window.open(url, "_blank", "noopener,noreferrer")}>
+      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label="Open in browser" disabled={url === undefined} onClick={() => url !== undefined && window.open(url, "_blank", "noopener,noreferrer")}>
         <ExternalLink aria-hidden />
       </Button>
     </Tip>
   );
 };
 
-export const ResetScreen = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
+export const ResetScreen = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
   const project = useCanvasProject();
   const instance = useScreenInstance(owner, shapeId);
   return (
     <Tip label="Reset">
-      <Button variant="ghost" size={size} className="shrink-0" aria-label="Reset" disabled={instance?.state !== "live"} onClick={() => resetScreen(project, shapeId)}>
+      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label="Reset" disabled={instance?.state !== "live"} onClick={() => resetScreen(project, shapeId)}>
         <RotateCcw aria-hidden />
       </Button>
     </Tip>
   );
 };
 
-export const KeepScreenPage = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
+export const KeepScreenPage = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
   const project = useCanvasProject();
   const keepable = useValue("screen keepable page", () => keepablePage(project, shapeId, screenPropsOf(owner, shapeId)) !== undefined, [project, owner, shapeId]);
   return (
     <Tip label={KEEP_SCREEN_PAGE}>
-      <Button variant="ghost" size={size} className="shrink-0" aria-label={KEEP_SCREEN_PAGE} disabled={!keepable} onClick={() => keepScreenPage(project, shapeId)}>
+      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label={KEEP_SCREEN_PAGE} disabled={!keepable} onClick={() => keepScreenPage(project, shapeId)}>
         <Lock aria-hidden />
       </Button>
     </Tip>
@@ -194,15 +194,34 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const recording = useValue("screen recording", () => recordingOf(project, shapeId), [project, shapeId]);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const control = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  const recordingNow = recording !== undefined;
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    control.current?.focus();
+  }, [recordingNow]);
   if (recording === undefined)
     return (
       <Tip label="Record steps">
-        <Button variant="ghost" size="icon-sm" aria-label="Record steps" disabled={instance?.state !== "live"} onClick={() => startRecording(project, shapeId, screenPropsOf(editor, shapeId)?.steps?.length ?? 0)}>
+        <Button
+          ref={control}
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Record steps"
+          disabled={instance?.state !== "live"}
+          onClick={() => {
+            refocus.current = true;
+            startRecording(project, shapeId, screenPropsOf(editor, shapeId)?.steps?.length ?? 0);
+          }}
+        >
           <Circle aria-hidden />
         </Button>
       </Tip>
     );
   const close = () => {
+    refocus.current = true;
     setOpen(false);
     setName("");
     stopRecording(project, shapeId);
@@ -221,12 +240,12 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tip label="Stop recording">
-        <PopoverTrigger render={<Button variant="destructive-outline" size="sm" aria-label="Stop recording" data-testid="screen-recording" />}>
+        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label="Stop recording" data-testid="screen-recording" data-listening={recording.listening ? "true" : "false"} />}>
           <Square aria-hidden />
           <span className="min-w-27 text-start tabular-nums">{recordingLabel(recording)}</span>
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded state">
+      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded state" finalFocus={() => recordingOf(project, shapeId) !== undefined}>
         <form
           className="flex flex-col gap-2"
           aria-label="Save the recorded state"

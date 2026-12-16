@@ -485,6 +485,18 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     expect(await readdir(join(dir, "parts"))).toContain(logo);
   });
 
+  it("draws each Screen with only its own cookies, never ones a picture of another Screen left in the headless browser", { timeout: 180_000 }, async () => {
+    const { engine, rpc, project, instance, screen } = await addRepository();
+    await put(rpc, project, [{ ...screen, props: { ...screen.props, route: "/whoami", state: "signed in", seed: { cookies: { session: "seeded" } } } }]);
+    await goLive(rpc, project, instance);
+    const seeded = await pictureOf(rpc, project, screen.id);
+    expect(await readFile(join(store(engine, project), `${seeded}.html`), "utf8")).toContain("session=seeded");
+    const plain = { ...screen, id: "shape:plain", x: 2000, props: { ...screen.props, route: "/whoami" } };
+    await put(rpc, project, [plain]);
+    const key = await pictureOf(rpc, project, plain.id);
+    expect(await readFile(join(store(engine, project), `${key}.html`), "utf8")).not.toContain("session=seeded");
+  });
+
   it("captures a new picture with a new key when a change in the worktree changes the page", { timeout: 120_000 }, async () => {
     const { rpc, project, instance, screen } = await addRepository();
     await put(rpc, project, [{ ...screen, props: { ...screen.props, route: "/page-text" } }]);

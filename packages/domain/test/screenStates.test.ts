@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScreenStep } from "@unframed/contracts";
-import { branchChip, newRecording, recordingLabel, recordStep, RECORDING_FULL, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, screenLabelParts, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
+import { branchChip, listening, newRecording, recordingLabel, recordStep, RECORDING_FULL, RECORDING_STARTING, carryUnframedParams, checkSavedState, checkSeed, SCREEN_SEED_MAX, followNavigation, checkMocks, checkSteps, describeStep, stepFailure, STEP_REASON_MAX, matchMock, NO_TARGET, screenBridgeSource, screenLabel, screenLabelParts, SCREEN_STEPS_MAX, stateRoute, takeStateParam } from "../src/index.ts";
 
 describe("a Screen's steps", () => {
   it("take click, type, press, hover, wait and scroll, each aimed at a target", () => {
@@ -228,10 +228,15 @@ describe("a Screen's own parameters in a redirect", () => {
 
 describe("a recording of steps by hand", () => {
   const click = (name: string): ScreenStep => ({ action: "click", target: { role: "button", name } });
-  const recordMany = (existing: number, count: number) => Array.from({ length: count }, (_, at) => click(`Step ${at}`)).reduce(recordStep, newRecording(existing));
+  const recordMany = (existing: number, count: number) => Array.from({ length: count }, (_, at) => click(`Step ${at}`)).reduce(recordStep, listening(newRecording(existing)));
+
+  it("says it is starting until the Screen's page listens, then counts from the Screen's own steps", () => {
+    expect(recordingLabel(newRecording(4))).toBe(RECORDING_STARTING);
+    expect(recordingLabel(listening(newRecording(4)))).toBe(`4 of ${SCREEN_STEPS_MAX} steps`);
+  });
 
   it("counts the Screen's own steps and the recorded ones against the limit a state takes", () => {
-    expect(recordingLabel(newRecording(0))).toBe(`0 of ${SCREEN_STEPS_MAX} steps`);
+    expect(recordingLabel(listening(newRecording(0)))).toBe(`0 of ${SCREEN_STEPS_MAX} steps`);
     expect(recordingLabel(recordMany(0, 1))).toBe(`1 of ${SCREEN_STEPS_MAX} steps`);
     expect(recordingLabel(recordMany(4, 3))).toBe(`7 of ${SCREEN_STEPS_MAX} steps`);
   });
@@ -249,7 +254,7 @@ describe("a recording of steps by hand", () => {
     expect(carried.steps).toHaveLength(2);
     expect(carried.dropped).toBe(true);
     expect(recordingLabel(carried)).toBe(`${SCREEN_STEPS_MAX} of ${SCREEN_STEPS_MAX} steps`);
-    const already = recordStep(newRecording(SCREEN_STEPS_MAX), click("Menu"));
+    const already = recordStep(listening(newRecording(SCREEN_STEPS_MAX)), click("Menu"));
     expect(already.steps).toEqual([]);
     expect(already.dropped).toBe(true);
     expect(RECORDING_FULL).toContain(`${SCREEN_STEPS_MAX} steps`);

@@ -154,6 +154,19 @@ describe.skipIf(chrome === undefined)("the screen_state tool", () => {
     expect(added.find((record) => record.props.state === "a failed list").props.mocks).toEqual([{ url: "/api/items", fail: true }]);
   });
 
+  it("proves each state with only its own cookies, never ones an earlier proof left in the headless browser", { timeout: 150_000 }, async () => {
+    const { agent } = await liveAgent();
+    const screen = agent.screen.id.replace(/^shape:/, "");
+    const wait = [{ action: "wait", target: { text: "session=seeded" } }];
+    const chat = await stateTurn(agent, [
+      { name: "screen_state", input: { shapeId: screen, route: "/whoami", steps: wait, seed: { cookies: { session: "seeded", theme: "dark" } }, state: "signed in" } },
+      { name: "screen_state", input: { shapeId: screen, route: "/whoami", steps: wait, seed: { cookies: { theme: "dark" } }, state: "signed in without a session", newScreen: true } },
+    ]);
+    const [seeded, unseeded] = toolResults(chat, "screen_state");
+    expect(seeded).toMatchObject({ status: "completed" });
+    expect(unseeded).toMatchObject({ status: "failed", result: { step: 1 } });
+  });
+
   it("proves a state that only shows with a seeded cookie, saves the seed, and writes its localStorage keys before the app runs", { timeout: 150_000 }, async () => {
     const { agent, proxy } = await liveAgent();
     const screen = agent.screen.id.replace(/^shape:/, "");

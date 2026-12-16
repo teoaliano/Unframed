@@ -17,7 +17,7 @@ import { openSettings } from "../settings/settingsEvents.ts";
 import { useKnownCatalogue, usePricing } from "./catalogue.ts";
 import { Composer } from "./composer/Composer.tsx";
 import { assetOf, canvasShapes, resultShapes, toolbarShape } from "./facts.ts";
-import { canvasRoom, placeFloating, type ScreenBox } from "./floating.ts";
+import { canvasRoom, placeFloating, screenTitleBox, type ScreenBox } from "./floating.ts";
 import { mediumDefinition, type RunSource } from "./mediumRegistry.ts";
 import { NoKeyError, openOnRecipe, recipeProps, recipeRunProgress, runGroupRecipe } from "./recipeRuns.ts";
 import { closeComposer, composerState, leaveRecipeMode, openComposer } from "./state.ts";
@@ -109,7 +109,8 @@ const Floating = ({ target, hidden, expanded, framed, pill, children }: { target
     };
   }, [editor]);
   const canvas = useValue("canvas room", () => canvasRoom(editor), [editor, roomTick]);
-  const place = size && target ? placeFloating(target, size, canvas) : undefined;
+  const title = useValue("screen title box", () => screenTitleBox(editor), [editor, roomTick]);
+  const place = size && target ? placeFloating(target, size, { ...canvas, label: title }) : undefined;
 
   return (
     <div

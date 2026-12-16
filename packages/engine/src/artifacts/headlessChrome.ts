@@ -11,7 +11,7 @@
 import type { ChildProcess } from "node:child_process";
 import { rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import type { Browser } from "puppeteer-core";
+import type { Browser, Page } from "puppeteer-core";
 import { killGroup, spawnReaper } from "../lifeline.ts";
 import { errorText, logError } from "../log.ts";
 import { atLowPriority } from "../lowPriority.ts";
@@ -139,6 +139,17 @@ export class HeadlessChrome {
       this.busy--;
       this.settle();
     }
+  }
+
+  async inOwnContext<T>(work: (page: Page) => Promise<T>): Promise<T | undefined> {
+    return this.use(async (browser) => {
+      const context = await browser.createBrowserContext();
+      try {
+        return await work(await context.newPage());
+      } finally {
+        await context.close().catch(() => undefined);
+      }
+    });
   }
 
   /** Keeps the browser up while `key` holds it, whatever the idle timer says. */

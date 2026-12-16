@@ -570,6 +570,7 @@ export function screenBridge(
     if (data === null || typeof data !== "object" || data.type !== "unframed:screen:record") return;
     recording = data.on === true;
     typing = undefined;
+    tell("unframed:screen:recording", { on: recording });
   });
 
   tell("unframed:screen:ready", { route: routeOf(), state: state !== undefined });

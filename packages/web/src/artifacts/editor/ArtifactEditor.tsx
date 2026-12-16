@@ -10,7 +10,6 @@ import {
   previewScale,
   type ArtifactKind,
   type ChipElement,
-  type DialsAnnouncement,
   type EditorKind,
 } from "@unframed/domain";
 import {
@@ -45,7 +44,6 @@ import { useCanvasDoc } from "../../canvas/doc.ts";
 import { useCanvasProject, useEngine } from "../../context.ts";
 import { useFeature } from "../../features.ts";
 import {
-  ArtifactFrame,
   outsideUrlOf,
   type EditMessage,
 } from "../ArtifactFrame.tsx";
@@ -61,12 +59,12 @@ import { ComponentSection } from "./ComponentSection.tsx";
 import { EditOverlay } from "./EditOverlay.tsx";
 import { DesignTab } from "./DesignTab.tsx";
 import { LayersTab } from "./LayersTab.tsx";
-import { COLUMN, ColumnHeader, ParametersContent } from "./Parameters.tsx";
-import { PreviewSizeControl, usePreviewSize } from "./PreviewSize.tsx";
+import { COLUMN, ColumnHeader } from "./Parameters.tsx";
+import { PreviewSizeControl } from "./PreviewSize.tsx";
+import { usePageEditor } from "./PageEditor.tsx";
 import { useEditSession, type EditMode } from "./editSession.ts";
 import { makeEditableInstruction, tellAgent } from "./tellAgent.ts";
 import { screenEditorFacts, useScreenEditor } from "../../repositories/ScreenEditor.tsx";
-import type { EditorAdapter } from "./adapter.ts";
 import { MotionTimeline } from "../timeline/MotionTimeline.tsx";
 import { MotionTransport, type TransportZone } from "../timeline/transport.ts";
 import { kitOf } from "../../kits/kitRoom.ts";
@@ -199,10 +197,6 @@ export const ArtifactEditor = ({
   const closePanel = useRef<(() => boolean) | undefined>(undefined);
   const [transport] = useState(() => new MotionTransport());
   useEffect(() => () => transport.dispose(), [transport]);
-  const onPlayerReady = useCallback(
-    (send: (message: unknown) => void) => transport.connect(send),
-    [transport],
-  );
   const motionShown = useRef(false);
   motionShown.current =
     facts !== undefined && facts.kind === "motion" && facts.file !== "";
@@ -400,12 +394,6 @@ export const ArtifactEditor = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [transport]);
 
-  const [announcement, setAnnouncement] = useState<DialsAnnouncement>();
-  const clearAnnouncement = useCallback(() => setAnnouncement(undefined), []);
-  const post = useRef<((values: unknown) => void) | undefined>(undefined);
-  const onReady = useCallback((send: (values: unknown) => void) => {
-    post.current = send;
-  }, []);
   const onEdit = useCallback(
     (message: EditMessage) => {
       if (message.type === "unframed:edit:key" && motionShown.current) {
@@ -449,7 +437,6 @@ export const ArtifactEditor = ({
     setPanelState(next);
   };
 
-  const [pageSize, setPageSize] = usePreviewSize(project, shapeId);
   const body = useRef<HTMLDivElement>(null);
   const [area, setArea] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -486,66 +473,10 @@ export const ArtifactEditor = ({
     return () => observer.disconnect();
   }, [facts === undefined]);
 
-  if (!facts) return null;
+  const pageEditor = usePageEditor({ project, shapeId, facts, dials, session, port, reloads, kit, editing, onEdit, onEditReady, transport });
+
+  if (!facts || pageEditor === undefined) return null;
   const hasFile = facts.file !== "";
-  const pageEditor: EditorAdapter = {
-    title: artifactTitle(facts),
-    size: pageSize,
-    resize: setPageSize,
-    presets: undefined,
-    previewable: hasFile,
-    announcement,
-    chips: (elements) => elements,
-    parameters: ({ title, railVisible }) => (
-      <ParametersContent
-        shapeId={shapeId}
-        kind={facts.kind as ArtifactKind}
-        title={title}
-        announcement={announcement}
-        saved={dials}
-        onWrite={(values) =>
-          session.releaseDials(values as Record<string, unknown>)
-        }
-        post={(values) => post.current?.(values)}
-        place="editor"
-        railVisible={railVisible}
-      />
-    ),
-    badge: null,
-    actions: null,
-    stage: ({ overlay }) =>
-      !hasFile
-        ? { note: `This ${facts.kind} has no file yet. Ask the agent to write one.` }
-        : port === undefined
-          ? undefined
-          : {
-              frame: (
-                <>
-                  <ArtifactFrame
-                    key={reloads}
-                    project={project}
-                    kind={facts.kind as ArtifactKind}
-                    file={facts.file}
-                    previewPort={port}
-                    dials={dials}
-                    kit={kit}
-                    mode={facts.mode}
-                    interactive
-                    lazy={false}
-                    onAnnounce={setAnnouncement}
-                    onReady={onReady}
-                    editable={editing}
-                    onEdit={onEdit}
-                    onEditReady={onEditReady}
-                    onSwapped={clearAnnouncement}
-                    onPlayer={transport.onPlayerMessage}
-                    onPlayerReady={onPlayerReady}
-                  />
-                  {overlay}
-                </>
-              ),
-            },
-  };
   const adapter = screenEditor.adapter ?? pageEditor;
   const viewport = editorPreviewViewport(adapter.size);
   const scale = viewport === undefined ? 1 : previewScale(viewport, area);
@@ -916,7 +847,7 @@ export const ArtifactEditor = ({
             </Popover>
           )}
           {adapter.previewable && (
-            <PreviewSizeControl size={adapter.size} onChange={adapter.resize} scale={scale} presets={adapter.presets} />
+            <PreviewSizeControl size={adapter.size} onChange={adapter.resize} scale={scale} presets={adapter.presets} hitArea={target === "screen"} />
           )}
           {adapter.actions}
           {facts.kind === "motion" && hasFile && (

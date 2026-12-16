@@ -33,6 +33,7 @@ interface FrameEvents {
   readonly onInput: () => void;
   readonly onSteps: (result: StepsResult) => void;
   readonly onRecorded: (step: unknown) => void;
+  readonly onRecording: (on: boolean) => void;
   readonly onSnapshot: (snapshot: PageSnapshotMessage | null, final: boolean, restless: boolean) => void;
 }
 
@@ -106,6 +107,7 @@ const LiveScreen = ({ owner, shapeId, url, dials, interactive, parked, events, e
       else if (data.type === "unframed:screen:route" && typeof data.route === "string") handlers.current.onRoute(data.route, data.replaying === true);
       else if (data.type === "unframed:screen:input") handlers.current.onInput();
       else if (data.type === "unframed:screen:recorded") handlers.current.onRecorded((data as { step?: unknown }).step);
+      else if (data.type === "unframed:screen:recording") handlers.current.onRecording((data as { on?: unknown }).on === true);
       else if (data.type === "unframed:screen:steps")
         handlers.current.onSteps({ ok: data.ok === true, ...(typeof data.step === "number" ? { step: data.step } : {}), ...(typeof data.reason === "string" ? { reason: data.reason } : {}) });
       else if (data.type === "unframed:snapshot") {
@@ -254,6 +256,7 @@ interface ScreenFrameInput {
   readonly onPage: (route: string | undefined) => void;
   readonly onUsed: (used: boolean) => void;
   readonly onRecorded: (step: ScreenStep) => void;
+  readonly onRecording: (on: boolean) => void;
 }
 
 export const useScreenBranch = (project: string, props: ScreenShapeProps): string => {
@@ -285,7 +288,7 @@ const FixButton = ({ shapeId, instruction }: { readonly shapeId: string; readonl
 
 const loadKey = (props: ScreenShapeProps) => JSON.stringify([props.steps ?? [], props.mocks ?? [], props.seed ?? null]);
 
-export const useScreenFrame = ({ owner, project, shapeId, props, interactive, resets, edit, parked, onReady, onSnapshot, onPost, onPage, onUsed, onRecorded }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
+export const useScreenFrame = ({ owner, project, shapeId, props, interactive, resets, edit, parked, onReady, onSnapshot, onPost, onPage, onUsed, onRecorded, onRecording }: ScreenFrameInput): { readonly content: ReactNode; readonly failure: ReactNode; readonly status: FrameStatus } => {
   const engine = useEngine();
   const state = repositoryState(project);
   const proxyPort = useValue(
@@ -412,6 +415,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
       if (!replaying) navigated(route);
     },
     onInput: markUsed,
+    onRecording,
     onRecorded: (raw) => {
       const checked = checkSteps([raw]);
       const step = "steps" in checked ? checked.steps[0] : undefined;

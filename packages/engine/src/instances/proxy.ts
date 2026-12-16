@@ -239,6 +239,10 @@ export const startInstanceProxy = async (input: {
       const headers = upstreamRequestHeaders(req.headers, { path, upgrade: false, method: req.method, crossSite });
       if (cookies !== undefined) headers.cookie = seededCookieHeader(headers.cookie, cookies);
       const upstream = http.request({ host, port: upstreamPort, method: req.method, path, headers: headers as http.OutgoingHttpHeaders, setHost: false }, (answer) => {
+        if (res.destroyed) {
+          answer.resume();
+          return;
+        }
         const rewritten = proxiedResponseHeaders(answer.headers, { upstreamPort, proxyOrigin });
         const changed = nextCrossSite(crossSite, rewritten.crossSite);
         if (changed !== undefined) {
