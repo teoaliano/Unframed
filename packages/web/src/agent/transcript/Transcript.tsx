@@ -259,7 +259,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
         <ConfirmDialog
           open={rollBackOpen}
           onOpenChange={setRollBackOpen}
-          title="Roll back the code?"
+          title={rollingBack !== null && rollingBack.files.length === 0 ? "Nothing to roll back" : "Roll back the code?"}
           description={rollBackSentence(rollingBack?.files ?? [])}
           actions={
             rollingBack === null || rollingBack.files.length === 0
