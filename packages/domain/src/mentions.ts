@@ -30,7 +30,6 @@ const NUMERIC = /^\d+$/;
 const KIND_WORDS: Readonly<Record<string, string>> = { image: "Image", video: "Video", page: "Page", motion: "Motion", screen: "Screen" };
 const KINDS: Readonly<Record<string, ShapeKind>> = { text: "prompt", frame: "group", image: "image", video: "video", page: "page", motion: "motion", screen: "screen" };
 
-/** A prompt's text or an artifact's title cut short, a Screen's whole title, else the kind word; a group has none. */
 const previewOf = (shape: CanvasRecordLike): string | undefined => {
   const text = promptText(shape);
   if (text !== undefined) return preview(text);
