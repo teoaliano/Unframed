@@ -198,14 +198,19 @@ export interface Recording {
   readonly existing: number;
   readonly steps: ReadonlyArray<ScreenStep>;
   readonly dropped: boolean;
+  readonly listening: boolean;
 }
 
-export const newRecording = (existing: number): Recording => ({ existing, steps: [], dropped: false });
+export const newRecording = (existing: number): Recording => ({ existing, steps: [], dropped: false, listening: false });
+
+export const listening = (recording: Recording): Recording => (recording.listening ? recording : { ...recording, listening: true });
+
+export const RECORDING_STARTING = "Starting…";
 
 export const recordStep = (recording: Recording, step: ScreenStep): Recording =>
   recording.existing + recording.steps.length < SCREEN_STEPS_MAX ? { ...recording, steps: [...recording.steps, step] } : { ...recording, dropped: true };
 
-export const recordingLabel = (recording: Recording): string => `${Math.min(recording.existing + recording.steps.length, SCREEN_STEPS_MAX)} of ${SCREEN_STEPS_MAX} steps`;
+export const recordingLabel = (recording: Recording): string => (recording.listening ? `${Math.min(recording.existing + recording.steps.length, SCREEN_STEPS_MAX)} of ${SCREEN_STEPS_MAX} steps` : RECORDING_STARTING);
 
 export const RECORDING_FULL = `Recording stopped at ${SCREEN_STEPS_MAX} steps, the most a state takes, so what you did after that is not part of this state.`;
 

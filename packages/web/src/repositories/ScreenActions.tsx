@@ -240,7 +240,7 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tip label="Stop recording">
-        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label="Stop recording" data-testid="screen-recording" />}>
+        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label="Stop recording" data-testid="screen-recording" data-listening={recording.listening ? "true" : "false"} />}>
           <Square aria-hidden />
           <span className="min-w-27 text-start tabular-nums">{recordingLabel(recording)}</span>
         </PopoverTrigger>
