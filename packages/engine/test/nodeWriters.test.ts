@@ -137,6 +137,22 @@ describe("page pictures without Chrome", () => {
 });
 
 describe.skipIf(chromeOnMachine === undefined)("page captures in headless Chrome", () => {
+  it("take a page at 1280 by 800, one pixel to a point", { timeout: 120_000 }, async () => {
+    const generating = await startGenerating({ extra: [chats.handler] });
+    try {
+      const folder = folderOf(generating);
+      await writeFile(join(folder, "green.html"), `<!doctype html><html><body style="margin:0;background:#0f0"></body></html>`);
+      await seed(generating, [pageShape("pg", "201", { file: "green.html" }), nodeShape("n", "202", { medium: "text", instruction: "describe" }, { x: 600 }), wireShape("w", "pg", "n", "reference", { files: "entry" })]);
+      await generating.rpc.call("node.run", { project: "board", shapeId: "shape:n" });
+      await landed(generating, "n", 1, 60_000);
+      const [capture] = (await readdir(folder)).filter((name) => /-capture-green\.png$/.test(name));
+      const pixels = await decodePng(await readFile(join(folder, capture!)));
+      expect([pixels.width, pixels.height]).toEqual([1280, 800]);
+    } finally {
+      await generating.engine.dispose();
+    }
+  });
+
   it("take each capture with none of the cookies or storage an earlier capture's page left in the headless browser", { timeout: 120_000 }, async () => {
     const generating = await startGenerating({ extra: [chats.handler] });
     try {

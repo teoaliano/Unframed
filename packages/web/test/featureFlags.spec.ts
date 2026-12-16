@@ -9,6 +9,7 @@ import { toolbar } from "./generation.ts";
 import { clickShape, nodeCard, nodeShape, promptShape, seedBoard, wireShape } from "./nodes.ts";
 import { makeRepo, repoEngineEnv } from "../../engine/test/gitRepos.ts";
 import { startHostedEngine } from "./fixtures.ts";
+import { quickZoomIn, zoomOn } from "./screenHarness.ts";
 
 const test = base.extend<{ plain: TestEngine }>({
   plain: async ({}, use) => {
@@ -133,6 +134,33 @@ test("with element editing off, the editor opens on the preview and a Parameters
   await expect(region(page).getByRole("group", { name: "Mode" })).toHaveCount(0);
 });
 
+test("with repositories off, a quick zoom in leaves a Screen's picture level alone until the camera stops", async ({ page }) => {
+  const root = await makeRepo("shop");
+  const dataDir = await makeTempDir();
+  const on = await startHostedEngine({ dataDir, env: await repoEngineEnv({ UNFRAMED_TEST_RENDERER: "ok" }) });
+  const onRpc = await on.rpc();
+  const added = await onRpc.call("repositories.add", { path: root });
+  await expect.poll(async () => (await onRpc.call("instances.status", { project: "shop", id: added.instance.id })).state, { timeout: 30_000 }).toBe("stopped");
+  await onRpc.call("instances.demand", { project: "shop", client: "window-1", ids: [added.instance.id] });
+  await expect
+    .poll(async () => ((await onRpc.call("testCanvas.read", { project: "shop" })).records as any[]).find((record) => record.type === "screen")?.props.picture, { timeout: 30_000 })
+    .toMatch(/^[a-f0-9]{40}$/);
+  await on.dispose();
+  const off = await startHostedEngine({ dataDir, samplePrompts: false, env: await repoEngineEnv({ UNFRAMED_FEATURES: undefined, UNFRAMED_TEST_RENDERER: "ok" }) });
+  try {
+    await (await off.rpc()).call("preferences.set", { key: "project.active", value: "shop" });
+    await openCanvas(page, off, "shop");
+    const screen = page.locator("[data-testid=screen]");
+    await zoomOn(page, screen, /^tiny$/, 60);
+    await page.waitForTimeout(500);
+    const seen = await quickZoomIn(page, screen);
+    expect(seen.levels).not.toEqual(["tiny"]);
+    expect(seen.quiet!).toBeGreaterThanOrEqual(64);
+  } finally {
+    await off.dispose();
+  }
+});
+
 test("with repositories off, the project menu offers Add project and no Repository actions, and still lists an existing Repository with its kind", async ({ page }) => {
   const root = await makeRepo("shop");
   const dataDir = await makeTempDir();
@@ -168,6 +196,8 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
   await expect
     .poll(async () => ((await onRpc.call("testCanvas.read", { project: "shop" })).records as any[]).find((record) => record.type === "screen")?.props.picture, { timeout: 30_000 })
     .toMatch(/^[a-f0-9]{40}$/);
+  const lost = { sheets: ["https://cdn.example.com/theme.css"], canvases: 1, videos: 0, frames: 0 };
+  expect(await onRpc.call("screens.capture", { project: "shop", shape: placed.id, w: 1280, h: 800, html: "<!doctype html><html><head></head><body><p>Lossy</p></body></html>", parts: [], lost })).toMatchObject({ lost });
   await on.dispose();
   const off = await startHostedEngine({ dataDir, samplePrompts: false, env: await repoEngineEnv({ UNFRAMED_FEATURES: undefined, UNFRAMED_TEST_RENDERER: "ok" }) });
   try {
@@ -179,6 +209,7 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
     await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveAttribute("src", /^\/api\/pictures\/shop\/[a-f0-9]{40}(\.w128|\.w384)?\.png$/);
     await expect(screen.locator("iframe")).toHaveCount(0);
     await expect(screen.locator("[data-testid=screen-overlay]")).toHaveCount(0);
+    await expect(screen.locator("[data-testid=screen-lost-note]")).toHaveCount(0);
     await expect(screen.locator("[data-testid=screen-state-failed]")).toHaveCount(0);
     await expect(screen.locator("[data-shape-label]")).toHaveText(`${added.instance.branch} · the menu open`);
     const records = await roomRecords(off, "shop");

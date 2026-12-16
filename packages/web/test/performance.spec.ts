@@ -1,6 +1,7 @@
-import { busyBoard, expectFrameBudget, frameStats, gestureCount, lastGesture, openMetered } from "./board.ts";
+import { busyBoard, expectFrameBudget, groupedBoard, frameStats, gestureCount, lastGesture, openMetered } from "./board.ts";
 import { expect, test } from "./fixtures.ts";
 import { openCanvas, roomRecords, shapeOnScreen } from "./canvas.ts";
+import { toolbar } from "./generation.ts";
 
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 
@@ -51,6 +52,35 @@ test("on a 300-shape board, dragging one image renders only it and keeps frames;
   await page.mouse.up();
   const resize = await lastGesture(page, before);
   expect(Object.keys(resize.renders)).toEqual([dragged]);
+});
+
+test("on a board of 200 images in 20 groups, a brush that changes the selection recomputes no group's clip and keeps frames", async ({ page, engine }) => {
+  await openCanvas(page, engine);
+  await groupedBoard(engine, 20, 10);
+  await openMetered(page, engine, 220);
+  await page.mouse.move(640, 360);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 200);
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(500);
+  const top = (await shapeOnScreen(page, "shape:grouped-0").boundingBox())!;
+  const bottom = (await shapeOnScreen(page, "shape:grouped-19").boundingBox())!;
+  const before = await gestureCount(page);
+  await page.mouse.move(top.x - 30, top.y + top.height / 2);
+  await page.mouse.down();
+  for (let move = 1; move <= 60; move++) {
+    const along = move / 60;
+    await page.mouse.move(top.x + top.width * 0.3 * along, top.y + top.height / 2 + (bottom.y + bottom.height / 2 - top.y - top.height / 2) * along);
+    await page.waitForTimeout(16);
+  }
+  await page.mouse.up();
+  await expect(toolbar(page)).toBeVisible();
+  const brush = await lastGesture(page, before);
+  const stats = frameStats(brush);
+  console.log(`grouped brush: median ${stats.median.toFixed(2)} ms, over 33 ms ${(stats.over33 * 100).toFixed(2)} % of ${stats.frames} frames, clips ${Object.values(brush.clips).reduce((sum, count) => sum + count, 0)}`);
+  expect(brush.kind).toBe("drag");
+  expect(brush.clips).toEqual({});
+  expectFrameBudget(stats, "grouped brush", { median: 16.7, over33: 0.02 });
 });
 
 test("no style rule puts a :has() before a universal descendant inside one :is() or :where(), the shape that restyles the whole page on any DOM change", async ({ page, engine }) => {

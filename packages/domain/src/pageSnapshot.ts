@@ -1,3 +1,4 @@
+import type { PictureLost } from "./screenPictures.ts";
 import { stableHash } from "./stableHash.ts";
 
 export interface PageSnapshot {
@@ -5,6 +6,7 @@ export interface PageSnapshot {
   readonly w: number;
   readonly h: number;
   readonly parts: ReadonlyArray<string>;
+  readonly lost: PictureLost;
 }
 
 export interface SnapshotHelpers {
@@ -392,6 +394,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
   const rootStyle = win.getComputedStyle(doc.documentElement);
   const rem = parseFloat(rootStyle.fontSize) || 16;
   const parts: string[] = [];
+  const lost = { sheets: [] as string[], canvases: 0, videos: 0, frames: 0 };
   const numbers = new Map<string, number>();
   const part = (url: string): string => {
     let number = numbers.get(url);
@@ -484,7 +487,10 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
       if (!sheet || sheet.disabled) continue;
       if (sheet.media && !matches(sheet.media.mediaText)) continue;
       const list = readable(sheet);
-      if (!list) continue;
+      if (!list) {
+        if (sheet.href) lost.sheets.push(sheet.href);
+        continue;
+      }
       out += rulesText(list, sheet.href || doc.baseURI);
     }
     return out.replace(/<\/(style)/gi, "<\\/$1");
@@ -627,6 +633,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
         picture(read ?? undefined, node, values, out, "canvas");
         return;
       }
+      lost.canvases++;
     }
     if (html && local === "video") {
       let data: string | undefined;
@@ -647,6 +654,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
         picture(data, node, values, out, "video");
         return;
       }
+      if (!values.has("poster")) lost.videos++;
       values.delete("src");
       values.delete("autoplay");
       if (values.has("poster")) values.set("poster", reference(values.get("poster")!, baseOf()));
@@ -746,7 +754,7 @@ export function snapshotPage(win: any, helpers: SnapshotHelpers, reads?: CanvasR
   }
   const style = sheetsText([...Array.from(doc.styleSheets as ArrayLike<any>), ...Array.from((doc.adoptedStyleSheets ?? []) as ArrayLike<any>)]);
   const html = `<!doctype html><html${attributes(htmlValues)}><head><meta charset="utf-8"><style>${style}</style></head><body${attributes(bodyValues)}>${body.join("")}</body></html>`;
-  return { html, w: vw, h: vh, parts };
+  return { html, w: vw, h: vh, parts, lost };
 }
 
 const FAMILY_WORDS = /^-?[A-Za-z_\u0080-￿][\w\-\u0080-￿]*(?:\s+-?[A-Za-z_\u0080-￿][\w\-\u0080-￿]*)*$/;
@@ -791,16 +799,19 @@ const scopedFamily = (item: string, scoped: ReadonlyMap<string, string>): string
   return key === undefined ? undefined : scoped.get(key);
 };
 
-const scopeVarFallback = (item: string, scoped: ReadonlyMap<string, string>): string | undefined => {
+const FONT_DEPTH = 16;
+
+const scopeVarFallback = (item: string, scoped: ReadonlyMap<string, string>, depth: number): string | undefined => {
   const head = /^(\s*var\(\s*--[\w-]+\s*,)/i.exec(item);
   if (head === null) return undefined;
+  if (depth >= FONT_DEPTH) return item;
   const close = closingParen(item, item.indexOf("("));
   if (close === undefined || item.slice(close + 1).trim() !== "") return undefined;
-  return `${head[1]}${scopeFontFamilies(item.slice(head[1]!.length, close), scoped)}${item.slice(close)}`;
+  return `${head[1]}${familiesAt(item.slice(head[1]!.length, close), scoped, depth + 1)}${item.slice(close)}`;
 };
 
-const scopeFamilyItem = (item: string, scoped: ReadonlyMap<string, string>): string => {
-  const fallback = scopeVarFallback(item, scoped);
+const scopeFamilyItem = (item: string, scoped: ReadonlyMap<string, string>, depth: number): string => {
+  const fallback = scopeVarFallback(item, scoped, depth);
   if (fallback !== undefined) return fallback;
   const to = scopedFamily(item, scoped);
   if (to === undefined) return item;
@@ -809,20 +820,21 @@ const scopeFamilyItem = (item: string, scoped: ReadonlyMap<string, string>): str
   return `${item.slice(0, lead)}"${to}"${item.slice(item.length - trail)}`;
 };
 
-export const scopeFontFamilies = (value: string, scoped: ReadonlyMap<string, string>): string => {
-  if (scoped.size === 0) return value;
+const familiesAt = (value: string, scoped: ReadonlyMap<string, string>, depth: number): string => {
   let out = "";
   let start = 0;
   for (const mark of cssMarks(value)) {
     if (mark.kind !== "comma" || mark.depth !== 0) continue;
-    out += `${scopeFamilyItem(value.slice(start, mark.at), scoped)},`;
+    out += `${scopeFamilyItem(value.slice(start, mark.at), scoped, depth)},`;
     start = mark.end;
   }
-  return out + scopeFamilyItem(value.slice(start), scoped);
+  return out + scopeFamilyItem(value.slice(start), scoped, depth);
 };
 
-const scopeShorthandPart = (value: string, scoped: ReadonlyMap<string, string>): string => {
-  const families = scopeFontFamilies(value, scoped);
+export const scopeFontFamilies = (value: string, scoped: ReadonlyMap<string, string>): string => (scoped.size === 0 ? value : familiesAt(value, scoped, 0));
+
+const scopeShorthandPart = (value: string, scoped: ReadonlyMap<string, string>, depth: number): string => {
+  const families = familiesAt(value, scoped, depth);
   let out = "";
   let start = 0;
   for (const mark of cssMarks(families)) {
@@ -835,17 +847,20 @@ const scopeShorthandPart = (value: string, scoped: ReadonlyMap<string, string>):
   return out + families.slice(start);
 };
 
-export const scopeFontShorthand = (value: string, scoped: ReadonlyMap<string, string>): string => {
-  if (scoped.size === 0) return value;
+const shorthandAt = (value: string, scoped: ReadonlyMap<string, string>, depth: number): string => {
+  if (depth >= FONT_DEPTH) return value;
   const head = /var\(\s*--[\w-]+\s*,/gi;
   let out = "";
   let at = 0;
   for (let found = head.exec(value); found !== null; found = head.exec(value)) {
     const close = closingParen(value, found.index + 3);
     if (close === undefined) break;
-    out += `${scopeShorthandPart(value.slice(at, found.index), scoped)}${found[0]}${scopeFontShorthand(scopeFontFamilies(value.slice(head.lastIndex, close), scoped), scoped)})`;
+    const fallback = value.slice(head.lastIndex, close);
+    out += `${scopeShorthandPart(value.slice(at, found.index), scoped, depth)}${found[0]}${shorthandAt(fallback, scoped, depth + 1)})`;
     at = close + 1;
     head.lastIndex = at;
   }
-  return out + scopeShorthandPart(value.slice(at), scoped);
+  return out + scopeShorthandPart(value.slice(at), scoped, depth);
 };
+
+export const scopeFontShorthand = (value: string, scoped: ReadonlyMap<string, string>): string => (scoped.size === 0 ? value : shorthandAt(value, scoped, 0));
