@@ -391,6 +391,16 @@ const rowAt = async (page: Page, x: number, y: number, width: number): Promise<A
 
 const pixelAt = async (page: Page, x: number, y: number): Promise<[number, number, number]> => (await rowAt(page, Math.round(x), Math.round(y), 1))[0]!;
 
+const zoomInAt = async (page: Page, target: Locator, width: number, at: { x: number; y: number }) => {
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Control");
+  for (let step = 0; step < 40 && ((await target.boundingBox())?.width ?? 0) < width; step++) {
+    await page.mouse.wheel(0, -40);
+    await page.waitForTimeout(60);
+  }
+  await page.keyboard.up("Control");
+};
+
 const colourOf = (page: Page, element: Locator): Promise<[number, number, number]> =>
   element.evaluate((node) => {
     const context = new OffscreenCanvas(1, 1).getContext("2d")!;
@@ -450,13 +460,7 @@ test("a Screen inside a group is clipped to the group's rounded corner, live and
     const frame = page.locator(`[data-shape-id="${group.id}"] [data-testid=group-frame]`);
     const zoomIntoCorner = async () => {
       const fitted = (await frame.boundingBox())!;
-      await page.mouse.move(fitted.x + fitted.width - 40, fitted.y + fitted.height - 40);
-      await page.keyboard.down("Control");
-      for (let step = 0; step < 40 && ((await frame.boundingBox())?.width ?? 0) < group.props.w * 2.5; step++) {
-        await page.mouse.wheel(0, -40);
-        await page.waitForTimeout(60);
-      }
-      await page.keyboard.up("Control");
+      await zoomInAt(page, frame, group.props.w * 2.5, { x: fitted.x + fitted.width - 40, y: fitted.y + fitted.height - 40 });
       await page.waitForTimeout(300);
       const box = (await frame.boundingBox())!;
       const zoom = box.width / group.props.w;
@@ -537,13 +541,7 @@ for (const scheme of ["light", "dark"] as const) {
       await clickShape(page, first.id);
       await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
       const fitted = (await screen.boundingBox())!;
-      await page.mouse.move(fitted.x, fitted.y + fitted.height / 2);
-      await page.keyboard.down("Control");
-      for (let step = 0; step < 40 && ((await screen.boundingBox())?.width ?? 0) < first.props.w * 4; step++) {
-        await page.mouse.wheel(0, -40);
-        await page.waitForTimeout(60);
-      }
-      await page.keyboard.up("Control");
+      await zoomInAt(page, screen, first.props.w * 4, { x: fitted.x, y: fitted.y + fitted.height / 2 });
       const box = (await screen.boundingBox())!;
       await page.mouse.move(box.x - 40, box.y + box.height / 2);
       await expect(screen).toHaveAttribute("data-tier", "live");
