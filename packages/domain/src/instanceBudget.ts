@@ -85,7 +85,7 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
 
 export const instanceProcesses = (
   rows: ReadonlyArray<ProcessRow>,
-  root: number,
+  root: number | undefined,
   marked: ReadonlySet<number>,
   otherRoots: ReadonlyArray<number> = [],
 ): ReadonlySet<number> => {

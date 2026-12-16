@@ -19,7 +19,6 @@ const DAEMON_POLL_MS = 100;
 const RESTART_SETTLE_MS = 500;
 const RUN_MARK = "UNFRAMED_INSTANCE_RUN";
 const MARK_VALUE = new RegExp(`(?:^|[\\s\\0])${RUN_MARK}=([0-9a-f]+)(?=[\\s\\0]|$)`, "g");
-const NO_PROCESS = -1;
 
 export interface Tracked {
   readonly child: ChildProcess;
@@ -87,7 +86,7 @@ const outsideGroup = async (root: number, mark: string, otherRoots: ReadonlyArra
   const rows = parseProcessTable(await processTable());
   const marked = await markedAmong(new Set([mark]), rows);
   const groups = new Map(rows.map((row) => [row.pid, row.pgid]));
-  const pids = new Set([...instanceProcesses(rows, rootAlive ? root : NO_PROCESS, new Set(marked.keys()), otherRoots)].filter((pid) => pid !== process.pid && groups.get(pid) !== root));
+  const pids = new Set([...instanceProcesses(rows, rootAlive ? root : undefined, new Set(marked.keys()), otherRoots)].filter((pid) => pid !== process.pid && groups.get(pid) !== root));
   return { rows, pids };
 };
 
@@ -222,7 +221,7 @@ export const sweepLeftovers = async (pidDir: string): Promise<void> => {
   const marked = await markedAmong(new Set(found.flatMap((run) => run.mark ?? [])), rows);
   for (const { pid, started, mark } of found) {
     const same = started !== undefined && isAlive(pid) && startTimeOf(pid) === started;
-    const own = instanceProcesses(rows, same ? pid : NO_PROCESS, new Set([...marked].flatMap(([each, value]) => (value === mark ? [each] : []))));
+    const own = instanceProcesses(rows, same ? pid : undefined, new Set([...marked].flatMap(([each, value]) => (value === mark ? [each] : []))));
     if (same) killGroup(pid);
     signalAll([...own].filter((each) => each !== process.pid), "SIGKILL");
   }
