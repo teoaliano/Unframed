@@ -47,12 +47,26 @@ const elapsedSeconds = (etime: string): number => {
   return Number(days) * 86_400 + clock!.split(":").reduce((total, part) => total * 60 + Number(part), 0);
 };
 
+const PORT_FORWARDERS = ["com.docker.backend", "com.docker.vpnkit", "vpnkit-bridge", "docker-proxy", "rootlesskit", "gvproxy", "OrbStack Helper"];
+
+const runsProgram = (command: string, program: string): boolean => {
+  if (command === program || command.startsWith(`${program} `)) return true;
+  const inside = command.indexOf(`/${program} `);
+  const at = inside >= 0 ? inside : command.endsWith(`/${program}`) ? command.length - program.length - 1 : -1;
+  return at >= 0 && command.startsWith("/") && !command.slice(0, at).includes(" /");
+};
+
+const programName = (command: string): string =>
+  PORT_FORWARDERS.find((forwarder) => runsProgram(command, forwarder)) ??
+  /\/([^/]+)\.app\/Contents\/MacOS\//.exec(command)?.[1] ??
+  command.split(" ")[0]!.split("/").at(-1)!;
+
 export const parseProcessTable = (output: string): ProcessRow[] =>
   output.split(/\r?\n/).flatMap((line) => {
     const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+(.+?)\s*$/.exec(line);
     return match === null
       ? []
-      : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]), ageSeconds: elapsedSeconds(match[5]!), name: match[6]!.split("/").at(-1)! }];
+      : [{ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), rssKb: Number(match[4]), ageSeconds: elapsedSeconds(match[5]!), name: programName(match[6]!) }];
   });
 
 const processTree = (rows: ReadonlyArray<ProcessRow>, root: number): ReadonlySet<number> => {
@@ -74,12 +88,6 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
   return rows.reduce((sum, row) => (members.has(row.pid) ? sum + row.rssKb * 1024 : sum), 0);
 };
 
-const PORT_FORWARDERS = ["com.docker.backend", "com.docker.vpnkit", "vpnkit-bridge", "docker-proxy", "rootlesskit", "gvproxy", "OrbStack Helper"];
-
-const SHORTEST_CUT_NAME = 15;
-
-const isPortForwarder = (name: string): boolean => PORT_FORWARDERS.some((forwarder) => forwarder === name || (name.length >= SHORTEST_CUT_NAME && forwarder.startsWith(name)));
-
 export const portHolder = (
   rows: ReadonlyArray<ProcessRow>,
   root: number,
@@ -95,7 +103,7 @@ export const portHolder = (
     if (others.has(pid)) return false;
     if (members.has(pid)) return true;
     const listener = row(pid);
-    return listener !== undefined && (isPortForwarder(listener.name) || listener.ageSeconds <= self.ageSeconds);
+    return listener !== undefined && (PORT_FORWARDERS.includes(listener.name) || listener.ageSeconds <= self.ageSeconds);
   };
   if (listeners.some(own)) return undefined;
   return row(listeners[0]!)?.name ?? `process ${listeners[0]}`;

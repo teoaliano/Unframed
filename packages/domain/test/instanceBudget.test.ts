@@ -115,15 +115,31 @@ describe("process tree memory", () => {
     expect(portHolder(rows, 100, [102], [400])).toBeUndefined();
   });
 
-  it("takes a container runtime's port forwarder for the run command's own, whenever it started, even with its name cut short", () => {
-    for (const name of ["/Applications/Docker.app/Contents/MacOS/com.docker.backend", "com.docker.backe", "docker-proxy", "rootlesskit", "gvproxy"]) {
-      expect(portHolder([...table, ...parseProcessTable(`  300     1   300    10  3-00:00:00 ${name}`)], 100, [300])).toBeUndefined();
+  it("takes a container runtime's port forwarder for the run command's own, whenever it started, by the program its command line runs", () => {
+    for (const command of [
+      "/Applications/Docker.app/Contents/MacOS/com.docker.backend services",
+      "/usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port 3000 -container-ip 172.17.0.2 -container-port 3000",
+      "rootlesskit --net=slirp4netns dockerd",
+      "/opt/podman/bin/gvproxy -listen-qemu unix:///tmp/qemu.sock",
+      "/Applications/OrbStack.app/Contents/Frameworks/OrbStack Helper.app/Contents/MacOS/OrbStack Helper vmgr",
+    ]) {
+      expect(portHolder([...table, ...parseProcessTable(`  300     1   300    10  3-00:00:00 ${command}`)], 100, [300])).toBeUndefined();
     }
-    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 docker")], 100, [300])).toBe("docker");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/local/bin/docker compose up")], 100, [300])).toBe("docker");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10  3-00:00:00 /usr/bin/node /srv/docker-proxy-docs/server.js")], 100, [300])).toBe("node");
   });
 
-  it("reads each process's age from ps, in its day, hour, minute and second forms, with spaces in the command", () => {
-    expect(parseProcessTable(["  7   1   7  100   1-02:03:04 /Applications/My App.app/Contents/MacOS/My App", "  8   1   8  100    02:03:04 sh", "9 1 9 100 00:04 node", "garbage"].join("\n"))).toEqual([
+  it("reads each process's age from ps, in its day, hour, minute and second forms, and names it by the program its command line runs", () => {
+    expect(
+      parseProcessTable(
+        [
+          "  7   1   7  100   1-02:03:04 /Applications/My App.app/Contents/MacOS/My App --flag",
+          "  8   1   8  100    02:03:04 sh -c next dev",
+          "9 1 9 100 00:04 /opt/hostedtoolcache/node/22.12.0/x64/bin/node /home/runner/work/app/server.js",
+          "garbage",
+        ].join("\n"),
+      ),
+    ).toEqual([
       { pid: 7, ppid: 1, pgid: 7, rssKb: 100, ageSeconds: 93784, name: "My App" },
       { pid: 8, ppid: 1, pgid: 8, rssKb: 100, ageSeconds: 7384, name: "sh" },
       { pid: 9, ppid: 1, pgid: 9, rssKb: 100, ageSeconds: 4, name: "node" },
