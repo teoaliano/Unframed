@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
@@ -58,6 +58,25 @@ describe("recording an Instance's responses without a page", () => {
     expect(await (await fetch(`http://127.0.0.1:${proxy}/__unframed/bridge.js`)).text()).not.toContain("window.__unframedRecord = {");
     await expect(agent.rpc.call("instances.recordStop", { project: agent.project, id: agent.instance.id, save: true })).rejects.toMatchObject({ code: "bad_request", message: expect.stringContaining("not recording") });
   });
+  it("refuses to save over a mock file git tracks, leaving it as it was and the recording on", { timeout: 90_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const worktree = agent.instance.worktree;
+    const tracked = "unframed.mock(() => {});\n";
+    await mkdir(join(worktree, ".unframed/mocks"), { recursive: true });
+    await writeFile(join(worktree, ".unframed/mocks/recorded.mock.js"), tracked);
+    git(worktree, "add", "-f", ".unframed/mocks/recorded.mock.js");
+    git(worktree, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-qm", "Track a mock");
+    await agent.rpc.call("instances.recordStart", { project: agent.project, id: agent.instance.id });
+    await rawRequest(proxy, "/__unframed/mocks/record", {
+      method: "POST",
+      body: JSON.stringify([{ method: "GET", url: `http://127.0.0.1:${proxy}/api/a`, status: 200, headers: { "content-type": "application/json" }, body: '{"name":"Ada"}' }]),
+      headers: { host: `127.0.0.1:${proxy}`, origin: `http://127.0.0.1:${proxy}`, "content-type": "application/json" },
+    });
+    await until(() => agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id }), (instance) => instance.recording?.responses === 1, "the recorded response");
+    await expect(agent.rpc.call("instances.recordStop", { project: agent.project, id: agent.instance.id, save: true })).rejects.toMatchObject({ code: "bad_request", message: expect.stringContaining("tracked") });
+    expect(await readFile(join(worktree, ".unframed/mocks/recorded.mock.js"), "utf8")).toBe(tracked);
+    expect((await agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id })).recording).toMatchObject({ responses: 1 });
+  });
 });
 
 describe.skipIf(chrome === undefined)("recording an Instance's responses in a page", () => {
@@ -98,7 +117,7 @@ describe.skipIf(chrome === undefined)("recording an Instance's responses in a pa
       const replayed = await chromium.newPage();
       await replayed.goto(`http://127.0.0.1:${proxy}/shop`, { waitUntil: "load" });
       await replayed.waitForFunction("document.getElementById('shop-count').textContent === '2 products' && document.getElementById('shop-price').textContent === '30' && document.getElementById('shop-me').textContent === 'Ada'", undefined, WAIT);
-      expect(await replayed.$eval("#shop-names", (element) => element.textContent)).toBe("Lamp, Chair");
+      expect(await replayed.evaluate("document.getElementById('shop-names').textContent")).toBe("Lamp, Chair");
 
       const [again] = toolResults(await stateTurn(agent, [{ name: "mocks_record", input: { action: "start" } }]), "mocks_record");
       expect(again!.status).toBe("completed");

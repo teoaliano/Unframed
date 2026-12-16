@@ -46,7 +46,7 @@ const NOISE_HEADERS = new Set(["x-powered-by", "x-request-id", "x-frame-options"
 
 export function credentialHeader(name: string): boolean {
   const lower = String(name).toLowerCase();
-  return ["authorization", "proxy-authorization", "cookie", "set-cookie", "set-cookie2", "www-authenticate", "proxy-authenticate"].indexOf(lower) !== -1 || /token|secret|api-?key|auth|session|csrf|xsrf|password|signature|credential/i.test(lower);
+  return ["authorization", "proxy-authorization", "cookie", "set-cookie", "set-cookie2", "www-authenticate", "proxy-authenticate"].indexOf(lower) !== -1 || /token|secret|key|auth|session|csrf|xsrf|password|signature|credential/i.test(lower);
 }
 
 export const keptHeaders = (headers: unknown): Readonly<Record<string, string>> => {
@@ -60,7 +60,7 @@ export const keptHeaders = (headers: unknown): Readonly<Record<string, string>> 
   return kept;
 };
 
-const credentialKey = (key: string): boolean => /(password|passwd|secret|token|apikey|authorization|cookie|sessionid|privatekey|jwt)$/.test(key.toLowerCase().replace(/[-_\s]/g, ""));
+const credentialKey = (key: string): boolean => /(password|passwd|secret|token|apikey|accesskey|privatekey|authorization|cookie|sessionid|jwt)$/.test(key.toLowerCase().replace(/[-_\s]/g, ""));
 
 const JWT = /eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+/g;
 

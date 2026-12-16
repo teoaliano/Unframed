@@ -61,7 +61,7 @@ const replay = async (source: string, requests: ReadonlyArray<{ readonly method?
 
 describe("recorded headers", () => {
   it("leave out every header that carries a credential and keep the ones a page reads to render", () => {
-    for (const name of ["Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization", "X-Api-Key", "X-Auth-Token", "X-CSRF-Token", "X-Session-Id", "WWW-Authenticate"]) expect(credentialHeader(name)).toBe(true);
+    for (const name of ["Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization", "X-Api-Key", "X-Auth-Token", "X-CSRF-Token", "X-Session-Id", "WWW-Authenticate", "X-Access-Key", "X-Client-Key"]) expect(credentialHeader(name)).toBe(true);
     expect(
       keptHeaders({
         "Content-Type": "application/json",
@@ -83,7 +83,7 @@ describe("recorded exchanges", () => {
   it("keep the page's own origin as a path, refuse another origin unless it is named, and drop the query parameters that carry credentials", () => {
     const batch = recordedExchanges(
       [
-        { method: "get", url: `${PAGE}/api/items?page=2&api_key=s3cret&token=t`, status: 200, headers: { "content-type": "application/json", cookie: "a=b" }, body: "[]" },
+        { method: "get", url: `${PAGE}/api/items?page=2&api_key=s3cret&token=t&key=AIza1&access_key=a2`, status: 200, headers: { "content-type": "application/json", cookie: "a=b" }, body: "[]" },
         { method: "GET", url: "https://api.example.com/v1/me", status: 200, headers: {}, body: "{}" },
         { method: "GET", url: "https://cdn.example.com/x.json", status: 200, headers: {}, body: "{}" },
         { method: "GET", url: "https://cdn.example.com/y.json", other: true },

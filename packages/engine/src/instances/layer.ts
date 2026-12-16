@@ -699,7 +699,7 @@ export const instancesLayer = Layer.effect(
           return { ...empty, left: [...(built?.left ?? [])] };
         }
         const path = `${MOCKS_FOLDER}/${recording.settings.file}`;
-        live.mocks.stopRecording({ quiet: true });
+        if (gitOutput(yield* git(live.stored.worktree, ["ls-files", "--error-unmatch", "--", path])) !== undefined) return yield* unframedError("bad_request", setupFileTracked(path));
         yield* Effect.tryPromise({
           try: async () => {
             await mkdir(join(live.stored.worktree, MOCKS_FOLDER), { recursive: true });
@@ -707,6 +707,7 @@ export const instancesLayer = Layer.effect(
           },
           catch: (error) => unframedError("internal", `Could not write the recorded mock file: ${errorText(error)}`),
         });
+        live.mocks.stopRecording({ quiet: true });
         live.mocks.touched(path);
         const { copiedInto } = yield* shareSetupFiles(project, id, [path]);
         activity("mocks.record.stop", { project: context.slug, instance: id, saved: true, responses: built.responses, handlers: built.handlers.length, collections: built.collections.length, left: built.left.length, copiedInto: copiedInto.length });

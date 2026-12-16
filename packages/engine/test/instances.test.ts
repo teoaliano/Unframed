@@ -102,6 +102,7 @@ describe("creating an Instance", () => {
       error: null,
       log: expect.any(String),
       changes: 0,
+      recording: null,
     });
 
     const ready = await settled(rpc, "my-app", id);
