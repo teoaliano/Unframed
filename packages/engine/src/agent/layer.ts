@@ -145,7 +145,7 @@ export const agentsLayer = Layer.effect(
       mockLog: (project, id) => run(instances.mockLog(project, id)),
       shareSetupFiles: (project, from, files) => run(instances.shareSetupFiles(project, from, files)),
       projectFolder: (project) => run(projects.folder(projectSlug(project))),
-      patch: (project, id) => run(Effect.flatMap(resolveInstanceTarget({ repositories, instances, database }, project, id), (at) => instancePatch(git, at))),
+      patch: (project, id) => run(Effect.flatMap(instanceTarget(project, id), (at) => instancePatch(git, at))),
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
       instances: instanceTools,
       freeze: chromeFreezer(artifacts.chrome),
