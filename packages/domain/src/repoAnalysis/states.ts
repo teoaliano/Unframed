@@ -151,10 +151,9 @@ export const statesIndexOf = (files: SourceFiles, routes: ReadonlyArray<CodeRout
 });
 
 export const routeFor = (index: { readonly routes: ReadonlyArray<{ readonly route: string }> }, path: string): string | undefined => {
-  const clean = path.split(/[?#]/)[0] ?? "";
   let best: { readonly route: string; readonly score: number } | undefined;
   for (const { route } of index.routes) {
-    const score = routeScore(route, clean);
+    const score = routeScore(route, path);
     if (score !== undefined && (best === undefined || score > best.score)) best = { route, score };
   }
   return best?.route;
