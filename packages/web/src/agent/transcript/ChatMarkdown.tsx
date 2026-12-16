@@ -117,7 +117,9 @@ const COMPONENTS: Components = {
 
 interface MarkdownNode {
   type: string;
+  tagName?: string;
   value?: string;
+  properties?: Record<string, unknown>;
   children?: MarkdownNode[];
 }
 
@@ -140,31 +142,24 @@ const htmlAsText = () => (tree: MarkdownNode) => {
   walk(tree);
 };
 
-interface HtmlNode {
-  type: string;
-  tagName?: string;
-  value?: string;
-  properties?: Record<string, unknown>;
-  children?: HtmlNode[];
-}
-
 const BREAK_POINT = /(?<=[/-])(?![/-])/;
 
-const breakable = (text: HtmlNode): HtmlNode[] =>
+const breakable = (text: MarkdownNode): MarkdownNode[] =>
   (text.value ?? "")
     .split(BREAK_POINT)
     .filter((part) => part !== "")
-    .flatMap((part, at): HtmlNode[] => (at === 0 ? [{ type: "text", value: part }] : [{ type: "element", tagName: "wbr", properties: {}, children: [] }, { type: "text", value: part }]));
+    .flatMap((part, at): MarkdownNode[] => (at === 0 ? [{ type: "text", value: part }] : [{ type: "element", tagName: "wbr", properties: {}, children: [] }, { type: "text", value: part }]));
 
-const inlineCodeBreaks = () => (tree: HtmlNode) => {
-  const walk = (node: HtmlNode, parent: HtmlNode | undefined) => {
-    if (node.type === "element" && node.tagName === "code" && parent?.tagName !== "pre") {
+const inlineCodeBreaks = () => (tree: MarkdownNode) => {
+  const walk = (node: MarkdownNode) => {
+    if (node.tagName === "pre") return;
+    if (node.type === "element" && node.tagName === "code") {
       node.children = (node.children ?? []).flatMap((child) => (child.type === "text" ? breakable(child) : [child]));
       return;
     }
-    node.children?.forEach((child) => walk(child, node));
+    node.children?.forEach(walk);
   };
-  walk(tree, undefined);
+  walk(tree);
 };
 
 /** Drops `javascript:` and every other unsafe scheme, as react-markdown does. */
