@@ -322,6 +322,22 @@ describe("artifact snapshots", () => {
 });
 
 describe.skipIf(chromeOnMachine === undefined)("artifact snapshots in headless Chrome", () => {
+  it("draw a page at its shape's size, twice as dense", { timeout: 120_000 }, async () => {
+    const agent = await startAgentEngine();
+    try {
+      await writeFile(join(agent.folder, "1-green.html"), `<!doctype html><html><body style="margin:0;background:#0f0"></body></html>`);
+      await seed(agent, [pageShape("pg1", "100", { file: "1-green.html", title: "Green" })]);
+      const [name] = await until(async () => {
+        const files = await snapshotFiles(agent);
+        return files.length > 0 ? files : undefined;
+      }, "the snapshot", 60_000);
+      const pixels = await decodePng(await readFile(join(snapshotsDir(agent), name!)));
+      expect([pixels.width, pixels.height]).toEqual([960, 640]);
+    } finally {
+      await agent.engine.dispose();
+    }
+  });
+
   it("draws each page with none of the cookies or storage an earlier snapshot's page left in the headless browser", { timeout: 120_000 }, async () => {
     const agent = await startAgentEngine();
     try {
