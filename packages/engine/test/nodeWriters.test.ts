@@ -8,6 +8,7 @@ import { componentShape, pageShape, promptShape } from "./canvasRecords.ts";
 import { chromeOnMachine } from "./chrome.ts";
 import { startGenerating, type Generating } from "./generation.ts";
 import { nodeShape, wireShape } from "./nodeRecords.ts";
+import { LEAVES_STATE, SEES_STATE, middleColour } from "./leftState.ts";
 import { chatCompletions } from "./textStub.ts";
 
 const BUTTON = `<!doctype html><html><head>
@@ -147,6 +148,26 @@ describe.skipIf(chromeOnMachine === undefined)("page captures in headless Chrome
       const [capture] = (await readdir(folder)).filter((name) => /-capture-green\.png$/.test(name));
       const pixels = await decodePng(await readFile(join(folder, capture!)));
       expect([pixels.width, pixels.height]).toEqual([1280, 800]);
+    } finally {
+      await generating.engine.dispose();
+    }
+  });
+
+  it("take each capture with none of the cookies or storage an earlier capture's page left in the headless browser", { timeout: 120_000 }, async () => {
+    const generating = await startGenerating({ extra: [chats.handler] });
+    try {
+      const folder = folderOf(generating);
+      await writeFile(join(folder, "leaves.html"), LEAVES_STATE);
+      await writeFile(join(folder, "sees.html"), SEES_STATE);
+      const send = async (file: string, versions: number) => {
+        await seed(generating, [pageShape("pg", "201", { file }), nodeShape("n", "202", { medium: "text", instruction: "describe" }, { x: 600 }), wireShape("w", "pg", "n", "reference", { files: "entry" })]);
+        await generating.rpc.call("node.run", { project: "board", shapeId: "shape:n" });
+        await landed(generating, "n", versions, 60_000);
+      };
+      await send("leaves.html", 1);
+      await send("sees.html", 1);
+      const [capture] = (await readdir(folder)).filter((name) => /-capture-sees\.png$/.test(name));
+      expect(middleColour(await decodePng(await readFile(join(folder, capture!))))).toBe("green");
     } finally {
       await generating.engine.dispose();
     }

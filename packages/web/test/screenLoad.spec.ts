@@ -48,6 +48,9 @@ test("a loading Screen's badge keeps its text at least its own size on screen wh
     const badge = loadingOf(page, first.id);
     await expect(badge).toHaveText("Loading the page…", { timeout: 10_000 });
     expect((await badge.getByText("Loading the page…").boundingBox())!.height).toBeGreaterThanOrEqual(14);
+    const [placed, card] = [(await badge.boundingBox())!, (await screen.boundingBox())!];
+    expect(placed.x).toBeGreaterThanOrEqual(card.x);
+    expect(placed.x + placed.width).toBeLessThanOrEqual(card.x + card.width + 1);
   });
 });
 

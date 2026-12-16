@@ -7,6 +7,7 @@ import { until, scriptFolder, startAgentEngine, type AgentEngine } from "./agent
 import { roomShape } from "./agentCanvas.ts";
 import { pageShape } from "./canvasRecords.ts";
 import { chromeOnMachine } from "./chrome.ts";
+import { LEAVES_STATE, SEES_STATE, middleColour } from "./leftState.ts";
 
 const pictured = (png: Buffer): any => {
   for (let at = 8; at < png.length; ) {
@@ -332,6 +333,22 @@ describe.skipIf(chromeOnMachine === undefined)("artifact snapshots in headless C
       }, "the snapshot", 60_000);
       const pixels = await decodePng(await readFile(join(snapshotsDir(agent), name!)));
       expect([pixels.width, pixels.height]).toEqual([960, 640]);
+    } finally {
+      await agent.engine.dispose();
+    }
+  });
+
+  it("draws each page with none of the cookies or storage an earlier snapshot's page left in the headless browser", { timeout: 120_000 }, async () => {
+    const agent = await startAgentEngine();
+    try {
+      await writeFile(join(agent.folder, "1-leaves.html"), LEAVES_STATE);
+      await writeFile(join(agent.folder, "2-sees.html"), SEES_STATE);
+      const stream = agent.rpc.subscribe("artifact.snapshots", { project: "board" });
+      await seed(agent, [pageShape("pg1", "100", { file: "1-leaves.html", title: "Leaves" })]);
+      await until(async () => stream.values.length === 1, "the first page's snapshot", 60_000);
+      await seed(agent, [pageShape("pg2", "101", { file: "2-sees.html", title: "Sees" }, { x: 600 })]);
+      await until(async () => stream.values.length === 2, "the second page's snapshot", 60_000);
+      expect(middleColour(await decodePng(await readFile(join(snapshotsDir(agent), "2-sees.html-480x320-none-none.png"))))).toBe("green");
     } finally {
       await agent.engine.dispose();
     }

@@ -795,11 +795,26 @@ export function modalGate(win: any): void {
   gate("alert", undefined);
   gate("confirm", false);
   gate("prompt", null);
+  const children = (): any[] => Array.from({ length: win.frames.length }, (_, at) => win.frames[at]);
+  const tell = (child: any) => {
+    try {
+      child.postMessage({ type: "unframed:screen:modals", allowed }, "*");
+    } catch {
+      return;
+    }
+  };
   win.addEventListener("message", (event: any) => {
-    if (event.source !== win.parent || typeof event.origin !== "string" || !LOOPBACK.test(event.origin)) return;
     const data = event.data;
-    if (data !== null && typeof data === "object" && data.type === "unframed:screen:modals") allowed = data.allowed === true;
+    if (data === null || typeof data !== "object") return;
+    if (data.type === "unframed:screen:modals:ask") {
+      if (children().includes(event.source)) tell(event.source);
+      return;
+    }
+    if (data.type !== "unframed:screen:modals" || event.source !== win.parent || typeof event.origin !== "string" || !LOOPBACK.test(event.origin)) return;
+    allowed = data.allowed === true;
+    for (const child of children()) tell(child);
   });
+  if (win.parent !== win.top) win.parent.postMessage({ type: "unframed:screen:modals:ask" }, "*");
 }
 
 export function readableCanvases(win: any): void {
