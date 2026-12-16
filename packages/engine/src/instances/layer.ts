@@ -953,13 +953,11 @@ export const instancesLayer = Layer.effect(
 
     const screensChanged = (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => {
       const slug = projectSlug(project);
-      const gone = new Set(removed);
+      const changed = [...records.values()].filter((record) => record.typeName === "shape");
       for (const live of lives.values()) {
         if (live.project !== slug) continue;
-        for (const shape of live.screenPorts.keys()) {
-          const record = records.get(shape);
-          const left = gone.has(shape) || (record !== undefined && !(isScreenShape(record) && record.props.instance === live.stored.id));
-          if (!left) continue;
+        const left = [...removed, ...changed.filter((record) => !(isScreenShape(record) && record.props.instance === live.stored.id)).map((record) => record.id)];
+        for (const shape of left) {
           live.screenPorts.delete(shape);
           void live.proxy?.releaseScreen(shape);
         }
