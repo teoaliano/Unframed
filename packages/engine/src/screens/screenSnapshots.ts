@@ -122,20 +122,10 @@ const matchAppearance = async (page: Page, appearance: AppearanceSource): Promis
   if (scheme !== undefined) await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
 };
 
-const inOwnContext = <A>(chrome: HeadlessChrome, run: (page: Page) => Promise<A>): Promise<A | undefined> =>
-  chrome.use(async (browser) => {
-    const context = await browser.createBrowserContext();
-    try {
-      return await run(await context.newPage());
-    } finally {
-      await context.close().catch(() => undefined);
-    }
-  });
-
 export const chromeScreenRenderer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): ScreenRenderer =>
   (job) =>
-    inOwnContext(chrome, async (page) => {
+    chrome.inOwnContext(async (page) => {
       await matchAppearance(page, appearance);
       const viewport = viewportOf(job.w, job.h);
       await page.setViewport(viewport);
@@ -160,7 +150,7 @@ export const chromeScreenRenderer =
 export const chromeScreenRasterizer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): ScreenRasterizer =>
   (job) =>
-    inOwnContext(chrome, async (page) => {
+    chrome.inOwnContext(async (page) => {
       await matchAppearance(page, appearance);
       const viewport = viewportOf(job.w, job.h);
       await page.setViewport(viewport);
@@ -188,7 +178,7 @@ export const chromeScreenRasterizer =
 export const chromeFrameRenderer =
   (chrome: HeadlessChrome, appearance: AppearanceSource = NO_APPEARANCE): FrameRenderer =>
   (job) =>
-    inOwnContext(chrome, async (page) => {
+    chrome.inOwnContext(async (page) => {
       const timer = sleep(FRAME_TIMEOUT_MS).then(() => undefined);
       const drawn = (async () => {
         await matchAppearance(page, appearance);
