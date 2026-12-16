@@ -4,7 +4,7 @@ import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { centre, openCanvas, shapeOnScreen } from "./canvas.ts";
 import { createChat, engineChat, engineChats, expect, test, userTexts } from "./agent.ts";
 import { test as plain } from "./fixtures.ts";
-import { dialsPage, filledArtifact, writeBridge } from "./artifacts.ts";
+import { expressionPage, filledArtifact, writeBridge } from "./artifacts.ts";
 import { editor } from "./editorHarness.ts";
 
 const box = (page: Page) => editor(page).getByRole("textbox", { name: "Add a parameter" });
@@ -13,7 +13,7 @@ const toggle = (page: Page) => editor(page).getByRole("button", { name: "Add a p
 const openOnPage = async (page: Page, engine: TestEngine) => {
   await openCanvas(page, engine);
   await writeBridge(engine);
-  await filledArtifact(engine, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: dialsPage({ size: [12, 8, 40] }) });
+  await filledArtifact(engine, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: expressionPage("{ size: [base, 8, 40] }"), dials: { size: 30 } });
   await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
   const at = await centre(shapeOnScreen(page, "shape:tuned"));
   await page.mouse.dblclick(at.x, at.y);
@@ -109,7 +109,7 @@ test("Apply sends the current values into the artifact's own chat as the new def
   await apply.click();
   await expect(editor(page).getByRole("button", { name: "Sent" })).toBeVisible({ timeout: 10_000 });
   expect(await engineChats(agent)).toHaveLength(1);
-  expect(await userTexts(agent, chatId)).toEqual([applyParametersInstruction({ name: "Look", kind: "page", title: "Tuned", values: { size: 12 } })]);
+  expect(await userTexts(agent, chatId)).toEqual([applyParametersInstruction({ name: "Look", kind: "page", title: "Tuned", values: { size: 30 } })]);
   const sent = (await engineChat(agent, chatId)).messages.find((message) => message.role === "user");
   expect(sent?.context?.selection).toEqual(["shape:tuned"]);
   await expect(editor(page).locator('aside[data-view="chat"] h2')).toHaveText("About tuned");

@@ -235,6 +235,44 @@ export const mergeDialValues = rules.merge;
 export const assignDialValues = rules.assign;
 export const hiddenDials = rules.hidden;
 
+export const changedDialValues = (schema: DialSchema, values: unknown): Record<string, string | number | boolean> => {
+  const changed: Record<string, string | number | boolean> = {};
+  const walk = (level: DialSchema, current: DialValues, prefix: string) => {
+    for (const key of Object.keys(level)) {
+      const entry = level[key]!;
+      const path = prefix === "" ? key : prefix + "." + key;
+      if (entry.kind === "folder") {
+        walk(entry.of, current[key] as DialValues, path);
+        continue;
+      }
+      const value = current[key];
+      if (value !== entry.value && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) changed[path] = value;
+    }
+  };
+  walk(schema, rules.merge(schema, values), "");
+  return changed;
+};
+
+export const withoutDialPaths = (values: unknown, applied: Readonly<Record<string, unknown>>): DialValues => {
+  const isObject = (value: unknown): value is DialValues => typeof value === "object" && value !== null && !Array.isArray(value);
+  const prune = (level: DialValues, prefix: string): DialValues => {
+    const kept: DialValues = {};
+    for (const key of Object.keys(level)) {
+      const path = prefix === "" ? key : prefix + "." + key;
+      const value = level[key];
+      if (Object.prototype.hasOwnProperty.call(applied, path) && applied[path] === value) continue;
+      if (isObject(value)) {
+        const inner = prune(value, path);
+        if (Object.keys(inner).length > 0) kept[key] = inner;
+      } else {
+        kept[key] = value;
+      }
+    }
+    return kept;
+  };
+  return isObject(values) ? prune(values, "") : {};
+};
+
 export interface DialsAnnouncement {
   readonly type: "unframed:dials";
   readonly name: string;

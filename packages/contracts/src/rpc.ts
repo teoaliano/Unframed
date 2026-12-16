@@ -32,7 +32,7 @@ import { AgentConnectionsCreate, AgentConnectionsCreateAnswer, AgentConnectionsL
 import { SelectionApply, SelectionReport, SelectionSnapshotResult, SelectionSubscribe } from "./selection.ts";
 import { IpadDevicesAnswer, IpadExportProfileAnswer, IpadPairStartAnswer, IpadRevoke, IpadSetAvailability, IpadStatus } from "./ipad.ts";
 import { NativeDevicesAnswer, NativeItemsAnswer, NativeItemsRequest, NativePairStartAnswer, NativeApplyDialsTextAnswer, NativeApplyDialsTextRequest, NativePreviewBaseAnswer, NativePreviewBaseRequest, NativeRevoke, NativeSetDials, NativeStatus } from "./native.ts";
-import { ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
+import { ArtifactApplyDials, ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
 
 const Empty = Schema.Struct({});
 
@@ -472,6 +472,7 @@ export const UnframedRpcs = RpcGroup.make(
   ArtifactSourceTree,
   ArtifactPrepareEdit,
   ArtifactEdit,
+  ArtifactApplyDials,
   ArtifactImages,
   NodeRun,
   ChainRun,

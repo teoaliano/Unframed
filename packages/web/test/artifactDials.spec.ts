@@ -6,7 +6,7 @@ import { centre, openCanvas, roomRecords, settledRecord, shapeOnScreen } from ".
 import { engineChats, expect, test, userTexts } from "./agent.ts";
 import { clickShape } from "./generation.ts";
 import { putRecords } from "./media.ts";
-import { dialsPage, filledArtifact, insideComposition, insideFrame, projectPath, writeBridge, writeProjectFile } from "./artifacts.ts";
+import { dialsPage, expressionPage, filledArtifact, insideComposition, insideFrame, projectPath, writeBridge, writeProjectFile } from "./artifacts.ts";
 import { expectToken, inBothSchemes, styleOf } from "./kit.ts";
 import { editor, leaveEditor } from "./editorHarness.ts";
 
@@ -441,7 +441,7 @@ test("a slider's label stays readable while it is hovered and while it is dragge
 test("on the canvas panel, Apply sends the current values to the artifact's chat and opens the rail on it, and the folded box opens below the header", async ({ page, agent }) => {
   await openCanvas(page, agent);
   await writeBridge(agent);
-  await filledArtifact(agent, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: dialsPage({ size: [12, 8, 40], scene: { speed: [1, 0, 5] } }) });
+  await filledArtifact(agent, { id: "shape:tuned", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 300, h: 200 }, title: "Tuned", html: expressionPage("{ size: [base, 8, 40], scene: { speed: [base / 12, 0, 5] } }"), dials: { size: 30, scene: { speed: 2 } } });
   await expect(shapeOnScreen(page, "shape:tuned")).toBeVisible();
   await clickShape(page, "shape:tuned");
   await parametersToggle(page).click();
@@ -458,7 +458,7 @@ test("on the canvas panel, Apply sends the current values to the artifact's chat
   await expect(panel.getByRole("button", { name: "Sent" })).toBeVisible({ timeout: 10_000 });
   const [chat] = await engineChats(agent);
   expect(chat?.tags).toEqual(["shape:tuned"]);
-  expect(await userTexts(agent, chat!.id)).toEqual([applyParametersInstruction({ name: "Look", kind: "page", title: "Tuned", values: { size: 12, scene: { speed: 1 } } })]);
+  expect(await userTexts(agent, chat!.id)).toEqual([applyParametersInstruction({ name: "Look", kind: "page", title: "Tuned", values: { size: 30, scene: { speed: 2 } } })]);
   await expect(page.getByRole("complementary", { name: "Agent" })).toBeVisible();
 });
 
