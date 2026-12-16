@@ -11,6 +11,20 @@ const RESEND_EVERY_MS = 10_000;
 
 const NONE: ReadonlyArray<string> = [];
 
+const hides = new Set<() => void>();
+const onPageHide = () => {
+  for (const hide of hides) hide();
+};
+
+const onHidden = (hide: () => void): (() => void) => {
+  if (hides.size === 0) window.addEventListener("pagehide", onPageHide);
+  hides.add(hide);
+  return () => {
+    hides.delete(hide);
+    if (hides.size === 0) window.removeEventListener("pagehide", onPageHide);
+  };
+};
+
 const installDemand = (engine: EngineConnection, project: string, client: string, wanted: () => ReadonlyArray<string>): (() => void) => {
   const state = repositoryState(project);
   let sent = NONE;
@@ -29,13 +43,12 @@ const installDemand = (engine: EngineConnection, project: string, client: string
   const heartbeat = setInterval(() => {
     if (sent.length > 0) send(sent);
   }, RESEND_EVERY_MS);
-  const onHide = () => send(NONE);
-  window.addEventListener("pagehide", onHide);
+  const stopHidden = onHidden(() => send(NONE));
   return () => {
     stop();
     clearTimeout(timer);
     clearInterval(heartbeat);
-    window.removeEventListener("pagehide", onHide);
+    stopHidden();
     if (sent.length > 0) send(NONE);
   };
 };
@@ -57,8 +70,12 @@ export const installScreenDemand = (editor: Editor, engine: EngineConnection, pr
 export const installFramesDemand = (engine: EngineConnection, project: string, instances: () => ReadonlyArray<string>): (() => void) =>
   installDemand(engine, project, `${WINDOW_CLIENT}-frames`, () => [...new Set(instances())].sort());
 
-export const installEditorDemand = (engine: EngineConnection, project: string, instance: () => string | undefined): (() => void) =>
-  installDemand(engine, project, `${WINDOW_CLIENT}-editor`, () => {
+const installOneDemand = (engine: EngineConnection, project: string, client: string, instance: () => string | undefined): (() => void) =>
+  installDemand(engine, project, `${WINDOW_CLIENT}-${client}`, () => {
     const id = instance();
     return id === undefined ? NONE : [id];
   });
+
+export const installEditorDemand = (engine: EngineConnection, project: string, instance: () => string | undefined): (() => void) => installOneDemand(engine, project, "editor", instance);
+
+export const installFocusDemand = (engine: EngineConnection, project: string, instance: () => string | undefined): (() => void) => installOneDemand(engine, project, "focus", instance);
