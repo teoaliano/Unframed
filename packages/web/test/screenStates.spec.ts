@@ -626,6 +626,31 @@ test("at 1280 by 800 a selected Screen's toolbar keeps clear of the Screen's tit
   });
 });
 
+test("at 1280 by 800 a selected Screen's pinned toolbar keeps clear of the Screen's title in every frame of a pan", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await clickShape(page, first.id);
+    await expect(toolbar.getByRole("button", { name: "Record steps" })).toBeEnabled({ timeout: 60_000 });
+    await expect(toolbar).toHaveAttribute("data-side", "pinned");
+    const covered = await page.evaluate(async (id) => {
+      const canvas = document.querySelector<HTMLElement>(".tl-canvas")!;
+      const room = canvas.getBoundingClientRect();
+      const frames: number[] = [];
+      for (let step = 0; step < 40; step++) {
+        canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: step < 20 ? 6 : -6, clientX: room.left + room.width / 2, clientY: room.top + room.height / 2 }));
+        await new Promise((done) => requestAnimationFrame(done));
+        const bar = document.querySelector("[data-testid=selection-toolbar]")!.getBoundingClientRect();
+        const label = document.querySelector(`.tl-shape[data-shape-id="${id}"] [data-shape-label]`)!.getBoundingClientRect();
+        if (bar.left < label.right && bar.right > label.left && bar.top < label.bottom && bar.bottom > label.top) frames.push(step);
+      }
+      return frames;
+    }, first.id);
+    expect(covered).toEqual([]);
+  });
+});
+
 test("Record steps counts the Screen's own steps against the 50 a state takes, keeps no step past it, and still saves the 50 it kept", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const [first] = await screenShapes(engine, project);

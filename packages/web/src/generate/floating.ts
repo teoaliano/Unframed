@@ -108,9 +108,6 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
   const panelRect = doc.querySelector<HTMLElement>("[data-unframed-design-panel]")?.getBoundingClientRect();
   const parametersPanel = container.querySelector<HTMLElement>("[data-unframed-parameters-panel]");
   const parametersRect = parametersPanel?.dataset.shown === "dock" ? new DOMRect(bounds.x + bounds.w - parametersPanel.offsetWidth, bounds.y + parametersPanel.offsetTop, parametersPanel.offsetWidth, parametersPanel.offsetHeight) : parametersPanel?.getBoundingClientRect();
-  const selected = editor.getOnlySelectedShape();
-  const labelElement = selected?.type === "screen" ? container.querySelector<HTMLElement>(`.tl-shape[data-shape-id="${CSS.escape(selected.id)}"] [data-shape-label]`) : null;
-  const labelRect = labelElement?.checkVisibility({ visibilityProperty: true }) ? labelElement.getBoundingClientRect() : undefined;
   const covered = [...doc.querySelectorAll<HTMLElement>("[data-slot='sidebar'], [data-slot='sidebar-panel'][data-state='open']")].reduce(
     (edge, element) => Math.max(edge, element.getBoundingClientRect().right - bounds.x),
     0,
@@ -126,6 +123,16 @@ export const canvasRoom = (editor: Editor): CanvasRoom => {
     card: band.length > 0 ? { x: left - bounds.x, y: top - bounds.y, w: right - left, h: bottom - top } : undefined,
     panel: panelRect === undefined ? undefined : { x: panelRect.left - bounds.x, y: panelRect.top - bounds.y, w: panelRect.width, h: panelRect.height },
     parameters: parametersRect === undefined ? undefined : { x: parametersRect.left - bounds.x, y: parametersRect.top - bounds.y, w: parametersRect.width, h: parametersRect.height },
-    label: labelRect === undefined || labelRect.width === 0 ? undefined : { x: labelRect.left - bounds.x, y: labelRect.top - bounds.y, w: labelRect.width, h: labelRect.height },
   };
+};
+
+export const screenTitleBox = (editor: Editor): ScreenBox | undefined => {
+  const selected = editor.getOnlySelectedShape();
+  if (selected?.type !== "screen") return undefined;
+  const title = editor.getContainer().querySelector<HTMLElement>(`.tl-shape[data-shape-id="${CSS.escape(selected.id)}"] [data-shape-label]`);
+  const corner = editor.getShapePageBounds(selected);
+  if (!title?.checkVisibility({ visibilityProperty: true }) || title.offsetWidth === 0 || corner === undefined) return undefined;
+  const zoom = editor.getZoomLevel();
+  const at = editor.pageToViewport({ x: corner.x, y: corner.y });
+  return { x: at.x, y: at.y - title.offsetHeight * zoom, w: title.offsetWidth * zoom, h: title.offsetHeight * zoom };
 };
