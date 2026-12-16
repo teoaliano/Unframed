@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyTiers, pictureLevel, reduceTiers, tierOf, TIER_BUDGETS, type TierEvent, type TierState, type ViewScreen } from "../src/index.ts";
+import { emptyTiers, PREDICT_AHEAD_MS, PREDICT_WINDOW_MS, pictureLevel, predictZoom, reduceTiers, tierOf, TIER_BUDGETS, type TierEvent, type TierState, type ViewScreen } from "../src/index.ts";
 
 const run = (events: ReadonlyArray<TierEvent>, from: TierState = emptyTiers()): TierState => events.reduce(reduceTiers, from);
 
@@ -328,5 +328,59 @@ describe("reduceTiers", () => {
   it("brings a parked Screen out of view back live at once", () => {
     const state = run([board(2), { type: "activate", id: "s0" }, { type: "ready", id: "s0" }, { type: "deactivate" }, { type: "captured", id: "s0" }, view(screen("s0", { visible: false }), screen("s1")), { type: "activate", id: "s0" }]);
     expect(tiers(state).s0).toBe("live");
+  });
+
+  it("raises a Screen's level from a predicted zoom while the camera moves, so its larger picture loads early", () => {
+    let state = run([view(screen("a", { width: 60 })), { type: "camera", moving: true }, { type: "predict", screens: [{ id: "a", width: 120, dpr: 2 }] }]);
+    expect(state.entries.get("a")!.level).toBe("small");
+    state = reduceTiers(state, { type: "predict", screens: [{ id: "a", width: 400, dpr: 2 }] });
+    expect(state.entries.get("a")!.level).toBe("page");
+    expect(state.entries.get("a")!.page).toBe("none");
+  });
+
+  it("never lowers a level, starts a frame or a page copy, or learns a new Screen from a prediction", () => {
+    const before = run([view(screen("a", { width: 400 }), screen("b", { width: 60 })), { type: "camera", moving: true }]);
+    const state = reduceTiers(before, { type: "predict", screens: [{ id: "a", width: 30, dpr: 2 }, { id: "c", width: 400, dpr: 2 }] });
+    expect(state).toBe(before);
+  });
+
+  it("ignores a prediction once the camera has stopped, where the view itself sets the level", () => {
+    const before = run([view(screen("a", { width: 60 }))]);
+    expect(reduceTiers(before, { type: "predict", screens: [{ id: "a", width: 400, dpr: 2 }] })).toBe(before);
+  });
+
+  it("queues no page copy for a new picture while the camera moves on a predicted level, and queues it once the view settles there", () => {
+    let state = run([view(screen("a", { width: 60 })), { type: "camera", moving: true }, { type: "predict", screens: [{ id: "a", width: 400, dpr: 2 }] }, { type: "picture", id: "a" }]);
+    expect(state.entries.get("a")!.page).toBe("none");
+    state = run([{ type: "camera", moving: false }, view(screen("a", { width: 400 }))], state);
+    expect(state.entries.get("a")!.page).toBe("loading");
+  });
+
+  it("lets the settled view lower a level a prediction raised too far", () => {
+    const state = run([view(screen("a", { width: 60 })), { type: "camera", moving: true }, { type: "predict", screens: [{ id: "a", width: 400, dpr: 2 }] }, view(screen("a", { width: 100 })), { type: "camera", moving: false }]);
+    expect(state.entries.get("a")!.level).toBe("small");
+  });
+});
+
+describe("predictZoom", () => {
+  const at = (ms: number, z: number) => ({ at: ms, z });
+
+  it("carries the zoom on at its recent rate to where it will be a moment ahead", () => {
+    expect(predictZoom([at(0, 1), at(50, 2)], 50)).toBeCloseTo(4);
+    expect(predictZoom([at(0, 2), at(PREDICT_WINDOW_MS, 1)], PREDICT_WINDOW_MS)).toBeCloseTo(0.5);
+  });
+
+  it("reads only the last stretch of motion", () => {
+    expect(predictZoom([at(0, 0.1), at(1000, 1), at(1000 + PREDICT_WINDOW_MS, 1)], PREDICT_AHEAD_MS)).toBeCloseTo(1);
+  });
+
+  it("predicts nothing from a single sample or no time passing", () => {
+    expect(predictZoom([at(0, 1)], PREDICT_AHEAD_MS)).toBeUndefined();
+    expect(predictZoom([at(10, 1), at(10, 2)], PREDICT_AHEAD_MS)).toBeUndefined();
+  });
+
+  it("goes no further than four times the zoom it has", () => {
+    expect(predictZoom([at(0, 1), at(10, 10)], PREDICT_AHEAD_MS)).toBeCloseTo(40);
+    expect(predictZoom([at(0, 10), at(10, 1)], PREDICT_AHEAD_MS)).toBeCloseTo(0.25);
   });
 });
