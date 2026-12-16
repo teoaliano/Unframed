@@ -40,16 +40,12 @@ export const applyStorageWrite = (
   limit: number = SHARED_STORAGE_LIMIT,
 ): { readonly next: Map<string, string>; readonly applied: StorageWrite } => {
   const next = new Map(entries);
-  const set = new Map<string, string>();
-  const removed = new Set<string>();
   let size = storageSize(next);
   const drop = (key: string) => {
     const old = next.get(key);
     if (old === undefined) return;
     next.delete(key);
     size -= key.length + old.length;
-    set.delete(key);
-    if (entries.has(key)) removed.add(key);
   };
   for (const key of write.remove) drop(key);
   for (const [key, value] of write.set) {
@@ -62,11 +58,10 @@ export const applyStorageWrite = (
     }
     next.set(key, value);
     size = grown;
-    removed.delete(key);
-    if (entries.get(key) === value) set.delete(key);
-    else set.set(key, value);
   }
-  return { next, applied: { set: [...set], remove: [...removed] } };
+  const set = [...next].filter(([key, value]) => entries.get(key) !== value);
+  const remove = [...entries.keys()].filter((key) => !next.has(key));
+  return { next, applied: { set, remove } };
 };
 
 export const isEmptyWrite = (write: StorageWrite): boolean => write.set.length === 0 && write.remove.length === 0;
