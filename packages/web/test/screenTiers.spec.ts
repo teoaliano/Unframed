@@ -581,6 +581,36 @@ test("a Screen large on screen shows a static copy of its page in a closed shado
   });
 });
 
+test("a page copy that fails to load leaves the full picture in place, and the next Screen showing that page asks for it again", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const asked: string[] = [];
+    let failing = true;
+    await page.route("**/api/pictures/**/*.html", (route) => {
+      asked.push(route.request().url());
+      return failing ? route.fulfill({ status: 500, body: "" }) : route.fallback();
+    });
+    await putBusyScreens(page, engine, project);
+    const [a] = IDS as [string];
+    const key = (await screenOf(page, a).getAttribute("data-picture"))!;
+    const copies = () => asked.filter((url) => url.endsWith(`/${key}.html`)).length;
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    await expect.poll(copies).toBe(1);
+    await expect(screenOf(page, a).locator("img[data-testid=screen-snapshot]")).toHaveAttribute("src", new RegExp(`/${key}\\.png$`));
+    await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(copies()).toBe(1);
+
+    failing = false;
+    const original = (await screenShapes(engine, project)).find((shape) => shape.id === a)!;
+    const twin = "shape:tier-twin";
+    await putShapes(engine, project, [{ ...original, id: twin, index: "a9", x: original.x, y: original.y + original.props.h + 40 }]);
+    await expect(screenOf(page, twin)).toHaveAttribute("data-level", "page", { timeout: 10_000 });
+    await expect(screenOf(page, twin).locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    expect(copies()).toBe(2);
+    await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveCount(0);
+  });
+});
+
 test("while the canvas zooms, a page copy stays on screen and the canvas's zoom variable holds still until the camera stops", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);
