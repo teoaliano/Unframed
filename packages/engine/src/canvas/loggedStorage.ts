@@ -22,30 +22,20 @@ export const SCREEN_PICTURE_ORIGIN: ChangeOrigin = { kind: "system", id: "screen
 
 const unlogged = (origin: ChangeOrigin): boolean => origin.kind === SCREEN_PICTURE_ORIGIN.kind && origin.id === SCREEN_PICTURE_ORIGIN.id;
 
-/** One committed change, as the change log records it. */
 export interface CommittedChange {
   readonly clock: number;
   readonly origin: ChangeOrigin;
   readonly at: string;
   readonly put: ReadonlyArray<string>;
   readonly removed: ReadonlyArray<string>;
-  /** The put ids that did not exist before this change. */
   readonly created: ReadonlyArray<string>;
-  /** The put ids whose ref this change set or changed. */
   readonly refChanged: ReadonlyArray<string>;
   readonly orderChanged: ReadonlyArray<string>;
-  /** The records as this change left them, by id. */
   readonly records: ReadonlyMap<string, TLRecord>;
 }
 
 type Txn = TLSyncStorageTransaction<TLRecord>;
 
-/**
- * tldraw's SQLite sync storage, with every committed change also appended to
- * `canvas_changes` in the same SQLite transaction. The origin of a transaction is read
- * from `origin()` when it starts; the room sets it around each socket message and each
- * engine-side write.
- */
 export class LoggedStorage implements TLSyncStorage<TLRecord> {
   private readonly insert: StatementSync;
   private readonly inner: SQLiteSyncStorage<TLRecord>;
