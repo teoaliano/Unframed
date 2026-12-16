@@ -165,9 +165,18 @@ export const ScreensStateToken = Rpc.make("screens.stateToken", {
 export const ScreenCapturePart = Schema.Struct({ url: Schema.String, type: Schema.String, data: Schema.NullOr(Schema.String) });
 export type ScreenCapturePart = typeof ScreenCapturePart.Type;
 
+export const PictureLost = Schema.Struct({ sheets: Schema.Array(Schema.String), canvases: Schema.Number, videos: Schema.Number, frames: Schema.Number });
+export type PictureLost = typeof PictureLost.Type;
+
 export const ScreensCapture = Rpc.make("screens.capture", {
-  payload: Schema.Struct({ project: Schema.String, shape: Schema.String, w: Schema.Number, h: Schema.Number, html: Schema.String, parts: Schema.Array(ScreenCapturePart) }),
-  success: Schema.Struct({ key: Schema.NullOr(Schema.String) }),
+  payload: Schema.Struct({ project: Schema.String, shape: Schema.String, w: Schema.Number, h: Schema.Number, html: Schema.String, parts: Schema.Array(ScreenCapturePart), lost: Schema.optional(PictureLost) }),
+  success: Schema.Struct({ key: Schema.NullOr(Schema.String), lost: Schema.optional(PictureLost) }),
+  error: UnframedError,
+});
+
+export const ScreensPictureLost = Rpc.make("screens.pictureLost", {
+  payload: Schema.Struct({ project: Schema.String, key: Schema.String }),
+  success: Schema.Struct({ lost: Schema.NullOr(PictureLost) }),
   error: UnframedError,
 });
 

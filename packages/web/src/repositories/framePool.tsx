@@ -1,8 +1,8 @@
 import type { ScreenShapeProps, ScreenStep } from "@unframed/contracts";
-import { DEMOTE_WAIT_MS, followNavigation, listening, newRecording, recordStep, type Recording, frameProgress, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
+import { DEMOTE_WAIT_MS, followNavigation, listening, newRecording, recordStep, type Recording, frameProgress, LIVE_UPLOAD_GAP_MS, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, react, useValue, type Atom, type Editor } from "tldraw";
-import { captureFits } from "@unframed/domain";
+import { captureFits, lostOf, sameCapture } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
@@ -11,6 +11,7 @@ import { useFeature } from "../features.ts";
 import { screenPropsOf } from "./BranchChip.tsx";
 import { installFocusDemand, installFramesDemand } from "./demand.ts";
 import { ScreenProgressBadge, ScreenStateNote, useScreenFrame, type FramePost, type FrameStatus, type PageSnapshotMessage, type ScreenEditHooks } from "./ScreenView.tsx";
+import { notePictureLost } from "./pictureLost.ts";
 import { notePictureTooBig, repositoryState } from "./store.ts";
 import { dispatchTier, forgetTiers, screenCanvasOf, tierEntry, tiersOf, watchTierVisibility } from "./tiers.ts";
 import { recordActivity } from "../activity.ts";
@@ -160,8 +161,11 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const demoting = tier?.frame === "demoting";
   const self = useRef<HTMLDivElement | null>(null);
   const post = useRef<FramePost | undefined>(undefined);
-  const sent = useRef<string | undefined>(undefined);
+  const sent = useRef<PageSnapshotMessage | undefined>(undefined);
   const finals = useRef(0);
+  const uploadedAt = useRef(-Infinity);
+  const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(held.current), []);
   const [landed, setLanded] = useState<{ readonly key: string | null } | undefined>(undefined);
   const recording = useValue("screen recording", () => recordings.of(project).get().has(shapeId), [project, shapeId]);
   const reloaded = useRef(false);
@@ -186,20 +190,33 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       }
       return;
     }
-    if (!final && snapshot.html === sent.current) return;
-    sent.current = snapshot.html;
+    if (!final && sameCapture(sent.current, snapshot)) return;
+    sent.current = snapshot;
+    const upload = () => {
+      uploadedAt.current = Date.now();
+      return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts], lost: lostOf(snapshot.lost) }).then((answer) => {
+        notePictureLost(project, answer.key, answer.lost);
+        return answer;
+      });
+    };
+    clearTimeout(held.current);
+    held.current = undefined;
+    if (!final) {
+      const send = () => {
+        if (tierEntry(project, shapeId)?.used !== true && captureFits(snapshot.html, snapshot.parts)) upload().catch(() => undefined);
+      };
+      const wait = uploadedAt.current + LIVE_UPLOAD_GAP_MS - Date.now();
+      if (wait > 0) held.current = setTimeout(send, wait);
+      else send();
+      return;
+    }
     if (!captureFits(snapshot.html, snapshot.parts)) {
-      if (!final) return;
       recordActivity("screen.capture.tooBig", { project, shape: shapeId });
       notePictureTooBig(project, shapeId, true);
       dispatchTier(project, { type: "captureFailed", id: shapeId });
       return;
     }
-    const stored = engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts] });
-    if (!final) {
-      stored.catch(() => undefined);
-      return;
-    }
+    const stored = upload();
     const seq = ++finals.current;
     setLanded(undefined);
     stored.then(
