@@ -542,23 +542,15 @@ export class ScreenSnapshots {
     if (!isScreenShape(shape) || this.latestCaptures.has(of)) return;
     const appearance = await this.appearance();
     const signature = this.signatureOf(project, shape, appearance);
+    const keepPicture = async (key: string) => {
+      this.claimRender(of);
+      if (shape.props.picture !== key) await this.deps.setPicture(project, shapeId, key);
+    };
     const live = this.livePictures.get(of);
     const lost = shape.props.picture !== undefined && !(await this.deps.pictures.stored(project, shape.props.picture));
-    if (lost && live !== undefined && live.signature === signature && (await this.deps.pictures.stored(project, live.key))) {
-      this.claimRender(of);
-      await this.deps.setPicture(project, shapeId, live.key);
-      return;
-    }
-    if (live !== undefined && live.key === shape.props.picture && live.signature === signature) {
-      this.claimRender(of);
-      return;
-    }
+    if (live !== undefined && live.signature === signature && (live.key === shape.props.picture || (lost && (await this.deps.pictures.stored(project, live.key))))) return keepPicture(live.key);
     const known = await this.deps.pictures.keyFor(project, signature);
-    if (known !== undefined && (await this.deps.pictures.has(project, known))) {
-      this.claimRender(of);
-      if (shape.props.picture !== known) await this.deps.setPicture(project, shapeId, known);
-      return;
-    }
+    if (known !== undefined && (await this.deps.pictures.has(project, known))) return keepPicture(known);
     const renderer = this.deps.renderer;
     if (renderer === undefined || (!lost && state.attempted.get(shapeId) === signature)) return;
     const instance = await this.deps.instance(project, shape.props.instance);
