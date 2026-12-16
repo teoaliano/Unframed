@@ -50,14 +50,7 @@ export const placeFloating = (target: ScreenBox, size: { readonly w: number; rea
   }
   const below = target.y + target.h + GAP;
   if (below + size.h <= canvas.h - MARGIN) return { ...clearOfCard({ left, top: below }, size, canvas), side: "below" };
-  return { ...clearOfCard({ left, top: MARGIN }, size, canvas, clearOfLabel), side: "pinned" };
-};
-
-const clearOfLabel = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom): { readonly left: number; readonly top: number } => {
-  const label = canvas.label;
-  if (!label || !overlapsBox(place, size, label)) return place;
-  const right = label.x + label.w + MARGIN;
-  return right + size.w <= canvas.w - MARGIN ? { left: right, top: place.top } : { left: place.left, top: label.y + label.h + MARGIN };
+  return { ...clearOfCard({ left, top: MARGIN }, size, canvas, canvas.label), side: "pinned" };
 };
 
 /**
@@ -79,20 +72,18 @@ const overlapsBox = (place: { readonly left: number; readonly top: number }, siz
   place.left < box.x + box.w + MARGIN && place.left + size.w > box.x - MARGIN && place.top < box.y + box.h + MARGIN && place.top + size.h > box.y - MARGIN;
 
 /**
- * Keeps a box off the top band (the top-left card and the tab strip), off tldraw's style panel and off the Parameters panel. A box over the band moves to the band's
+ * Keeps a box off the top band (the top-left card and the tab strip), off a Screen's title label when one is given, off tldraw's style panel and off the Parameters panel. A box over a band moves to the band's
  * right when it fits there, else below the band. A box then left under either panel moves to the
  * panel's left when it fits there. The panel rule runs last, so the band move cannot put it back under the panel.
  */
-type Clear = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom) => { readonly left: number; readonly top: number };
-
-const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom, then: Clear = (at) => at): { readonly left: number; readonly top: number } => {
+const clearOfCard = (place: { readonly left: number; readonly top: number }, size: { readonly w: number; readonly h: number }, canvas: CanvasRoom, label?: ScreenBox): { readonly left: number; readonly top: number } => {
   let at = place;
-  const card = canvas.card;
-  if (card && overlapsBox(at, size, card)) {
-    const right = card.x + card.w + MARGIN;
-    at = right + size.w <= canvas.w - MARGIN ? { left: right, top: at.top } : { left: at.left, top: card.y + card.h + MARGIN };
+  for (const band of [canvas.card, label]) {
+    if (band && overlapsBox(at, size, band)) {
+      const right = band.x + band.w + MARGIN;
+      at = right + size.w <= canvas.w - MARGIN ? { left: right, top: at.top } : { left: at.left, top: band.y + band.h + MARGIN };
+    }
   }
-  at = then(at, size, canvas);
   for (const panel of [canvas.panel, canvas.parameters]) {
     if (panel && overlapsBox(at, size, panel)) {
       const left = panel.x - MARGIN - size.w;
