@@ -610,16 +610,24 @@ export const instancesLayer = Layer.effect(
       Effect.gen(function* () {
         const folder = yield* projects.folder(context.slug);
         if (folder === undefined) return yield* unframedError("not_found", REPOSITORY_NOT_FOUND);
-        const others = [...lives.values()].filter((other) => other.project === context.slug && other !== live && !isRemoved(other));
+        const others: Array<{ readonly id: string; readonly worktree: string; readonly files: ReadonlyArray<string> }> = [];
+        for (const other of lives.values()) {
+          if (other.project !== context.slug || other === live || isRemoved(other)) continue;
+          const listed = gitOutput(yield* git(other.stored.worktree, ["ls-files", "-z", "--", ...files]));
+          if (listed === undefined) continue;
+          const tracked = new Set(listed.split("\0"));
+          const copied = files.filter((file) => !tracked.has(file));
+          if (copied.length > 0) others.push({ id: other.stored.id, worktree: other.stored.worktree, files: copied });
+        }
         yield* Effect.tryPromise({
           try: async () => {
             await copyOver(live.stored.worktree, join(folder, SETUP_FILES_FOLDER), files);
-            for (const other of others) await copyOver(join(folder, SETUP_FILES_FOLDER), other.stored.worktree, files);
+            for (const other of others) await copyOver(join(folder, SETUP_FILES_FOLDER), other.worktree, other.files);
             await excludeFromGit(context.repository.gitCommonDir, files);
           },
           catch: (error) => unframedError("internal", `Could not copy Setup's files: ${errorText(error)}`),
         });
-        return others.map((other) => other.stored.id);
+        return others.map((other) => other.id);
       });
 
     const shareFiles = (project: string, from: string, asked: ReadonlyArray<string>) =>
