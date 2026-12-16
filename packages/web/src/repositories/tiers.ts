@@ -80,7 +80,7 @@ export const screenView = (editor: Editor): ViewScreen[] => {
     const near = bounds.maxX >= viewport.minX - padX && bounds.minX <= viewport.maxX + padX && bounds.maxY >= viewport.minY - padY && bounds.minY <= viewport.maxY + padY;
     const visible = bounds.maxX > viewport.minX && bounds.minX < viewport.maxX && bounds.maxY > viewport.minY && bounds.minY < viewport.maxY;
     const props = shape.props as ScreenShapeProps;
-    screens.push({ id: shape.id, width: props.w * zoom, dpr, near, visible, pictured: pictureKeyOf(props) !== undefined, distance: Math.round(Math.hypot(bounds.midX - viewport.midX, bounds.midY - viewport.midY)) });
+    screens.push({ id: shape.id, width: props.w * zoom, dpr, near, visible, upright: editor.getShapePageTransform(shape.id).rotation() === 0, pictured: pictureKeyOf(props) !== undefined, distance: Math.round(Math.hypot(bounds.midX - viewport.midX, bounds.midY - viewport.midY)) });
   }
   return screens;
 };

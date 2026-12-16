@@ -794,6 +794,32 @@ test("a live Screen's upright frame is hidden in the same frame its group turns,
   });
 });
 
+test("a Screen selected while its group is turned settles as its picture instead of warming, and goes live once the group is upright", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const group = { id: "shape:settling-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0.3, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 800, h: 600, name: "settling", color: "black" }, meta: {} };
+    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 80, y: 80, props: { ...first.props, w: 640, h: 400 } }]);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    await screen.evaluate((card) => {
+      const tiers: string[] = [];
+      Object.assign(window, { turnedTiers: tiers });
+      new MutationObserver(() => tiers.push(card.getAttribute("data-tier") ?? "")).observe(card, { attributes: true, attributeFilter: ["data-tier"] });
+    });
+    await clickShape(page, first.id);
+    await page.waitForTimeout(3000);
+    await expect(screen).toHaveAttribute("data-tier", /^(picture|snapshot)$/);
+    expect(await page.evaluate(() => (window as unknown as { turnedTiers: string[] }).turnedTiers)).not.toContain("warming");
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCount(0);
+
+    await putShapes(engine, project, [{ ...group, rotation: 0 }]);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(screen).toHaveAttribute("data-tier", "live");
+  });
+});
+
 test("a brush over a live Screen in a rotated group, whose frame stays hidden, paints no second overlay over the canvas", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [first] = await screenShapes(engine, project);
