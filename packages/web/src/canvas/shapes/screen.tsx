@@ -1,18 +1,18 @@
 import type { ScreenMock, ScreenSeed, ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { openSetupWarnings, PICTURE_TOO_BIG, pictureKeyOf, picturePartsUrl, pictureUrl, screenLabelParts, tierOf } from "@unframed/domain";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BaseBoxShapeUtil, HTMLContainer, react, resizeBox, T, useEditor, useValue, type Editor, type RecordProps, type TLResizeInfo, type TLShape, type TLShapeId } from "tldraw";
 import { isInteractive } from "../../artifacts/state.ts";
 import { useCanvasProject } from "../../context.ts";
 import { useFeature } from "../../features.ts";
 import { noteRender } from "../../fps/renders.ts";
-import { mountPageCopy, preparePageCopy } from "../../repositories/pageCopy.ts";
+import { mountPageCopy, preparedPageCopy, preparePageCopy } from "../../repositories/pageCopy.ts";
 import { schedulePageBuild } from "../../repositories/pageBuilds.ts";
 import { ScreenPicture } from "../../repositories/ScreenPicture.tsx";
 import { forgetScreenFrame, useScreenSlot } from "../../repositories/framePool.tsx";
 import { repositoryState, useRepositorySetup } from "../../repositories/store.ts";
 import { dispatchTier, screenLevel, tierEntry } from "../../repositories/tiers.ts";
-import { ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
+import { ScreenLostNote, ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
@@ -47,15 +47,23 @@ const screenProps: RecordProps<ScreenShape> = {
 const PageCopy = ({ editor, project, shapeId, pictureKey, w, h }: { readonly editor: Editor; readonly project: string; readonly shapeId: TLShapeId; readonly pictureKey: string; readonly w: number; readonly h: number }) => {
   const host = useRef<HTMLDivElement>(null);
   const [built, setBuilt] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = host.current;
     if (element === null) return;
+    const url = pictureUrl(project, pictureKey, "html");
+    const entry = tierEntry(project, shapeId);
+    const shown = entry?.page === "built" && entry.visible ? preparedPageCopy(url) : undefined;
+    if (shown !== undefined) {
+      const unmountShown = mountPageCopy(element, shown, { w, h });
+      setBuilt(true);
+      return unmountShown;
+    }
     let cancelled = false;
     let unmount: (() => void) | undefined;
     let cancelBuild: (() => void) | undefined;
     setBuilt(false);
     const rank = () => tierEntry(project, shapeId)?.distance ?? Number.POSITIVE_INFINITY;
-    preparePageCopy(pictureUrl(project, pictureKey, "html"), picturePartsUrl(project), (run) => void schedulePageBuild(editor, rank, run)).then(
+    preparePageCopy(url, picturePartsUrl(project), (run) => void schedulePageBuild(editor, rank, run)).then(
       (copy) => {
         if (cancelled) return;
         cancelBuild = schedulePageBuild(
@@ -149,7 +157,6 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     owner: editor,
     props,
     interactive: ready && settled && tier === "live",
-    selected,
     editor: false,
     write,
   });
@@ -190,6 +197,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       <div ref={element} className="absolute inset-0 overflow-hidden" style={{ contain: "strict" }} data-screen-slot="">
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
+        {repositories && !revealed && !tooBig && key !== undefined && level !== undefined && <ScreenLostNote project={project} shapeId={shape.id} pictureKey={key} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
         {tooBig && !revealed && <ScreenNote text={PICTURE_TOO_BIG} testId="screen-picture-note" />}
       </div>

@@ -342,6 +342,13 @@ const build = (source: string, partsUrl: string): PreparedPageCopy => {
   return copy;
 };
 
+const ready = new WeakMap<Promise<PreparedPageCopy>, PreparedPageCopy>();
+
+export const preparedPageCopy = (url: string): PreparedPageCopy | undefined => {
+  const known = prepared.get(url);
+  return known === undefined ? undefined : ready.get(known);
+};
+
 export const preparePageCopy = (url: string, partsUrl: string, when: (run: () => void) => void): Promise<PreparedPageCopy> => {
   const known = prepared.get(url);
   if (known !== undefined) return known;
@@ -358,9 +365,12 @@ export const preparePageCopy = (url: string, partsUrl: string, when: (run: () =>
       ),
   );
   prepared.set(url, pending);
-  pending.catch(() => {
-    if (prepared.get(url) === pending) prepared.delete(url);
-  });
+  pending.then(
+    (copy) => ready.set(pending, copy),
+    () => {
+      if (prepared.get(url) === pending) prepared.delete(url);
+    },
+  );
   return pending;
 };
 

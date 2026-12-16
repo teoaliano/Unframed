@@ -67,7 +67,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
+import { answers, freePort, heldByOther, separateDaemons, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { mockFilesOf, type MockFiles } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
@@ -463,6 +463,7 @@ export const instancesLayer = Layer.effect(
           const verdict = yield* Effect.promise(() => awaitListening(live, tracked, port, () => output, single));
           if (verdict.kind === "live") {
             const upstream = verdict.port;
+            tracked.adopt(yield* Effect.promise(() => separateDaemons(upstream, tracked, rootsOfOthers(live))));
             if (upstream !== port) {
               activity("instance.movedPort", { project: live.project, instance: live.stored.id, from: port, to: upstream });
               appendLog(live, `${singlePortMoved(port, upstream)}\n`);

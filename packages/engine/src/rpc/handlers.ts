@@ -188,7 +188,8 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "instances.rollBack": ({ project, id, chat, turn }) => featureOn("repositories", () => instanceGit.rollBack(project, id, chat, turn)),
       "screens.showStates": ({ project, shape }) => featureOn("repositories", () => agents.showStates(project, shape)),
       "instances.gitAction": ({ project, id, action }) => featureOn("repositories", () => instanceGit.act(project, id, action)),
-      "screens.capture": ({ project, shape, w, h, html, parts }) => featureOn("repositories", () => artifacts.screenCapture(project, shape, { w, h, html, parts })),
+      "screens.capture": ({ project, shape, w, h, html, parts, lost }) => featureOn("repositories", () => artifacts.screenCapture(project, shape, { w, h, html, parts, lost })),
+      "screens.pictureLost": ({ project, key }) => featureOn("repositories", () => artifacts.pictureLost(project, key)),
       "instances.create": ({ project, base, branch }) =>
         featureOn("repositories", () => instances.create(project, { ...(base === undefined ? {} : { base }), ...(branch === undefined ? {} : { branch }) })),
       "instances.remove": ({ project, id, force, deleteBranch }) =>

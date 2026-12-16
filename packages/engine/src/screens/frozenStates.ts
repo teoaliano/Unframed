@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FREEZE_ID, frozenState, NO_STATE_BRIDGE, type FrozenState } from "@unframed/domain";
 import type { Page } from "puppeteer-core";
-import type { HeadlessChrome } from "../artifacts/headlessChrome.ts";
+import { type HeadlessChrome, pageShot } from "../artifacts/headlessChrome.ts";
 
 const STATES_FOLDER = "states";
 
@@ -52,11 +52,7 @@ const STEP_ALLOWANCE_MS = 6_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const withPage = <A>(chrome: HeadlessChrome, job: FreezeJob, run: (page: Page) => Promise<A>) =>
-  chrome.inOwnContext(async (page) => {
-    await page.setViewport({ width: Math.max(1, Math.round(job.w)), height: Math.max(1, Math.round(job.h)), deviceScaleFactor: 1 });
-    await page.goto(job.url, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
-    return run(page);
-  });
+  chrome.loadedPage({ url: job.url, w: job.w, h: job.h, scale: 1, timeoutMs: LOAD_TIMEOUT_MS }, run);
 
 export const chromeFreezer =
   (chrome: HeadlessChrome): Freezer =>
@@ -84,5 +80,5 @@ export const chromeRestoreProver =
         .then(() => page.evaluate("window.__unframedRestored === true"))
         .catch(() => false);
       await sleep(QUIET_MS);
-      return { restored: restored === true, png: Buffer.from(await page.screenshot({ type: "png" })) };
+      return { restored: restored === true, png: await pageShot(page) };
     });
