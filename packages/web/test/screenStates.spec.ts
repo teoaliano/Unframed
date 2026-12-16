@@ -394,7 +394,9 @@ test("deselecting a Screen the person navigated or typed in shows its saved stat
         const now = (await savedProps(engine, project, first.id)).picture as string | undefined;
         const stable = now !== undefined && now === picture;
         picture = now;
-        return stable;
+        if (!stable) return false;
+        const copy = await page.evaluate((key) => fetch(`/api/pictures/my-app/${key}.html`).then((response) => response.text()), now);
+        return copy.includes('<p id="where">/app</p>') && copy.includes('<div id="menu" role="menu">');
       }, { timeout: 30_000, intervals: [1500] })
       .toBe(true);
 

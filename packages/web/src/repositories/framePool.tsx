@@ -417,6 +417,17 @@ const place = (layer: HTMLElement, hosts: ReadonlyMap<string, HTMLDivElement>, e
   return writes.length > 0;
 };
 
+const hideTurned = (hosts: ReadonlyMap<string, HTMLDivElement>, entries: ReadonlyMap<string, PoolEntry>, placed: Map<HTMLElement, string>): void => {
+  for (const [shapeId, host] of hosts) {
+    const entry = entries.get(shapeId);
+    const slot = activeSlot(entry?.slots.get() ?? []);
+    if (slot === undefined || upright(slot) || host.style.visibility === "hidden") continue;
+    host.style.visibility = "hidden";
+    entry?.shown.set(false);
+    placed.delete(host);
+  }
+};
+
 const readPlacement = (editor: Editor): void => {
   editor.getCamera();
   editor.getViewportScreenBounds();
@@ -478,6 +489,7 @@ const ProjectFrames = ({ project }: { readonly project: string }) => {
       if (editor !== undefined) readPlacement(editor);
       tiers.get();
       for (const entry of pool.get().values()) entry.slots.get();
+      hideTurned(hosts.current, pool.get(), placed);
       wake();
     });
     for (const name of WAKE_EVENTS) window.addEventListener(name, wake, { capture: true, passive: true });
