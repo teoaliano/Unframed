@@ -260,6 +260,42 @@ describe("serving a live Instance through its proxy", () => {
     }
   });
 
+  it("gives each Screen a port of its own on the Instance's proxy, the same one each time and again after a restart, serving the same pages keyed to their origin and closing on stop", async () => {
+    const { rpc, project, id, proxy } = await liveInstance();
+    const portOf = (shape: string) => rpc.call("instances.screenPort", { project, instance: id, shape });
+    const [first, again, second] = await Promise.all([portOf("shape:a"), portOf("shape:a"), portOf("shape:b")]);
+    expect(new Set([proxy, first.port, second.port]).size).toBe(3);
+    expect(again.port).toBe(first.port);
+
+    const page = await rawRequest(first.port, "/dashboard", { headers: { ...at(first.port), accept: "text/html" } });
+    expect(page.status).toBe(200);
+    expect(page.text).toContain(`<head>${TAG}<title>Fake app</title>`);
+    expect(page.headers["origin-agent-cluster"]).toBe("?1");
+    expect((await rawRequest(first.port, "/__fake/info", { headers: { ...at(first.port), accept: "text/html" } })).json().host).toBe(`127.0.0.1:${first.port}`);
+    expect((await rawRequest(first.port, "/__unframed/bridge.js", { headers: at(first.port) })).headers["origin-agent-cluster"]).toBe("?1");
+    const v6 = await new Promise<number>((resolve, reject) => {
+      http.get({ host: "::1", port: second.port, path: "/", headers: { host: `localhost:${second.port}`, accept: "text/html" } }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      }).on("error", reject);
+    });
+    expect(v6).toBe(200);
+
+    expect((await rawRequest(first.port, "/", { headers: { host: "evil.example" } })).status).toBe(403);
+    for (const origin of [`http://127.0.0.1:${second.port}`, `http://localhost:${proxy}`, "https://evil.example"]) {
+      expect((await rawRequest(first.port, "/_next/__fake/info", { headers: { ...at(first.port), origin } })).status).toBe(403);
+      await expect(firstMessage(first.port, "/_next/webpack-hmr", { origin, ...at(first.port) })).rejects.toThrow(/403/);
+    }
+    expect(await firstMessage(first.port, "/ws", { origin: `http://localhost:${first.port}`, host: `localhost:${first.port}` })).toBe(`hello /ws from http://localhost:${first.port} at localhost:${first.port}`);
+
+    await rpc.call("instances.stop", { project, id });
+    expect(await answers(first.port)).toBe(false);
+    expect(await answers(second.port)).toBe(false);
+    await expect(portOf("shape:a")).rejects.toMatchObject({ code: "conflict" });
+    await rpc.call("instances.start", { project, id });
+    expect((await portOf("shape:a")).port).toBe(first.port);
+  });
+
   it("leaves the app's own requests to the app: a POST with Origin null reaches it with that Origin", async () => {
     const { proxy } = await liveInstance();
     const answer = await rawRequest(proxy, "/__fake/info", { method: "POST", body: "user=me", headers: { ...at(proxy), origin: "null", "content-type": "application/x-www-form-urlencoded" } });

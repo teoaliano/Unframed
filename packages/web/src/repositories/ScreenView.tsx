@@ -340,15 +340,20 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     if (now !== undefined && now.route === want.route && now.stateKey === want.stateKey && now.port === want.port && now.reloads === want.reloads) return;
     shown.current = want;
     const seq = ++loads.current;
-    const begin = (token: string | null) => {
-      if (seq !== loads.current) return;
-      setFailure(undefined);
-      if (token !== null) countScreens("replays");
-      frameState.current = { applied: false, route: undefined };
-      stepsPending.current = false;
-      recordActivity("screen.frame.load", { project, shape: shapeId, route: props.route, port: proxyPort, state: token !== null, reloads });
-      setLoad({ url: screenUrl(proxyPort, token === null ? props.route : stateRoute(props.route, token), previewHostFor(window.location.hostname)), n: seq, token: token !== null });
-    };
+    const port = engine.call("instances.screenPort", { project, instance: props.instance, shape: shapeId }).then(
+      (answer) => answer.port,
+      () => proxyPort,
+    );
+    const begin = (token: string | null) =>
+      void port.then((at) => {
+        if (seq !== loads.current) return;
+        setFailure(undefined);
+        if (token !== null) countScreens("replays");
+        frameState.current = { applied: false, route: undefined };
+        stepsPending.current = false;
+        recordActivity("screen.frame.load", { project, shape: shapeId, route: props.route, port: at, state: token !== null, reloads });
+        setLoad({ url: screenUrl(at, token === null ? props.route : stateRoute(props.route, token), previewHostFor(window.location.hostname)), n: seq, token: token !== null });
+      });
     if (!holdsState) begin(null);
     else
       engine.call("screens.stateToken", { project, instance: props.instance, steps: props.steps ?? [], mocks: props.mocks ?? [], ...(props.seed === undefined ? {} : { seed: props.seed }) }).then(
