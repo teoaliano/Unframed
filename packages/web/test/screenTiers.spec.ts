@@ -680,8 +680,8 @@ test("a live Screen in a group that turns keeps its picture on its card while it
       Object.assign(window, { blankScreenFrames: blank });
       const watch = (time: number) => {
         const shown = document.querySelector<HTMLElement>(`[data-screen-of="${id}"]`)?.style.visibility === "visible";
-        const image = document.querySelector<HTMLImageElement>(`[data-shape-id="${id}"] img[data-testid=screen-snapshot]`);
-        if (!shown && !(image?.complete === true && image.naturalWidth > 0)) blank.push(time);
+        const pictured = [...document.querySelectorAll<HTMLImageElement>(`[data-shape-id="${id}"] img[data-testid^=screen-snapshot]`)].some((image) => image.complete && image.naturalWidth > 0);
+        if (!shown && !pictured) blank.push(time);
         requestAnimationFrame(watch);
       };
       requestAnimationFrame(watch);
