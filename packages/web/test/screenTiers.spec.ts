@@ -229,6 +229,33 @@ test("switching back to a board shows every visible Screen's picture in its firs
   });
 });
 
+test("switching back to a board shows the page copies it showed in its first frame, with no rebuild", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    await putBusyScreens(page, engine, project);
+    const [a] = IDS as [string];
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    const built = await page.locator("[data-testid=screen-page-copy][data-built=true]").count();
+    await page.locator("[role=tab][data-project='default']").click();
+    await expect(page.locator(`[data-canvas-project="${project}"]`)).toHaveCount(0);
+    await page.evaluate(() => {
+      const seen: Array<{ built: number; copies: number }> = [];
+      const check = () => {
+        if (document.querySelector("[data-testid=screen][data-picture]") !== null) {
+          seen.push({ built: document.querySelectorAll("[data-testid=screen-page-copy][data-built=true]").length, copies: document.querySelectorAll("[data-testid=screen-page-copy]").length });
+          return;
+        }
+        requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+      (window as any).__firstFrame = () => seen[0];
+    });
+    await page.locator(`[role=tab][data-project='${project}']`).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__firstFrame())).toBeTruthy();
+    expect(await page.evaluate(() => (window as any).__firstFrame())).toEqual({ built, copies: built });
+  });
+});
+
 test("a board opened zoomed out asks only for the pictures its zoom gives", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);
