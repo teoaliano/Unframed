@@ -303,7 +303,7 @@ export const reduceTiers = (state: TierState, event: TierEvent): TierState => {
       parkWhenShown(draft, event.id);
       break;
     case "picture":
-      if (known(draft, event.id)) draft.set(event.id, { page: wantsPage(draft.get(event.id)) ? "queued" : "none" });
+      if (known(draft, event.id)) draft.set(event.id, { page: !draft.moving && wantsPage(draft.get(event.id)) ? "queued" : "none" });
       break;
     case "captured":
       if (!known(draft, event.id)) break;

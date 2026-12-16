@@ -343,6 +343,13 @@ describe("reduceTiers", () => {
     expect(reduceTiers(before, { type: "predict", screens: [{ id: "a", width: 400, dpr: 2 }] })).toBe(before);
   });
 
+  it("queues no page copy for a new picture while the camera moves on a predicted level, and queues it once the view settles there", () => {
+    let state = run([view(screen("a", { width: 60 })), { type: "camera", moving: true }, { type: "predict", screens: [{ id: "a", width: 400, dpr: 2 }] }, { type: "picture", id: "a" }]);
+    expect(state.entries.get("a")!.page).toBe("none");
+    state = run([{ type: "camera", moving: false }, view(screen("a", { width: 400 }))], state);
+    expect(state.entries.get("a")!.page).toBe("loading");
+  });
+
   it("lets the settled view lower a level a prediction raised too far", () => {
     const state = run([view(screen("a", { width: 60 })), { type: "camera", moving: true }, { type: "predict", screens: [{ id: "a", width: 400, dpr: 2 }] }, view(screen("a", { width: 100 })), { type: "camera", moving: false }]);
     expect(state.entries.get("a")!.level).toBe("small");
