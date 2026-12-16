@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import { PICTURE_TOO_BIG, SCREEN_GAP } from "@unframed/domain";
 import { expect, test } from "./fixtures.ts";
 import { clickShape, selectGroup } from "./generation.ts";
-import { putShapes, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
+import { putShapes, quickZoomIn, screenShapes, withRepository, zoomOn } from "./screenHarness.ts";
 
 const IDS = ["shape:tier-a", "shape:tier-b", "shape:tier-c"];
 const MORE = [...IDS, "shape:tier-d", "shape:tier-e"];
@@ -231,6 +231,46 @@ test("switching back to a board shows every visible Screen's picture in its firs
   });
 });
 
+test("switching back to a board shows the page copies in view in its first frame, with no rebuild", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    await putBusyScreens(page, engine, project);
+    const [a] = IDS as [string];
+    await zoomOn(page, screenOf(page, a), /^page$/, -60);
+    await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
+    const inView = () =>
+      page.evaluate(() => {
+        (window as any).__builtInView = () =>
+          [...document.querySelectorAll<HTMLElement>("[data-testid=screen-page-copy][data-built=true]")]
+            .filter((copy) => {
+              const box = copy.getBoundingClientRect();
+              return box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
+            })
+            .map((copy) => copy.closest("[data-shape-id]")!.getAttribute("data-shape-id"))
+            .sort();
+        return (window as any).__builtInView() as string[];
+      });
+    const built = await inView();
+    expect(built).toContain(a);
+    await page.locator("[role=tab][data-project='default']").click();
+    await expect(page.locator(`[data-canvas-project="${project}"]`)).toHaveCount(0);
+    await page.evaluate(() => {
+      const seen: string[][] = [];
+      const check = () => {
+        if (document.querySelector("[data-testid=screen][data-picture]") !== null) {
+          seen.push((window as any).__builtInView());
+          return;
+        }
+        requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+      (window as any).__firstFrame = () => seen[0];
+    });
+    await page.locator(`[role=tab][data-project='${project}']`).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__firstFrame())).toBeTruthy();
+    expect(await page.evaluate(() => (window as any).__firstFrame())).toEqual(built);
+  });
+});
+
 test("a board opened zoomed out asks only for the pictures its zoom gives", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);
@@ -243,6 +283,20 @@ test("a board opened zoomed out asks only for the pictures its zoom gives", asyn
     const fetched = await page.evaluate((keys) => performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => keys.some((key) => key !== null && name.includes(key))), keys);
     expect(fetched.length).toBeGreaterThan(0);
     expect(fetched.filter((name) => !name.endsWith(".w128.png"))).toEqual([]);
+  });
+});
+
+test("a quick zoom in raises small Screens to their larger picture before the camera stops", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    await putBusyScreens(page, engine, project);
+    await page.reload();
+    await expect(page.locator(`[data-canvas-project="${project}"] .tl-canvas`)).toBeVisible();
+    for (const id of IDS) await expect(screenOf(page, id)).toHaveAttribute("data-level", "tiny", { timeout: 10_000 });
+    await page.waitForTimeout(500);
+    const seen = await quickZoomIn(page, screenOf(page, IDS[0]!));
+    expect(seen.levels.some((level) => level !== "tiny")).toBe(true);
+    expect(seen.raised).toBeDefined();
+    expect(seen.raised!).toBeLessThan(seen.last);
   });
 });
 

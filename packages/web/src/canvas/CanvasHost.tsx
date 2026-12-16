@@ -196,7 +196,7 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
     const camera = recalledCamera(project);
     if (camera) editor.setCamera(camera, { animation: { duration: 0 } });
     else fitToShapes(editor);
-    const stopScreenTiers = installScreenTiers(editor, project, { live: featureOn("repositories") && !isDeviceClient() });
+    const stopScreenTiers = installScreenTiers(editor, project, { live: featureOn("repositories") && !isDeviceClient(), predict: featureOn("repositories") });
     const stopScreenDemand = featureOn("repositories") ? installScreenDemand(editor, engine, project) : undefined;
     const stopPrestart = featureOn("repositories") && !isDeviceClient() ? installPrestart(editor, engine, project) : undefined;
     const stopLinks = registerCanvas(project, editor);
