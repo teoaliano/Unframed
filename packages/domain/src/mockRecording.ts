@@ -295,21 +295,18 @@ const literal = (value: unknown): string => JSON.stringify(value);
 const SIZE_REASON = `the response is over the ${RECORDED_ANSWER_CHARS / 1000} KB a recorded response may be`;
 const STREAM_REASON = "the response is a stream of events, which a mock file does not replay";
 const FILE_REASON = "the mock file would be over the size a mock file may be";
+const LEFT_REASON: Record<NonNullable<RecordedExchange["left"]>, string> = {
+  type: "the response is not text or JSON",
+  stream: STREAM_REASON,
+  size: SIZE_REASON,
+};
 
 export const recordedMockFile = (exchanges: ReadonlyArray<RecordedExchange>, options: { readonly maxBytes: number }): RecordedMockFile => {
   const left: LeftOut[] = [];
   const usable: Array<{ readonly exchange: RecordedExchange; readonly answer: Answer }> = [];
   for (const exchange of exchanges) {
-    if (exchange.left === "type") {
-      left.push({ method: exchange.method, url: exchange.url, reason: "the response is not text or JSON" });
-      continue;
-    }
-    if (exchange.left === "stream") {
-      left.push({ method: exchange.method, url: exchange.url, reason: STREAM_REASON });
-      continue;
-    }
-    if (exchange.left === "size") {
-      left.push({ method: exchange.method, url: exchange.url, reason: SIZE_REASON });
+    if (exchange.left !== undefined) {
+      left.push({ method: exchange.method, url: exchange.url, reason: LEFT_REASON[exchange.left] });
       continue;
     }
     const fitted = capped(answerOf(exchange));
