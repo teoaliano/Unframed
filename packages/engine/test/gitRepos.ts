@@ -93,6 +93,19 @@ const TODOS_PAGE = [
   "<script type=\\"module\\">import { greeting } from '/src/greeting.ts'; document.getElementById('greeting').textContent = greeting;</script>",
   "</body></html>",
 ].join("");
+const SHOP_PAGE = [
+  "<!doctype html><html><head><title>Shop</title></head><body>",
+  "<h1>Shop</h1><p id=\\"shop-count\\">Loading products</p><p id=\\"shop-names\\"></p><p id=\\"shop-price\\"></p><p id=\\"shop-me\\"></p>",
+  "<script>",
+  "fetch('/api/products', { headers: { authorization: 'Bearer secret-token-123' } }).then(function (r) { if (!r.ok) throw new Error('down'); return r.json(); }).then(function (products) {",
+  "  document.getElementById('shop-count').textContent = products.length + ' products';",
+  "  document.getElementById('shop-names').textContent = products.map(function (p) { return p.name; }).join(', ');",
+  "}).catch(function () { document.getElementById('shop-count').textContent = 'Backend down'; });",
+  "var xhr = new XMLHttpRequest(); xhr.open('GET', '/api/products/1'); xhr.onload = function () { if (xhr.status === 200) document.getElementById('shop-price').textContent = String(JSON.parse(xhr.responseText).price); }; xhr.send();",
+  "fetch('/api/me').then(function (r) { return r.json(); }).then(function (me) { document.getElementById('shop-me').textContent = me.name; }).catch(function () {});",
+  "</script></body></html>",
+].join("");
+const backendDown = () => require("node:fs").existsSync("backend-down");
 const hits = {};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -299,6 +312,23 @@ const server = http.createServer((req, res) => {
       "<script>var n = 0; var f = function () { n++; document.getElementById('tick').textContent = n; document.getElementById('spin').style.transform = 'rotate(' + (n * 6) + 'deg)'; var x = 0; for (var i = 0; i < 20000; i++) x += Math.sqrt(i); requestAnimationFrame(f); }; requestAnimationFrame(f);</script>",
       "</body></html>",
     ].join(""));
+  }
+  if (url.pathname === "/shop") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(SHOP_PAGE);
+  }
+  if (url.pathname.startsWith("/api/products") || url.pathname === "/api/me") {
+    if (backendDown()) {
+      res.writeHead(503, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ error: "backend down" }));
+    }
+    const answer = url.pathname === "/api/products" ? [{ id: 1, name: "Lamp" }, { id: 2, name: "Chair" }] : url.pathname === "/api/products/1" ? { id: 1, name: "Lamp", price: 30 } : url.pathname === "/api/me" ? { name: "Ada", accessToken: "tok-ABC-999" } : undefined;
+    if (answer === undefined) {
+      res.writeHead(404, { "content-type": "application/json" });
+      return res.end("{}");
+    }
+    res.writeHead(200, { "content-type": "application/json", "set-cookie": "session=sess-XYZ-777; Path=/", "x-auth-token": "hdr-QRS-555", "x-total-count": "2" });
+    return res.end(JSON.stringify(answer));
   }
   if (url.pathname === "/api/items") {
     res.writeHead(200, { "content-type": "application/json" });

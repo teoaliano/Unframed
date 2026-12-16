@@ -1,0 +1,304 @@
+import { describe, expect, it } from "vitest";
+import {
+  credentialHeader,
+  keptHeaders,
+  mockFileSummary,
+  mockRuntimeSource,
+  RECORD_BODY_CHARS,
+  RECORD_KEEP,
+  recordedExchanges,
+  recordedMockFile,
+  recordFileName,
+  recordingKept,
+  recordOrigins,
+  recordPrefix,
+  RECORDED_ANSWER_CHARS,
+  REDACTED,
+  type RecordedExchange,
+} from "../src/index.ts";
+
+const PAGE = "http://localhost:4100";
+const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
+
+const exchange = (method: string, url: string, body: unknown, status = 200, headers: Record<string, string> = { "content-type": "application/json" }): RecordedExchange => ({
+  method,
+  url,
+  status,
+  headers,
+  body: typeof body === "string" ? body : JSON.stringify(body),
+});
+
+const replay = async (source: string, requests: ReadonlyArray<{ readonly method?: string; readonly url: string; readonly body?: unknown }>) => {
+  const real: string[] = [];
+  const location = { origin: PAGE, href: `${PAGE}/`, search: "", pathname: "/", hash: "", host: "localhost:4100", protocol: "http:" };
+  const win: any = {
+    location,
+    document: { currentScript: null, readyState: "complete" },
+    console: { error: (...args: unknown[]) => real.push(`error ${args.join(" ")}`) },
+    setTimeout,
+    URL,
+    Response,
+    fetch: async (url: string) => {
+      real.push(String(url));
+      return new Response("real");
+    },
+  };
+  new Function("window", "console", mockRuntimeSource([{ name: "recorded.mock.js", source }]))(win, win.console);
+  const answers: Array<{ readonly status: number; readonly body: unknown }> = [];
+  for (const request of requests) {
+    const response: Response = await win.fetch(request.url, { method: request.method ?? "GET", ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }) });
+    const text = await response.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+    answers.push({ status: response.status, body });
+  }
+  return { answers, real };
+};
+
+describe("recorded headers", () => {
+  it("leave out every header that carries a credential and keep the ones a page reads to render", () => {
+    for (const name of ["Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization", "X-Api-Key", "X-Auth-Token", "X-CSRF-Token", "X-Session-Id", "WWW-Authenticate"]) expect(credentialHeader(name)).toBe(true);
+    expect(
+      keptHeaders({
+        "Content-Type": "application/json",
+        "Set-Cookie": "session=abc",
+        Authorization: "Bearer abc",
+        "X-Api-Key": "k",
+        "X-Total-Count": "12",
+        Link: '</api/items?page=2>; rel="next"',
+        "Content-Length": "20",
+        Date: "today",
+        "X-Powered-By": "Express",
+        ETag: "1",
+      }),
+    ).toEqual({ "content-type": "application/json", "x-total-count": "12", link: '</api/items?page=2>; rel="next"' });
+  });
+});
+
+describe("recorded exchanges", () => {
+  it("keep the page's own origin as a path, refuse another origin unless it is named, and drop the query parameters that carry credentials", () => {
+    const batch = recordedExchanges(
+      [
+        { method: "get", url: `${PAGE}/api/items?page=2&api_key=s3cret&token=t`, status: 200, headers: { "content-type": "application/json", cookie: "a=b" }, body: "[]" },
+        { method: "GET", url: "https://api.example.com/v1/me", status: 200, headers: {}, body: "{}" },
+        { method: "GET", url: "https://cdn.example.com/x.json", status: 200, headers: {}, body: "{}" },
+        { method: "GET", url: "https://cdn.example.com/y.json", other: true },
+        { method: "GET", url: `${PAGE}/__unframed/mocks/log`, status: 204, body: "" },
+        { method: "OPTIONS", url: `${PAGE}/api/items`, status: 204, body: "" },
+        { method: "GET", url: `${PAGE}/api/broken`, status: 0, body: "" },
+        "junk",
+      ],
+      { pageOrigin: PAGE, origins: ["https://api.example.com"] },
+    );
+    expect(batch.kept).toEqual([
+      { method: "GET", url: "/api/items?page=2", status: 200, headers: { "content-type": "application/json" }, body: "[]" },
+      { method: "GET", url: "https://api.example.com/v1/me", status: 200, headers: {}, body: "{}" },
+    ]);
+    expect(batch.otherOrigins).toEqual(["https://cdn.example.com"]);
+    expect(recordedExchanges([{ method: "GET", url: "https://api.example.com/v1/me", status: 200, body: "{}" }], { pageOrigin: PAGE, origins: [] })).toEqual({ kept: [], otherOrigins: ["https://api.example.com"] });
+  });
+
+  it("keep no body over the size a response may be captured at", () => {
+    const [big] = recordedExchanges([{ method: "GET", url: "/api/big", status: 200, headers: {}, body: "x".repeat(RECORD_BODY_CHARS + 1) }], { pageOrigin: PAGE, origins: [] }).kept;
+    expect(big).toEqual({ method: "GET", url: "/api/big", status: 200, headers: {}, body: null, left: "size" });
+  });
+
+  it("keep the latest answer for each request and stop at the number a recording holds", () => {
+    const first = exchange("GET", "/api/items", [1]);
+    const second = exchange("GET", "/api/items", [1, 2]);
+    expect(recordingKept([first], [second])).toEqual({ exchanges: [second], full: false });
+    const many = Array.from({ length: RECORD_KEEP + 3 }, (_, at) => exchange("GET", `/api/items/${at}`, {}));
+    const kept = recordingKept([], many);
+    expect(kept.exchanges).toHaveLength(RECORD_KEEP);
+    expect(kept.full).toBe(true);
+  });
+
+  it("take only http origins and plain mock file names", () => {
+    expect(recordOrigins(["https://api.example.com/v1", "https://api.example.com"])).toEqual(["https://api.example.com"]);
+    expect(recordOrigins(["file:///etc"])).toEqual({ error: expect.stringContaining("not an http") });
+    expect(recordOrigins("x")).toEqual({ error: expect.any(String) });
+    expect(recordFileName(undefined)).toBe("recorded.mock.js");
+    expect(recordFileName(".unframed/mocks/shop.mock.js")).toBe("shop.mock.js");
+    expect(recordFileName("../shop.mock.js")).toEqual({ error: expect.any(String) });
+    expect(recordPrefix({ origins: [], file: "recorded.mock.js" })).toContain('"skip":"recorded.mock.js"');
+  });
+});
+
+describe("a recorded mock file", () => {
+  it("answers a list from a Collection, so what the app writes it reads back, with one handler per method and URL pattern", async () => {
+    const products = [
+      { id: 1, name: "Lamp" },
+      { id: 2, name: "Chair" },
+    ];
+    const file = recordedMockFile(
+      [
+        exchange("GET", "/api/products", products),
+        exchange("GET", "/api/products/1", { id: 1, name: "Lamp", price: 30 }),
+        exchange("GET", "/api/products/3", { id: 3, name: "Desk" }),
+        exchange("POST", "/api/products", { id: 4, name: "Sofa" }, 201),
+        exchange("DELETE", "/api/products/2", "", 204, {}),
+        exchange("GET", "/api/me", { name: "Ada" }),
+      ],
+      { maxBytes: 512_000 },
+    );
+    expect(file.collections).toEqual(["products"]);
+    expect(file.handlers).toEqual([
+      { method: "GET", pattern: "/api/products" },
+      { method: "POST", pattern: "/api/products" },
+      { method: "GET", pattern: "/api/me" },
+      { method: "GET", pattern: "/api/products/:id" },
+      { method: "DELETE", pattern: "/api/products/:id" },
+    ]);
+    expect(mockFileSummary("recorded.mock.js", file.source).handlers).toEqual(file.handlers);
+    const { answers, real } = await replay(file.source, [
+      { url: "/api/products" },
+      { url: "/api/products/1" },
+      { method: "POST", url: "/api/products", body: { name: "Sofa" } },
+      { method: "DELETE", url: "/api/products/2" },
+      { url: "/api/products" },
+      { url: "/api/products/9" },
+      { url: "/api/me" },
+    ]);
+    expect(real).toEqual([]);
+    expect(answers).toEqual([
+      { status: 200, body: [{ id: 1, name: "Lamp", price: 30 }, { id: 2, name: "Chair" }, { id: 3, name: "Desk" }] },
+      { status: 200, body: { id: 1, name: "Lamp", price: 30 } },
+      { status: 201, body: { id: 4, name: "Sofa" } },
+      { status: 204, body: "" },
+      { status: 200, body: [{ id: 1, name: "Lamp", price: 30 }, { id: 3, name: "Desk" }, { id: 4, name: "Sofa" }] },
+      { status: 404, body: "" },
+      { status: 200, body: { name: "Ada" } },
+    ]);
+  });
+
+  it("answers a wrapped list from a Collection and keeps the rest of the wrapper", async () => {
+    const file = recordedMockFile([exchange("GET", "/api/orders", { total: 1, orders: [{ id: "a1", sum: 3 }] })], { maxBytes: 512_000 });
+    expect(file.collections).toEqual(["orders"]);
+    expect((await replay(file.source, [{ url: "/api/orders" }])).answers).toEqual([{ status: 200, body: { total: 1, orders: [{ id: "a1", sum: 3 }] } }]);
+  });
+
+  it("answers a list with the headers it was recorded with, such as its total count", async () => {
+    const file = recordedMockFile([exchange("GET", "/api/tags", [{ id: 1 }], 200, { "content-type": "application/json", "x-total-count": "1" })], { maxBytes: 512_000 });
+    expect(file.collections).toEqual(["tags"]);
+    expect(file.source).toContain('reply({ status: 200, headers: {"x-total-count":"1"}, body: tags.all() })');
+    expect((await replay(file.source, [{ url: "/api/tags" }])).answers).toEqual([{ status: 200, body: [{ id: 1 }] }]);
+  });
+
+  it("answers each recorded URL of one pattern as it was answered, errors and other origins included", async () => {
+    const file = recordedMockFile(
+      [
+        exchange("GET", "/api/users/7/posts", ["seven"]),
+        exchange("GET", "/api/users/8/posts", ["eight"]),
+        exchange("GET", "/api/search?q=a", ["a"]),
+        exchange("GET", "/api/search?q=b", ["b"]),
+        exchange("GET", "/api/fail", { error: "down" }, 500),
+        exchange("GET", "/api/readme", "hello", 200, { "content-type": "text/plain" }),
+        exchange("GET", "https://api.example.com/v1/me", { name: "Ada" }),
+      ],
+      { maxBytes: 512_000 },
+    );
+    expect(file.handlers.map((handler) => handler.pattern)).toEqual(["/api/search", "/api/fail", "/api/readme", "https://api.example.com/v1/me", "/api/users/:id/posts"]);
+    const { answers } = await replay(file.source, [{ url: "/api/users/8/posts" }, { url: "/api/users/7/posts" }, { url: "/api/search?q=a" }, { url: "/api/search?q=z" }, { url: "/api/fail" }, { url: "/api/readme" }, { url: "https://api.example.com/v1/me" }]);
+    expect(answers).toEqual([
+      { status: 200, body: ["eight"] },
+      { status: 200, body: ["seven"] },
+      { status: 200, body: ["a"] },
+      { status: 200, body: ["b"] },
+      { status: 500, body: { error: "down" } },
+      { status: 200, body: "hello" },
+      { status: 200, body: { name: "Ada" } },
+    ]);
+  });
+
+  it("writes no credential a response carried in its body", () => {
+    const file = recordedMockFile([exchange("POST", "/api/login", { user: { name: "Ada", accessToken: "abc123", password: "pw" }, refresh_token: "r1", note: `Bearer ${JWT}`, tokens: 4 })], { maxBytes: 512_000 });
+    expect(file.source).not.toContain("abc123");
+    expect(file.source).not.toContain("pw\"");
+    expect(file.source).not.toContain("r1");
+    expect(file.source).not.toContain(JWT);
+    expect(file.source).toContain(`"accessToken":"${REDACTED}"`);
+    expect(file.source).toContain('"tokens":4');
+  });
+
+  it("keeps the first rows of a list over the size a response may be, leaves out any other response over it, and stays under the file's size", () => {
+    const rows = Array.from({ length: 4000 }, (_, at) => ({ id: at, name: `Row ${at} ${"x".repeat(40)}` }));
+    const file = recordedMockFile(
+      [exchange("GET", "/api/rows", rows), exchange("GET", "/api/blob", { text: "y".repeat(RECORDED_ANSWER_CHARS + 10) }), { method: "GET", url: "/logo.png", status: 200, headers: {}, body: null, left: "type" }],
+      { maxBytes: 512_000 },
+    );
+    expect(file.source.length).toBeLessThan(RECORDED_ANSWER_CHARS + 2_000);
+    expect(file.left).toEqual([
+      { method: "GET", url: "/api/rows", reason: expect.stringContaining("only the first rows") },
+      { method: "GET", url: "/api/blob", reason: expect.stringContaining("over the 100 KB") },
+      { method: "GET", url: "/logo.png", reason: "the response is not text or JSON" },
+    ].sort((a, b) => ["/api/rows", "/api/blob", "/logo.png"].indexOf(a.url) - ["/api/rows", "/api/blob", "/logo.png"].indexOf(b.url)));
+    const small = recordedMockFile([exchange("GET", "/api/a", { text: "a".repeat(60_000) }), exchange("GET", "/api/b", { text: "b".repeat(50_000) })], { maxBytes: 80_000 });
+    expect(small.handlers).toEqual([{ method: "GET", pattern: "/api/b" }]);
+    expect(small.left).toEqual([{ method: "GET", url: "/api/a", reason: expect.stringContaining("mock file would be over") }]);
+  });
+});
+
+describe("the runtime while recording", () => {
+  it("sends the bodies of real responses from its own origin and named ones, names another origin without its body, and skips the file being recorded", async () => {
+    const posted: string[] = [];
+    const location = { origin: PAGE, href: `${PAGE}/`, search: "", pathname: "/", hash: "", host: "localhost:4100", protocol: "http:" };
+    const win: any = {
+      location,
+      document: { currentScript: null, readyState: "complete" },
+      console: { error: () => undefined },
+      setTimeout,
+      URL,
+      Response,
+      __unframedRecord: { origins: ["https://api.example.com"], skip: "recorded.mock.js", cap: 1000 },
+      fetch: async (url: string, init?: { body?: string }) => {
+        if (String(url) === "/__unframed/mocks/record") {
+          posted.push(init!.body!);
+          return new Response(null, { status: 204 });
+        }
+        if (String(url).includes("big")) return new Response("z".repeat(2000), { headers: { "content-type": "text/plain" } });
+        if (String(url).includes("logo")) return new Response("png", { headers: { "content-type": "image/png" } });
+        return new Response(JSON.stringify({ from: String(url) }), { headers: { "content-type": "application/json", "x-api-key": "k", "x-total-count": "1" } });
+      },
+    };
+    new Function("window", "console", mockRuntimeSource([{ name: "recorded.mock.js", source: 'unframed.mock(({ http }) => { http.get("/api/items", () => ["stale"]); });' }]))(win, win.console);
+    expect(await (await win.fetch("/api/items")).json()).toEqual({ from: "/api/items" });
+    await win.fetch("https://api.example.com/v1/me");
+    await win.fetch("https://other.example.com/x");
+    await win.fetch("/api/big");
+    await win.fetch("/logo.png");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const sent = posted.flatMap((body) => JSON.parse(body));
+    expect(sent).toEqual([
+      { method: "GET", url: `${PAGE}/api/items`, status: 200, headers: { "content-type": "application/json", "x-total-count": "1" }, body: JSON.stringify({ from: "/api/items" }) },
+      { method: "GET", url: "https://api.example.com/v1/me", status: 200, headers: { "content-type": "application/json", "x-total-count": "1" }, body: JSON.stringify({ from: "https://api.example.com/v1/me" }) },
+      { method: "GET", url: "https://other.example.com/x", other: true },
+      { method: "GET", url: `${PAGE}/api/big`, status: 200, headers: { "content-type": "text/plain" }, left: "size" },
+      { method: "GET", url: `${PAGE}/logo.png`, status: 200, headers: { "content-type": "image/png" }, left: "type" },
+    ]);
+  });
+
+  it("sends nothing when no recording is on", async () => {
+    const posted: string[] = [];
+    const location = { origin: PAGE, href: `${PAGE}/`, search: "", pathname: "/", hash: "", host: "localhost:4100", protocol: "http:" };
+    const win: any = {
+      location,
+      document: { currentScript: null, readyState: "complete" },
+      console: { error: () => undefined },
+      setTimeout,
+      URL,
+      Response,
+      fetch: async (url: string) => {
+        posted.push(String(url));
+        return new Response("{}", { headers: { "content-type": "application/json" } });
+      },
+    };
+    new Function("window", "console", mockRuntimeSource([]))(win, win.console);
+    await win.fetch("/api/items");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(posted.filter((url) => url !== "/__unframed/mocks/log")).toEqual(["/api/items"]);
+  });
+});

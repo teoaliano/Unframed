@@ -1,0 +1,51 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
+import { clickShape } from "./generation.ts";
+import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
+
+const frameOf = (page: Page, shapeId: string) => page.frameLocator(`[data-screen-of="${shapeId}"] iframe[data-screen-frame]`);
+
+test("Record API responses on a Screen counts the real answers its pages get, and Save writes a mock file that answers the Screen once the backend is gone; Discard writes nothing", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/shop", w: 640, h: 480 } }]);
+    const rpc = await engine.rpc();
+    const [instance] = (await rpc.call("instances.list", { project })).instances;
+    await rpc.close();
+    const file = join(instance!.worktree, ".unframed/mocks/recorded.mock.js");
+    const frame = frameOf(page, first.id);
+    const toolbar = page.getByTestId("selection-toolbar");
+    await clickShape(page, first.id);
+    await expect(page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`)).toHaveAttribute("data-interactive", "true");
+    await expect(frame.locator("#shop-count")).toHaveText("2 products", { timeout: 30_000 });
+
+    await toolbar.getByRole("button", { name: "Record API responses" }).click();
+    const recording = toolbar.getByTestId("screen-recording-responses");
+    await expect(recording).toHaveText("3 responses", { timeout: 30_000 });
+    await recording.click();
+    const popup = page.getByRole("dialog", { name: "Save the recorded responses" });
+    await expect(popup).toContainText("as .unframed/mocks/recorded.mock.js, so its Screens answer without the backend. Bodies stay on this computer, and credentials are left out.");
+    await popup.getByRole("button", { name: "Save as mock file" }).click();
+    await expect(page.getByText("Saved 3 responses to .unframed/mocks/recorded.mock.js")).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Record API responses" })).toBeVisible();
+    const source = await readFile(file, "utf8");
+    expect(source).toContain('http.get("/api/products/:id"');
+    expect(source).not.toContain("secret-token-123");
+    expect(source).not.toContain("tok-ABC-999");
+
+    await writeFile(join(instance!.worktree, "backend-down"), "");
+    await toolbar.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(frame.locator("#shop-names")).toHaveText("Lamp, Chair", { timeout: 30_000 });
+    await expect(frame.locator("#shop-price")).toHaveText("30");
+
+    await toolbar.getByRole("button", { name: "Record API responses" }).click();
+    await expect(frame.locator("#shop-count")).toHaveText("Backend down", { timeout: 30_000 });
+    await expect(recording).not.toHaveText("0 responses");
+    await recording.click();
+    await popup.getByRole("button", { name: "Discard" }).click();
+    await expect(toolbar.getByRole("button", { name: "Record API responses" })).toBeVisible();
+    expect(await readFile(file, "utf8")).toBe(source);
+  });
+});
