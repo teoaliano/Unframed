@@ -142,7 +142,7 @@ const htmlAsText = () => (tree: MarkdownNode) => {
   walk(tree);
 };
 
-const BREAK_POINT = /(?<=[/-])(?![/-])/;
+const BREAK_POINT = /(?<=[/-])(?<!(?:^|\s)[/-]+)(?![/-])/;
 
 const breakable = (text: MarkdownNode): MarkdownNode[] =>
   (text.value ?? "")

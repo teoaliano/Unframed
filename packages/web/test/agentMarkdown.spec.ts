@@ -118,3 +118,19 @@ test("long inline code in a reply wraps only after a slash or a dash, and every 
     await agent.dispose();
   }
 });
+
+test("inline code never offers a break right after its leading slashes or dashes, so a short route or flag stays whole", async ({ page }) => {
+  const chips = ["/api", "--experimental-https", "pnpm dev -- --port 3000", "/[team]/settings/", "postgres://localhost:5432/team-board"];
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^which", turns: [{ text: chips.map((chip) => `\`${chip}\``).join(" and ") }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "which routes");
+    const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(codes).toHaveText(chips);
+    const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
+    expect(breaks).toEqual(["/api", "--experimental-|https", "pnpm dev -- --port 3000", "/[team]/|settings/", "postgres://|localhost:5432/|team-|board"]);
+  } finally {
+    await agent.dispose();
+  }
+});
