@@ -222,33 +222,26 @@ export function mockRuntime(
   let loading = "";
   const collections = new Map<string, { seed: string; rows: any[] }>();
   const log: any[] = [];
-  let pending: any[] = [];
-  let flushTimer: any;
-  const flush = () => {
-    flushTimer = undefined;
-    if (pending.length === 0 || !realFetch) return;
-    const body = JSON.stringify(pending);
-    pending = [];
-    realFetch(config.logPath, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => undefined);
+  const batched = (delay: number, path: string, keepalive: boolean) => {
+    let items: any[] = [];
+    let timer: any;
+    return (item: any) => {
+      items.push(item);
+      if (timer !== undefined) return;
+      timer = win.setTimeout(() => {
+        timer = undefined;
+        const body = JSON.stringify(items);
+        items = [];
+        realFetch?.(path, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive }).catch(() => undefined);
+      }, delay);
+    };
   };
+  const pendingLog = batched(400, config.logPath, true);
+  const keep = batched(300, config.recordPath, false);
   const note = (entry: any) => {
     log.push(entry);
     if (log.length > config.logKeep) log.shift();
-    pending.push(entry);
-    if (flushTimer === undefined) flushTimer = win.setTimeout(flush, 400);
-  };
-  let captured: any[] = [];
-  let captureTimer: any;
-  const sendCaptured = () => {
-    captureTimer = undefined;
-    if (captured.length === 0 || !realFetch) return;
-    const body = JSON.stringify(captured);
-    captured = [];
-    realFetch(config.recordPath, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => undefined);
-  };
-  const keep = (entry: any) => {
-    captured.push(entry);
-    if (captureTimer === undefined) captureTimer = win.setTimeout(sendCaptured, 300);
+    pendingLog(entry);
   };
   const recordable = (href: string) => {
     if (!record) return undefined;
