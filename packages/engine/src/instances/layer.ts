@@ -10,6 +10,7 @@ import {
   INSTANCE_IDLE_MS,
   lastLines,
   INSTANCE_NOT_FOUND,
+  INSTANCE_NOT_LIVE,
   INSTANCE_REMOVED,
   NO_PRESTART,
   NO_RUN_COMMAND,
@@ -118,6 +119,7 @@ export class Instances extends Context.Service<
     readonly changes: (project: string) => Stream.Stream<Instance, UnframedError>;
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Effect.Effect<string, UnframedError>;
+    readonly screenPort: (project: string, id: string, shape: string) => Effect.Effect<number, UnframedError>;
     readonly noteChanges: (project: string, id: string, count: number) => void;
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
     readonly shareSetupFiles: (project: string, from: string, files: ReadonlyArray<string>) => Effect.Effect<{ readonly copiedInto: ReadonlyArray<string> }, UnframedError>;
@@ -135,6 +137,7 @@ interface Live {
   process: Tracked | undefined;
   proxy: InstanceProxy | undefined;
   lastProxyPort: number | null;
+  readonly screenPorts: Map<string, number>;
   watcher: FSWatcher | undefined;
   touchTimer: NodeJS.Timeout | undefined;
   changes: number;
@@ -244,6 +247,7 @@ export const instancesLayer = Layer.effect(
       process: undefined,
       proxy: undefined,
       lastProxyPort: null,
+      screenPorts: new Map(),
       watcher: undefined,
       touchTimer: undefined,
       changes: 0,
@@ -930,6 +934,16 @@ export const instancesLayer = Layer.effect(
 
     const stateToken = (project: string, id: string, payload: ScreenStatePayload) => Effect.map(find(project, id), ({ live }) => live.tokens.issue(payload));
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, mockLog, shareSetupFiles });
+    const screenPort = (project: string, id: string, shape: string) =>
+      Effect.gen(function* () {
+        const { live } = yield* find(project, id);
+        const proxy = live.proxy;
+        if (live.state !== "live" || proxy === undefined) return yield* unframedError("conflict", INSTANCE_NOT_LIVE);
+        const port = yield* Effect.tryPromise({ try: () => proxy.screenPort(shape, live.screenPorts.get(shape)), catch: (error) => unframedError("internal", proxyFailed(errorText(error))) });
+        live.screenPorts.set(shape, port);
+        return port;
+      });
+
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, mockLog, shareSetupFiles });
   }),
 );
