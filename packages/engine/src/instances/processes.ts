@@ -119,7 +119,10 @@ export const spawnTracked = (input: {
     });
   });
   const adopt = (found: ReadonlyArray<Daemon>) => {
-    if (done) return;
+    if (done) {
+      for (const daemon of found) if (sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
+      return;
+    }
     daemons = found;
     record();
   };
@@ -148,7 +151,7 @@ export const stopTracked = async (tracked: Tracked, graceMs: number): Promise<vo
   clearTimeout(timer);
   if (outcome === "late") {
     signalGroup(tracked.child, "SIGKILL");
-    for (const daemon of daemons) if (isAlive(daemon.pid)) signalDaemon(daemon, "SIGKILL");
+    for (const daemon of daemons) if (sameDaemon(daemon)) signalDaemon(daemon, "SIGKILL");
   }
   await tracked.exited;
 };
