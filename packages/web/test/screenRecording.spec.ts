@@ -24,6 +24,7 @@ test("Record API responses on a Screen counts the real answers its pages get, an
     await toolbar.getByRole("button", { name: "Record API responses" }).click();
     const recording = toolbar.getByTestId("screen-recording-responses");
     await expect(recording).toHaveText("3 responses", { timeout: 30_000 });
+    await expect(recording).toBeFocused();
     await recording.click();
     const popup = page.getByRole("dialog", { name: "Save the recorded responses" });
     await expect(popup).toContainText("as .unframed/mocks/recorded.mock.js, so its Screens answer without the backend. Bodies stay on this computer, and credentials are left out.");
@@ -45,7 +46,7 @@ test("Record API responses on a Screen counts the real answers its pages get, an
     await expect(recording).not.toHaveText("0 responses");
     await recording.click();
     await popup.getByRole("button", { name: "Discard" }).click();
-    await expect(toolbar.getByRole("button", { name: "Record API responses" })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Record API responses" })).toBeFocused();
     expect(await readFile(file, "utf8")).toBe(source);
   });
 });

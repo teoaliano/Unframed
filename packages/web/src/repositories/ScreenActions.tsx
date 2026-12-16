@@ -297,9 +297,18 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const instance = useScreenInstance(editor, shapeId);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const control = useRef<HTMLButtonElement>(null);
+  const refocus = useRef<boolean | undefined>(undefined);
   const recording = instance?.recording ?? null;
+  const recordingNow = recording !== null;
+  useLayoutEffect(() => {
+    if (refocus.current !== recordingNow || busy) return;
+    refocus.current = undefined;
+    control.current?.focus();
+  }, [recordingNow, busy]);
   const stop = (save: boolean) => {
     if (instance === undefined || busy) return;
+    refocus.current = false;
     setBusy(true);
     engine
       .call("instances.recordStop", { project, id: instance.id, save })
@@ -309,23 +318,31 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
         const message = recordSavedMessage(result);
         showNotice(message.title, "info", message.description);
       })
-      .catch((error: unknown) => showError(messageOf(error)))
+      .catch((error: unknown) => {
+        refocus.current = undefined;
+        showError(messageOf(error));
+      })
       .finally(() => setBusy(false));
   };
   if (recording === null)
     return (
       <Tip label={RECORD_RESPONSES}>
         <Button
+          ref={control}
           variant="ghost"
           size="icon-sm"
           aria-label={RECORD_RESPONSES}
           disabled={instance?.state !== "live" || busy}
           onClick={() => {
             if (instance === undefined) return;
+            refocus.current = true;
             setBusy(true);
             engine
               .call("instances.recordStart", { project, id: instance.id })
-              .catch((error: unknown) => showError(messageOf(error)))
+              .catch((error: unknown) => {
+                refocus.current = undefined;
+                showError(messageOf(error));
+              })
               .finally(() => setBusy(false));
           }}
         >
@@ -336,7 +353,7 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tip label={STOP_RECORDING_RESPONSES}>
-        <PopoverTrigger render={<Button variant="destructive-outline" size="sm" aria-label={STOP_RECORDING_RESPONSES} data-testid="screen-recording-responses" />}>
+        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label={STOP_RECORDING_RESPONSES} data-testid="screen-recording-responses" />}>
           <Square aria-hidden />
           <span className="tabular-nums">{recordedResponsesLabel(recording.responses)}</span>
         </PopoverTrigger>
