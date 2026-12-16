@@ -405,7 +405,7 @@ export const startEngine = async (options: EngineOptions = {}): Promise<TestEngi
         killEngine(child, "SIGKILL");
         await exited;
       }
-      sweepLeftovers(join(dataDir, "instance-pids"));
+      await sweepLeftovers(join(dataDir, "instance-pids"));
       await stub?.close();
       await elevenLabs?.close();
       await vercel?.close();

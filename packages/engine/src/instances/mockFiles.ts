@@ -1,6 +1,21 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import { isMockFileName, MOCK_MODULES_FOLDER, mockFilesSource, mockLogKept, mockModulePaths, MOCKS_FOLDER, mockRuntimeSource, type MockLogEntry, type MockSourceFile } from "@unframed/domain";
+import {
+  isMockFileName,
+  MOCK_MODULES_FOLDER,
+  mockFilesSource,
+  mockLogKept,
+  mockModulePaths,
+  MOCKS_FOLDER,
+  mockRuntimeSource,
+  recordingKept,
+  recordPrefix,
+  type MockLogEntry,
+  type MockSourceFile,
+  type RecordedBatch,
+  type RecordedExchange,
+  type RecordSettings,
+} from "@unframed/domain";
 
 const CHANGE_DEBOUNCE_MS = 120;
 const RECHECK_MS = 1000;
@@ -15,6 +30,17 @@ export interface MockFiles {
   readonly subscribe: (listener: () => void) => () => void;
   readonly note: (entries: ReadonlyArray<MockLogEntry>) => void;
   readonly log: () => ReadonlyArray<MockLogEntry>;
+  readonly recording: () => Recording | undefined;
+  readonly startRecording: (settings: RecordSettings) => void;
+  readonly recorded: (batch: RecordedBatch) => void;
+  readonly stopRecording: (options?: { readonly quiet?: boolean }) => void;
+}
+
+export interface Recording {
+  readonly settings: RecordSettings;
+  readonly exchanges: ReadonlyArray<RecordedExchange>;
+  readonly otherOrigins: ReadonlyArray<string>;
+  readonly full: boolean;
 }
 
 const isUnder = (path: string, folder: string): boolean => {
@@ -58,7 +84,7 @@ export const listMockFiles = async (worktree: string): Promise<ReadonlyArray<Lis
   return listed;
 };
 
-export const mockFilesOf = (worktree: string): MockFiles => {
+export const mockFilesOf = (worktree: string, onRecording: () => void = () => undefined): MockFiles => {
   const folder = join(worktree, MOCKS_FOLDER);
   const modulesFolder = join(worktree, MOCK_MODULES_FOLDER);
   const listeners = new Set<() => void>();
@@ -67,6 +93,7 @@ export const mockFilesOf = (worktree: string): MockFiles => {
   let entries: ReadonlyArray<MockLogEntry> = [];
   let signature: string | undefined;
   let recheck: NodeJS.Timeout | undefined;
+  let recording: Recording | undefined;
 
   const signatureOf = async (): Promise<string> => {
     const found = (await listFiles(folder, folder)).sort();
@@ -106,7 +133,10 @@ export const mockFilesOf = (worktree: string): MockFiles => {
 
   return {
     files,
-    runtime: async () => mockRuntimeSource(await files()),
+    runtime: async () => {
+      const settings = recording?.settings;
+      return `${settings === undefined ? "" : recordPrefix(settings)}${mockRuntimeSource(await files())}`;
+    },
     source: async () => mockFilesSource(await files()),
     module: async (pathname) => {
       const known = await listModules();
@@ -145,5 +175,24 @@ export const mockFilesOf = (worktree: string): MockFiles => {
       entries = mockLogKept(entries, added);
     },
     log: () => entries,
+    recording: () => recording,
+    startRecording: (settings) => {
+      recording = { settings, exchanges: [], otherOrigins: [], full: false };
+      onRecording();
+      announce();
+    },
+    recorded: (batch) => {
+      const current = recording;
+      if (current === undefined || (batch.kept.length === 0 && batch.otherOrigins.every((origin) => current.otherOrigins.includes(origin)))) return;
+      const kept = recordingKept(current.exchanges, batch.kept);
+      recording = { ...current, exchanges: kept.exchanges, otherOrigins: [...new Set([...current.otherOrigins, ...batch.otherOrigins])], full: current.full || kept.full };
+      onRecording();
+    },
+    stopRecording: (options) => {
+      if (recording === undefined) return;
+      recording = undefined;
+      onRecording();
+      if (options?.quiet !== true) announce();
+    },
   };
 };
