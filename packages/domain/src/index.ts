@@ -162,3 +162,4 @@ export * from "./activity.ts";
 export * from "./canvasGesture.ts";
 export * from "./homeFolders.ts";
 export * from "./sameIds.ts";
+export * from "./frameGaps.ts";
