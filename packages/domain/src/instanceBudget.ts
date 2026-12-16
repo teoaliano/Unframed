@@ -65,10 +65,41 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
   return rows.reduce((sum, row) => (members.has(row.pid) ? sum + row.rssKb * 1024 : sum), 0);
 };
 
-export const portHeldByOther = (rows: ReadonlyArray<ProcessRow>, root: number, listeners: ReadonlyArray<number>): boolean => {
-  if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return false;
+export interface ProcessDetail {
+  readonly pid: number;
+  readonly ageSeconds: number;
+  readonly name: string;
+}
+
+const elapsedSeconds = (etime: string): number => {
+  const [days, clock] = etime.includes("-") ? etime.split("-") : ["0", etime];
+  return Number(days) * 86_400 + clock!.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+};
+
+export const parseProcessDetails = (output: string): ProcessDetail[] =>
+  output.split(/\r?\n/).flatMap((line) => {
+    const match = /^\s*(\d+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+(.+?)\s*$/.exec(line);
+    return match === null ? [] : [{ pid: Number(match[1]), ageSeconds: elapsedSeconds(match[2]!), name: match[3]!.split("/").at(-1)! }];
+  });
+
+const PORT_FORWARDERS = ["com.docker.backend", "com.docker.vpnkit", "vpnkit-bridge", "docker-proxy", "rootlesskit", "gvproxy", "OrbStack Helper"];
+
+const SHORTEST_CUT_NAME = 15;
+
+const isPortForwarder = (name: string): boolean => PORT_FORWARDERS.some((forwarder) => forwarder === name || (name.length >= SHORTEST_CUT_NAME && forwarder.startsWith(name)));
+
+export const portHolder = (rows: ReadonlyArray<ProcessRow>, root: number, listeners: ReadonlyArray<number>, details: ReadonlyArray<ProcessDetail>): string | undefined => {
+  if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return undefined;
   const members = processTree(rows, root);
-  return !listeners.some((pid) => members.has(pid));
+  const detail = (pid: number) => details.find((each) => each.pid === pid);
+  const rootAge = detail(root)?.ageSeconds;
+  const own = (pid: number) => {
+    if (members.has(pid)) return true;
+    const listener = detail(pid);
+    return listener !== undefined && (isPortForwarder(listener.name) || (rootAge !== undefined && listener.ageSeconds <= rootAge));
+  };
+  if (listeners.some(own)) return undefined;
+  return detail(listeners[0]!)?.name ?? `process ${listeners[0]}`;
 };
 
 const NOT_SOURCE = new Set([".git", "node_modules", ".next", ".turbo", ".svelte-kit", ".vite", ".nuxt", ".output", ".astro", ".vercel", ".cache", ".parcel-cache", "dist", "build", "coverage"]);

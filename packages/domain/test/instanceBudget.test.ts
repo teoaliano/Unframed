@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessTable, portHeldByOther, processTreeRss } from "../src/index.ts";
+import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, parseProcessDetails, parseProcessTable, portHolder, processTreeRss } from "../src/index.ts";
 
 const GB = 1024 ** 3;
 
@@ -80,13 +80,38 @@ describe("process tree memory", () => {
     expect(processTreeRss(table, 999)).toBe(0);
   });
 
-  it("holds a port for another program only when no listener is in the server's process tree, and never when nothing is listed or the server is not in the table", () => {
-    expect(portHeldByOther(table, 100, [102])).toBe(false);
-    expect(portHeldByOther(table, 100, [103])).toBe(false);
-    expect(portHeldByOther(table, 100, [200, 101])).toBe(false);
-    expect(portHeldByOther(table, 100, [200])).toBe(true);
-    expect(portHeldByOther(table, 100, [])).toBe(false);
-    expect(portHeldByOther(table, 999, [200])).toBe(false);
-    expect(portHeldByOther([], 100, [200])).toBe(false);
+  it("names the program holding a port only when no listener is the dev server's own, and never when nothing is listed or the server is not in the table", () => {
+    const details = parseProcessDetails(["  100    00:05 /bin/sh", "  200 1-02:03:04 /usr/local/bin/node", "  300    00:02 /usr/local/bin/node"].join("\n"));
+    expect(portHolder(table, 100, [102], details)).toBeUndefined();
+    expect(portHolder(table, 100, [103], details)).toBeUndefined();
+    expect(portHolder(table, 100, [200, 101], details)).toBeUndefined();
+    expect(portHolder(table, 100, [200], details)).toBe("node");
+    expect(portHolder(table, 100, [], details)).toBeUndefined();
+    expect(portHolder(table, 999, [200], details)).toBeUndefined();
+    expect(portHolder([], 100, [200], details)).toBeUndefined();
+    expect(portHolder(table, 100, [201], details)).toBe("process 201");
+  });
+
+  it("takes a listener that started with or after the run command, as a daemon the command launched, for the command's own", () => {
+    const rows = [...table, { pid: 300, ppid: 1, pgid: 300, rssKb: 10 }];
+    expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300    00:02 /usr/local/bin/node"))).toBeUndefined();
+    expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300    00:05 /usr/local/bin/node"))).toBeUndefined();
+    expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300    00:06 /usr/local/bin/node"))).toBe("node");
+  });
+
+  it("takes a container runtime's port forwarder for the run command's own, whenever it started, even with its name cut short", () => {
+    const rows = [...table, { pid: 300, ppid: 1, pgid: 300, rssKb: 10 }];
+    for (const name of ["/Applications/Docker.app/Contents/MacOS/com.docker.backend", "com.docker.backe", "docker-proxy", "rootlesskit", "gvproxy"]) {
+      expect(portHolder(rows, 100, [300], parseProcessDetails(`  100    00:05 /bin/sh\n  300 3-00:00:00 ${name}`))).toBeUndefined();
+    }
+    expect(portHolder(rows, 100, [300], parseProcessDetails("  100    00:05 /bin/sh\n  300 3-00:00:00 docker"))).toBe("docker");
+  });
+
+  it("reads each process's age from ps, in its day, hour, minute and second forms, with spaces in the command", () => {
+    expect(parseProcessDetails(["  7   1-02:03:04 /Applications/My App.app/Contents/MacOS/My App", "  8    02:03:04 sh", "9 00:04 node", "garbage"].join("\n"))).toEqual([
+      { pid: 7, ageSeconds: 93784, name: "My App" },
+      { pid: 8, ageSeconds: 7384, name: "sh" },
+      { pid: 9, ageSeconds: 4, name: "node" },
+    ]);
   });
 });

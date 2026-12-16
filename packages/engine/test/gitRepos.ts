@@ -24,6 +24,16 @@ if (process.env.FAKE_DEV_EXIT_CODE) {
   console.error("fake dev server: giving up");
   process.exit(Number(process.env.FAKE_DEV_EXIT_CODE));
 }
+if (process.env.FAKE_DEV_DAEMON === "launch") {
+  require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "hop", FAKE_DEV_DETACHED: String(process.pid) } }).unref();
+  setInterval(() => undefined, 1000);
+  process.on("SIGTERM", () => process.exit(0));
+  return;
+}
+if (process.env.FAKE_DEV_DAEMON === "hop") {
+  require("node:child_process").spawn(process.execPath, [__filename, ...args], { stdio: "ignore", env: { ...process.env, FAKE_DEV_DAEMON: "served" } }).unref();
+  process.exit(0);
+}
 if (process.env.FAKE_DEV_LINGER_MS && !process.env.FAKE_DEV_DETACHED) {
   const child = require("node:child_process").spawn(process.execPath, [__filename, ...args], { detached: true, stdio: "inherit", env: { ...process.env, FAKE_DEV_DETACHED: String(process.pid) } });
   process.on("SIGTERM", () => {

@@ -77,6 +77,7 @@ export interface EngineConfig {
   readonly testInstanceSampleMs: number | undefined;
   readonly testInstanceBudgetBytes: number | undefined;
   readonly testInstanceMovedSettleMs: number | undefined;
+  readonly testInstanceStartTimeoutMs: number | undefined;
   readonly activityDir: string;
   readonly testActivityBytes: number | undefined;
   readonly githubApi: string;
@@ -151,6 +152,7 @@ export const loadConfig = (
       testInstanceSampleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_SAMPLE_MS)),
       testInstanceBudgetBytes: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_BUDGET_BYTES)),
       testInstanceMovedSettleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_MOVED_SETTLE_MS)),
+      testInstanceStartTimeoutMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS)),
       activityDir: join(dataDir, "logs"),
       testActivityBytes: wholeMs(nonEmpty(env.UNFRAMED_TEST_ACTIVITY_BYTES)),
       githubApi: acceptTestOrigin(nonEmpty(env.UNFRAMED_TEST_GITHUB_API) ?? "") ?? "https://api.github.com",
