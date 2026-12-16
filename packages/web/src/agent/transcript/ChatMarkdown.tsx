@@ -140,6 +140,33 @@ const htmlAsText = () => (tree: MarkdownNode) => {
   walk(tree);
 };
 
+interface HtmlNode {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HtmlNode[];
+}
+
+const BREAK_POINT = /(?<=[/-])(?![/-])/;
+
+const breakable = (text: HtmlNode): HtmlNode[] =>
+  (text.value ?? "")
+    .split(BREAK_POINT)
+    .filter((part) => part !== "")
+    .flatMap((part, at): HtmlNode[] => (at === 0 ? [{ type: "text", value: part }] : [{ type: "element", tagName: "wbr", properties: {}, children: [] }, { type: "text", value: part }]));
+
+const inlineCodeBreaks = () => (tree: HtmlNode) => {
+  const walk = (node: HtmlNode, parent: HtmlNode | undefined) => {
+    if (node.type === "element" && node.tagName === "code" && parent?.tagName !== "pre") {
+      node.children = (node.children ?? []).flatMap((child) => (child.type === "text" ? breakable(child) : [child]));
+      return;
+    }
+    node.children?.forEach((child) => walk(child, node));
+  };
+  walk(tree, undefined);
+};
+
 /** Drops `javascript:` and every other unsafe scheme, as react-markdown does. */
 const urlTransform = (url: string): string => defaultUrlTransform(url);
 
@@ -150,7 +177,7 @@ const urlTransform = (url: string): string => defaultUrlTransform(url);
  */
 export const ChatMarkdown = memo(({ text }: { readonly text: string }) => (
   <div className="chat-markdown w-full min-w-0 text-sm leading-6 text-(--chat-markdown-foreground) [overflow-wrap:anywhere] [word-break:break-word]">
-    <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, htmlAsText]} components={COMPONENTS} urlTransform={urlTransform}>
+    <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, htmlAsText]} rehypePlugins={[inlineCodeBreaks]} components={COMPONENTS} urlTransform={urlTransform}>
       {text}
     </ReactMarkdown>
   </div>

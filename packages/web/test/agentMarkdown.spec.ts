@@ -79,3 +79,42 @@ test("HTML in a reply shows as text and never runs; the person's own **text** st
     await agent.dispose();
   }
 });
+
+test("long inline code in a reply wraps only after a slash or a dash, and every line of it keeps its chip", async ({ page }) => {
+  const path = "/Users/someone/Projects/unframed-workspace/packages/engine/src/repositories/analysis-tools/placement/after-setup/sections/every-route/analysisTools.ts";
+  const url = "postgres://localhost:5432/unframed-development-database/with-a-much-longer-name-than-fits/and-a-schema-name/and-a-table-name-that-goes-on-and-on";
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^where", turns: [{ text: `The file is \`${path}\` and the database is \`${url}\`.` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "where is it");
+    const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(codes).toHaveText([path, url]);
+    for (const code of await codes.all()) {
+      const wrapped = await code.evaluate((element) => {
+        const range = document.createRange();
+        const breaks: string[] = [];
+        let top: number | undefined;
+        let before = "";
+        for (const text of [...element.childNodes].filter((node): node is Text => node.nodeType === Node.TEXT_NODE)) {
+          for (let at = 0; at < text.length; at++) {
+            range.setStart(text, at);
+            range.setEnd(text, at + 1);
+            const rect = range.getClientRects()[0];
+            if (rect === undefined) continue;
+            if (top !== undefined && rect.top > top + 1) breaks.push(before + text.data[at]);
+            top = rect.top;
+            before = text.data[at]!;
+          }
+        }
+        const style = getComputedStyle(element) as CSSStyleDeclaration & { webkitBoxDecorationBreak?: string };
+        return { breaks, decoration: style.boxDecorationBreak || style.webkitBoxDecorationBreak };
+      });
+      expect(wrapped.breaks.length).toBeGreaterThan(0);
+      for (const pair of wrapped.breaks) expect(pair[0], `broke between "${pair}"`).toMatch(/[/-]/);
+      expect(wrapped.decoration).toBe("clone");
+    }
+  } finally {
+    await agent.dispose();
+  }
+});
