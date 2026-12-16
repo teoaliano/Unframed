@@ -20,6 +20,8 @@ export const portTakenRetry = (port: number): string => `A port the dev server n
 export const mentionsTakenPort = (output: string): boolean => /EADDRINUSE|already in use/i.test(output);
 export const serverExited = (code: number | null): string => `The dev server exited${code === null ? "" : ` with code ${code}`}.`;
 export const neverListened = (port: number, seconds: number): string => `The dev server did not listen on port ${port} within ${seconds} seconds.`;
+export const portHeldBy = (port: number, holder: string, seconds: number): string =>
+  `The dev server did not listen on port ${port} within ${seconds} seconds. ${holder}, a program its run command did not start, answers on that port. Stop it, then start the dev server again.`;
 export const portInUse = (port: number): string =>
   `Something else is already listening on port ${port}, the fixed port this Repository runs on. Stop it, then start the dev server again.`;
 export const singlePortMoved = (expected: number, actual: number): string =>

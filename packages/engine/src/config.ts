@@ -14,13 +14,8 @@ const shimEntryPath = (): string => {
   return here.endsWith(".js") ? join(dirname(here), "mcp.js") : join(dirname(here), "mcpShim.ts");
 };
 
-/** `UNFRAMED_TEST_RENDERER` (spec 01's table): stands in for the motion renderer and the Chrome search. */
 export type TestRenderer = "ok" | "fail" | "no-chrome";
 
-/**
- * What the process was started with: the install layout, the hosting variables and the
- * test-only variables. All of it comes from the process environment, never from `.env`.
- */
 export interface EngineConfig {
   readonly installRoot: string;
   readonly dataDir: string;
@@ -30,15 +25,11 @@ export interface EngineConfig {
   readonly discoveryPath: string;
   readonly ipadDir: string;
   readonly ipadDevicesPath: string;
-  /** How long an outside turn stays open after its last call: two minutes, or `UNFRAMED_TEST_OUTSIDE_TURN_IDLE_MS` (spec 14). */
   readonly outsideTurnIdleMs: number;
-  /** The stdio shim the outside setups run: beside `main.ts` in a clone, beside the bundle's `index.js` when published. */
   readonly shimPath: string;
-  /** Whether Electron runs the engine as Node, so the shim needs `ELECTRON_RUN_AS_NODE` too (spec 14). */
   readonly runAsNode: boolean;
-  /** `UNFRAMED_CLIENT_DIST`, resolved. Also the marker that the engine is hosted. */
+  /** Its presence marks the engine as hosted by the desktop shell. */
   readonly clientDist: string | undefined;
-  /** Every OpenRouter URL the engine builds starts with this. */
   readonly openRouterOrigin: string;
   readonly elevenLabsOrigin: string;
   readonly vercelOrigin: string;
@@ -46,37 +37,26 @@ export interface EngineConfig {
   readonly oauthBounce: string | undefined;
   readonly chromePath: string | undefined;
   readonly agentDebug: boolean;
-  /** `UNFRAMED_TEST_NATIVE_LOG`: record native commands here instead of spawning them. */
   readonly nativeLogPath: string | undefined;
-  /** `UNFRAMED_TEST_PICK_FOLDER`, only meaningful with the native log. */
   readonly pickFolderAnswer: string | undefined;
-  /** `UNFRAMED_TEST_SHUTDOWN_HOOK_MS`: one extra shutdown hook that takes this long. */
   readonly testShutdownHookMs: number | undefined;
   readonly testReadyDelayMs: number | undefined;
-  /** `UNFRAMED_TEST_MIGRATION`: SQL run as one extra migration at the end of the list. */
   readonly testMigrationSql: string | undefined;
-  /** `UNFRAMED_TEST_CANVAS=1`: the testCanvas.* RPC methods answer instead of refusing. */
   readonly testCanvasRpc: boolean;
-  /** `UNFRAMED_TEST_TUNNEL`: `loopback` serves shares on the share server itself, `never` fails every probe at once. */
   readonly testTunnel: "loopback" | "never" | undefined;
-  /** `UNFRAMED_TEST_SWEEP_MS`: the render sweep's interval, in place of 30 s. */
   readonly testSweepMs: number | undefined;
-  /** `UNFRAMED_TEST_SHARE_TTL_MS`: the share link TTL, in place of 30 min. */
   readonly testShareTtlMs: number | undefined;
-  /** `UNFRAMED_TEST_AGENT_SCRIPT`: a script file or folder; every chat runs on the scripted adapter. */
   readonly testAgentScript: string | undefined;
-  /** `UNFRAMED_TEST_AGENT_IDLE_MS`: the agent session idle close, in place of 10 min. */
   readonly testAgentIdleMs: number | undefined;
   readonly testRoomIdleMs: number | undefined;
-  /** `UNFRAMED_TEST_UPLOAD_URL_TTL_MS`: an attachment upload URL's lifetime, in place of 10 min. */
   readonly testUploadUrlTtlMs: number | undefined;
-  /** `UNFRAMED_TEST_RENDERER`: `ok`, `fail` or `no-chrome` stand in for the motion renderer and the Chrome search. */
   readonly testRenderer: TestRenderer | undefined;
   readonly testIpadName: string | undefined;
   readonly testInstanceIdleMs: number | undefined;
   readonly testInstanceSampleMs: number | undefined;
   readonly testInstanceBudgetBytes: number | undefined;
   readonly testInstanceMovedSettleMs: number | undefined;
+  readonly testInstanceStartTimeoutMs: number | undefined;
   readonly activityDir: string;
   readonly testActivityBytes: number | undefined;
   readonly githubApi: string;
@@ -151,6 +131,7 @@ export const loadConfig = (
       testInstanceSampleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_SAMPLE_MS)),
       testInstanceBudgetBytes: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_BUDGET_BYTES)),
       testInstanceMovedSettleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_MOVED_SETTLE_MS)),
+      testInstanceStartTimeoutMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS)),
       activityDir: join(dataDir, "logs"),
       testActivityBytes: wholeMs(nonEmpty(env.UNFRAMED_TEST_ACTIVITY_BYTES)),
       githubApi: acceptTestOrigin(nonEmpty(env.UNFRAMED_TEST_GITHUB_API) ?? "") ?? "https://api.github.com",
