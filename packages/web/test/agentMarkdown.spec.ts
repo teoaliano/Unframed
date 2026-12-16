@@ -142,6 +142,22 @@ test("inline code never offers a break right after its leading slashes, dashes o
   }
 });
 
+test("inline code never breaks after a leading single lowercase letter, so eBay, iPhone and iOS stay whole", async ({ page }) => {
+  const chips = ["eBay", "iPhone", "iOS", "/iPhone", "macOS", "getElementsByClassName"];
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^brands", turns: [{ text: chips.map((chip) => `\`${chip}\``).join(" and ") }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "brands please");
+    const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(codes).toHaveText(chips);
+    const breaks = await codes.evaluateAll((elements) => elements.map((element) => [...element.childNodes].map((node) => (node.nodeName === "WBR" ? "|" : node.textContent)).join("")));
+    expect(breaks).toEqual(["eBay", "iPhone", "iOS", "/iPhone", "mac|OS", "get|Elements|By|Class|Name"]);
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("long env names and camelCase identifiers in inline code wrap after an underscore or before a capital, never mid-word", async ({ page }) => {
   const env = "NEXT_PUBLIC_SUPABASE_ANON_KEY_FOR_LOCAL_DEVELOPMENT_ONLY_WITH_A_MUCH_LONGER_NAME_THAN_FITS_IN_THE_PANEL";
   const hook = "useRepositorySetupAnalysisWithEveryRouteAndEverySectionPlacedAfterTheFirstScreenLoadsCompletely";
