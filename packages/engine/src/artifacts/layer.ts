@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
 import { UnframedError, unframedError } from "@unframed/contracts";
-import { projectSlug, SCREEN_APPEARANCE_KEY, screenAppearanceOf, shapeKind } from "@unframed/domain";
+import { type PictureLost, projectSlug, SCREEN_APPEARANCE_KEY, screenAppearanceOf, shapeKind } from "@unframed/domain";
 import { PreferencesStore } from "../preferencesStore.ts";
 import { motionTimeline } from "@unframed/domain/motion";
 import { prepareArtifactHtml } from "./artifactHtml.ts";
@@ -40,7 +40,7 @@ import { Instances } from "../instances/layer.ts";
 import { LoginShell } from "../loginShell.ts";
 import { makeGit } from "../repositories/git.ts";
 import { worktreeRevision } from "../screens/worktreeRevision.ts";
-import { chromeFrameRenderer, chromeScreenRasterizer, chromeScreenRenderer, ScreenCaptureRefused, ScreenSnapshots, stubFrameRenderer, stubScreenRasterizer, stubScreenRenderer, type FrameRenderer, type PageCopy, type ScreenRasterizer, type ScreenRenderer } from "../screens/screenSnapshots.ts";
+import { chromeFrameRenderer, chromeScreenRasterizer, chromeScreenRenderer, ScreenCaptureRefused, ScreenSnapshots, stubFrameRenderer, stubScreenRasterizer, stubScreenRenderer, type FrameRenderer, type PageCopy, type ScreenRasterizer, type ScreenRenderer, type StoredCapture } from "../screens/screenSnapshots.ts";
 import { PictureStore } from "../screens/pictureStore.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
 import { Shutdown } from "../shutdown.ts";
@@ -64,7 +64,8 @@ export class Artifacts extends Context.Service<
     }) => Effect.Effect<{ id: string; status: "queued"; placeholder: string }, UnframedError>;
     readonly renderStatus: (project: string, id: string) => Effect.Effect<RenderStatus, UnframedError>;
     readonly snapshots: (project: string) => Stream.Stream<ArtifactSnapshot, UnframedError>;
-    readonly screenCapture: (project: string, shapeId: string, copy: PageCopy) => Effect.Effect<{ key: string | null }, UnframedError>;
+    readonly screenCapture: (project: string, shapeId: string, copy: PageCopy) => Effect.Effect<StoredCapture, UnframedError>;
+    readonly pictureLost: (project: string, key: string) => Effect.Effect<{ lost: PictureLost | null }, UnframedError>;
     readonly fileChanges: (project: string) => Stream.Stream<ArtifactFileChange, UnframedError>;
     readonly timeline: (project: string, file: string) => Effect.Effect<MotionTimelineReading, UnframedError>;
     readonly componentPins: (project: string) => Stream.Stream<ComponentPinsItem, UnframedError>;
@@ -126,12 +127,13 @@ export const artifactsLayer = Layer.effect(
       config.testRenderer === "ok" ? stubScreenRasterizer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRasterizer(headless, appearance);
     const frameRenderer: FrameRenderer | undefined =
       config.testRenderer === "ok" ? stubFrameRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeFrameRenderer(headless, appearance);
+    const pictures = new PictureStore((project) => media.folder(project));
     const screens = new ScreenSnapshots({
       appearance,
       renderer: screenRenderer,
       rasterizer: screenRasterizer,
       framer: frameRenderer,
-      pictures: new PictureStore((project) => media.folder(project)),
+      pictures,
       read: (project) => run(rooms.read(project)),
       instance: (project, id) => run(statusOf(project, id)),
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
@@ -349,13 +351,15 @@ export const artifactsLayer = Layer.effect(
           }),
         ),
       screenCapture: (project, shapeId, copy) =>
-        Effect.map(
-          Effect.tryPromise({
-            try: () => screens.capture(projectSlug(project), shapeId, copy),
-            catch: (error) => (error instanceof ScreenCaptureRefused ? unframedError("not_found", error.message) : unframedError("internal", `Could not store the picture: ${errorText(error)}`)),
-          }),
-          (key) => ({ key }),
-        ),
+        Effect.tryPromise({
+          try: () => screens.capture(projectSlug(project), shapeId, copy),
+          catch: (error) => (error instanceof ScreenCaptureRefused ? unframedError("not_found", error.message) : unframedError("internal", `Could not store the picture: ${errorText(error)}`)),
+        }),
+      pictureLost: (project, key) =>
+        Effect.tryPromise({
+          try: async () => ({ lost: (await pictures.lost(projectSlug(project), key)) ?? null }),
+          catch: (error) => unframedError("internal", `Could not read what the picture lost: ${errorText(error)}`),
+        }),
       fileChanges: (project) =>
         Stream.unwrap(
           Effect.map(PubSub.subscribe(fileChanges), (subscription) => {

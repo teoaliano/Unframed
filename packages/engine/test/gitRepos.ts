@@ -258,6 +258,30 @@ const server = http.createServer((req, res) => {
       "</script></body></html>",
     ].join(""));
   }
+  if (url.pathname === "/ticking") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Ticking</title></head><body><p id=\\"tick\\">Tick 0</p><script>var n = 0; setInterval(function () { n++; document.getElementById('tick').textContent = 'Tick ' + n; }, 400);</script></body></html>");
+  }
+  if (url.pathname === "/lossy") {
+    var other = url.searchParams.get("assets") || "";
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end([
+      "<!doctype html><html><head><title>Lossy</title><link rel=\\"stylesheet\\" href=\\"" + other + "/theme.css\\"></head><body style=\\"margin: 0\\"><p>Lossy</p><canvas id=\\"tainted\\" width=\\"40\\" height=\\"40\\"></canvas><script>",
+      "var image = new Image(); image.onload = function () { document.getElementById('tainted').getContext('2d').drawImage(image, 0, 0); }; image.src = '" + other + "/dot.png';",
+      "</script></body></html>",
+    ].join(""));
+  }
+  if (url.pathname === "/shadow-canvas") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end([
+      "<!doctype html><html><head><title>Shadow</title></head><body style=\\"margin: 0\\"><x-counter id=\\"counter\\"></x-counter><canvas id=\\"paint\\" width=\\"40\\" height=\\"40\\"></canvas><button id=\\"bump\\">Bump</button><script>",
+      "customElements.define('x-counter', class extends HTMLElement { constructor() { super(); this.count = 0; this.attachShadow({ mode: 'open' }).innerHTML = '<span id=\\"count\\">Count 0</span>'; } bump() { this.count++; this.shadowRoot.getElementById('count').textContent = 'Count ' + this.count; } });",
+      "var paint = function (color) { var context = document.getElementById('paint').getContext('2d'); context.fillStyle = color; context.fillRect(0, 0, 40, 40); };",
+      "paint('rgb(255, 0, 0)');",
+      "document.getElementById('bump').onclick = function () { document.getElementById('counter').bump(); paint('rgb(0, 0, 255)'); };",
+      "</script></body></html>",
+    ].join(""));
+  }
   if (url.pathname === "/motion") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([

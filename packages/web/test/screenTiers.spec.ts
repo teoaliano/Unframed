@@ -112,6 +112,73 @@ test("leaving a live Screen keeps its frame in view until the picture of what it
   });
 });
 
+const canvasColour = (page: Page, project: string, html: string) =>
+  page.evaluate(
+    async ({ project, html }) => {
+      const src = new DOMParser().parseFromString(html, "text/html").querySelector('img[data-uf-stand-in="canvas"]')?.getAttribute("src");
+      if (src === null || src === undefined) return undefined;
+      const bitmap = await createImageBitmap(await (await fetch(`/api/pictures/${encodeURIComponent(project)}/${src}`)).blob());
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      return Array.from(context.getImageData(Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1).data.slice(0, 3));
+    },
+    { project, html },
+  );
+
+test("a live Screen keeps its picture current when its page changes inside a shadow root and on a canvas, with no Escape", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a], () => "/shadow-canvas");
+    await clickShape(page, a);
+    await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    const copy = async () => {
+      const key = await screenOf(page, a).getAttribute("data-picture");
+      return key === null ? "" : pageCopyText(page, project, key);
+    };
+    await expect.poll(copy, { timeout: 15_000 }).toContain("Count 0");
+    expect(await canvasColour(page, project, await copy())).toEqual([255, 0, 0]);
+    await page.frameLocator(`[data-screen-of="${a}"] iframe[data-screen-frame]`).locator("body").evaluate(() => (document.getElementById("bump") as HTMLButtonElement).click());
+    await expect.poll(copy, { timeout: 15_000 }).toContain("Count 1");
+    expect(await canvasColour(page, project, await copy())).toEqual([0, 0, 255]);
+    const frame = page.frameLocator(`[data-screen-of="${a}"] iframe[data-screen-frame]`).locator("body");
+    const drawn = async () => (await canvasColour(page, project, await copy())) ?? [];
+    await frame.evaluate(() => {
+      (window as any).paint("rgb(0, 255, 0)");
+      window.dispatchEvent(new Event("resize"));
+    });
+    await expect.poll(drawn, { timeout: 15_000 }).toEqual([0, 255, 0]);
+    await frame.evaluate(() => {
+      (window as any).paint("rgb(255, 255, 0)");
+      document.fonts.dispatchEvent(new Event("loadingdone"));
+    });
+    await expect.poll(drawn, { timeout: 15_000 }).toEqual([255, 255, 0]);
+    await expect(screenOf(page, a)).toHaveAttribute("data-tier", "live");
+  });
+});
+
+test("a live Screen whose text changes every moment writes one picture at most every five seconds while it stays live", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a], () => "/ticking");
+    const before = await screenOf(page, a).getAttribute("data-picture");
+    await page.evaluate((id) => {
+      const seen = new Set<string>();
+      (window as any).__pictures = seen;
+      const card = document.querySelector(`[data-shape-id="${id}"] [data-testid=screen]`)!;
+      new MutationObserver(() => seen.add(card.getAttribute("data-picture") ?? "")).observe(card, { attributes: true, attributeFilter: ["data-picture"] });
+    }, a);
+    await clickShape(page, a);
+    await expect(screenOf(page, a)).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(screenOf(page, a)).not.toHaveAttribute("data-picture", before!, { timeout: 10_000 });
+    await page.waitForTimeout(7000);
+    const seen = (await page.evaluate(() => [...(window as any).__pictures])) as string[];
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen.length).toBeLessThanOrEqual(3);
+    expect(await pageCopyText(page, project, seen.at(-1)!)).toMatch(/Tick \d+/);
+  });
+});
+
 test("a live Screen whose page never stops moving keeps its picture when it is let go, so the canvas doesn't swap in a frozen moment of it", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
@@ -835,6 +902,36 @@ test("while the canvas zooms, a page copy stays on screen and the canvas's zoom 
   });
 });
 
+test("a Screen whose picture lost part of its page names what it lost, and one whose picture kept everything says nothing", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a, b] = IDS as [string, string];
+    await putBusyScreens(page, engine, project, [a, b]);
+    const rpc = await engine.rpc();
+    try {
+      const capture = async (shape: string, text: string, lost: { sheets: string[]; canvases: number; videos: number; frames: number }) => {
+        const { key } = (await rpc.call("screens.capture", { project, shape, w: 390, h: 300, html: `<!doctype html><html><head></head><body><p>${text}</p></body></html>`, parts: [], lost })) as { key: string | null };
+        await expect(screenOf(page, shape)).toHaveAttribute("data-picture", key!);
+      };
+      await capture(a, "Lossy", { sheets: ["https://cdn.example.com/theme.css"], canvases: 1, videos: 0, frames: 0 });
+      await capture(b, "Whole", { sheets: [], canvases: 0, videos: 0, frames: 0 });
+    } finally {
+      await rpc.close();
+    }
+    const note = screenOf(page, a).getByTestId("screen-lost-note");
+    await expect(note).toHaveText("This picture is missing 1 stylesheet and 1 canvas.");
+    await expect(note).toHaveAttribute("title", "This picture is missing 1 stylesheet and 1 canvas. Stylesheet it could not read: cdn.example.com/theme.css.");
+    await expect(note).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(screenOf(page, b).getByTestId("screen-lost-note")).toHaveCount(0);
+    expect(await note.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    await note.click();
+    await expect(screenOf(page, a)).toHaveAttribute("data-tier", "live");
+  });
+});
+
 test("a page copy that declares a font the canvas uses leaves the canvas's fonts alone and draws with its own", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
@@ -876,15 +973,16 @@ test("a page copy that declares a font the canvas uses leaves the canvas's fonts
   });
 });
 
-test("a page copy draws a font that a font shorthand names through a var() fallback", async ({ page }) => {
+test("a page copy draws the fonts that font shorthands name through a var() fallback, in a stylesheet and in a style attribute", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
     await putBusyScreens(page, engine, project, [a]);
     const html = [
       "<!doctype html><html><head><style>",
       '@font-face { font-family: "Brand Hand"; src: url(data:font/woff2;base64,AAAA); }',
+      '@font-face { font-family: "Inline Hand"; src: url(data:font/woff2;base64,AAAA); }',
       "h2 { font: italic 700 28px/1.2 var(--missing, 'Brand Hand', cursive); }",
-      "</style></head><body><h2>Shorthand</h2></body></html>",
+      "</style></head><body><h2>Shorthand</h2><p style=\"font: 16px var(--brand, 'Inline Hand')\">Inline</p></body></html>",
     ].join("");
     const rpc = await engine.rpc();
     try {
@@ -896,7 +994,7 @@ test("a page copy draws a font that a font shorthand names through a var() fallb
     await zoomOn(page, screenOf(page, a), /^page$/, -60);
     await expect(screenOf(page, a).locator("[data-testid=screen-page-copy]")).toHaveAttribute("data-built", "true", { timeout: 10_000 });
     const used = () => page.evaluate(() => [...document.fonts].filter((face) => /^["']?uf-[0-9a-z]+["']?$/.test(face.family) && face.status !== "unloaded").length);
-    await expect.poll(used, { timeout: 10_000 }).toBe(1);
+    await expect.poll(used, { timeout: 10_000 }).toBe(2);
   });
 });
 

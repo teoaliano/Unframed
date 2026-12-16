@@ -12,7 +12,7 @@ import { ScreenPicture } from "../../repositories/ScreenPicture.tsx";
 import { forgetScreenFrame, useScreenSlot } from "../../repositories/framePool.tsx";
 import { repositoryState, useRepositorySetup } from "../../repositories/store.ts";
 import { dispatchTier, screenLevel, tierEntry } from "../../repositories/tiers.ts";
-import { ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
+import { ScreenLostNote, ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { currentSlots } from "../../chrome/slots.ts";
@@ -197,6 +197,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
       <div ref={element} className="absolute inset-0 overflow-hidden" style={{ contain: "strict" }} data-screen-slot="">
         {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
+        {repositories && !revealed && !tooBig && key !== undefined && level !== undefined && <ScreenLostNote project={project} shapeId={shape.id} pictureKey={key} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
         {tooBig && !revealed && <ScreenNote text={PICTURE_TOO_BIG} testId="screen-picture-note" />}
       </div>
