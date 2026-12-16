@@ -392,7 +392,7 @@ describe("running an Instance", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("stops a daemon its run command launched while the Instance is still starting", async () => {
+  it.skipIf(process.platform === "win32")("leaves running a daemon its run command launched while the Instance is still starting, when it does not listen on the Instance's port yet", async () => {
     const signals = await mkdtemp(join(tmpdir(), "unframed-starting-"));
     const served = join(signals, "pid");
     const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_AWAIT: join(signals, "never"), UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
@@ -402,7 +402,7 @@ describe("running an Instance", () => {
       expect((await rpc.call("instances.status", { project, id: first.id })).state).toBe("starting");
       expect((await rpc.call("instances.stop", { project, id: first.id })).state).toBe("stopped");
       await starting;
-      await eventually(async () => isAlive(daemon), (alive) => !alive, 10_000);
+      expect(isAlive(daemon)).toBe(true);
     } finally {
       if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
     }
