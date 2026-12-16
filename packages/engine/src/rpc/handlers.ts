@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { UnframedError, UnframedRpcs, unframedError, type ResultRecipe } from "@unframed/contracts";
-import { checkSavedState, connectionSetup } from "@unframed/domain";
+import { checkSavedState, connectionSetup, NOT_A_SCREEN_OF_INSTANCE } from "@unframed/domain";
 import { AgentConnections } from "../agentConnections/layer.ts";
 import { SelectionHub } from "../selection/liveSelection.ts";
 import { projectSlug } from "@unframed/domain";
@@ -30,7 +30,7 @@ import { PreferencesStore } from "../preferencesStore.ts";
 import { Projects } from "../projects.ts";
 import { Instances } from "../instances/layer.ts";
 import { RpcSockets } from "./sockets.ts";
-import { screenRecord } from "../screens/firstScreen.ts";
+import { isScreenShape, screenRecord } from "../screens/firstScreen.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { InstanceGit } from "../instances/instanceGit.ts";
 import { updateHomeFolders, writeStartKit } from "../homeProjects.ts";
@@ -57,6 +57,9 @@ import { NodeRuns } from "../nodes/nodeRuns.ts";
 import { flowContent } from "../nodes/flowSave.ts";
 
 const asUnframed = (error: unknown): UnframedError => (error instanceof UnframedError ? error : unframedError("internal", errorText(error)));
+
+const SCREEN_WAIT_MS = 3000;
+const SCREEN_WAIT_STEP_MS = 100;
 
 export const rpcHandlersLayer = UnframedRpcs.toLayer(
   Effect.gen(function* () {
@@ -98,6 +101,16 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
 
     const featureOn = <A, E>(feature: Feature, run: () => Effect.Effect<A, E>) =>
       config.features.has(feature) ? run() : Effect.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES[feature]));
+
+    const screenOfInstance = (project: string, instance: string, shape: string) =>
+      Effect.gen(function* () {
+        for (let waited = 0; ; waited += SCREEN_WAIT_STEP_MS) {
+          const record = (yield* rooms.read(project)).find((each) => each.id === shape);
+          if (isScreenShape(record) && record.props.instance === instance) return;
+          if (record !== undefined || waited >= SCREEN_WAIT_MS) return yield* unframedError("bad_request", NOT_A_SCREEN_OF_INSTANCE);
+          yield* Effect.sleep(SCREEN_WAIT_STEP_MS);
+        }
+      });
 
     return guardHandlers({
       "server.health": (_payload, { headers }) => Effect.map(settings.view, (view) => ({ ...view, ok: true as const, client: clientOf(headers), features: featureList(config.features) })),
@@ -175,7 +188,8 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
           if ("error" in checked) return Effect.fail(unframedError("bad_request", checked.error, { reason: "broken-state" }));
           return checked.state === undefined ? Effect.succeed({ token: null as string | null }) : Effect.map(instances.stateToken(project, instance, checked.state), (token): { token: string | null } => ({ token }));
         }),
-      "instances.screenPort": ({ project, instance, shape }) => featureOn("repositories", () => Effect.map(instances.screenPort(project, instance, shape), (port) => ({ port }))),
+      "instances.screenPort": ({ project, instance, shape }) =>
+        featureOn("repositories", () => Effect.andThen(screenOfInstance(project, instance, shape), Effect.map(instances.screenPort(project, instance, shape), (port) => ({ port })))),
       "repositories.setup": ({ project, warning }) => featureOn("repositories", () => Effect.map(agents.openSetup(project, warning), (chatId) => ({ chatId }))),
       "repositories.dismissWarning": ({ project, warning }) => featureOn("repositories", () => Effect.map(repositories.dismissWarning(project, warning), (repository) => ({ repository }))),
       "repositories.confirmLogin": ({ project }) => featureOn("repositories", () => Effect.map(agents.confirmLogin(project), (waiting) => ({ waiting }))),
