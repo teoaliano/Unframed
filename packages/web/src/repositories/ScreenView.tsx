@@ -177,7 +177,7 @@ const useSetupChat = (project: string): SetupChatState | undefined => {
   return chat.status === "running" ? "running" : "idle";
 };
 
-const COUNTER_SCALE = "[--note-scale:max(1,calc(1/var(--screen-scale,var(--tl-zoom,1))))] [zoom:var(--note-scale)]";
+const COUNTER_SCALE = "[zoom:max(1,calc(1/var(--screen-scale,var(--tl-zoom,1))))]";
 
 export const ScreenProgressBadge = ({ label, testId, overlay }: { readonly label: string; readonly testId: string; readonly overlay?: string }) => (
   <div className="pointer-events-none absolute inset-2 flex items-start justify-end">
