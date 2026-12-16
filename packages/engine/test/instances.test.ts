@@ -562,6 +562,33 @@ require("node:fs").writeFileSync(${JSON.stringify(daemonPid)}, String(child.pid)
     }
   });
 
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launches outside its group while stopping", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-stopping-"));
+    const daemonPid = join(dir, "daemon");
+    const ready = join(dir, "ready");
+    const script = join(dir, "run.js");
+    await writeFile(
+      script,
+      `const fs = require("node:fs");
+process.on("SIGTERM", () => {
+  const child = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore" });
+  fs.writeFileSync(${JSON.stringify(daemonPid)}, String(child.pid));
+  process.exit(0);
+});
+fs.writeFileSync(${JSON.stringify(ready)}, "1");
+setInterval(() => undefined, 1000);`,
+    );
+    const tracked = spawnTracked({ command: `"${process.execPath}" "${script}"`, cwd: dir, env: { ...process.env } as Record<string, string>, pidFile: join(dir, "pids", "run.json"), onOutput: () => undefined });
+    await eventually(() => readFile(ready, "utf8").catch(() => ""), (text) => text !== "");
+    try {
+      await stopTracked(tracked, 2_000);
+      expect(goneOrZombie(Number(await readFile(daemonPid, "utf8")))).toBe(true);
+    } finally {
+      const daemon = Number(await readFile(daemonPid, "utf8").catch(() => "0"));
+      if (daemon > 0 && isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
   it.skipIf(process.platform === "win32")("leaves alone the process behind a pid file that recorded no start time, even when the start time cannot be read", async () => {
     const dir = await mkdtemp(join(tmpdir(), "unframed-sweep-"));
     const pidDir = join(dir, "instance-pids");

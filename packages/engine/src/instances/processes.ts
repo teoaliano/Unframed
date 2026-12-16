@@ -190,14 +190,14 @@ export const stopTracked = async (tracked: Tracked, graceMs: number, otherRoots:
   const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), graceMs)));
   const outcome = await Promise.race([Promise.all([tracked.exited, allGone(daemons, late)]), late]);
   clearTimeout(timer);
-  if (outcome === "late") {
-    signalGroup(tracked.child, "SIGKILL");
-    if (daemons.size > 0 && root !== undefined) signalAll((await outsideGroup(root, tracked.mark, otherRoots)).pids, "SIGKILL");
-  }
+  if (outcome === "late") signalGroup(tracked.child, "SIGKILL");
   await tracked.exited;
-  if (daemons.size === 0 || root === undefined) return undefined;
+  if (!unix || root === undefined) return undefined;
+  const leftovers = (await outsideGroup(root, tracked.mark, otherRoots, false)).pids;
+  if (daemons.size === 0 && leftovers.size === 0) return undefined;
+  signalAll(leftovers, "SIGKILL");
   await new Promise((resolve) => setTimeout(resolve, RESTART_SETTLE_MS));
-  const after = await outsideGroup(root, tracked.mark, otherRoots);
+  const after = await outsideGroup(root, tracked.mark, otherRoots, false);
   return restartedBy(after.rows, after.pids);
 };
 
