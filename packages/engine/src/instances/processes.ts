@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn, type ChildProcess, type SpawnOptions } f
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
-import { parseProcessTable, portHolder, type PortHolder } from "@unframed/domain";
+import { parseProcessTable, portHeldByOther } from "@unframed/domain";
 import { isAlive, killGroup, spawnReaper, type Reaper } from "../lifeline.ts";
 import { atLowPriority } from "../lowPriority.ts";
 
@@ -173,10 +173,9 @@ export const processTable = (): Promise<string> => output("ps", ["-A", "-o", "pi
 const listenerPids = async (port: number): Promise<number[]> =>
   (await output("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"])).split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
 
-export const holderOf = async (port: number, tracked: Tracked): Promise<PortHolder> => {
+export const heldByOther = async (port: number, tracked: Tracked): Promise<boolean> => {
   const root = tracked.child.pid;
-  if (root === undefined) return "unknown";
+  if (root === undefined) return false;
   const listeners = await listenerPids(port);
-  if (listeners.length === 0) return "unknown";
-  return portHolder(parseProcessTable(await processTable()), root, listeners);
+  return portHeldByOther(parseProcessTable(await processTable()), root, listeners);
 };

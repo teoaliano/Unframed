@@ -65,12 +65,10 @@ export const processTreeRss = (rows: ReadonlyArray<ProcessRow>, root: number): n
   return rows.reduce((sum, row) => (members.has(row.pid) ? sum + row.rssKb * 1024 : sum), 0);
 };
 
-export type PortHolder = "own" | "other" | "unknown";
-
-export const portHolder = (rows: ReadonlyArray<ProcessRow>, root: number, listeners: ReadonlyArray<number>): PortHolder => {
-  if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return "unknown";
+export const portHeldByOther = (rows: ReadonlyArray<ProcessRow>, root: number, listeners: ReadonlyArray<number>): boolean => {
+  if (listeners.length === 0 || !rows.some((row) => row.pid === root)) return false;
   const members = processTree(rows, root);
-  return listeners.some((pid) => members.has(pid)) ? "own" : "other";
+  return !listeners.some((pid) => members.has(pid));
 };
 
 const NOT_SOURCE = new Set([".git", "node_modules", ".next", ".turbo", ".svelte-kit", ".vite", ".nuxt", ".output", ".astro", ".vercel", ".cache", ".parcel-cache", "dist", "build", "coverage"]);

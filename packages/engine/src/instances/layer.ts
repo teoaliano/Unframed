@@ -66,7 +66,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, freePort, holderOf, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
+import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { mockFilesOf, type MockFiles } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
@@ -367,7 +367,7 @@ export const instancesLayer = Layer.effect(
       for (;;) {
         if (live.stopping || live.state === "removed") return { kind: "stopped" };
         if (tracked.hasExited()) return { kind: "failed", error: exitedBeforeListening(await tracked.exited, port), portTaken: mentionsTakenPort(output()) };
-        if ((await answers(port)) && (await holderOf(port, tracked)) !== "other") return { kind: "live", port };
+        if ((await answers(port)) && !(await heldByOther(port, tracked))) return { kind: "live", port };
         const other = await answeringElsewhere(port, output());
         if (other === undefined) elsewhereSince = undefined;
         else if (Date.now() - (elsewhereSince ??= Date.now()) >= movedSettleMs) {
