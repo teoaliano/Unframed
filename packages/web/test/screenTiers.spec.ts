@@ -523,6 +523,48 @@ test("a brush dragged across a live Screen paints over its frame", async ({ page
   });
 });
 
+test("after the camera pans a live Screen, a brush still paints over the part of its frame that came into view", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [first] = await screenShapes(engine, project);
+    const screen = screenOf(page, first.id);
+    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+    await page.mouse.click(5, 300);
+    await page.keyboard.press("Shift+1");
+    await clickShape(page, first.id);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "visible");
+    const settled = async () => {
+      let box = (await screen.boundingBox())!;
+      await expect
+        .poll(async () => {
+          const [was, now] = [box, (await screen.boundingBox())!];
+          box = now;
+          return Math.abs(was.x - now.x) + Math.abs(was.width - now.width);
+        })
+        .toBe(0);
+      return box;
+    };
+    await page.mouse.move(5, 300);
+    const was = await settled();
+    await page.mouse.move(was.x + was.width / 2, was.y + was.height / 2);
+    await page.mouse.wheel(was.width / 5, 0);
+    await page.mouse.move(5, 300);
+    const box = await settled();
+    expect(was.x - box.x).toBeGreaterThan(box.width / 6);
+    await expect(screen).toHaveAttribute("data-tier", "live");
+    const probe = { x: was.x - 40, y: box.y + box.height * 0.6 };
+    const before = await pixelAt(page, probe.x, probe.y);
+
+    await page.keyboard.down("Shift");
+    await page.mouse.move(probe.x - 20, box.y + box.height + 20);
+    await page.mouse.down();
+    await page.mouse.move(probe.x + 60, box.y + box.height * 0.3, { steps: 4 });
+    await expect.poll(async () => distance(await pixelAt(page, probe.x, probe.y), before)).toBeGreaterThan(6);
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+  });
+});
+
 test("a Screen large on screen shows a static copy of its page in a closed shadow root, and a small one an image", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     await putBusyScreens(page, engine, project);

@@ -39,6 +39,7 @@ export const FrameOverlays = () => {
       if (!drawn) return;
       const camera = editor.getCamera();
       const scale = dpr * camera.z;
+      context.save();
       context.setTransform(scale, 0, 0, scale, scale * camera.x, scale * camera.y);
       context.beginPath();
       for (const [first, ...rest] of outlines) {
@@ -52,6 +53,7 @@ export const FrameOverlays = () => {
         util.render(context, overlays);
         context.restore();
       }
+      context.restore();
     });
   }, [editor, project]);
   return <canvas ref={canvas} className="pointer-events-none absolute top-0 left-0" data-screen-frame-overlays="" />;
