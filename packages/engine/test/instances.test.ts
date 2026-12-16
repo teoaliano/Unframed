@@ -7,6 +7,7 @@ import { join, relative } from "node:path";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
 import { spawnTracked, stopTracked, sweepLeftovers } from "../src/instances/processes.ts";
+import { isAlive } from "../src/lifeline.ts";
 import { git, makeRepo, repoEngineEnv } from "./gitRepos.ts";
 import { rawRequest, startEngine } from "./harness.ts";
 import type { TestRpcClient } from "./rpcClient.ts";
@@ -88,15 +89,6 @@ const withDaemons = async (port: number, run: () => Promise<void>) => {
         continue;
       }
     }
-  }
-};
-
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 };
 
