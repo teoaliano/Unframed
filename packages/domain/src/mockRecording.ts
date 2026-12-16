@@ -282,7 +282,6 @@ interface Group {
   readonly method: string;
   readonly pattern: string;
   readonly origin: string;
-  readonly statics: ReadonlyArray<string>;
   readonly params: ReadonlyArray<string>;
   readonly answers: Map<string, { readonly answer: Answer; readonly url: string }>;
 }
@@ -335,7 +334,7 @@ const buildFile = (usable: ReadonlyArray<{ readonly exchange: RecordedExchange; 
     const id = `${exchange.method} ${pattern}`;
     let group = groups.get(id);
     if (group === undefined) {
-      group = { method: exchange.method, pattern, origin: parsed.origin, statics: parsed.segments, params, answers: new Map() };
+      group = { method: exchange.method, pattern, origin: parsed.origin, params, answers: new Map() };
       groups.set(id, group);
     }
     group.answers.delete(parsed.key);
