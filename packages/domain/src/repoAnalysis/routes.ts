@@ -23,6 +23,22 @@ export const isQueryPath = (path: string): boolean => /[?#]/.test(path);
 
 export const routeSegments = (path: string): string[] => path.split(/[?#]/)[0]!.split("/").filter((segment) => segment !== "");
 
+export const routeScore = (pattern: string, path: string): number | undefined => {
+  const want = routeSegments(pattern);
+  const have = routeSegments(path);
+  let score = 0;
+  for (let at = 0; at < want.length; at++) {
+    const segment = want[at]!;
+    if (segment.startsWith(":") && segment.endsWith("*")) return have.length >= at ? score : undefined;
+    const value = have[at];
+    if (value === undefined) return undefined;
+    if (segment.startsWith(":")) score += 1;
+    else if (segment === value) score += 100;
+    else return undefined;
+  }
+  return have.length === want.length ? score + 1000 : undefined;
+};
+
 const DIGITS = /(\d+)/;
 
 export const compareRoutePaths = (a: string, b: string): number => {

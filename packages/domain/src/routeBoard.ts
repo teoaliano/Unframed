@@ -2,7 +2,7 @@ import type { CodeRoute } from "./repoAnalysis/types.ts";
 import { flowLayout, type FlowLayout } from "./flows.ts";
 import { SCREEN_GAP } from "./screens.ts";
 import { withoutRestore } from "./mockRuntime.ts";
-import { compareRoutePaths, isQueryPath, routeSegments } from "./repoAnalysis/routes.ts";
+import { compareRoutePaths, isQueryPath, routeScore, routeSegments } from "./repoAnalysis/routes.ts";
 import { titleCase } from "./repoAnalysis/text.ts";
 
 export const PLACE_MAX_SCREENS = 24;
@@ -22,18 +22,6 @@ export interface SkippedRoute {
 }
 
 const groupOf = (path: string): string => routeSegments(path)[0] ?? "home";
-
-const fits = (pattern: string, path: string): boolean => {
-  const want = routeSegments(pattern);
-  const have = routeSegments(path);
-  for (let at = 0; at < want.length; at++) {
-    const part = want[at]!;
-    if (part.startsWith(":") && part.endsWith("*")) return true;
-    if (at >= have.length) return false;
-    if (!part.startsWith(":") && part !== have[at]) return false;
-  }
-  return want.length === have.length;
-};
 
 const groupsOf = (routes: ReadonlyArray<RouteToPlace>): Map<string, RouteToPlace[]> => {
   const groups = new Map<string, RouteToPlace[]>();
@@ -66,7 +54,7 @@ export const placeableRoutes = (
   const wanted: RouteToPlace[] = [];
   if (options.asked !== undefined) {
     for (const path of options.asked) {
-      const route = routes.find((candidate) => candidate.params.length === 0 && candidate.path === path) ?? routes.find((candidate) => fits(candidate.path, path));
+      const route = routes.find((candidate) => candidate.params.length === 0 && candidate.path === path) ?? routes.find((candidate) => routeScore(candidate.path, path) !== undefined);
       wanted.push({ path, group: route?.group ?? groupOf(path), name: route?.name ?? (titleCase(routeSegments(path).at(-1) ?? "") || "Home") });
     }
   } else
