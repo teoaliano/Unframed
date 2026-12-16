@@ -209,6 +209,30 @@ test("a wrapped inline code chip never reaches past the reply's text column", as
   }
 });
 
+test("a code block and a table end at the same edge whether or not their reply holds inline code", async ({ page }) => {
+  const blocks = "```sh\npnpm --filter @unframed/web exec playwright test packages/web/test/agentMarkdown.spec.ts --project=clipboard\n```\n\n| Step | Result |\n| --- | --- |\n| Install | Done |";
+  const agent = await startAgentEngine({
+    script: await scriptFolder({ code: { when: "^pair", turns: [{ text: `No inline code here.\n\n${blocks}` }, { text: `This reply holds \`one\` chip.\n\n${blocks}` }] } }),
+  });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    const replies = panel.locator("[data-role='assistant'] .chat-markdown");
+    await say(panel, "pair please");
+    await expect(replies).toHaveCount(1);
+    await say(panel, "pair again");
+    await expect(replies).toHaveCount(2);
+    await expect(replies.nth(1).locator("code").first()).toHaveText("one");
+    const edges = await replies.evaluateAll((elements) =>
+      elements.map((element) => [...element.querySelectorAll("[data-testid='code-block'], .chat-markdown-table-container")].map((block) => block.getBoundingClientRect().right)),
+    );
+    expect(edges[0]).toHaveLength(2);
+    expect(edges[1]).toEqual(edges[0]);
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("a runaway line of dashes, slashes or underscores in inline code renders at once", async ({ page }) => {
   const dashes = "-".repeat(200_000);
   const slashes = `a${"/".repeat(200_000)}b`;
