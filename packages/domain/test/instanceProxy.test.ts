@@ -280,6 +280,8 @@ describe("the Screen bridge", () => {
     const parent = { postMessage: (message: unknown, to: string) => posted.push({ message, to }) };
     const win: any = {
       parent,
+      top: parent,
+      frames: [],
       location: { origin: "http://127.0.0.1:4101", href: "http://127.0.0.1:4101/dashboard", pathname: "/dashboard", search: "", hash: "", ancestorOrigins: ancestor === undefined ? [] : [ancestor] },
       document: { readyState: "loading", referrer: "", head: { appendChild: () => undefined }, createElement: () => ({ src: "" }), addEventListener: () => undefined, querySelector: () => null },
       console: { error: () => undefined },
@@ -290,6 +292,27 @@ describe("the Screen bridge", () => {
     new Function("window", screenBridgeSource())(win);
     return { win, posted, listeners, frames };
   };
+
+  it("passes the dialog gate down to the page's own frames, and a frame nested in the page asks its parent for it", () => {
+    const told: unknown[] = [];
+    const child = { postMessage: (message: unknown) => told.push(message) };
+    const stranger = { postMessage: (message: unknown) => told.push({ stranger: message }) };
+    const { win, listeners } = load("http://127.0.0.1:8787", { frames: [child] });
+    const hear = (event: any) => {
+      for (const listener of listeners.message ?? []) listener(event);
+    };
+    hear({ source: win.parent, origin: "http://127.0.0.1:8787", data: { type: "unframed:screen:modals", allowed: true } });
+    hear({ source: child, origin: "http://127.0.0.1:4101", data: { type: "unframed:screen:modals:ask" } });
+    hear({ source: stranger, origin: "http://127.0.0.1:4101", data: { type: "unframed:screen:modals:ask" } });
+    hear({ source: child, origin: "http://127.0.0.1:4101", data: { type: "unframed:screen:modals", allowed: false } });
+    expect(told).toEqual([
+      { type: "unframed:screen:modals", allowed: true },
+      { type: "unframed:screen:modals", allowed: true },
+    ]);
+
+    const nested = load("http://127.0.0.1:4101", { top: {} });
+    expect(nested.posted.filter((each) => each.message.type === "unframed:screen:modals:ask")).toEqual([{ message: { type: "unframed:screen:modals:ask" }, to: "*" }]);
+  });
 
   it("offers window.unframed.dials and reports readiness and first paint to a loopback parent", () => {
     const { win, posted, listeners, frames } = load("http://127.0.0.1:8787");

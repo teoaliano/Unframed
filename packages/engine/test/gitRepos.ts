@@ -265,6 +265,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end("<!doctype html><html><head><title>Dialog</title></head><body><h1>Dialog page</h1><button id=\\"ask\\" onclick=\\"document.getElementById('answer').textContent = String(confirm('Delete it?'))\\">Ask</button><p id=\\"answer\\"></p><p id=\\"early\\"></p><script>document.getElementById('early').textContent = String(confirm('Asked on load'));</script></body></html>");
   }
+  if (url.pathname === "/nested-dialog") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Nested dialog</title></head><body><h1>Nested dialog page</h1><iframe id=\\"inner\\" src=\\"/dialog\\" width=\\"600\\" height=\\"300\\"></iframe></body></html>");
+  }
   if (url.pathname === "/huge") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end("<!doctype html><html><head><title>Huge</title></head><body><h1 id=\\"huge\\">Huge page</h1><script>document.getElementById('huge').setAttribute('data-filler', 'x'.repeat(52 * 1024 * 1024));</script></body></html>");
