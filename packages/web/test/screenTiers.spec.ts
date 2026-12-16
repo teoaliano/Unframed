@@ -932,6 +932,34 @@ test("a Screen whose picture lost part of its page names what it lost, and one w
   });
 });
 
+test("a Screen's loss note follows the latest capture of the same copy: a stylesheet it lost is no longer named once the page drops it", async ({ page }) => {
+  await page.route("http://assets.invalid/**", (route) => route.fulfill({ status: 200, contentType: "text/css", body: "p { color: rgb(200, 0, 0); }" }));
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a], () => "/sheet?assets=http://assets.invalid");
+    const screen = screenOf(page, a);
+    const note = screen.getByTestId("screen-lost-note");
+    await clickShape(page, a);
+    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(note).toHaveText("This picture is missing 1 stylesheet.", { timeout: 30_000 });
+    const key = await screen.getAttribute("data-picture");
+
+    await clickShape(page, a);
+    await expect(screen).toHaveAttribute("data-tier", "live");
+    await page.frameLocator(`[data-screen-of="${a}"] iframe[data-screen-frame]`).locator("body").evaluate(() => document.querySelector("link")!.remove());
+    await page.keyboard.press("Escape");
+    await expect(screen).toHaveAttribute("data-tier", "parked", { timeout: 30_000 });
+    await expect(note).toHaveCount(0, { timeout: 30_000 });
+    expect(await screen.getAttribute("data-picture")).toBe(key);
+
+    await page.reload();
+    await expect(screen).toHaveAttribute("data-picture", key!, { timeout: 30_000 });
+    await page.waitForTimeout(1000);
+    await expect(note).toHaveCount(0);
+  });
+});
+
 test("a page copy that declares a font the canvas uses leaves the canvas's fonts alone and draws with its own", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];

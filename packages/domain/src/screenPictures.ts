@@ -142,14 +142,32 @@ export const lostDetail = (lost: PictureLost): string => {
 export interface CaptureContent {
   readonly html: string;
   readonly parts: ReadonlyArray<{ readonly url: string; readonly type: string; readonly data: string | null }>;
+  readonly lost?: unknown;
 }
 
-export function sameCapture(before: CaptureContent | undefined, after: CaptureContent): boolean {
-  if (before === undefined || before.html !== after.html || before.parts.length !== after.parts.length) return false;
-  return before.parts.every((part, index) => {
-    const other = after.parts[index]!;
-    return part.url === other.url && part.type === other.type && part.data === other.data;
-  });
+export function captureDigest(content: CaptureContent): string {
+  let a = 0x811c9dc5;
+  let b = 0x5bd1e995;
+  let length = 0;
+  const mix = (code: number) => {
+    a = Math.imul(a ^ code, 0x01000193);
+    b = Math.imul(b ^ code, 0x5bd1e995);
+    b ^= b >>> 13;
+  };
+  const add = (text: string | null) => {
+    if (text === null) return mix(0x110000);
+    for (let index = 0; index < text.length; index += 1) mix(text.charCodeAt(index));
+    mix(0x110001 + text.length);
+    length += text.length;
+  };
+  add(content.html);
+  for (const part of content.parts) {
+    add(part.url);
+    add(part.type);
+    add(part.data);
+  }
+  add(content.lost === undefined ? null : JSON.stringify(content.lost));
+  return `${(a >>> 0).toString(16)}.${(b >>> 0).toString(16)}.${content.parts.length}.${length}`;
 }
 
 export const CAPTURE_MAX_BYTES = 48 * 1_048_576;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPTURE_MAX_BYTES, captureFits, lostOf, lostDetail, lostSomething, lostWords, NOTHING_LOST, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, sameCapture, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
+import { CAPTURE_MAX_BYTES, captureFits, lostOf, lostDetail, lostSomething, lostWords, NOTHING_LOST, MAX_REQUEST_BYTES, PICTURE_KEY, RecentMap, partExtension, pictureContentType, pictureFile, pictureFileName, picturePartsUrl, pictureUrl, resolvePictureParts, captureDigest, screenSignature, SNAPSHOT_TOTAL_MAX_BYTES } from "../src/index.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef01234567";
 
@@ -99,18 +99,45 @@ describe("what a picture lost", () => {
   });
 });
 
-describe("comparing two live captures", () => {
+describe("the digest of a live capture", () => {
   const part = (data: string | null) => ({ url: "data:image/png;base64,x", type: "image/png", data });
+  const html = '<img src="uf-part:0">';
+  const lost = (canvases: number) => ({ sheets: [], canvases, videos: 0, frames: 0 });
 
-  it("compares the HTML and every part's bytes, so a canvas that changes colour behind the same HTML is a new capture", () => {
-    const html = '<img src="uf-part:0">';
-    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("red")] })).toBe(true);
-    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("blue")] })).toBe(false);
-    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part(null)] })).toBe(false);
-    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [{ ...part("red"), url: "http://x/a.png" }] })).toBe(false);
-    expect(sameCapture({ html, parts: [part("red")] }, { html, parts: [part("red"), part("red")] })).toBe(false);
-    expect(sameCapture({ html, parts: [] }, { html: `${html} `, parts: [] })).toBe(false);
-    expect(sameCapture(undefined, { html, parts: [] })).toBe(false);
+  it("is the same for the same HTML, parts and loss, and differs when any of them changes, so a canvas that changes colour behind the same HTML is a new capture", () => {
+    const digest = captureDigest({ html, parts: [part("red")], lost: lost(0) });
+    expect(captureDigest({ html, parts: [part("red")], lost: lost(0) })).toBe(digest);
+    for (const other of [
+      { html, parts: [part("blue")], lost: lost(0) },
+      { html, parts: [part(null)], lost: lost(0) },
+      { html, parts: [part("null")], lost: lost(0) },
+      { html, parts: [{ ...part("red"), url: "http://x/a.png" }], lost: lost(0) },
+      { html, parts: [{ ...part("red"), type: "image/jpeg" }], lost: lost(0) },
+      { html, parts: [part("red"), part("red")], lost: lost(0) },
+      { html: `${html} `, parts: [part("red")], lost: lost(0) },
+      { html, parts: [part("red")], lost: lost(1) },
+      { html, parts: [part("red")] },
+    ]) {
+      expect(captureDigest(other)).not.toBe(digest);
+    }
+  });
+
+  it("tells apart content split differently between the HTML and the parts", () => {
+    expect(captureDigest({ html: "ab", parts: [{ url: "c", type: "d", data: "e" }] })).not.toBe(captureDigest({ html: "a", parts: [{ url: "bc", type: "d", data: "e" }] }));
+    expect(captureDigest({ html: "", parts: [{ url: "a", type: "b", data: "cd" }] })).not.toBe(captureDigest({ html: "", parts: [{ url: "a", type: "bc", data: "d" }] }));
+  });
+
+  it("holds a short string however large the capture, and still tells apart two large captures that differ in one byte", () => {
+    const big = "A".repeat(4 * 1_048_576);
+    const changed = `${big.slice(0, 2_000_000)}B${big.slice(2_000_001)}`;
+    const digest = captureDigest({ html, parts: [part(big)] });
+    expect(digest.length).toBeLessThan(64);
+    expect(captureDigest({ html, parts: [part(changed)] })).not.toBe(digest);
+  });
+
+  it("runs on its own, as the snapshot bridge injects it into the page", () => {
+    const injected = new Function(`return (${captureDigest.toString()});`)() as typeof captureDigest;
+    expect(injected({ html, parts: [part("red")], lost: lost(1) })).toBe(captureDigest({ html, parts: [part("red")], lost: lost(1) }));
   });
 });
 

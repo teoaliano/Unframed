@@ -3,7 +3,7 @@ import { editBridgeSource } from "./artifacts/editBridge.ts";
 import { crossSiteCookie } from "./instanceProxy.ts";
 import { blankPixels, inlineViewportUnits, readCanvas, renameSelectors, rewriteCssUrls, snapshotPage, STAND_INS, type SnapshotHelpers } from "./pageSnapshot.ts";
 import { RESTORE_PARAM, SWITCH_PARAM } from "./mockRuntime.ts";
-import { sameCapture } from "./screenPictures.ts";
+import { captureDigest } from "./screenPictures.ts";
 import { matchMock } from "./screenStates.ts";
 
 export const STATE_PARAM = "__unframed_state";
@@ -591,7 +591,7 @@ export function screenBridge(
   else painted();
 }
 
-export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeof snapshotPage, helpers: SnapshotHelpers, same: typeof sameCapture): void {
+export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeof snapshotPage, helpers: SnapshotHelpers, digestOf: typeof captureDigest): void {
   const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
   const load = typeof win.fetch === "function" ? win.fetch.bind(win) : undefined;
   const fetched = new Map<string, Promise<{ type: string; data: string | null; size: number }>>();
@@ -688,7 +688,7 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
   let capturedAt = -Infinity;
   let busy = false;
   let again = false;
-  let posted: { html: string; parts: Array<{ url: string; type: string; data: string | null }> } | undefined;
+  let posted: string | undefined;
   const WATCHED = { subtree: true, childList: true, attributes: true, characterData: true };
   const shadowRoots = new Set<WeakRef<any>>();
   let compactAt = 256;
@@ -719,8 +719,9 @@ export function snapshotBridge(win: any, config: SnapshotConfig, snapshot: typeo
     capturedAt = Date.now();
     try {
       const taken = await win.__unframedSnapshot();
-      if (final || !same(posted, taken)) {
-        posted = taken;
+      const digest = digestOf(taken);
+      if (final || digest !== posted) {
+        posted = digest;
         const now = Date.now();
         post({ final, snapshot: taken, restless: now - changedAt < config.settle && now - movingSince >= config.restless && contentChangedAt < watchedAt });
       }
@@ -918,7 +919,7 @@ export const screenBridgeSource = (): string =>
     `(${patchDocumentCookie.toString()})(window, ${crossSiteCookie.toString()});`,
     `(${patchCookieStore.toString()})(window);`,
     ...dialsBridgeSource().split("\n").slice(1, -1),
-    `(${snapshotBridge.toString()})(window, ${JSON.stringify({ settle: SNAPSHOT_SETTLE_MS, gap: SNAPSHOT_GAP_MS, partMax: SNAPSHOT_PART_MAX_BYTES, totalMax: SNAPSHOT_TOTAL_MAX_BYTES, canvasMs: CANVAS_RETRY_MS, canvasFrames: CANVAS_RETRY_FRAMES, restless: SNAPSHOT_RESTLESS_MS } satisfies SnapshotConfig)}, ${snapshotPage.toString()}, { units: ${inlineViewportUnits.toString()}, urls: ${rewriteCssUrls.toString()}, selectors: ${renameSelectors.toString()}, standIns: ${JSON.stringify(STAND_INS)}, blank: ${blankPixels.toString()}, canvas: ${readCanvas.toString()} }, ${sameCapture.toString()});`,
+    `(${snapshotBridge.toString()})(window, ${JSON.stringify({ settle: SNAPSHOT_SETTLE_MS, gap: SNAPSHOT_GAP_MS, partMax: SNAPSHOT_PART_MAX_BYTES, totalMax: SNAPSHOT_TOTAL_MAX_BYTES, canvasMs: CANVAS_RETRY_MS, canvasFrames: CANVAS_RETRY_FRAMES, restless: SNAPSHOT_RESTLESS_MS } satisfies SnapshotConfig)}, ${snapshotPage.toString()}, { units: ${inlineViewportUnits.toString()}, urls: ${rewriteCssUrls.toString()}, selectors: ${renameSelectors.toString()}, standIns: ${JSON.stringify(STAND_INS)}, blank: ${blankPixels.toString()}, canvas: ${readCanvas.toString()} }, ${captureDigest.toString()});`,
     `(${screenBridge.toString()})(window, ${JSON.stringify({ param: STATE_PARAM, stepTimeout: STEP_TIMEOUT_MS, quietIdle: QUIET_IDLE_MS, quietCap: QUIET_CAP_MS } satisfies BridgeConfig)}, ${matchMock.toString()}, ${cutParam.toString()}, ${quietWatch.toString()}, ${stepExpired.toString()});`,
     ...editBridgeSource({ stamp: true }).split("\n").slice(1, -1),
     "",
