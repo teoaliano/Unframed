@@ -199,8 +199,7 @@ const pasteFiles = async (editor: Editor, ctx: ContentContext, files: ReadonlyAr
       }
       const at = { x: point.x + placed * MULTI_DROP_OFFSET, y: point.y + placed * MULTI_DROP_OFFSET };
       placed++;
-      const id = await addFile(editor, ctx, file, kind, at, "Could not paste");
-      if (id) editor.select(id);
+      await addFile(editor, ctx, file, kind, at, "Could not paste");
       continue;
     }
     if (kind !== "image" && kind !== "video") continue;
@@ -209,8 +208,7 @@ const pasteFiles = async (editor: Editor, ctx: ContentContext, files: ReadonlyAr
     if (targets.length === 0) {
       const at = { x: point.x + placed * MULTI_DROP_OFFSET, y: point.y + placed * MULTI_DROP_OFFSET };
       placed++;
-      const id = await addFile(editor, ctx, file, kind, at, "Could not paste");
-      if (id) editor.select(id);
+      await addFile(editor, ctx, file, kind, at, "Could not paste");
       continue;
     }
     try {
@@ -232,7 +230,7 @@ const handleText = async (editor: Editor, text: string, point: VecLike) => {
       const targets = selectedOfKind(editor, "video");
       editor.markHistoryStoppingPoint("paste link");
       if (targets.length > 0) for (const target of targets) fillShape(editor, target.id, asset);
-      else editor.select(createMediaShape(editor, "video", asset, point));
+      else createMediaShape(editor, "video", asset, point);
     } catch (error) {
       showError(`Could not paste ${trimmed}: ${messageOf(error)}`);
     }
