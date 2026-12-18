@@ -44,6 +44,8 @@ export interface ChangeLogRow {
 export class InvalidChange extends Error {}
 
 export const SYNC_ERROR_CLOSE = 4099;
+export const CHANGE_ROWS_KEPT = 10_000;
+export const CHANGE_ROWS_DAYS = 30;
 
 let roomSchemaCache: ReturnType<typeof roomSchema> | undefined;
 const roomSchemaOf = () => (roomSchemaCache ??= roomSchema(kitRefusal));
@@ -131,6 +133,10 @@ export class CanvasRoom {
     this.hooks = hooks;
     this.db = db;
     db.prepare("DELETE FROM canvas_changes WHERE origin_kind = ? AND origin_id = ?").run(SCREEN_PICTURE_ORIGIN.kind, SCREEN_PICTURE_ORIGIN.id);
+    db.prepare("DELETE FROM canvas_changes WHERE at < ? AND clock < (SELECT clock FROM canvas_changes ORDER BY clock DESC LIMIT 1 OFFSET ?)").run(
+      new Date(Date.now() - CHANGE_ROWS_DAYS * 24 * 60 * 60_000).toISOString(),
+      CHANGE_ROWS_KEPT - 1,
+    );
     const sql = new NodeSqliteWrapper(db, { tablePrefix: SYNC_TABLE_PREFIX }) as unknown as TLSyncSqliteWrapper;
     const fresh = !SQLiteSyncStorage.hasBeenInitialized(sql);
     const inner = new SQLiteSyncStorage<TLRecord>(fresh ? { sql, snapshot: initialSnapshot() } : { sql });

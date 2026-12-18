@@ -1084,6 +1084,32 @@ test("a Screen's loss note follows the latest capture of the same copy: a styles
   });
 });
 
+test("a Screen's loss note follows a capture of the same copy that another window stores", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const [a] = IDS as [string];
+    await putBusyScreens(page, engine, project, [a]);
+    const screen = screenOf(page, a);
+    const note = screen.getByTestId("screen-lost-note");
+    const capture = async (lost: { sheets: string[]; canvases: number; videos: number; frames: number }) => {
+      const rpc = await engine.rpc();
+      try {
+        const html = "<!doctype html><html><head></head><body><p>Stored by another window</p></body></html>";
+        return ((await rpc.call("screens.capture", { project, shape: a, w: 390, h: 300, html, parts: [], lost })) as { key: string | null }).key;
+      } finally {
+        await rpc.close();
+      }
+    };
+    const key = await capture({ sheets: ["https://cdn.example.com/theme.css"], canvases: 0, videos: 0, frames: 0 });
+    await expect(screen).toHaveAttribute("data-picture", key!, { timeout: 30_000 });
+    await expect(note).toHaveText("This picture is missing 1 stylesheet.", { timeout: 30_000 });
+
+    expect(await capture({ sheets: [], canvases: 2, videos: 0, frames: 0 })).toBe(key);
+    await expect(note).toHaveText("This picture is missing 2 canvases.", { timeout: 10_000 });
+    expect(await capture({ sheets: [], canvases: 0, videos: 0, frames: 0 })).toBe(key);
+    await expect(note).toHaveCount(0, { timeout: 10_000 });
+  });
+});
+
 test("a page copy that declares a font the canvas uses leaves the canvas's fonts alone and draws with its own", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
     const [a] = IDS as [string];
