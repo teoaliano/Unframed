@@ -147,6 +147,7 @@ export * from "./screens.ts";
 export * from "./screenStates.ts";
 export * from "./screenEdits.ts";
 export * from "./screenBridge.ts";
+export * from "./sharedStorage.ts";
 export * from "./screenAppearance.ts";
 export * from "./mockRecording.ts";
 export * from "./mockRuntime.ts";

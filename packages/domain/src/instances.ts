@@ -4,6 +4,7 @@ export const INSTANCE_NOT_FOUND = "That worktree does not exist.";
 export const INSTANCE_REMOVED = "That branch's worktree was removed.";
 export const NOT_RECORDING = "This Instance is not recording its responses.";
 export const INSTANCE_NOT_LIVE = "That branch's app is not running.";
+export const NOT_A_SCREEN_OF_INSTANCE = "That shape is not a Screen of this branch.";
 export const NOT_A_REPOSITORY_PROJECT = "That project is not a Repository.";
 export const REPOSITORY_NOT_FOUND = "Repository not found.";
 export const NO_RUN_COMMAND = "Unframed does not know how to run this repository yet. Setup finds the run command.";

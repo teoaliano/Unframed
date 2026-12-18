@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
@@ -30,7 +30,15 @@ import {
   seededCookieHeader,
   seededSetCookies,
   screenBridgeSource,
+  sharesStorage,
   stateBlock,
+  STORAGE_BODY_LIMIT,
+  STORAGE_EVENTS_PATH,
+  STORAGE_PATH,
+  storageEventText,
+  storageSeedSource,
+  storageSyncSource,
+  storageWriteOf,
   stateReaderSource,
   takeStateParam,
   takeUnframedParams,
@@ -42,6 +50,7 @@ import { listenBothLoopbacks } from "../listen.ts";
 import { worktreeGitDir } from "../repositories/git.ts";
 import { listeningHost } from "./processes.ts";
 import type { MockFiles } from "./mockFiles.ts";
+import type { SharedStorage } from "./sharedStorage.ts";
 import type { StateTokens } from "./stateTokens.ts";
 
 const SCRIPT_HEADERS = { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" };
@@ -83,9 +92,14 @@ const withoutRealParam = (path: string): { readonly path: string; readonly real:
 
 const ownPath = (path: string): boolean => path.startsWith("/__unframed/");
 
+interface ScreenSession {
+  holdsState: boolean;
+}
+
 export interface InstanceProxy {
   readonly port: number;
   readonly screenPort: (screen: string, preferred: number | undefined) => Promise<number>;
+  readonly releaseScreen: (screen: string) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -169,6 +183,7 @@ export const startInstanceProxy = async (input: {
   readonly mocks?: MockFiles | undefined;
   readonly frozen?: ((id: string) => Promise<FrozenState | undefined>) | undefined;
   readonly crossSite: CrossSiteStore;
+  readonly storage?: SharedStorage | undefined;
 }): Promise<InstanceProxy> => {
   const upstreamPort = input.upstreamPort;
   const bridge = screenBridgeSource();
@@ -187,9 +202,33 @@ export const startInstanceProxy = async (input: {
     if (error.code === "ECONNREFUSED") upstreamHost = undefined;
   };
 
-  const sockets = new Set<net.Socket>();
+  const sockets = new WeakMap<http.Server, Set<net.Socket>>();
   let crossSite: ReadonlySet<string> = new Set(input.crossSite.names);
-  const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
+
+  const storageWrite = (req: http.IncomingMessage, res: http.ServerResponse, storage: SharedStorage) => {
+    const writing = readBody(req, STORAGE_BODY_LIMIT).then((text) => {
+      const write = storageWriteOf(parsedJson(text));
+      if (write !== undefined) storage.write(write);
+      res.writeHead(write === undefined ? 400 : 204);
+      res.end();
+    });
+    storage.track(writing);
+  };
+
+  const storageEvents = (req: http.IncomingMessage, res: http.ServerResponse, storage: SharedStorage) => {
+    const client = new URLSearchParams((req.url ?? "").split("?")[1] ?? "").get("client") ?? "";
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
+    res.write(": shared\n\n");
+    const stop = storage.subscribe(client, (write) => res.write(storageEventText(write)));
+    res.on("close", stop);
+  };
+
+  const carriesState = (asked: string): boolean => {
+    const { path, token } = takeStateParam(asked);
+    return token !== undefined || takeUnframedParams(path).restore !== undefined;
+  };
+
+  const onRequest = (screen: ScreenSession | undefined) => (req: http.IncomingMessage, res: http.ServerResponse) => {
     res.setHeader("origin-agent-cluster", ORIGIN_KEYED);
     const decision = loopbackGuard({ origin: rewritesOrigin(req.url ?? "/", false) || ownPath(req.url ?? "/") ? req.headers.origin : undefined, host: req.headers.host });
     if (!decision.allowed) {
@@ -199,11 +238,31 @@ export const startInstanceProxy = async (input: {
     }
     const asked = req.url ?? "/";
     const pathname = asked.split("?")[0]!;
+    const shares = sharesStorage(req.headers["sec-fetch-site"]);
+    if (screen !== undefined && req.headers["sec-fetch-mode"] === "navigate") screen.holdsState = (shares && screen.holdsState) || carriesState(asked);
+    const storage = screen !== undefined && !screen.holdsState && shares ? input.storage : undefined;
     if (pathname === BRIDGE_PATH) {
       const restore = new URLSearchParams(asked.slice(BRIDGE_PATH.length + 1)).get("restore");
-      void Promise.all([restore === null || input.frozen === undefined ? undefined : input.frozen(restore).catch(() => undefined), input.mocks?.runtime().catch(() => "") ?? ""]).then(([frozen, mocks]) =>
-        sendScript(res, [stateReader, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge].join("")),
+      void Promise.all([
+        restore === null || input.frozen === undefined ? undefined : input.frozen(restore).catch(() => undefined),
+        input.mocks?.runtime().catch(() => "") ?? "",
+        storage?.settled().then(() => {
+          const client = randomUUID();
+          storage.reserve(client);
+          return { client, entries: storage.snapshot() };
+        }),
+      ]).then(([frozen, mocks, shared]) =>
+        sendScript(res, [shared === undefined ? "" : storageSeedSource(shared.entries), stateReader, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge, shared === undefined ? "" : storageSyncSource(shared.client)].join("")),
       );
+      return;
+    }
+    if (pathname === STORAGE_PATH || pathname === STORAGE_EVENTS_PATH) {
+      if (storage !== undefined && pathname === STORAGE_PATH && req.method === "POST") storageWrite(req, res, storage);
+      else if (storage !== undefined && pathname === STORAGE_EVENTS_PATH && req.method === "GET") storageEvents(req, res, storage);
+      else {
+        res.writeHead(404);
+        res.end();
+      }
       return;
     }
     const mocks = input.mocks;
@@ -334,44 +393,61 @@ export const startInstanceProxy = async (input: {
     });
   };
 
-  const make = () => {
-    const server = http.createServer(onRequest);
+  const make = (screen: ScreenSession | undefined) => () => {
+    const server = http.createServer(onRequest(screen));
+    const open = new Set<net.Socket>();
+    sockets.set(server, open);
     server.on("upgrade", onUpgrade);
     server.on("connection", (socket) => {
-      sockets.add(socket);
-      socket.once("close", () => sockets.delete(socket));
+      open.add(socket);
+      socket.once("close", () => open.delete(socket));
     });
     return server;
   };
 
-  const { port, servers } = await listenBothLoopbacks(make, input.preferredPort ?? 0);
-  const listening = [...servers];
-  const screenPorts = new Map<string, Promise<number>>();
+  const shut = (closing: ReadonlyArray<http.Server>): Promise<unknown> => {
+    const closed = closing.map((server) => new Promise<void>((resolve) => server.close(() => resolve())));
+    for (const server of closing) {
+      for (const socket of sockets.get(server) ?? []) socket.destroy();
+      sockets.delete(server);
+    }
+    return Promise.all(closed);
+  };
+
+  const { port, servers } = await listenBothLoopbacks(make(undefined), input.preferredPort ?? 0);
+  const screenPorts = new Map<string, Promise<{ readonly port: number; readonly servers: ReadonlyArray<http.Server> }>>();
   let closing = false;
 
   const screenPort = (screen: string, preferred: number | undefined): Promise<number> => {
     const known = screenPorts.get(screen);
-    if (known !== undefined) return known;
-    const opening = listenBothLoopbacks(make, preferred ?? 0).then(({ port: opened, servers: added }) => {
-      if (closing) {
-        for (const server of added) server.close();
+    if (known !== undefined) return known.then((opened) => opened.port);
+    const opening = listenBothLoopbacks(make({ holdsState: false }), preferred ?? 0).then((opened) => {
+      if (closing || screenPorts.get(screen) !== opening) {
+        void shut(opened.servers);
         throw new Error("the proxy closed");
       }
-      listening.push(...added);
       return opened;
     });
     screenPorts.set(screen, opening);
-    opening.catch(() => screenPorts.delete(screen));
-    return opening;
+    opening.catch(() => {
+      if (screenPorts.get(screen) === opening) screenPorts.delete(screen);
+    });
+    return opening.then((opened) => opened.port);
+  };
+
+  const releaseScreen = async (screen: string) => {
+    const opening = screenPorts.get(screen);
+    if (opening === undefined) return;
+    screenPorts.delete(screen);
+    const opened = await opening.catch(() => undefined);
+    if (opened !== undefined) await shut(opened.servers);
   };
 
   const close = async () => {
     closing = true;
-    await Promise.allSettled(screenPorts.values());
-    const closed = listening.map((server) => new Promise<void>((resolve) => server.close(() => resolve())));
-    for (const socket of sockets) socket.destroy();
-    await Promise.all(closed);
+    const opened = await Promise.allSettled(screenPorts.values());
+    await shut([...servers, ...opened.flatMap((each) => (each.status === "fulfilled" ? each.value.servers : []))]);
   };
 
-  return { port, screenPort, close };
+  return { port, screenPort, releaseScreen, close };
 };

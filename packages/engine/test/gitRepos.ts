@@ -3,6 +3,7 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fakeShell } from "./agentFakes.ts";
 import { makeTempDir } from "./engineProcess.ts";
+import type { TestRpcClient } from "./rpcClient.ts";
 
 const gitEnv = {
   ...process.env,
@@ -141,6 +142,10 @@ const server = http.createServer((req, res) => {
     }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end("<!doctype html><html><head><title>Who</title></head><body><p id=\\"who\\">" + (req.headers.cookie ?? "nobody") + "</p><script>if (!document.cookie.includes('theme=')) { document.cookie = 'theme=dark; Path=/; SameSite=Lax'; cookieStore.set({ name: 'pref', value: 'wide', sameSite: 'lax' }).finally(() => location.reload()); }</script></body></html>");
+  }
+  if (url.pathname === "/token") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Token</title></head><body><p id=\\"token\\"></p><p id=\\"heard\\">nothing</p><button id=\\"sign-in\\" onclick=\\"localStorage.setItem('token', 'signed-in-token')\\">Sign in</button><button id=\\"sign-out\\" onclick=\\"localStorage.removeItem('token')\\">Sign out</button><script>var show = function () { document.getElementById('token').textContent = localStorage.getItem('token') || 'signed out'; }; show(); addEventListener('storage', function (event) { document.getElementById('heard').textContent = event.key + '=' + event.newValue; show(); }); if (location.search.indexOf('login') !== -1 && !localStorage.getItem('token')) { localStorage.setItem('token', 'signed-in-token'); location.replace('/token'); }</script></body></html>");
   }
   if (url.pathname.endsWith("/__fake/info")) {
     res.writeHead(200, { "content-type": "application/json" });
@@ -442,4 +447,14 @@ export const repoEngineEnv = async (env: Record<string, string | undefined> = {}
   const scripts = join(dir, "no-scripts");
   await mkdir(scripts);
   return { SHELL: await fakeShell(join(dir, "shell")), FAKE_SHELL_PATH: "", UNFRAMED_TEST_AGENT_SCRIPT: scripts, ...env };
+};
+
+export const screenShapesOf = async (rpc: TestRpcClient, project: string): Promise<any[]> =>
+  ((await rpc.call("testCanvas.read", { project })).records as any[]).filter((record) => record.typeName === "shape" && record.type === "screen");
+
+export const putScreen = async (rpc: TestRpcClient, project: string, id: string, instance: string, index: string) => {
+  const [first] = await screenShapesOf(rpc, project);
+  const shape = { ...first, id, index, x: first.x + 1400, props: { ...first.props, instance, route: "/" } };
+  await rpc.call("testCanvas.apply", { project, change: { put: [shape], remove: [] }, origin: { kind: "server", id: "test" } });
+  return shape;
 };

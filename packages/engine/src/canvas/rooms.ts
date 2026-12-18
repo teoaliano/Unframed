@@ -54,6 +54,7 @@ export class CanvasRooms extends Context.Service<
     /** The sync socket at `/sync/<project>?sessionId=<id>`. */
     readonly upgrade: UpgradeRoute;
     readonly read: (project: string) => Effect.Effect<ReadonlyArray<TLRecord>, UnframedError>;
+    readonly record: (project: string, id: string) => Effect.Effect<TLRecord | undefined, UnframedError>;
     /** The room clock: it counts every committed change. */
     readonly clock: (project: string) => Effect.Effect<number, UnframedError>;
     readonly apply: (project: string, change: CanvasChange, origin: ChangeOrigin) => Effect.Effect<Applied, UnframedError>;
@@ -300,6 +301,7 @@ export const canvasRoomsLayer = Layer.effect(
     return CanvasRooms.of({
       upgrade,
       read: (project) => engineCall(project, (room) => room.read()),
+      record: (project, id) => engineCall(project, (room) => room.get(id)),
       clock: (project) => engineCall(project, (room) => room.clock()),
       apply: (project, change, origin) => engineCall(project, (room) => room.apply(change, origin)),
       applyWhen: (project, decide, origin) =>
