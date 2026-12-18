@@ -41,6 +41,7 @@ describe("recording an Instance's responses without a page", () => {
     const started = await agent.rpc.call("instances.recordStart", { project: agent.project, id: agent.instance.id, origins: ["https://api.example.com"] });
     expect(started.recording).toEqual({ responses: 0, origins: ["https://api.example.com"], otherOrigins: [], file: "recorded.mock.js", full: false });
     expect(await (await fetch(`http://127.0.0.1:${proxy}/__unframed/bridge.js`)).text()).toContain('window.__unframedRecord = {"origins":["https://api.example.com"],"skip":"recorded.mock.js"');
+    expect(await (await fetch(`http://127.0.0.1:${proxy}/__unframed/mocks.js`)).text()).toContain('window.__unframedMockFiles.record({"origins":["https://api.example.com"],"skip":"recorded.mock.js"');
     await post([
       { method: "GET", url: `http://127.0.0.1:${proxy}/api/a`, status: 200, headers: { "content-type": "application/json" }, body: "{}" },
       { method: "GET", url: "https://api.example.com/v1/me", status: 200, headers: {}, body: "{}" },
@@ -56,8 +57,31 @@ describe("recording an Instance's responses without a page", () => {
     expect(existsSync(join(agent.instance.worktree, ".unframed/mocks/recorded.mock.js"))).toBe(false);
     expect((await status()).recording).toBeNull();
     expect(await (await fetch(`http://127.0.0.1:${proxy}/__unframed/bridge.js`)).text()).not.toContain("window.__unframedRecord = {");
+    expect(await (await fetch(`http://127.0.0.1:${proxy}/__unframed/mocks.js`)).text()).toContain("window.__unframedMockFiles.record(null)");
     await expect(agent.rpc.call("instances.recordStop", { project: agent.project, id: agent.instance.id, save: true })).rejects.toMatchObject({ code: "bad_request", message: expect.stringContaining("not recording") });
   });
+  it("saves a recording into no other worktree that tracks the file, leaving that worktree clean", { timeout: 90_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const other = await agent.rpc.call("instances.create", { project: agent.project, branch: "tracks-recorded" });
+    const tracked = "unframed.mock(() => {});\n";
+    await mkdir(join(other.worktree, ".unframed/mocks"), { recursive: true });
+    await writeFile(join(other.worktree, ".unframed/mocks/recorded.mock.js"), tracked);
+    git(other.worktree, "add", "-f", ".unframed/mocks/recorded.mock.js");
+    git(other.worktree, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-qm", "Track a mock");
+    await agent.rpc.call("instances.recordStart", { project: agent.project, id: agent.instance.id });
+    await rawRequest(proxy, "/__unframed/mocks/record", {
+      method: "POST",
+      body: JSON.stringify([{ method: "GET", url: `http://127.0.0.1:${proxy}/api/a`, status: 200, headers: { "content-type": "application/json" }, body: '{"name":"Ada"}' }]),
+      headers: { host: `127.0.0.1:${proxy}`, origin: `http://127.0.0.1:${proxy}`, "content-type": "application/json" },
+    });
+    await until(() => agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id }), (instance) => instance.recording?.responses === 1, "the recorded response");
+    const saved = await agent.rpc.call("instances.recordStop", { project: agent.project, id: agent.instance.id, save: true });
+    expect(saved).toMatchObject({ file: ".unframed/mocks/recorded.mock.js", responses: 1, copiedInto: [] });
+    expect(await readFile(join(agent.instance.worktree, ".unframed/mocks/recorded.mock.js"), "utf8")).toContain("Ada");
+    expect(await readFile(join(other.worktree, ".unframed/mocks/recorded.mock.js"), "utf8")).toBe(tracked);
+    expect(git(other.worktree, "status", "--porcelain")).toBe("");
+  });
+
   it("refuses to save over a mock file git tracks, leaving it as it was and the recording on", { timeout: 90_000 }, async () => {
     const { agent, proxy } = await liveAgent();
     const worktree = agent.instance.worktree;

@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { UnframedError, unframedError, type Instance, type InstanceRecording, type InstanceState, type MockRecordResult, type RepositorySetup } from "@unframed/contracts";
 import { MOCKS_FOLDER, recordedMockFile, type MockLogEntry, type RecordSettings } from "@unframed/domain";
+import type { TLRecord } from "@tldraw/tlschema";
 import {
   INSTANCE_IDLE_MS,
   lastLines,
@@ -72,8 +73,10 @@ import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
 import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
+import { SharedStorage } from "./sharedStorage.ts";
 import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
+import { isScreenShape } from "../screens/firstScreen.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
 import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readInstances, type StoredInstance } from "./tables.ts";
 import { sweepStaleIndexes } from "./instancePatch.ts";
@@ -122,6 +125,7 @@ export class Instances extends Context.Service<
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Effect.Effect<string, UnframedError>;
     readonly screenPort: (project: string, id: string, shape: string) => Effect.Effect<number, UnframedError>;
+    readonly screensChanged: (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => void;
     readonly noteChanges: (project: string, id: string, count: number) => void;
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
     readonly recordStart: (project: string, id: string, settings: RecordSettings) => Effect.Effect<Instance, UnframedError>;
@@ -146,6 +150,7 @@ interface Live {
   touchTimer: NodeJS.Timeout | undefined;
   changes: number;
   readonly tokens: StateTokens;
+  readonly storage: SharedStorage;
   readonly mocks: MockFiles;
   demandOrder: number;
   lastDemandedAt: number;
@@ -262,6 +267,7 @@ export const instancesLayer = Layer.effect(
       touchTimer: undefined,
       changes: 0,
       tokens: new StateTokens(),
+      storage: new SharedStorage(),
       mocks: mockFilesOf(stored.worktree, () => publish(live)),
       demandOrder: 0,
       lastDemandedAt: 0,
@@ -502,6 +508,7 @@ export const instancesLayer = Layer.effect(
                     upstreamPort: upstream,
                     preferredPort: live.lastProxyPort,
                     states: live.tokens,
+                    storage: live.storage,
                     mocks: live.mocks,
                     frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
                     crossSite: await savedCrossSite(live.stored.worktree),
@@ -623,16 +630,22 @@ export const instancesLayer = Layer.effect(
       Effect.gen(function* () {
         const folder = yield* projects.folder(context.slug);
         if (folder === undefined) return yield* unframedError("not_found", REPOSITORY_NOT_FOUND);
-        const others = [...lives.values()].filter((other) => other.project === context.slug && other !== live && !isRemoved(other));
+        const others: Array<{ readonly id: string; readonly worktree: string; readonly files: ReadonlyArray<string> }> = [];
+        for (const other of lives.values()) {
+          if (other.project !== context.slug || other === live || isRemoved(other)) continue;
+          const listed = gitStdout(yield* git(other.stored.worktree, ["ls-files", "-z", "--", ...files]));
+          const copied = listed === undefined ? [] : files.filter((file) => !listed.split("\0").includes(file));
+          if (copied.length > 0) others.push({ id: other.stored.id, worktree: other.stored.worktree, files: copied });
+        }
         yield* Effect.tryPromise({
           try: async () => {
             await copyOver(live.stored.worktree, join(folder, SETUP_FILES_FOLDER), files);
-            for (const other of others) await copyOver(join(folder, SETUP_FILES_FOLDER), other.stored.worktree, files);
+            for (const other of others) await copyOver(join(folder, SETUP_FILES_FOLDER), other.worktree, other.files);
             await excludeFromGit(context.repository.gitCommonDir, files);
           },
           catch: (error) => unframedError("internal", `Could not copy Setup's files: ${errorText(error)}`),
         });
-        return others.map((other) => other.stored.id);
+        return others.map((other) => other.id);
       });
 
     const shareFiles = (project: string, from: string, asked: ReadonlyArray<string>) =>
@@ -805,6 +818,8 @@ export const instancesLayer = Layer.effect(
         const removedAt = new Date().toISOString();
         yield* writeDb(context.slug, (db) => markRemoved(db, id, removedAt));
         live.stored = { ...live.stored, removedAt };
+        live.storage.clear();
+        live.screenPorts.clear();
         setState(live, "removed", { upstreamPort: null });
         return view(live);
       });
@@ -1003,6 +1018,19 @@ export const instancesLayer = Layer.effect(
         return port;
       });
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, mockLog, recordStart, recordStop, shareSetupFiles });
+    const screensChanged = (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => {
+      const slug = projectSlug(project);
+      const changed = [...records.values()].filter((record) => record.typeName === "shape");
+      for (const live of lives.values()) {
+        if (live.project !== slug) continue;
+        const left = [...removed, ...changed.filter((record) => !(isScreenShape(record) && record.props.instance === live.stored.id)).map((record) => record.id)];
+        for (const shape of left) {
+          live.screenPorts.delete(shape);
+          void live.proxy?.releaseScreen(shape);
+        }
+      }
+    };
+
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, screensChanged, mockLog, recordStart, recordStop, shareSetupFiles });
   }),
 );

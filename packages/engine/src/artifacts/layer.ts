@@ -186,6 +186,7 @@ export const artifactsLayer = Layer.effect(
       void run(openProjects.register(project, "screen snapshots", Effect.sync(() => screens.forget(project))));
     });
     yield* rooms.afterCommit((project, change) => screens.committed(project, [...change.records.values()]));
+    yield* rooms.afterCommit((project, change) => instances.screensChanged(project, change.removed, change.records));
     const fileChanges = yield* PubSub.unbounded<{ readonly project: string; readonly change: ArtifactFileChange }>();
     let lastStamp = 0;
     const nextStamp = () => (lastStamp = Math.max(lastStamp + 1, Date.now()));

@@ -1,5 +1,5 @@
 import { settableCookie, type SeededCookie } from "./instanceProxy.ts";
-import { credentialHeader, MOCKS_RECORD_PATH } from "./mockRecording.ts";
+import { credentialHeader, MOCKS_LOG_BYTES, MOCKS_RECORD_BYTES, MOCKS_RECORD_PATH, recordConfig, type RecordSettings } from "./mockRecording.ts";
 import { scriptJson } from "./scriptJson.ts";
 
 export const RESTORE_PARAM = "__unframed_restore";
@@ -181,7 +181,7 @@ export const mockLogEntries = (value: unknown): ReadonlyArray<MockLogEntry> => {
 
 export function mockRuntime(
   win: any,
-  config: { readonly logPath: string; readonly eventsPath: string; readonly sourcePath: string; readonly recordPath: string; readonly restoreParam: string; readonly switchParam: string; readonly logKeep: number },
+  config: { readonly logPath: string; readonly eventsPath: string; readonly sourcePath: string; readonly recordPath: string; readonly restoreParam: string; readonly switchParam: string; readonly logKeep: number; readonly logBytes: number; readonly recordBytes: number },
   match: typeof matchPattern,
   site: typeof callSiteOf,
   switchesFrom: typeof switchesOf,
@@ -189,7 +189,8 @@ export function mockRuntime(
 ): void {
   if (win.__unframedMockFiles) return;
   const restore = win.__unframedRestore;
-  const record = win.__unframedRecord && typeof win.__unframedRecord === "object" && Array.isArray(win.__unframedRecord.origins) ? win.__unframedRecord : undefined;
+  const recordOf = (value: any) => (value && typeof value === "object" && Array.isArray(value.origins) ? value : undefined);
+  let record = recordOf(win.__unframedRecord);
   const origin = win.location.origin;
   const realFetch = typeof win.fetch === "function" ? win.fetch.bind(win) : undefined;
   const RealSocket = win.WebSocket;
@@ -222,22 +223,39 @@ export function mockRuntime(
   let loading = "";
   const collections = new Map<string, { seed: string; rows: any[] }>();
   const log: any[] = [];
-  const batched = (delay: number, path: string, keepalive: boolean) => {
-    let items: any[] = [];
+  const bytesOf = (text: string) => (typeof win.TextEncoder === "function" ? new win.TextEncoder().encode(text).length : text.length * 3);
+  const batched = (delay: number, path: string, keepalive: boolean, limit: number) => {
+    let parts: string[] = [];
+    let size = 2;
     let timer: any;
-    return (item: any) => {
-      items.push(item);
+    const send = () => {
+      if (parts.length === 0) return;
+      const body = `[${parts.join(",")}]`;
+      parts = [];
+      size = 2;
+      realFetch?.(path, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive }).catch(() => undefined);
+    };
+    return (item: any, fallback?: any) => {
+      let text = JSON.stringify(item);
+      let bytes = bytesOf(text) + 1;
+      if (bytes + 2 > limit) {
+        if (fallback === undefined) return;
+        text = JSON.stringify(fallback);
+        bytes = bytesOf(text) + 1;
+      }
+      if (size + bytes > limit) send();
+      parts.push(text);
+      size += bytes;
       if (timer !== undefined) return;
       timer = win.setTimeout(() => {
         timer = undefined;
-        const body = JSON.stringify(items);
-        items = [];
-        realFetch?.(path, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive }).catch(() => undefined);
+        send();
       }, delay);
     };
   };
-  const pendingLog = batched(400, config.logPath, true);
-  const keep = batched(300, config.recordPath, false);
+  const pendingLog = batched(400, config.logPath, true, config.logBytes);
+  const keepBatched = batched(300, config.recordPath, false, config.recordBytes);
+  const keep = (item: any) => keepBatched(item, item.status === undefined ? undefined : { method: item.method, url: item.url, status: item.status, left: "size" });
   const note = (entry: any) => {
     log.push(entry);
     if (log.length > config.logKeep) log.shift();
@@ -258,19 +276,25 @@ export function mockRuntime(
     for (const name of Object.keys(raw)) if (!credential(name)) out[name] = raw[name]!;
     return out;
   };
+  const streamed = (type: string) => /^\s*text\/event-stream/i.test(type);
   const captureText = (base: any, type: string, length: number, read: () => Promise<string> | string) => {
+    if (streamed(type)) {
+      keep({ ...base, left: "stream" });
+      return;
+    }
     if (type !== "" && !/json|^text\/|xml|javascript/i.test(type)) {
       keep({ ...base, left: "type" });
       return;
     }
-    if (length > record.cap) {
+    const cap = record.cap;
+    if (length > cap) {
       keep({ ...base, left: "size" });
       return;
     }
     Promise.resolve()
       .then(read)
       .then(
-        (text: string) => keep(text.length > record.cap ? { ...base, left: "size" } : { ...base, body: text }),
+        (text: string) => keep(text.length > cap ? { ...base, left: "size" } : { ...base, body: text }),
         () => undefined,
       );
   };
@@ -289,13 +313,18 @@ export function mockRuntime(
     } catch {
       return;
     }
+    const base = { method, url: href, status: response.status, headers: safeHeaders(raw) };
+    if (streamed(raw["content-type"] || "")) {
+      keep({ ...base, left: "stream" });
+      return;
+    }
     let copy: any;
     try {
       copy = response.clone();
     } catch {
       return;
     }
-    captureText({ method, url: href, status: response.status, headers: safeHeaders(raw) }, raw["content-type"] || "", Number(raw["content-length"]) || 0, () => copy.text());
+    captureText(base, raw["content-type"] || "", Number(raw["content-length"]) || 0, () => copy.text());
   };
   const captureXhr = (method: string, href: string, xhr: any) => {
     const kind = recordable(href);
@@ -762,6 +791,9 @@ export function mockRuntime(
     note: (method: string, href: string, status: number | null, mock: string) =>
       note({ at: Date.now(), method: String(method || "GET").toUpperCase(), url: shortUrl(String(href)), status, mock, site: site(new Error().stack || "") }),
     recording: () => (record ? { origins: record.origins.slice(), skip: record.skip } : null),
+    record: (next: unknown) => {
+      record = recordOf(next);
+    },
     handlers: () => handlers.map((entry) => ({ file: entry.file, method: entry.method === "*" ? "ANY" : entry.method, pattern: entry.pattern })),
     sockets: () => sockets.map((entry) => ({ file: entry.file, pattern: entry.pattern })),
     switches: () => ({ ...switches }),
@@ -781,9 +813,12 @@ const fileCall = (file: MockSourceFile): string => `window.__unframedMockFiles &
 
 export const mockFilesSource = (files: ReadonlyArray<MockSourceFile>): string => files.map(fileCall).join("\n");
 
+export const mockReloadSource = (files: ReadonlyArray<MockSourceFile>, recording: RecordSettings | undefined): string =>
+  [`window.__unframedMockFiles && window.__unframedMockFiles.record(${JSON.stringify(recording === undefined ? null : recordConfig(recording))});`, mockFilesSource(files)].join("\n");
+
 export const mockRuntimeSource = (files: ReadonlyArray<MockSourceFile>): string =>
   [
-    `try { (${mockRuntime.toString()})(window, ${JSON.stringify({ logPath: MOCKS_LOG_PATH, eventsPath: MOCKS_EVENTS_PATH, sourcePath: MOCKS_SOURCE_PATH, recordPath: MOCKS_RECORD_PATH, restoreParam: RESTORE_PARAM, switchParam: SWITCH_PARAM, logKeep: MOCK_LOG_KEEP })}, ${matchPattern.toString()}, ${callSiteOf.toString()}, ${switchesOf.toString()}, ${credentialHeader.toString()}); } catch (error) { console.error("Unframed mock runtime failed:", error); }`,
+    `try { (${mockRuntime.toString()})(window, ${JSON.stringify({ logPath: MOCKS_LOG_PATH, eventsPath: MOCKS_EVENTS_PATH, sourcePath: MOCKS_SOURCE_PATH, recordPath: MOCKS_RECORD_PATH, restoreParam: RESTORE_PARAM, switchParam: SWITCH_PARAM, logKeep: MOCK_LOG_KEEP, logBytes: MOCKS_LOG_BYTES, recordBytes: MOCKS_RECORD_BYTES })}, ${matchPattern.toString()}, ${callSiteOf.toString()}, ${switchesOf.toString()}, ${credentialHeader.toString()}); } catch (error) { console.error("Unframed mock runtime failed:", error); }`,
     mockFilesSource(files),
     "",
   ].join("\n");
