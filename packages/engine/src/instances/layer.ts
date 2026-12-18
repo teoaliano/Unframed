@@ -73,7 +73,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, forgetStoppedRun, freePort, heldByOther, recordStoppedRun, spawnTracked, stopStrays, stopTracked, sweepLeftovers, type StoppedRun, type Tracked } from "./processes.ts";
+import { answers, forgetStoppedRun, freePort, heldByOther, spawnTracked, stopStrays, stopTracked, sweepLeftovers, type StoppedRun, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { SharedStorage } from "./sharedStorage.ts";
 import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
@@ -341,10 +341,7 @@ export const instancesLayer = Layer.effect(
         live.process = tracked;
         const startedAt = Date.now();
         void tracked.exited.then(() => {
-          if (tracked.ports.size === 0) return;
-          const run = { mark: tracked.mark, ports: [...tracked.ports] };
-          live.stoppedRuns = [...live.stoppedRuns, run];
-          recordStoppedRun(pidDir, run);
+          if (tracked.ports.size > 0) live.stoppedRuns = [...live.stoppedRuns, { mark: tracked.mark, ports: [...tracked.ports] }];
         });
         void tracked.exited.then((code) =>
           activity("instance.exit", {

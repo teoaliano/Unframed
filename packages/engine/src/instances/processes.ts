@@ -73,17 +73,6 @@ const markFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9
 
 const stoppedFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9a-f]+$/.test(mark) ? join(pidDir, `stopped-${mark}.json`) : undefined);
 
-export const recordStoppedRun = (pidDir: string, run: StoppedRun): void => {
-  const file = stoppedFileOf(pidDir, run.mark);
-  if (file === undefined) return;
-  try {
-    mkdirSync(pidDir, { recursive: true });
-    writeFileSync(file, JSON.stringify({ mark: run.mark, ports: run.ports } satisfies Recorded));
-  } catch {
-    rmSync(file, { force: true });
-  }
-};
-
 export const forgetStoppedRun = (pidDir: string, run: StoppedRun): void => {
   const file = stoppedFileOf(pidDir, run.mark);
   if (file !== undefined) rmSync(file, { force: true });
@@ -217,14 +206,17 @@ export const spawnTracked = (input: {
   let reaper: Reaper | undefined;
   const pid = child.pid;
   const started = pid === undefined ? undefined : startTimeOf(pid);
-  const record = () => {
-    if (pid === undefined) return;
+  const write = (file: string | undefined, recorded: Recorded) => {
+    if (file === undefined) return;
     try {
-      mkdirSync(dirname(input.pidFile), { recursive: true });
-      writeFileSync(input.pidFile, JSON.stringify({ pid, started, mark, ports: [...ports] } satisfies Recorded));
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(recorded));
     } catch {
-      rmSync(input.pidFile, { force: true });
+      rmSync(file, { force: true });
     }
+  };
+  const record = () => {
+    if (pid !== undefined) write(input.pidFile, { pid, started, mark, ports: [...ports] });
   };
   if (pid !== undefined) {
     reaper = spawnReaper({ kill: [pid], graceMs: REAPER_GRACE_MS });
@@ -244,6 +236,7 @@ export const spawnTracked = (input: {
       void leftovers.then((rows) => {
         signalAll(rows, "SIGKILL");
         rmSync(input.pidFile, { force: true });
+        if (ports.size > 0) write(stoppedFileOf(dirname(input.pidFile), mark), { mark, ports: [...ports] });
         if (!claimed) forgetMark(markFile.path);
         reaper?.dismiss();
         resolve(code);
