@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Instance } from "@unframed/contracts";
-import { FRAME_PART_TYPE, framePartUrl, screenSignature } from "@unframed/domain";
+import { FRAME_PART_TYPE, framePartUrl, screenSignature, STORAGE_PATH } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { stubSnapshotPng } from "../src/artifacts/snapshots.ts";
 import { PICTURE_FOLDER, pictureKey, PictureStore } from "../src/screens/pictureStore.ts";
@@ -16,7 +16,7 @@ import { decodePng } from "../src/screens/pngScale.ts";
 import { ScreenSnapshots } from "../src/screens/screenSnapshots.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
 import { makeRepo, repoEngineEnv } from "./gitRepos.ts";
-import { startEngine, type TestEngine } from "./harness.ts";
+import { rawRequest, startEngine, type TestEngine } from "./harness.ts";
 import type { TestRpcClient } from "./rpcClient.ts";
 
 const POLICY = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; sandbox";
@@ -198,7 +198,9 @@ describe("Screen pictures", () => {
     const live = await goLive(rpc, project, instance);
     const first = await pictureOf(rpc, project, screen.id);
     expect(first).toMatch(KEY);
-    expect(await readFile(join(store(engine, project), `${first}.html`), "utf8")).toContain(`<p>http://127.0.0.1:${live.proxyPort}/</p>`);
+    const drawnAt = await readFile(join(store(engine, project), `${first}.html`), "utf8");
+    expect(drawnAt).toMatch(/<p>http:\/\/127\.0\.0\.1:\d+\/<\/p>/);
+    expect(drawnAt).not.toContain(`127.0.0.1:${live.proxyPort}/`);
     await new Promise((resolve) => setTimeout(resolve, 2500));
     const counted = captures(engine);
     expect(counted).toBeGreaterThanOrEqual(1);
@@ -817,6 +819,28 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     await put(rpc, project, [plain]);
     const key = await pictureOf(rpc, project, plain.id);
     expect(await readFile(join(store(engine, project), `${key}.html`), "utf8")).not.toContain("session=seeded");
+  });
+
+  it("draws a Screen with no saved state signed in with its branch's shared localStorage, keeps a Screen with a saved state on its own, and sends nothing a picture's page writes back to the branch", { timeout: 180_000 }, async () => {
+    const { engine, rpc, project, instance, screen } = await addRepository();
+    await put(rpc, project, [{ ...screen, props: { ...screen.props, route: "/token?login" } }]);
+    await goLive(rpc, project, instance);
+    await pictureOf(rpc, project, screen.id);
+    const { port } = await rpc.call("instances.screenPort", { project, instance: instance.id, shape: screen.id, holdsState: false });
+    const at = { host: `127.0.0.1:${port}`, "sec-fetch-site": "same-origin" };
+    const bridge = async () => (await rawRequest(port, "/__unframed/bridge.js", { headers: at })).text;
+    expect(await bridge()).not.toContain("signed-in-token");
+
+    const body = JSON.stringify({ client: "canvas", seq: 0, set: [["token", "shared-token"]], remove: [] });
+    expect((await rawRequest(port, STORAGE_PATH, { method: "POST", body, headers: { ...at, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" } })).status).toBe(204);
+    const parked = { ...screen, id: "shape:parked", x: 2000, props: { ...screen.props, route: "/token" } };
+    const held = { ...screen, id: "shape:held", x: 4000, props: { ...screen.props, route: "/token", state: "signed out", seed: { local: { theme: "dark" } } } };
+    await put(rpc, project, [parked, held]);
+    expect(await readFile(join(store(engine, project), `${await pictureOf(rpc, project, parked.id)}.html`), "utf8")).toContain("shared-token");
+    const heldHtml = await readFile(join(store(engine, project), `${await pictureOf(rpc, project, held.id)}.html`), "utf8");
+    expect(heldHtml).toContain("signed out");
+    expect(heldHtml).not.toContain("shared-token");
+    expect(await bridge()).toContain('[["token","shared-token"]]');
   });
 
   it("captures a new picture with a new key when a change in the worktree changes the page", { timeout: 120_000 }, async () => {

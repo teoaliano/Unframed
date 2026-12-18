@@ -95,12 +95,14 @@ const ownPath = (path: string): boolean => path.startsWith("/__unframed/");
 
 interface ScreenSession {
   holdsState: boolean;
+  readonly writes: boolean;
 }
 
 export interface InstanceProxy {
   readonly port: number;
   readonly screenPort: (screen: string, preferred: number | undefined, holdsState: boolean) => Promise<number>;
   readonly releaseScreen: (screen: string) => Promise<void>;
+  readonly picturePort: () => Promise<number>;
   readonly close: () => Promise<void>;
 }
 
@@ -247,24 +249,25 @@ export const startInstanceProxy = async (input: {
     const asked = req.url ?? "/";
     const pathname = asked.split("?")[0]!;
     const storage = screen !== undefined && !screen.holdsState && sharesStorage(req.headers["sec-fetch-site"]) ? input.storage : undefined;
+    const writes = storage !== undefined && screen?.writes === true ? storage : undefined;
     if (pathname === BRIDGE_PATH) {
       const restore = new URLSearchParams(asked.slice(BRIDGE_PATH.length + 1)).get("restore");
       void Promise.all([
         restore === null || input.frozen === undefined ? undefined : input.frozen(restore).catch(() => undefined),
         input.mocks?.runtime().catch(() => "") ?? "",
         storage?.settled().then(() => {
-          const client = randomUUID();
-          storage.reserve(client);
+          const client = writes === undefined ? undefined : randomUUID();
+          if (client !== undefined) writes?.reserve(client);
           return { client, entries: storage.snapshot() };
         }),
       ]).then(([frozen, mocks, shared]) =>
-        sendScript(res, [shared === undefined ? "" : storageSeedSource(shared.entries), stateReader, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge, shared === undefined ? "" : storageSyncSource(shared.client)].join("")),
+        sendScript(res, [shared === undefined ? "" : storageSeedSource(shared.entries), stateReader, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge, shared?.client === undefined ? "" : storageSyncSource(shared.client)].join("")),
       );
       return;
     }
     if (pathname === STORAGE_PATH || pathname === STORAGE_EVENTS_PATH) {
-      if (storage !== undefined && pathname === STORAGE_PATH && req.method === "POST") storageWrite(req, res, storage);
-      else if (storage !== undefined && pathname === STORAGE_EVENTS_PATH && req.method === "GET") storageEvents(req, res, storage);
+      if (writes !== undefined && pathname === STORAGE_PATH && req.method === "POST") storageWrite(req, res, writes);
+      else if (writes !== undefined && pathname === STORAGE_EVENTS_PATH && req.method === "GET") storageEvents(req, res, writes);
       else {
         res.writeHead(404);
         res.end();
@@ -432,7 +435,7 @@ export const startInstanceProxy = async (input: {
       session.holdsState = holdsState;
       return known.then((opened) => opened.port);
     }
-    const fresh: ScreenSession = { holdsState };
+    const fresh: ScreenSession = { holdsState, writes: true };
     sessions.set(screen, fresh);
     const opening = listenBothLoopbacks(make(fresh), preferred ?? 0).then((opened) => {
       if (closing || screenPorts.get(screen) !== opening) {
@@ -459,11 +462,28 @@ export const startInstanceProxy = async (input: {
     if (opened !== undefined) await shut(opened.servers);
   };
 
+  let pictures: Promise<{ readonly port: number; readonly servers: ReadonlyArray<http.Server> }> | undefined;
+
+  const picturePort = (): Promise<number> => {
+    if (pictures === undefined) {
+      const opening = listenBothLoopbacks(make({ holdsState: false, writes: false }), 0).then((opened) => {
+        if (!closing) return opened;
+        void shut(opened.servers);
+        throw new Error("the proxy closed");
+      });
+      pictures = opening;
+      opening.catch(() => {
+        if (pictures === opening) pictures = undefined;
+      });
+    }
+    return pictures.then((opened) => opened.port);
+  };
+
   const close = async () => {
     closing = true;
-    const opened = await Promise.allSettled(screenPorts.values());
+    const opened = await Promise.allSettled([...screenPorts.values(), ...(pictures === undefined ? [] : [pictures])]);
     await shut([...servers, ...opened.flatMap((each) => (each.status === "fulfilled" ? each.value.servers : []))]);
   };
 
-  return { port, screenPort, releaseScreen, close };
+  return { port, screenPort, releaseScreen, picturePort, close };
 };

@@ -23,7 +23,7 @@ class FakeStorage {
   }
 }
 
-const withNamedItems = <T extends FakeStorage>(storage: T): T =>
+const withNamedItems = <T extends FakeStorage>(storage: T): T & { [key: string]: any } =>
   new Proxy(storage, {
     get: (target, key, receiver) => (typeof key !== "string" || key in target ? Reflect.get(target, key, receiver) : target.getItem(key) ?? undefined),
     set: (target, key, value) => {

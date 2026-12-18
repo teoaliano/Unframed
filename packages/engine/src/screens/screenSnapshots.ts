@@ -196,6 +196,7 @@ interface ScreenSnapshotDeps {
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
   readonly instance: (project: string, id: string) => Promise<Instance | undefined>;
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
+  readonly picturePort?: ((project: string, id: string) => Promise<number | undefined>) | undefined;
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
   readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
@@ -550,8 +551,9 @@ export class ScreenSnapshots {
     if ("error" in checked) return;
     const payload = checked.state;
     const token = payload === undefined ? undefined : await this.deps.stateToken(project, instance.id, payload);
+    const port = token === undefined ? ((await this.deps.picturePort?.(project, instance.id)) ?? instance.proxyPort) : instance.proxyPort;
     const captured = await renderer({
-      url: screenUrl(instance.proxyPort, token === undefined ? shape.props.route : stateRoute(shape.props.route, token)),
+      url: screenUrl(port, token === undefined ? shape.props.route : stateRoute(shape.props.route, token)),
       w: Math.round(shape.props.w),
       h: Math.round(shape.props.h),
       dials: shape.props.dials,
