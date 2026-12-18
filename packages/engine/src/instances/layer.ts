@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { UnframedError, unframedError, type Instance, type InstanceRecording, type InstanceState, type KeptIn, type MockRecordResult, type RepositorySetup } from "@unframed/contracts";
 import { MOCKS_FOLDER, otherOriginsListed, recordedMockFile, type MockLogEntry, type RecordSettings } from "@unframed/domain";
+import type { TLRecord } from "@tldraw/tlschema";
 import {
   INSTANCE_IDLE_MS,
   lastLines,
@@ -33,6 +34,7 @@ import {
   neverListened,
   portHeldBy,
   proxyFailed,
+  leftRunning,
   restartedAfterStop,
   packageScripts,
   prestartFinished,
@@ -72,8 +74,10 @@ import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
 import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
+import { SharedStorage } from "./sharedStorage.ts";
 import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
 import { readFrozen } from "../screens/frozenStates.ts";
+import { isScreenShape } from "../screens/firstScreen.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
 import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readCopied, readInstances, writeCopied, type StoredInstance } from "./tables.ts";
 import { sweepStaleIndexes } from "./instancePatch.ts";
@@ -130,6 +134,7 @@ export class Instances extends Context.Service<
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Effect.Effect<string, UnframedError>;
     readonly screenPort: (project: string, id: string, shape: string) => Effect.Effect<number, UnframedError>;
+    readonly screensChanged: (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => void;
     readonly noteChanges: (project: string, id: string, count: number) => void;
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
     readonly recordStart: (project: string, id: string, settings: RecordSettings) => Effect.Effect<Instance, UnframedError>;
@@ -154,6 +159,7 @@ interface Live {
   touchTimer: NodeJS.Timeout | undefined;
   changes: number;
   readonly tokens: StateTokens;
+  readonly storage: SharedStorage;
   readonly mocks: MockFiles;
   demandOrder: number;
   lastDemandedAt: number;
@@ -165,7 +171,7 @@ interface Live {
   queue: Promise<unknown>;
   logTimer: NodeJS.Timeout | undefined;
   running: RepositorySetup | undefined;
-  restarted: string | undefined;
+  leftBehind: string | undefined;
 }
 
 interface RepositoryContext {
@@ -270,6 +276,7 @@ export const instancesLayer = Layer.effect(
       touchTimer: undefined,
       changes: 0,
       tokens: new StateTokens(),
+      storage: new SharedStorage(),
       mocks: mockFilesOf(stored.worktree, () => publish(live)),
       demandOrder: 0,
       lastDemandedAt: 0,
@@ -281,7 +288,7 @@ export const instancesLayer = Layer.effect(
       queue: Promise.resolve(),
       logTimer: undefined,
       running: undefined,
-      restarted: undefined,
+      leftBehind: undefined,
       };
       return live;
     };
@@ -329,6 +336,7 @@ export const instancesLayer = Layer.effect(
           command,
           cwd: live.stored.worktree,
           env: { ...env, ...extraEnv },
+          ports: extraEnv.PORT === undefined ? [] : [Number(extraEnv.PORT)],
           pidFile: join(pidDir, `${live.project}--${live.stored.id}.json`),
           onOutput: (chunk) => {
             appendLog(live, chunk);
@@ -392,12 +400,17 @@ export const instancesLayer = Layer.effect(
     const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
 
     const stopRun = async (live: Live, tracked: Tracked, graceMs: number) => {
-      live.restarted = undefined;
-      const restarter = await stopTracked(tracked, graceMs, rootsOfOthers(live));
-      if (restarter === undefined) return;
-      live.restarted = restartedAfterStop(restarter.supervisor, restarter.app);
-      activity("instance.restarted", { project: live.project, instance: live.stored.id, supervisor: restarter.supervisor, app: restarter.app });
-      appendLog(live, `${live.restarted}\n`);
+      live.leftBehind = undefined;
+      const after = await stopTracked(tracked, graceMs, rootsOfOthers(live));
+      if (after === undefined) return;
+      if (after.kind === "restarted") {
+        live.leftBehind = restartedAfterStop(after.supervisor, after.app);
+        activity("instance.restarted", { project: live.project, instance: live.stored.id, supervisor: after.supervisor, app: after.app });
+      } else {
+        live.leftBehind = leftRunning(after.app, after.port);
+        activity("instance.leftRunning", { project: live.project, instance: live.stored.id, app: after.app, port: after.port });
+      }
+      appendLog(live, `${live.leftBehind}\n`);
     };
 
     const awaitListening = async (live: Live, tracked: Tracked, port: number, output: () => string, keepMoved: boolean): Promise<Verdict> => {
@@ -482,7 +495,7 @@ export const instancesLayer = Layer.effect(
         const single = setup.portMode.mode === "single";
         let port = setup.portMode.mode === "single" ? setup.portMode.port : yield* Effect.promise(() => freePort(reservedPorts()));
         if (single && (yield* Effect.promise(() => heldAfterRelease(port)))) {
-          setState(live, "failed", { upstreamPort: null, error: live.restarted ?? portInUse(port) });
+          setState(live, "failed", { upstreamPort: null, error: live.leftBehind ?? portInUse(port) });
           return undefined;
         }
         const packageJson = yield* Effect.promise(() => readFile(join(live.stored.worktree, "package.json"), "utf8").catch(() => undefined));
@@ -501,6 +514,7 @@ export const instancesLayer = Layer.effect(
               activity("instance.movedPort", { project: live.project, instance: live.stored.id, from: port, to: upstream });
               appendLog(live, `${singlePortMoved(port, upstream)}\n`);
               live.reservedPort = upstream;
+              tracked.holdsPort(upstream);
               yield* recordSinglePort(context.slug, upstream);
             }
             const proxied = yield* Effect.result(
@@ -510,6 +524,7 @@ export const instancesLayer = Layer.effect(
                     upstreamPort: upstream,
                     preferredPort: live.lastProxyPort,
                     states: live.tokens,
+                    storage: live.storage,
                     mocks: live.mocks,
                     frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
                     crossSite: await savedCrossSite(live.stored.worktree),
@@ -523,7 +538,7 @@ export const instancesLayer = Layer.effect(
               live.lastChangeAt = Date.now();
               live.watcher = watchWorktree(live);
               live.running = setup;
-              live.restarted = undefined;
+              live.leftBehind = undefined;
               activity("instance.listening", { project: live.project, instance: live.stored.id, port: upstream, proxyPort: proxied.success.port });
               setState(live, "live", { upstreamPort: upstream });
               void tracked.exited.then(async (code) => {
@@ -867,6 +882,8 @@ export const instancesLayer = Layer.effect(
         const removedAt = new Date().toISOString();
         yield* writeDb(context.slug, (db) => markRemoved(db, id, removedAt));
         live.stored = { ...live.stored, removedAt };
+        live.storage.clear();
+        live.screenPorts.clear();
         setState(live, "removed", { upstreamPort: null });
         return view(live);
       });
@@ -881,7 +898,7 @@ export const instancesLayer = Layer.effect(
       activity("instance.stop", { project: live.project, instance: live.stored.id, reason, from: live.state, ...(reason === "budget" ? { rssBytes: live.rss, budgetBytes: budget } : {}) });
       await Effect.runPromise(halt(live));
       if (note !== undefined) appendLog(live, `${note}\n`);
-      if (!isRemoved(live)) setState(live, "stopped", { upstreamPort: null, error: live.restarted ?? live.error });
+      if (!isRemoved(live)) setState(live, "stopped", { upstreamPort: null, error: live.leftBehind ?? live.error });
     };
 
     const repositoryLocks = new Map<string, Promise<unknown>>();
@@ -1065,6 +1082,19 @@ export const instancesLayer = Layer.effect(
         return port;
       });
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, mockLog, recordStart, recordStop, shareSetupFiles });
+    const screensChanged = (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => {
+      const slug = projectSlug(project);
+      const changed = [...records.values()].filter((record) => record.typeName === "shape");
+      for (const live of lives.values()) {
+        if (live.project !== slug) continue;
+        const left = [...removed, ...changed.filter((record) => !(isScreenShape(record) && record.props.instance === live.stored.id)).map((record) => record.id)];
+        for (const shape of left) {
+          live.screenPorts.delete(shape);
+          void live.proxy?.releaseScreen(shape);
+        }
+      }
+    };
+
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, screensChanged, mockLog, recordStart, recordStop, shareSetupFiles });
   }),
 );

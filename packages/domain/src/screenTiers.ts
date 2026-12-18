@@ -15,6 +15,7 @@ export interface TierEntry {
   readonly level: PictureLevel;
   readonly near: boolean;
   readonly visible: boolean;
+  readonly upright: boolean;
   readonly distance: number;
   readonly pictured: boolean;
   readonly page: PageCopyState;
@@ -28,6 +29,7 @@ export interface ViewScreen {
   readonly dpr: number;
   readonly near: boolean;
   readonly visible: boolean;
+  readonly upright: boolean;
   readonly distance: number;
   readonly pictured: boolean;
 }
@@ -91,10 +93,10 @@ export const tierOf = (entry: TierEntry): ScreenTier =>
 
 export const emptyTiers = (): TierState => ({ entries: new Map(), active: undefined, held: undefined, parked: [], moving: false, pending: undefined });
 
-const FRESH: TierEntry = { frame: "none", level: "small", near: true, visible: true, distance: 0, pictured: false, page: "none", capture: false, used: false };
+const FRESH: TierEntry = { frame: "none", level: "small", near: true, visible: true, upright: true, distance: 0, pictured: false, page: "none", capture: false, used: false };
 
 const same = (a: TierEntry, b: TierEntry): boolean =>
-  a.frame === b.frame && a.level === b.level && a.near === b.near && a.visible === b.visible && a.distance === b.distance && a.pictured === b.pictured && a.page === b.page && a.capture === b.capture && a.used === b.used;
+  a.frame === b.frame && a.level === b.level && a.near === b.near && a.visible === b.visible && a.upright === b.upright && a.distance === b.distance && a.pictured === b.pictured && a.page === b.page && a.capture === b.capture && a.used === b.used;
 
 class Draft {
   readonly entries: Map<string, TierEntry>;
@@ -174,6 +176,8 @@ const dropWarming = (draft: Draft) => {
   for (const [id, entry] of draft.entries) if (entry.frame === "warming") draft.set(id, { frame: "none", used: false });
 };
 
+const shows = (entry: TierEntry): boolean => entry.visible && entry.upright;
+
 const warm = (draft: Draft, id: string) => {
   dropWarming(draft);
   draft.set(id, { frame: "warming", used: false });
@@ -190,13 +194,13 @@ const activate = (draft: Draft, id: string, shown: boolean) => {
     draft.set(id, { frame: "live", capture: false });
     return;
   }
-  if (shown || draft.get(id).visible) warm(draft, id);
+  if (shown || shows(draft.get(id))) warm(draft, id);
   else dropWarming(draft);
 };
 
 const warmWhenShown = (draft: Draft) => {
   const id = draft.active;
-  if (id !== undefined && draft.entries.has(id) && draft.get(id).frame === "none" && draft.get(id).visible) warm(draft, id);
+  if (id !== undefined && draft.entries.has(id) && draft.get(id).frame === "none" && shows(draft.get(id))) warm(draft, id);
 };
 
 const applyView = (draft: Draft, screens: ReadonlyArray<ViewScreen>) => {
@@ -206,7 +210,8 @@ const applyView = (draft: Draft, screens: ReadonlyArray<ViewScreen>) => {
     const entry = draft.get(screen.id);
     const level = pictureLevel(screen.width, screen.dpr);
     const page = entry.page === "missing" ? "missing" : wantsPage({ ...entry, level, near: screen.near, pictured: screen.pictured }) ? (entry.page === "none" ? "queued" : entry.page) : "none";
-    draft.set(screen.id, { level, near: screen.near, visible: screen.visible, distance: screen.distance, pictured: screen.pictured, page });
+    draft.set(screen.id, { level, near: screen.near, visible: screen.visible, upright: screen.upright, distance: screen.distance, pictured: screen.pictured, page });
+    if (entry.frame === "warming" && !screen.upright && draft.held !== screen.id) draft.set(screen.id, { frame: "none", used: false });
   }
   for (const id of [...draft.entries.keys()]) if (!seen.has(id)) forget(draft, id);
   warmWhenShown(draft);

@@ -4,6 +4,7 @@ export const INSTANCE_NOT_FOUND = "That worktree does not exist.";
 export const INSTANCE_REMOVED = "That branch's worktree was removed.";
 export const NOT_RECORDING = "This Instance is not recording its responses.";
 export const INSTANCE_NOT_LIVE = "That branch's app is not running.";
+export const NOT_A_SCREEN_OF_INSTANCE = "That shape is not a Screen of this branch.";
 export const NOT_A_REPOSITORY_PROJECT = "That project is not a Repository.";
 export const REPOSITORY_NOT_FOUND = "Repository not found.";
 export const NO_RUN_COMMAND = "Unframed does not know how to run this repository yet. Setup finds the run command.";
@@ -27,7 +28,9 @@ export const portHeldBy = (port: number, holder: string, seconds: number): strin
 export const portInUse = (port: number): string =>
   `Something else is already listening on port ${port}, the fixed port this Repository runs on. Stop it, then start the dev server again.`;
 export const restartedAfterStop = (supervisor: string, app: string): string =>
-  `Unframed stopped the dev server, but ${supervisor}, a program that was already running, started ${app} again, so it can still hold the port. Stop ${app} from ${supervisor}, then start the dev server again.`;
+  `Unframed stopped the dev server, but ${supervisor} started ${app} again, so it can still hold the port. Unframed never stops ${supervisor} itself, since other programs may use it. Stop ${app} from ${supervisor}, then start the dev server again.`;
+export const leftRunning = (app: string, port: number): string =>
+  `Unframed stopped the dev server but left ${app} running on port ${port}, because it could not tell that ${app} belongs to the dev server alone. Stop ${app} if it does, then start the dev server again.`;
 export const singlePortMoved = (expected: number, actual: number): string =>
   `The dev server listened on port ${actual} instead of ${expected}. Unframed now runs this Repository on port ${actual}.`;
 export const stoppedForBudget = "Unframed stopped this branch's dev server to stay within the memory budget.";
