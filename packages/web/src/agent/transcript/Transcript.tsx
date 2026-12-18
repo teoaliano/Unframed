@@ -221,12 +221,16 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
   const onScroll = () => {
     const element = scroller.current;
     if (!element) return;
+    const fromEnd = element.scrollHeight - element.scrollTop - element.clientHeight;
     if (following.current && seenHeight.current !== 0 && element.clientHeight !== seenHeight.current) {
+      const resized = Math.abs(element.clientHeight - seenHeight.current);
       seenHeight.current = element.clientHeight;
-      element.scrollTop = element.scrollHeight;
-      return;
+      if (fromEnd <= resized + 40) {
+        element.scrollTop = element.scrollHeight;
+        return;
+      }
     }
-    following.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 40;
+    following.current = fromEnd <= 40;
     setPill(!following.current);
   };
 
