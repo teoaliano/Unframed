@@ -429,7 +429,9 @@ export class AgentRuntime {
     if (repository === undefined) return;
     const inFlight = (ref: string) =>
       [...this.checkpointed].some(([chatId, checkpoint]) => agent.engine.chat(chatId)?.deletedAt === null && checkpointRef(checkpoint.instance, chatId, checkpoint.turnCount) === ref);
-    await repository.sweepCheckpoints((ref) => inFlight(ref) || keptCheckpointRefs(Object.values(agent.engine.model.chats)).includes(ref)).catch((error: unknown) => logError(`${agent.slug}: could not prune checkpoints: ${errorText(error)}`));
+    const kept = () => new Set(keptCheckpointRefs(Object.values(agent.engine.model.chats)));
+    const first = kept();
+    await repository.sweepCheckpoints((ref) => first.has(ref) || inFlight(ref) || kept().has(ref)).catch((error: unknown) => logError(`${agent.slug}: could not prune checkpoints: ${errorText(error)}`));
   }
 
   async setupScreen(project: string, chatId: string): Promise<string | undefined> {
