@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import { existsSync } from "node:fs";
 import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -169,7 +170,7 @@ export class Renderer {
     await ensureTokens(folder, kitOf(records)).catch((error) => {
       throw new RenderRefused("internal", `Could not prepare the tokens script: ${errorText(error)}`);
     });
-    const pageId = records.find((record) => record.typeName === "page")?.id ?? "page:page";
+    const pageId = pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, [input.shapeId]);
     const boxes = shapePageBoxes(records);
     const anchor = boxes.find((entry) => entry.id === input.shapeId)?.box ?? { x: 0, y: 0, w: 0, h: 0 };
     const height = (PLACEHOLDER_WIDTH * size.h) / size.w;

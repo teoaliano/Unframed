@@ -57,7 +57,7 @@ import { SyncSocket } from "./syncSocket.ts";
 import { CommentTool } from "../comments/CommentTool.ts";
 import { registerCanvas } from "../project/designLinks.ts";
 import { recalledCamera, rememberCamera } from "../project/tabMemory.ts";
-import { CANVAS_PAGES_MAX, TLDRAW_ASSET_URLS, TLDRAW_CHROME, TLDRAW_OPTIONS } from "./tldrawChrome.tsx";
+import { TLDRAW_ASSET_URLS, TLDRAW_CHROME, TLDRAW_OPTIONS } from "./tldrawChrome.tsx";
 import { useFeature } from "../features.ts";
 import { CanvasDoc, CanvasDocContext } from "./doc.ts";
 
@@ -96,8 +96,7 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
   const engine = useEngine();
   useChatClient(engine, project);
   const content = useRef<ContentContext | undefined>(undefined);
-  const pagesOn = useFeature("canvas-pages");
-  const options = useMemo(() => ({ ...TLDRAW_OPTIONS, ...(pagesOn ? { maxPages: CANVAS_PAGES_MAX } : {}), ...clipboardOptions({ project, context: () => content.current }) }), [project, pagesOn]);
+  const options = useMemo(() => ({ ...TLDRAW_OPTIONS, ...clipboardOptions({ project, context: () => content.current }) }), [project]);
   const socket = useRef<SyncSocket | undefined>(undefined);
   const previews = useMemo(() => new Previews(project), [project]);
   const assets = useMemo(() => createAssetStore(project, previews), [project, previews]);

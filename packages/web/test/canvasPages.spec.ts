@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import type { TLRecord } from "tldraw";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
-import { openCanvas, waitForRoom, type AnyRecord } from "./canvas.ts";
+import { startAgentEngine } from "./agent.ts";
+import { openCanvas, shapeOnScreen, waitForRoom, type AnyRecord } from "./canvas.ts";
 import { expect, test } from "./fixtures.ts";
 import { promptShape, seedBoard } from "./nodes.ts";
 
@@ -135,4 +136,30 @@ test("the right-click menu renames, duplicates and deletes, and never deletes th
   await expect(list.getByTestId("canvas-page")).toHaveText(["Hero"]);
   await expect(row(list, "Hero").getByRole("button")).toHaveAttribute("aria-current", "page");
   await waitForNames(engine, ["Hero"]);
+});
+
+test.describe("as users get it, with no feature flags", () => {
+  const plain = test.extend<{ plain: TestEngine }>({
+    plain: async ({}, use) => {
+      const engine = await startAgentEngine({ env: { UNFRAMED_FEATURES: undefined } });
+      await use(engine);
+      await engine.dispose();
+    },
+  });
+
+  plain("an existing file opens as one page, Page 1, holding everything it had", async ({ page, plain: engine }) => {
+    await seedBoard(engine, [promptShape("fox", "201", "a lone red fox", { x: 0, y: 0 }), promptShape("cliff", "202", "a windswept cliff", { x: 0, y: 200 })]);
+    const list = await openPages(page, engine);
+    await expect(list.getByTestId("canvas-page")).toHaveText(["Page 1"]);
+    await expect(row(list, "Page 1").getByRole("button")).toHaveAttribute("aria-current", "page");
+    await expect(shapeOnScreen(page, "shape:fox")).toBeVisible();
+    await expect(shapeOnScreen(page, "shape:cliff")).toBeVisible();
+
+    await page.getByRole("button", { name: "Add page" }).click();
+    await list.getByRole("textbox", { name: "Page name" }).press("Enter");
+    await expect(list.getByTestId("canvas-page")).toHaveText(["Page 1", "Page 2"]);
+    await expect(shapeOnScreen(page, "shape:fox")).toHaveCount(0);
+    await row(list, "Page 1").getByRole("button").click();
+    await expect(shapeOnScreen(page, "shape:fox")).toBeVisible();
+  });
 });

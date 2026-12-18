@@ -6,6 +6,7 @@ import {
   canvasPageLabel,
   canvasPageLanding,
   newCanvasPageName,
+  pageOfShapes,
   planCanvasPageRename,
 } from "../src/index.ts";
 
@@ -86,5 +87,26 @@ describe("leaving a page", () => {
     expect(canDeleteCanvasPage(pages, "b")).toBe(true);
     expect(canDeleteCanvasPage([{ id: "a", name: "---" }, { id: "b", name: "Hero" }], "b")).toBe(false);
     expect(canDeleteCanvasPage(pages, "missing")).toBe(false);
+  });
+});
+
+describe("the page a run lands on", () => {
+  const records = [
+    { id: "page:b", typeName: "page", name: "Second", index: "a2" },
+    { id: "page:t", typeName: "page", name: "# Shots", index: "a0" },
+    { id: "page:a", typeName: "page", name: "First", index: "a1" },
+    { id: "shape:frame", typeName: "shape", parentId: "page:b" },
+    { id: "shape:inside", typeName: "shape", parentId: "shape:frame" },
+    { id: "shape:loose", typeName: "shape", parentId: "page:a" },
+  ];
+
+  it("is the page of the first source found, through any frame it sits in", () => {
+    expect(pageOfShapes(records, ["shape:inside", "shape:loose"])).toBe("page:b");
+    expect(pageOfShapes(records, ["shape:gone", undefined, "shape:loose"])).toBe("page:a");
+  });
+
+  it("is the first page that opens when no source is on the board, and page:page on an empty room", () => {
+    expect(pageOfShapes(records, [])).toBe("page:a");
+    expect(pageOfShapes([], ["shape:x"])).toBe("page:page");
   });
 });

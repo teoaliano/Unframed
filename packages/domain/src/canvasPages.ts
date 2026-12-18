@@ -69,3 +69,25 @@ export const canDeleteCanvasPage = (pages: ReadonlyArray<CanvasPageEntry>, id: s
   if (!isCanvasPageOpenable(page.name)) return true;
   return pages.some((each) => each.id !== id && isCanvasPageOpenable(each.name));
 };
+
+export interface PageRecordLike {
+  readonly id: string;
+  readonly typeName: string;
+  readonly parentId?: string;
+  readonly index?: string;
+}
+
+export const CANVAS_FIRST_PAGE = "page:page";
+
+export const pageOfShapes = (records: ReadonlyArray<PageRecordLike>, ids: ReadonlyArray<string | undefined>): string => {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  for (const id of ids) {
+    const seen = new Set<string>();
+    for (let record = id === undefined ? undefined : byId.get(id); record !== undefined && !seen.has(record.id); record = record.parentId === undefined ? undefined : byId.get(record.parentId)) {
+      seen.add(record.id);
+      if (record.typeName === "page") return record.id;
+    }
+  }
+  const pages = records.filter((record) => record.typeName === "page" && isCanvasPageOpenable((record as { name?: string }).name ?? ""));
+  return pages.sort((a, b) => ((a.index ?? "") < (b.index ?? "") ? -1 : 1))[0]?.id ?? records.find((record) => record.typeName === "page")?.id ?? CANVAS_FIRST_PAGE;
+};
