@@ -51,6 +51,7 @@ export interface EngineConfig {
   readonly testRoomIdleMs: number | undefined;
   readonly testUploadUrlTtlMs: number | undefined;
   readonly testRenderer: TestRenderer | undefined;
+  readonly testRasterHold: string | undefined;
   readonly testIpadName: string | undefined;
   readonly testInstanceIdleMs: number | undefined;
   readonly testInstanceSampleMs: number | undefined;
@@ -126,6 +127,7 @@ export const loadConfig = (
       testRoomIdleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_ROOM_IDLE_MS)),
       testUploadUrlTtlMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_UPLOAD_URL_TTL_MS)),
       testRenderer: renderer === "ok" || renderer === "fail" || renderer === "no-chrome" ? renderer : undefined,
+      testRasterHold: nonEmpty(env.UNFRAMED_TEST_RASTER_HOLD) === undefined ? undefined : resolve(nonEmpty(env.UNFRAMED_TEST_RASTER_HOLD)!),
       testIpadName: nonEmpty(env.UNFRAMED_TEST_IPAD)?.toLowerCase(),
       testInstanceIdleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_IDLE_MS)),
       testInstanceSampleMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_INSTANCE_SAMPLE_MS)),

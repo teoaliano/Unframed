@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -271,15 +271,23 @@ describe("Screen pictures", () => {
   });
 
   it("sets a live copy's key as soon as its page is stored, and holds a request for its rasters until they are drawn", async () => {
-    const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
-    const html = `<!doctype html><html><head></head><body><p>${"Slow to draw ".repeat(5000)}</p></body></html>`;
+    const hold = join(await mkdtemp(join(tmpdir(), "unframed-raster-hold-")), "hold");
+    await writeFile(hold, "");
+    const { engine, rpc, project, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok", UNFRAMED_TEST_RASTER_HOLD: hold });
+    const html = "<!doctype html><html><head></head><body><p>Held</p></body></html>";
     const { key } = await rpc.call("screens.capture", { project, shape: screen.id, w: 1280, h: 800, html, parts: [] });
     const dir = store(engine, project);
     expect((await screenOf(rpc, project, screen.id)).props.picture).toBe(key);
     expect(existsSync(join(dir, `${key}.html`))).toBe(true);
     expect(existsSync(join(dir, `${key}.w384.png`))).toBe(false);
     expect((await engine.request(`/api/pictures/${encodeURIComponent(project)}/${key}.html`)).status).toBe(200);
-    expect(await drawn(engine, project, key!)).toEqual([200, 200, 200]);
+    let answered = false;
+    const requested = drawn(engine, project, key!).finally(() => (answered = true));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(answered).toBe(false);
+    expect(existsSync(join(dir, `${key}.w384.png`))).toBe(false);
+    await rm(hold);
+    expect(await requested).toEqual([200, 200, 200]);
     for (const name of [`${key}.png`, `${key}.w384.png`, `${key}.w128.png`]) expect(existsSync(join(dir, name))).toBe(true);
   });
 
