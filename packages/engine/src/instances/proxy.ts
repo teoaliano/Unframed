@@ -98,6 +98,16 @@ interface ScreenSession {
   readonly writes: boolean;
 }
 
+interface OpenedPort {
+  readonly port: number;
+  readonly servers: ReadonlyArray<http.Server>;
+}
+
+interface OpenScreen {
+  readonly session: ScreenSession;
+  readonly opening: Promise<OpenedPort>;
+}
+
 export interface InstanceProxy {
   readonly port: number;
   readonly screenPort: (screen: string, preferred: number | undefined, holdsState: boolean) => Promise<number>;
@@ -424,45 +434,39 @@ export const startInstanceProxy = async (input: {
   };
 
   const { port, servers } = await listenBothLoopbacks(make(undefined), input.preferredPort ?? 0);
-  const screenPorts = new Map<string, Promise<{ readonly port: number; readonly servers: ReadonlyArray<http.Server> }>>();
-  const sessions = new Map<string, ScreenSession>();
+  const screens = new Map<string, OpenScreen>();
   let closing = false;
 
   const screenPort = (screen: string, preferred: number | undefined, holdsState: boolean): Promise<number> => {
-    const known = screenPorts.get(screen);
-    const session = known === undefined ? undefined : sessions.get(screen);
-    if (known !== undefined && session !== undefined) {
-      session.holdsState = holdsState;
-      return known.then((opened) => opened.port);
+    const known = screens.get(screen);
+    if (known !== undefined) {
+      known.session.holdsState = holdsState;
+      return known.opening.then((opened) => opened.port);
     }
-    const fresh: ScreenSession = { holdsState, writes: true };
-    sessions.set(screen, fresh);
-    const opening = listenBothLoopbacks(make(fresh), preferred ?? 0).then((opened) => {
-      if (closing || screenPorts.get(screen) !== opening) {
+    const session: ScreenSession = { holdsState, writes: true };
+    const opening: Promise<OpenedPort> = listenBothLoopbacks(make(session), preferred ?? 0).then((opened) => {
+      if (closing || screens.get(screen)?.opening !== opening) {
         void shut(opened.servers);
         throw new Error("the proxy closed");
       }
       return opened;
     });
-    screenPorts.set(screen, opening);
+    screens.set(screen, { session, opening });
     opening.catch(() => {
-      if (screenPorts.get(screen) !== opening) return;
-      screenPorts.delete(screen);
-      sessions.delete(screen);
+      if (screens.get(screen)?.opening === opening) screens.delete(screen);
     });
     return opening.then((opened) => opened.port);
   };
 
   const releaseScreen = async (screen: string) => {
-    const opening = screenPorts.get(screen);
-    if (opening === undefined) return;
-    screenPorts.delete(screen);
-    sessions.delete(screen);
-    const opened = await opening.catch(() => undefined);
+    const known = screens.get(screen);
+    if (known === undefined) return;
+    screens.delete(screen);
+    const opened = await known.opening.catch(() => undefined);
     if (opened !== undefined) await shut(opened.servers);
   };
 
-  let pictures: Promise<{ readonly port: number; readonly servers: ReadonlyArray<http.Server> }> | undefined;
+  let pictures: Promise<OpenedPort> | undefined;
 
   const picturePort = (): Promise<number> => {
     if (pictures === undefined) {
@@ -481,7 +485,8 @@ export const startInstanceProxy = async (input: {
 
   const close = async () => {
     closing = true;
-    const opened = await Promise.allSettled([...screenPorts.values(), ...(pictures === undefined ? [] : [pictures])]);
+    const openings = [...screens.values()].map((each) => each.opening);
+    const opened = await Promise.allSettled(pictures === undefined ? openings : [...openings, pictures]);
     await shut([...servers, ...opened.flatMap((each) => (each.status === "fulfilled" ? each.value.servers : []))]);
   };
 
