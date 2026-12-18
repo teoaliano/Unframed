@@ -124,7 +124,7 @@ export class Instances extends Context.Service<
     readonly changes: (project: string) => Stream.Stream<Instance, UnframedError>;
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Effect.Effect<string, UnframedError>;
-    readonly screenPort: (project: string, id: string, shape: string) => Effect.Effect<number, UnframedError>;
+    readonly screenPort: (project: string, id: string, shape: string, holdsState: boolean) => Effect.Effect<number, UnframedError>;
     readonly screensChanged: (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => void;
     readonly noteChanges: (project: string, id: string, count: number) => void;
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
@@ -1008,12 +1008,12 @@ export const instancesLayer = Layer.effect(
 
     const stateToken = (project: string, id: string, payload: ScreenStatePayload) => Effect.map(find(project, id), ({ live }) => live.tokens.issue(payload));
 
-    const screenPort = (project: string, id: string, shape: string) =>
+    const screenPort = (project: string, id: string, shape: string, holdsState: boolean) =>
       Effect.gen(function* () {
         const { live } = yield* find(project, id);
         const proxy = live.proxy;
         if (live.state !== "live" || proxy === undefined) return yield* unframedError("conflict", INSTANCE_NOT_LIVE);
-        const port = yield* Effect.tryPromise({ try: () => proxy.screenPort(shape, live.screenPorts.get(shape)), catch: (error) => unframedError("internal", proxyFailed(errorText(error))) });
+        const port = yield* Effect.tryPromise({ try: () => proxy.screenPort(shape, live.screenPorts.get(shape), holdsState), catch: (error) => unframedError("internal", proxyFailed(errorText(error))) });
         live.screenPorts.set(shape, port);
         return port;
       });

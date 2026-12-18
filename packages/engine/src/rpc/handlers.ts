@@ -188,8 +188,8 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
           if ("error" in checked) return Effect.fail(unframedError("bad_request", checked.error, { reason: "broken-state" }));
           return checked.state === undefined ? Effect.succeed({ token: null as string | null }) : Effect.map(instances.stateToken(project, instance, checked.state), (token): { token: string | null } => ({ token }));
         }),
-      "instances.screenPort": ({ project, instance, shape }) =>
-        featureOn("repositories", () => Effect.andThen(screenOfInstance(project, instance, shape), Effect.map(instances.screenPort(project, instance, shape), (port) => ({ port })))),
+      "instances.screenPort": ({ project, instance, shape, holdsState }) =>
+        featureOn("repositories", () => Effect.andThen(screenOfInstance(project, instance, shape), Effect.map(instances.screenPort(project, instance, shape, holdsState), (port) => ({ port })))),
       "repositories.setup": ({ project, warning }) => featureOn("repositories", () => Effect.map(agents.openSetup(project, warning), (chatId) => ({ chatId }))),
       "repositories.dismissWarning": ({ project, warning }) => featureOn("repositories", () => Effect.map(repositories.dismissWarning(project, warning), (repository) => ({ repository }))),
       "repositories.confirmLogin": ({ project }) => featureOn("repositories", () => Effect.map(agents.confirmLogin(project), (waiting) => ({ waiting }))),

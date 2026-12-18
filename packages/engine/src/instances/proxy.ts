@@ -98,7 +98,7 @@ interface ScreenSession {
 
 export interface InstanceProxy {
   readonly port: number;
-  readonly screenPort: (screen: string, preferred: number | undefined) => Promise<number>;
+  readonly screenPort: (screen: string, preferred: number | undefined, holdsState: boolean) => Promise<number>;
   readonly releaseScreen: (screen: string) => Promise<void>;
   readonly close: () => Promise<void>;
 }
@@ -223,11 +223,6 @@ export const startInstanceProxy = async (input: {
     res.on("close", stop);
   };
 
-  const carriesState = (asked: string): boolean => {
-    const { path, token } = takeStateParam(asked);
-    return token !== undefined || takeUnframedParams(path).restore !== undefined;
-  };
-
   const onRequest = (screen: ScreenSession | undefined) => (req: http.IncomingMessage, res: http.ServerResponse) => {
     res.setHeader("origin-agent-cluster", ORIGIN_KEYED);
     const decision = loopbackGuard({ origin: rewritesOrigin(req.url ?? "/", false) || ownPath(req.url ?? "/") ? req.headers.origin : undefined, host: req.headers.host });
@@ -238,9 +233,7 @@ export const startInstanceProxy = async (input: {
     }
     const asked = req.url ?? "/";
     const pathname = asked.split("?")[0]!;
-    const shares = sharesStorage(req.headers["sec-fetch-site"]);
-    if (screen !== undefined && req.headers["sec-fetch-mode"] === "navigate") screen.holdsState = (shares && screen.holdsState) || carriesState(asked);
-    const storage = screen !== undefined && !screen.holdsState && shares ? input.storage : undefined;
+    const storage = screen !== undefined && !screen.holdsState && sharesStorage(req.headers["sec-fetch-site"]) ? input.storage : undefined;
     if (pathname === BRIDGE_PATH) {
       const restore = new URLSearchParams(asked.slice(BRIDGE_PATH.length + 1)).get("restore");
       void Promise.all([
@@ -416,12 +409,19 @@ export const startInstanceProxy = async (input: {
 
   const { port, servers } = await listenBothLoopbacks(make(undefined), input.preferredPort ?? 0);
   const screenPorts = new Map<string, Promise<{ readonly port: number; readonly servers: ReadonlyArray<http.Server> }>>();
+  const sessions = new Map<string, ScreenSession>();
   let closing = false;
 
-  const screenPort = (screen: string, preferred: number | undefined): Promise<number> => {
+  const screenPort = (screen: string, preferred: number | undefined, holdsState: boolean): Promise<number> => {
     const known = screenPorts.get(screen);
-    if (known !== undefined) return known.then((opened) => opened.port);
-    const opening = listenBothLoopbacks(make({ holdsState: false }), preferred ?? 0).then((opened) => {
+    const session = known === undefined ? undefined : sessions.get(screen);
+    if (known !== undefined && session !== undefined) {
+      session.holdsState = holdsState;
+      return known.then((opened) => opened.port);
+    }
+    const fresh: ScreenSession = { holdsState };
+    sessions.set(screen, fresh);
+    const opening = listenBothLoopbacks(make(fresh), preferred ?? 0).then((opened) => {
       if (closing || screenPorts.get(screen) !== opening) {
         void shut(opened.servers);
         throw new Error("the proxy closed");
@@ -430,7 +430,9 @@ export const startInstanceProxy = async (input: {
     });
     screenPorts.set(screen, opening);
     opening.catch(() => {
-      if (screenPorts.get(screen) === opening) screenPorts.delete(screen);
+      if (screenPorts.get(screen) !== opening) return;
+      screenPorts.delete(screen);
+      sessions.delete(screen);
     });
     return opening.then((opened) => opened.port);
   };
@@ -439,6 +441,7 @@ export const startInstanceProxy = async (input: {
     const opening = screenPorts.get(screen);
     if (opening === undefined) return;
     screenPorts.delete(screen);
+    sessions.delete(screen);
     const opened = await opening.catch(() => undefined);
     if (opened !== undefined) await shut(opened.servers);
   };

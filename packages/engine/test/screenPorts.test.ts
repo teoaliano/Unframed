@@ -50,7 +50,7 @@ const twoLiveBranches = async () => {
   await becomes(rpc, project, b, "stopped");
   const live = await rpc.call("instances.start", { project, id: a });
   await rpc.call("instances.start", { project, id: b });
-  const portOf = async (instance: string, shape: string) => (await rpc.call("instances.screenPort", { project, instance, shape })).port;
+  const portOf = async (instance: string, shape: string, holdsState = false) => (await rpc.call("instances.screenPort", { project, instance, shape, holdsState })).port;
   const change = (put: any[], remove: string[] = []) => rpc.call("testCanvas.apply", { project, change: { put, remove }, origin: { kind: "server", id: "test" } });
   return { engine, rpc, project, a, b, proxy: live.proxyPort!, portOf, change };
 };
@@ -208,25 +208,42 @@ describe("localStorage shared among a branch's Screens", () => {
     expect(after).not.toContain("xxxxxxxxxx");
   });
 
-  it("keeps a Screen showing a saved state out of the sharing while the state lasts, through its own navigations, until the canvas loads it without one", { timeout: 40_000 }, async () => {
+  it("keeps a Screen the canvas says shows a saved state out of the sharing, through its own navigations, until the canvas asks for its port without one", { timeout: 40_000 }, async () => {
     const { rpc, project, a, portOf } = await twoLiveBranches();
     await putScreen(rpc, project, "shape:one", a, "a5");
     await putScreen(rpc, project, "shape:held", a, "a6");
-    const [one, held] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:held")]);
-    expect((await write(one, { client: "one", set: [["token", "t-4"]], remove: [] })).status).toBe(204);
+    const one = await portOf(a, "shape:one");
+    expect((await write(one, { client: "one", seq: 0, set: [["token", "t-4"]], remove: [] })).status).toBe(204);
+    const held = await portOf(a, "shape:held", true);
     const navigate = (route: string, site: string) => rawRequest(held, route, { headers: { host: `127.0.0.1:${held}`, "sec-fetch-mode": "navigate", "sec-fetch-site": site } });
     const shares = async () => {
       const bridge = await bridgeOf(held);
-      return { seeded: bridge.includes("t-4"), synced: bridge.includes(STORAGE_EVENTS_PATH), writes: (await write(held, { client: "held", set: [["held", "1"]], remove: [] })).status };
+      return { seeded: bridge.includes("t-4"), synced: bridge.includes(STORAGE_EVENTS_PATH), writes: (await write(held, { client: "held", seq: 0, set: [["held", "1"]], remove: [] })).status };
     };
 
-    const { token } = await rpc.call("screens.stateToken", { project, instance: a, steps: [], mocks: [], seed: { local: { mine: "1" } } });
-    expect(token).not.toBeNull();
-    await navigate(stateRoute("/", token!), "cross-site");
     expect(await shares()).toEqual({ seeded: false, synced: false, writes: 404 });
     await navigate("/next", "same-origin");
     expect(await shares()).toEqual({ seeded: false, synced: false, writes: 404 });
-    await navigate("/", "cross-site");
+    expect(await portOf(a, "shape:held", false)).toBe(held);
     expect(await shares()).toEqual({ seeded: true, synced: true, writes: 204 });
+  });
+
+  it("lets no page another site opens change whether a Screen shares: a navigation with or without a state token neither stops nor starts it", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:held", a, "a6");
+    const [one, held] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:held", true)]);
+    expect((await write(one, { client: "one", seq: 0, set: [["token", "t-6"]], remove: [] })).status).toBe(204);
+    const { token } = await rpc.call("screens.stateToken", { project, instance: a, steps: [], mocks: [], seed: { local: { mine: "1" } } });
+    const navigate = (port: number, route: string, site: string) => rawRequest(port, route, { headers: { host: `127.0.0.1:${port}`, "sec-fetch-mode": "navigate", "sec-fetch-site": site } });
+    for (const site of ["cross-site", "same-site", "none"]) {
+      await navigate(held, "/", site);
+      await navigate(one, stateRoute("/", token!), site);
+      await navigate(one, "/?__unframed_restore=abc", site);
+    }
+    expect(await bridgeOf(held)).not.toContain("t-6");
+    expect((await write(held, { client: "held", seq: 0, set: [["held", "1"]], remove: [] })).status).toBe(404);
+    expect(await bridgeOf(one)).toContain('[["token","t-6"]]');
+    expect((await write(one, { client: "one", seq: 1, set: [["more", "1"]], remove: [] })).status).toBe(204);
   });
 });

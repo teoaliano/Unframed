@@ -173,7 +173,7 @@ export const ScreensStateToken = Rpc.make("screens.stateToken", {
 });
 
 export const InstancesScreenPort = Rpc.make("instances.screenPort", {
-  payload: Schema.Struct({ project: Schema.String, instance: Schema.String, shape: Schema.String }),
+  payload: Schema.Struct({ project: Schema.String, instance: Schema.String, shape: Schema.String, holdsState: Schema.Boolean }),
   success: Schema.Struct({ port: Schema.Number }),
   error: UnframedError,
 });
