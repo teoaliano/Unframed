@@ -392,17 +392,27 @@ describe("running an Instance", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("leaves running a daemon its run command launched while the Instance is still starting, when it does not listen on the Instance's port yet", async () => {
+  it.skipIf(process.platform === "win32")("leaves running a daemon its run command launched while the Instance is still starting, and stops it at the next start once it listens on the port that run had", async () => {
     const signals = await mkdtemp(join(tmpdir(), "unframed-starting-"));
     const served = join(signals, "pid");
-    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_AWAIT: join(signals, "never"), UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const reported = join(signals, "given");
+    const release = join(signals, "release");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_REPORT_PORT: reported, FAKE_DEV_AWAIT: release, UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
     const starting = rpc.call("instances.start", { project, id: first.id });
     const daemon = Number(await eventually(() => readFile(served, "utf8").catch(() => ""), (text) => text !== ""));
     try {
+      const given = Number(await readFile(reported, "utf8"));
       expect((await rpc.call("instances.status", { project, id: first.id })).state).toBe("starting");
       expect((await rpc.call("instances.stop", { project, id: first.id })).state).toBe("stopped");
       await starting;
       expect(isAlive(daemon)).toBe(true);
+      await writeFile(release, "");
+      await eventually(() => answers(given), Boolean);
+      const live = await rpc.call("instances.start", { project, id: first.id });
+      expect(live).toMatchObject({ state: "live", error: null });
+      expect(goneOrZombie(daemon)).toBe(true);
+      expect((await info(live.upstreamPort!)).pid).not.toBe(daemon);
+      await rpc.call("instances.stop", { project, id: first.id });
     } finally {
       if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
     }
@@ -714,6 +724,26 @@ ${serveThenRecord(daemonPid)}`;
       expect(goneOrZombie(loop)).toBe(false);
     } finally {
       if (isAlive(loop)) process.kill(loop, "SIGKILL");
+      for (const pid of listeningOn(port)) process.kill(pid, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("reports no restart after a stop that leaves running a worker the run's shell started beside the server", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-sibling-"));
+    const workerPid = join(dir, "worker");
+    const port = await freePort();
+    await writeFile(join(dir, "server.js"), `require("node:http").createServer((req, res) => res.end("ok")).listen(Number(process.env.PORT), "127.0.0.1");`);
+    await writeFile(join(dir, "worker.js"), `require("node:fs").writeFileSync(${JSON.stringify(workerPid)}, String(process.pid)); setInterval(() => undefined, 1000);`);
+    await writeFile(join(dir, "both.sh"), `"${process.execPath}" "${join(dir, "worker.js")}" &\n"${process.execPath}" "${join(dir, "server.js")}"\nwait\n`);
+    const tracked = runTracked(dir, `( /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec "/bin/bash", $ARGV[0]' both.sh </dev/null >/dev/null 2>&1 & ); while :; do sleep 1; done`, port);
+    const worker = Number(await eventually(() => readFile(workerPid, "utf8").catch(() => ""), (text) => text.trim() !== ""));
+    try {
+      await eventually(() => answers(port), Boolean);
+      expect(await stopTracked(tracked, 2_000)).toBeUndefined();
+      expect(await answers(port)).toBe(false);
+      expect(goneOrZombie(worker)).toBe(false);
+    } finally {
+      if (isAlive(worker)) process.kill(worker, "SIGKILL");
       for (const pid of listeningOn(port)) process.kill(pid, "SIGKILL");
     }
   });

@@ -31,6 +31,7 @@ export const restartedAfterStop = (supervisor: string, app: string): string =>
   `Unframed stopped the dev server, but ${supervisor} started ${app} again, so it can still hold the port. Unframed never stops ${supervisor} itself, since other programs may use it. Stop ${app} from ${supervisor}, then start the dev server again.`;
 export const leftRunning = (app: string, port: number): string =>
   `Unframed stopped the dev server but left ${app} running on port ${port}, because it could not tell that ${app} belongs to the dev server alone. Stop ${app} if it does, then start the dev server again.`;
+export const strayStopped = (app: string, port: number): string => `Unframed stopped ${app} on port ${port}, which an earlier run of this dev server started and left behind.`;
 export const singlePortMoved = (expected: number, actual: number): string =>
   `The dev server listened on port ${actual} instead of ${expected}. Unframed now runs this Repository on port ${actual}.`;
 export const stoppedForBudget = "Unframed stopped this branch's dev server to stay within the memory budget.";

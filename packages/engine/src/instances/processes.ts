@@ -31,6 +31,16 @@ export interface Tracked {
   readonly holdsPort: (port: number) => void;
 }
 
+export interface StoppedRun {
+  readonly mark: string;
+  readonly ports: ReadonlyArray<number>;
+}
+
+export interface Strays {
+  readonly stopped: ReadonlyArray<{ readonly app: string; readonly port: number }>;
+  readonly remembered: ReadonlyArray<StoppedRun>;
+}
+
 export type AfterStop = { readonly kind: "restarted"; readonly supervisor: string; readonly app: string } | { readonly kind: "left"; readonly app: string; readonly port: number };
 
 interface Recorded {
@@ -268,7 +278,8 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
   tracked.claim();
   const root = tracked.child.pid;
   const look = (alive: boolean) => scan(tracked.mark, tracked.markFile, tracked.ports, alive ? root : undefined, otherRoots);
-  const daemons = unix && root !== undefined ? outsideGroup(await look(true), root) : [];
+  const before = unix && root !== undefined ? await look(true) : undefined;
+  const daemons = before === undefined || root === undefined ? [] : outsideGroup(before, root);
   signalGroup(tracked.child, "SIGTERM");
   signalAll(daemons, "SIGTERM");
   let timer: NodeJS.Timeout | undefined;
@@ -290,8 +301,38 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
     settled.rows,
     [...daemons, ...stopped].filter((row) => row.ppid !== process.pid),
     settled.evidence.marked,
+    new Set(before?.rows.map((row) => row.pid)),
   );
   return restarter === undefined ? leftOn(settled) : { kind: "restarted", ...restarter };
+};
+
+const stopWithin = async (rows: ReadonlyArray<ProcessRow>, graceMs: number): Promise<void> => {
+  signalAll(rows, "SIGTERM");
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), graceMs)));
+  await allGone(rows, late);
+  clearTimeout(timer);
+  signalAll(rows.filter((row) => isAlive(row.pid)), "SIGKILL");
+};
+
+export const stopStrays = async (runs: ReadonlyArray<StoppedRun>, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<Strays> => {
+  if (!unix || runs.length === 0) return { stopped: [], remembered: [] };
+  const rows = parseProcessTable(await processTable());
+  const marked = await markedAmong(new Set(runs.map((run) => run.mark)), rows);
+  const strays = new Map<number, ProcessRow>();
+  const stopped: Array<{ readonly app: string; readonly port: number }> = [];
+  for (const run of runs) {
+    const ofRun = new Set([...marked].flatMap(([pid, mark]) => (mark === run.mark ? [pid] : [])));
+    if (ofRun.size === 0) continue;
+    for (const [port, listeners] of await listenersOn(run.ports)) {
+      const own = instanceProcesses(rows, { root: undefined, marked: ofRun, listeners, otherRoots });
+      for (const row of rows) if (own.has(row.pid) && row.pid !== process.pid) strays.set(row.pid, row);
+      const app = rows.find((row) => listeners.includes(row.pid) && own.has(row.pid))?.name;
+      if (app !== undefined) stopped.push({ app, port });
+    }
+  }
+  await stopWithin([...strays.values()], graceMs);
+  return { stopped, remembered: runs.filter((run) => [...marked].some(([pid, mark]) => mark === run.mark && !strays.has(pid))) };
 };
 
 export const sweepLeftovers = async (pidDir: string): Promise<void> => {

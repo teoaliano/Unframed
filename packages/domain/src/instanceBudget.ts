@@ -151,11 +151,16 @@ export interface Restarter {
   readonly app: string;
 }
 
-export const restartedBy = (rows: ReadonlyArray<ProcessRow>, stopped: ReadonlyArray<ProcessRow>, marked: ReadonlySet<number>): Restarter | undefined => {
+export const restartedBy = (
+  rows: ReadonlyArray<ProcessRow>,
+  stopped: ReadonlyArray<ProcessRow>,
+  marked: ReadonlySet<number>,
+  before: ReadonlySet<number>,
+): Restarter | undefined => {
   const gone = new Set(stopped.map((row) => row.pid));
   const parents = new Set(stopped.flatMap((row) => (row.ppid > 1 && !gone.has(row.ppid) ? [row.ppid] : [])));
   for (const row of rows) {
-    if (gone.has(row.pid) || !marked.has(row.pid) || !parents.has(row.ppid)) continue;
+    if (gone.has(row.pid) || before.has(row.pid) || !marked.has(row.pid) || !parents.has(row.ppid)) continue;
     const parent = rows.find((each) => each.pid === row.ppid);
     if (parent !== undefined) return { supervisor: parent.name, app: row.name };
   }
