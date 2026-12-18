@@ -36,6 +36,7 @@ import {
   STORAGE_EVENTS_PATH,
   STORAGE_PATH,
   storageEventText,
+  storageResetText,
   storageSeedSource,
   storageSyncSource,
   storageWriteOf,
@@ -208,7 +209,7 @@ export const startInstanceProxy = async (input: {
   const storageWrite = (req: http.IncomingMessage, res: http.ServerResponse, storage: SharedStorage) => {
     const writing = readBody(req, STORAGE_BODY_LIMIT).then((text) => {
       const write = storageWriteOf(parsedJson(text));
-      if (write !== undefined) storage.write(write);
+      if (write !== undefined) storage.receive(write);
       res.writeHead(write === undefined ? 400 : 204);
       res.end();
     });
@@ -219,8 +220,20 @@ export const startInstanceProxy = async (input: {
     const client = new URLSearchParams((req.url ?? "").split("?")[1] ?? "").get("client") ?? "";
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
     res.write(": shared\n\n");
-    const stop = storage.subscribe(client, (write) => res.write(storageEventText(write)));
-    res.on("close", stop);
+    let closed = false;
+    let stop: (() => void) | undefined;
+    res.on("close", () => {
+      closed = true;
+      stop?.();
+    });
+    void storage
+      .subscribe(client, (event) => {
+        if (!closed) res.write(event.kind === "reset" ? storageResetText(event.entries) : storageEventText(event.write));
+      })
+      .then((unsubscribe) => {
+        if (closed) unsubscribe();
+        else stop = unsubscribe;
+      });
   };
 
   const onRequest = (screen: ScreenSession | undefined) => (req: http.IncomingMessage, res: http.ServerResponse) => {

@@ -16,6 +16,7 @@ export interface StorageWrite {
 
 export interface ClientStorageWrite extends StorageWrite {
   readonly client: string;
+  readonly seq: number;
 }
 
 const isString = (value: unknown): value is string => typeof value === "string";
@@ -23,10 +24,18 @@ const isString = (value: unknown): value is string => typeof value === "string";
 const isEntry = (value: unknown): value is readonly [string, string] => Array.isArray(value) && value.length === 2 && isString(value[0]) && isString(value[1]);
 
 export const storageWriteOf = (value: unknown): ClientStorageWrite | undefined => {
-  const raw = value as { client?: unknown; set?: unknown; remove?: unknown } | null;
+  const raw = value as { client?: unknown; seq?: unknown; set?: unknown; remove?: unknown } | null;
   if (typeof raw !== "object" || raw === null || !isString(raw.client) || raw.client === "") return undefined;
+  if (typeof raw.seq !== "number" || !Number.isSafeInteger(raw.seq) || raw.seq < 0) return undefined;
   if (!Array.isArray(raw.set) || !raw.set.every(isEntry) || !Array.isArray(raw.remove) || !raw.remove.every(isString)) return undefined;
-  return { client: raw.client, set: raw.set, remove: raw.remove };
+  return { client: raw.client, seq: raw.seq, set: raw.set, remove: raw.remove };
+};
+
+export const writeChars = (write: StorageWrite): number => {
+  let chars = 0;
+  for (const [key, value] of write.set) chars += key.length + value.length;
+  for (const key of write.remove) chars += key.length;
+  return chars;
 };
 
 export class StorageSnapshot {
@@ -130,8 +139,17 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
   };
   const mirror = read();
   const touched = new Set<string>();
+  const pending = new Map<string, number>();
   let everything = false;
   let queued = false;
+  let seq = 0;
+  const hold = (keys: ReadonlyArray<string>, by: number) => {
+    for (const key of keys) {
+      const count = (pending.get(key) ?? 0) + by;
+      if (count > 0) pending.set(key, count);
+      else pending.delete(key);
+    }
+  };
   const flush = () => {
     queued = false;
     const set: Array<[string, string]> = [];
@@ -159,26 +177,82 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
     touched.clear();
     everything = false;
     if (set.length === 0 && remove.length === 0) return;
-    const body = JSON.stringify({ client, set, remove });
-    realFetch(config.path, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < config.keepalive }).catch(() => undefined);
+    const body = JSON.stringify({ client, seq, set, remove });
+    seq += 1;
+    const keys = [...set.map(([key]) => key), ...remove];
+    hold(keys, 1);
+    const done = () => hold(keys, -1);
+    realFetch(config.path, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < config.keepalive }).then(done, done);
   };
   const schedule = () => {
     if (queued) return;
     queued = true;
     win.queueMicrotask(flush);
   };
+  const note = (key: unknown) => {
+    if (typeof key !== "string") return;
+    touched.add(key);
+    schedule();
+  };
+  const bound = new Map<unknown, unknown>();
+  const wrapped = new Proxy(store, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      if (!bound.has(value)) bound.set(value, value.bind(target));
+      return bound.get(value);
+    },
+    set(target, key, value) {
+      const done = Reflect.set(target, key, value, target);
+      note(key);
+      return done;
+    },
+    deleteProperty(target, key) {
+      const done = Reflect.deleteProperty(target, key);
+      note(key);
+      return done;
+    },
+    defineProperty(target, key, descriptor) {
+      const done = Reflect.defineProperty(target, key, descriptor);
+      note(key);
+      return done;
+    },
+  });
+  const own = (self: unknown) => (self === wrapped ? store : self);
   for (const name of ["setItem", "removeItem", "clear"]) {
     const original = proto[name];
     proto[name] = function (this: unknown, ...args: unknown[]) {
-      const result = original.apply(this, args);
-      if (this === store) {
-        if (name === "clear") everything = true;
-        else touched.add(String(args[0]));
-        schedule();
+      const self = own(this);
+      const result = original.apply(self, args);
+      if (self === store) {
+        if (name === "clear") {
+          everything = true;
+          schedule();
+        } else note(String(args[0]));
       }
       return result;
     };
   }
+  for (const name of ["getItem", "key"]) {
+    const original = proto[name];
+    proto[name] = function (this: unknown, ...args: unknown[]) {
+      return original.apply(own(this), args);
+    };
+  }
+  const length = Object.getOwnPropertyDescriptor(proto, "length");
+  if (length?.get && length.configurable) {
+    const get = length.get;
+    Object.defineProperty(proto, "length", { ...length, get(this: unknown) { return get.call(own(this)); } });
+  }
+  try {
+    Object.defineProperty(win, "localStorage", { configurable: true, enumerable: true, get: () => wrapped });
+  } catch {
+    return;
+  }
+  const asWrapped = (event: any) => {
+    if (event?.storageArea === store) Object.defineProperty(event, "storageArea", { configurable: true, enumerable: true, value: wrapped });
+  };
+  win.addEventListener("storage", asWrapped, true);
   win.addEventListener("pagehide", () => {
     everything = true;
     flush();
@@ -195,22 +269,34 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
     }
     if (value === null) mirror.delete(key);
     else mirror.set(key, value);
-    win.dispatchEvent(new win.StorageEvent("storage", { key, oldValue: old, newValue: value, url: win.location.href, storageArea: store }));
+    const event = new win.StorageEvent("storage", { key, oldValue: old, newValue: value, url: win.location.href, storageArea: store });
+    asWrapped(event);
+    win.dispatchEvent(event);
   };
+  const parsed = (data: string): any => {
+    try {
+      return JSON.parse(data);
+    } catch {
+      return undefined;
+    }
+  };
+  const isEntry = (entry: unknown): entry is [string, string] => Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string";
   let events: any;
   const open = () => {
     if (events) return;
     events = new win.EventSource(`${config.events}?client=${encodeURIComponent(client)}`);
     events.onmessage = (event: { data: string }) => {
-      let change: any;
-      try {
-        change = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      for (const entry of Array.isArray(change?.set) ? change.set : []) if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string") apply(entry[0], entry[1]);
+      const change = parsed(event.data);
+      for (const entry of Array.isArray(change?.set) ? change.set : []) if (isEntry(entry)) apply(entry[0], entry[1]);
       for (const key of Array.isArray(change?.remove) ? change.remove : []) if (typeof key === "string") apply(key, null);
     };
+    events.addEventListener("reset", (event: { data: string }) => {
+      const entries = parsed(event.data);
+      if (!Array.isArray(entries)) return;
+      const wanted = new Map<string, string>(entries.filter(isEntry));
+      for (const key of read().keys()) if (!wanted.has(key) && !pending.has(key)) apply(key, null);
+      for (const [key, value] of wanted) if (!pending.has(key)) apply(key, value);
+    });
   };
   if (win.document?.readyState === "complete") {
     open();
@@ -226,3 +312,5 @@ export const storageSyncSource = (client: string): string =>
   `(${syncSharedStorage.toString()})(window, ${JSON.stringify({ path: STORAGE_PATH, events: STORAGE_EVENTS_PATH, keepalive: KEEPALIVE_LIMIT, openLimit: OPEN_LIMIT_MS, client })});\n`;
 
 export const storageEventText = (write: StorageWrite): string => `data: ${JSON.stringify(write)}\n\n`;
+
+export const storageResetText = (entries: StorageEntries): string => `event: reset\ndata: ${JSON.stringify(entries)}\n\n`;

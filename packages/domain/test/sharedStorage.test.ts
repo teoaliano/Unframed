@@ -23,9 +23,28 @@ class FakeStorage {
   }
 }
 
+const withNamedItems = <T extends FakeStorage>(storage: T): T =>
+  new Proxy(storage, {
+    get: (target, key, receiver) => (typeof key !== "string" || key in target ? Reflect.get(target, key, receiver) : target.getItem(key) ?? undefined),
+    set: (target, key, value) => {
+      if (typeof key !== "string" || key in target) return Reflect.set(target, key, value);
+      target.setItem(key, value);
+      return true;
+    },
+    deleteProperty: (target, key) => {
+      if (typeof key === "string") target.removeItem(key);
+      return true;
+    },
+    defineProperty: (target, key, descriptor) => {
+      if (typeof key !== "string" || key in target) return Reflect.defineProperty(target, key, descriptor);
+      target.setItem(key, descriptor.value);
+      return true;
+    },
+  });
+
 const fakeWindow = (items: Record<string, string>, readyState = "complete") => {
   class Storage extends FakeStorage {}
-  const localStorage = new Storage();
+  const localStorage = withNamedItems(new Storage());
   const sessionStorage = new Storage();
   for (const [key, value] of Object.entries(items)) localStorage.items.set(key, value);
   const posts: any[] = [];
@@ -36,7 +55,11 @@ const fakeWindow = (items: Record<string, string>, readyState = "complete") => {
   const timers: Array<{ readonly run: () => void; readonly ms: number }> = [];
   class EventSource {
     onmessage: ((event: { data: string }) => void) | undefined;
+    readonly named = new Map<string, (event: { data: string }) => void>();
     readonly url: string;
+    addEventListener(name: string, run: (event: { data: string }) => void) {
+      this.named.set(name, run);
+    }
     constructor(url: string) {
       this.url = url;
       sources.push(this);
@@ -45,9 +68,11 @@ const fakeWindow = (items: Record<string, string>, readyState = "complete") => {
   class StorageEvent {
     readonly type: string;
     readonly init: Record<string, unknown>;
+    readonly storageArea: unknown;
     constructor(type: string, init: Record<string, unknown>) {
       this.type = type;
       this.init = init;
+      this.storageArea = init.storageArea;
     }
   }
   const win = {
@@ -57,10 +82,7 @@ const fakeWindow = (items: Record<string, string>, readyState = "complete") => {
     EventSource,
     StorageEvent,
     location: { href: "http://127.0.0.1:4200/app" },
-    fetch: (url: string, init: { body: string; keepalive: boolean }) => {
-      posts.push({ url, body: JSON.parse(init.body), keepalive: init.keepalive });
-      return Promise.resolve();
-    },
+    fetch: (url: string, init: { body: string; keepalive: boolean }) => new Promise<void>((resolve) => posts.push({ url, body: JSON.parse(init.body), keepalive: init.keepalive, resolve })),
     document: { readyState },
     setTimeout: (run: () => void, ms: number) => timers.push({ run, ms }),
     queueMicrotask: (run: () => void) => microtasks.push(run),
@@ -93,9 +115,10 @@ describe("the snapshot of localStorage a branch's Screens share", () => {
   });
 
   it("reads only a well formed write from a Screen", () => {
-    expect(storageWriteOf({ client: "c", set: [["a", "1"]], remove: ["b"] })).toEqual({ client: "c", set: [["a", "1"]], remove: ["b"] });
-    for (const bad of [null, "x", { set: [], remove: [] }, { client: "", set: [], remove: [] }, { client: "c", set: [["a", 1]], remove: [] }, { client: "c", set: [], remove: [2] }, { client: "c", set: {}, remove: [] }]) {
-      expect(storageWriteOf(bad)).toBeUndefined();
+    expect(storageWriteOf({ client: "c", seq: 3, set: [["a", "1"]], remove: ["b"] })).toEqual({ client: "c", seq: 3, set: [["a", "1"]], remove: ["b"] });
+    const bad = [null, "x", { seq: 0, set: [], remove: [] }, { client: "", seq: 0, set: [], remove: [] }, { client: "c", set: [], remove: [] }, { client: "c", seq: -1, set: [], remove: [] }, { client: "c", seq: 1.5, set: [], remove: [] }, { client: "c", seq: "1", set: [], remove: [] }];
+    for (const each of [...bad, { client: "c", seq: 0, set: [["a", 1]], remove: [] }, { client: "c", seq: 0, set: [], remove: [2] }, { client: "c", seq: 0, set: {}, remove: [] }]) {
+      expect(storageWriteOf(each)).toBeUndefined();
     }
   });
 
@@ -125,7 +148,7 @@ describe("the bridge's part of the shared localStorage", () => {
     sessionStorage.setItem("tab", "1");
     settle();
     expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({ url: STORAGE_PATH, keepalive: true, body: { set: [["token", "t"], ["theme", "dark"]], remove: ["seeded"] } });
+    expect(posts[0]).toMatchObject({ url: STORAGE_PATH, keepalive: true, body: { seq: 0, set: [["token", "t"], ["theme", "dark"]], remove: ["seeded"] } });
     const client = "client-1";
     expect(posts[0].body.client).toBe(client);
     expect(sources[0].url).toBe(`${STORAGE_EVENTS_PATH}?client=${encodeURIComponent(client)}`);
@@ -134,7 +157,7 @@ describe("the bridge's part of the shared localStorage", () => {
     expect(posts).toHaveLength(1);
     localStorage.items.set("direct", "x");
     listeners.get("pagehide")!();
-    expect(posts[1].body).toMatchObject({ client, set: [["direct", "x"]], remove: [] });
+    expect(posts[1].body).toMatchObject({ client, seq: 1, set: [["direct", "x"]], remove: [] });
     localStorage.clear();
     settle();
     expect(posts[2].body.remove.sort()).toEqual(["direct", "theme", "token"]);
@@ -172,6 +195,7 @@ describe("the bridge's part of the shared localStorage", () => {
     sources[0].onmessage({ data: "not json" });
     settle();
     expect(localStorage.getItem("token")).toBe("new");
+    expect(dispatched.every((event) => event.storageArea === win.localStorage)).toBe(true);
     expect(dispatched.map((event) => [event.type, event.init.key, event.init.oldValue, event.init.newValue, event.init.storageArea === localStorage])).toEqual([
       ["storage", "token", "old", "new", true],
       ["storage", "same", null, "1", true],
@@ -203,5 +227,63 @@ describe("the bridge's part of the shared localStorage", () => {
     localStorage.setItem("big", "x".repeat(70_000));
     settle();
     expect(posts[0].keepalive).toBe(false);
+  });
+
+  it("catches a write or delete made with a property, in the same batch as the page's method calls, and numbers each batch in the order it is sent", () => {
+    const { win, posts, settle } = fakeWindow({ seeded: "1", gone: "1" });
+    run(storageSyncSource("client-1"), win);
+    win.localStorage.token = "t";
+    delete win.localStorage.gone;
+    win.localStorage.seeded = "2";
+    settle();
+    expect(posts.map((post) => post.body)).toEqual([{ client: "client-1", seq: 0, set: [["token", "t"], ["seeded", "2"]], remove: ["gone"] }]);
+    Object.defineProperty(win.localStorage, "theme", { value: "dark", configurable: true, enumerable: true, writable: true });
+    settle();
+    win.localStorage.setItem("token", "u");
+    settle();
+    expect(posts.slice(1).map((post) => post.body)).toEqual([
+      { client: "client-1", seq: 1, set: [["theme", "dark"]], remove: [] },
+      { client: "client-1", seq: 2, set: [["token", "u"]], remove: [] },
+    ]);
+  });
+
+  it("leaves the page's localStorage working as before: one object, its methods, Storage's own methods called on it, and storage events that name it", () => {
+    const { win, posts, sources, settle } = fakeWindow({ a: "1" });
+    const Storage = win.Storage;
+    run(storageSyncSource("client-1"), win);
+    const storage = win.localStorage;
+    expect(win.localStorage).toBe(storage);
+    expect(storage.getItem).toBe(storage.getItem);
+    expect(storage instanceof Storage).toBe(true);
+    expect(storage.length).toBe(1);
+    expect(storage.a).toBe("1");
+    expect(Storage.prototype.getItem.call(storage, "a")).toBe("1");
+    expect(Storage.prototype.key.call(storage, 0)).toBe("a");
+    Storage.prototype.setItem.call(storage, "b", "2");
+    settle();
+    expect(posts[0].body.set).toEqual([["b", "2"]]);
+    sources[0].onmessage({ data: JSON.stringify({ set: [["c", "3"]], remove: [] }) });
+    expect(storage.getItem("c")).toBe("3");
+  });
+
+  it("resets the page to the whole snapshot when the stream starts with one, keeping a key whose own write has not landed yet", async () => {
+    const { win, localStorage, posts, dispatched, sources, settle } = fakeWindow({ token: "old", local: "1", mine: "x" });
+    run(storageSyncSource("client-1"), win);
+    win.localStorage.setItem("mine", "y");
+    settle();
+    sources[0].named.get("reset")!({ data: JSON.stringify([["token", "new"], ["mine", "engine"], ["added", "1"]]) });
+    expect(Object.fromEntries(localStorage.items)).toEqual({ token: "new", mine: "y", added: "1" });
+    expect(dispatched.map((event) => [event.init.key, event.init.newValue])).toEqual([
+      ["local", null],
+      ["token", "new"],
+      ["added", "1"],
+    ]);
+    posts[0].resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    sources[0].named.get("reset")!({ data: JSON.stringify([["token", "new"], ["mine", "engine"]]) });
+    expect(Object.fromEntries(localStorage.items)).toEqual({ token: "new", mine: "engine" });
+    sources[0].named.get("reset")!({ data: "not json" });
+    settle();
+    expect(posts).toHaveLength(1);
   });
 });
