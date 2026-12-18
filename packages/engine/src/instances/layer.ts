@@ -91,14 +91,15 @@ const PORT_RETRIES = 1;
 const STOP_GRACE_MS = 3_000;
 const SHUTDOWN_GRACE_MS = 1_500;
 const SETUP_FILES_FOLDER = "setup-files";
+const SAMPLE_EVERY_MS = 15_000;
+
+const sha256Hex = (bytes: string | Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const sha256Of = (path: string): Promise<string | undefined> => readFile(path).then(sha256Hex, () => undefined);
 
 export interface SharedFiles {
   readonly copiedInto: ReadonlyArray<string>;
   readonly keptIn: ReadonlyArray<KeptIn>;
 }
-
-const sha256Of = (path: string): Promise<string | undefined> => readFile(path).then((bytes) => createHash("sha256").update(bytes).digest("hex"), () => undefined);
-const SAMPLE_EVERY_MS = 15_000;
 
 export interface CreateOptions {
   readonly base?: string;
@@ -777,7 +778,7 @@ export const instancesLayer = Layer.effect(
           },
           catch: (error) => unframedError("internal", `Could not write the recorded mock file: ${errorText(error)}`),
         });
-        yield* writeDb(context.slug, (db) => writeCopied(db, live.stored.id, path, createHash("sha256").update(built.source).digest("hex")));
+        yield* writeDb(context.slug, (db) => writeCopied(db, live.stored.id, path, sha256Hex(built.source)));
         live.mocks.stopRecording({ quiet: true });
         live.mocks.touched(path);
         const { copiedInto, keptIn } = yield* shareSetupFiles(project, id, [path]);
