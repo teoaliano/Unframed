@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
@@ -259,11 +259,7 @@ export const startInstanceProxy = async (input: {
       void Promise.all([
         restore === null || input.frozen === undefined ? undefined : input.frozen(restore).catch(() => undefined),
         input.mocks?.runtime().catch(() => "") ?? "",
-        storage?.settled().then(() => {
-          const client = writes === undefined ? undefined : randomUUID();
-          if (client !== undefined) writes?.reserve(client);
-          return { client, entries: storage.snapshot() };
-        }),
+        storage?.settled().then(() => ({ client: writes?.reserve(), entries: storage.snapshot() })),
       ]).then(([frozen, mocks, shared]) =>
         sendScript(res, [shared === undefined ? "" : storageSeedSource(shared.entries), stateReader, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge, shared?.client === undefined ? "" : storageSyncSource(shared.client)].join("")),
       );

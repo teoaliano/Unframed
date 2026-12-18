@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isEmptyWrite, SHARED_STORAGE_LIMIT, StorageSnapshot, writeChars, type ClientStorageWrite, type StorageEntries, type StorageWrite } from "@unframed/domain";
 
 const RESERVATION_MS = 60_000;
@@ -130,13 +131,15 @@ export class SharedStorage {
     return reservation;
   }
 
-  reserve(client: string): void {
+  reserve(): string {
     for (const oldest of this.reserved.keys()) {
       if (this.reserved.size < RESERVATIONS) break;
       this.unreserve(oldest);
     }
+    const client = randomUUID();
     const timer = setTimeout(() => this.unreserve(client), RESERVATION_MS).unref();
     this.reserved.set(client, { writes: [], chars: 0, timer });
+    return client;
   }
 
   subscribe(client: string, listener: (event: SharedStorageEvent) => void): Promise<() => void> {
