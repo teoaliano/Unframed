@@ -18,7 +18,7 @@ const test = base.extend<{ plain: TestEngine }>({
 test("with nodes off, Node is in neither add menu, and an existing node and wire show read-only", async ({ page, plain }) => {
   await openCanvas(page, plain);
   await page.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Prompt", "Image", "Video", "Audio", "Group", "Page", "Motion"]);
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Prompt", "Text box", "Image", "Video", "Audio", "Group", "Page", "Motion"]);
   await page.keyboard.press("Escape");
   const empty = await emptyCanvasPoint(page);
   await page.mouse.click(empty.x, empty.y, { button: "right" });

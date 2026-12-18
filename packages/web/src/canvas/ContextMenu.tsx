@@ -41,6 +41,7 @@ import { groupRecipeOf, setGroupRecipe } from "./groupRecipes.ts";
 import { ungroup, wrapSelection } from "./groups.ts";
 import { platform } from "./platform.ts";
 import { labelJustRightClicked, startRename } from "./rename.ts";
+import { convertToPrompt, convertToTextBox } from "./textBoxConvert.ts";
 import { pinnedAtom, togglePin } from "../artifacts/state.ts";
 import { copyLink } from "../chrome/copyLink.ts";
 
@@ -66,6 +67,7 @@ const menuShape = (editor: Editor, shape: TLShape): MenuShape => {
     ...(marker?.kind === "project-file" ? { file: marker.file } : artifactFile ? { file: artifactFile } : audioFile ? { file: audioFile } : {}),
     ...(marker?.kind === "link" ? { link: true } : {}),
     ...(isTextResult(shape) ? { textResult: true } : {}),
+    ...(shape.type === "text" && (shape.meta as { box?: unknown }).box !== undefined ? { textBox: true } : {}),
     ...(parent?.type === "frame" ? { parent: parent.id } : {}),
     ...(groupRecipeOf(shape) ? { recipe: true } : {}),
     ...(artifactFile ? { filledArtifact: true } : {}),
@@ -179,6 +181,12 @@ const UnframedSections = () => {
         return;
       case "copy-as-prompt":
         if (opened.clicked) copyAsPrompt(editor, opened.clicked);
+        return;
+      case "convert-to-text-box":
+        convertToTextBox(editor, item.shapes);
+        return;
+      case "convert-to-prompt":
+        convertToPrompt(editor, item.shapes);
         return;
       case "cut":
       case "copy":

@@ -113,6 +113,53 @@ describe("canvas_write", () => {
   });
 });
 
+describe("canvas_write text boxes", () => {
+  it("creates a text box, turns a prompt into one and a text box back, and canvas_read reports box on each text box", async () => {
+    const script = await scriptFolder({
+      boxes: {
+        when: "^boxes",
+        turns: [
+          {
+            text: "Done.",
+            tools: [
+              {
+                name: "canvas_write",
+                input: {
+                  ops: [
+                    { type: "create", id: "new:spec", kind: "prompt", x: 0, y: 0, h: 520, props: { text: "a long spec", box: true } },
+                    { type: "update", id: "p1", props: { box: true } },
+                    { type: "update", id: "b1", props: { box: false } },
+                  ],
+                },
+              },
+              { name: "canvas_read", input: {} },
+            ],
+          },
+        ],
+      },
+    });
+    const agent = await startAgentEngine({ script });
+    await seed(agent, [promptShape("p1", "100", "a lone red fox", { index: "a1" }), promptShape("b1", "101", "a brief", { x: 600, index: "a2" }, { box: { h: 300 } })]);
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "boxes");
+    const chat = await agent.settled(chatId, 1);
+    const [write] = toolResults(chat, "canvas_write");
+    expect(write?.status).toBe("completed");
+    const spec = await roomShape(agent, write!.result.ids["new:spec"]);
+    expect(spec).toMatchObject({ type: "text", props: { w: 480 }, meta: { box: { h: 520 } } });
+    expect(textOf(spec)).toBe("a long spec");
+    expect((await roomShape(agent, "p1")).meta).toMatchObject({ ref: "100", box: { h: 160 } });
+    const back = await roomShape(agent, "b1");
+    expect(back.meta).toEqual({ ref: "101", sized: true });
+    expect(back.props.w).toBe(236);
+    const [read] = toolResults(chat, "canvas_read");
+    const shapes = new Map((read!.result.shapes as any[]).map((shape) => [shape.id, shape]));
+    expect(shapes.get(write!.result.ids["new:spec"])).toMatchObject({ kind: "prompt", box: true, w: 480, h: 520 });
+    expect(shapes.get("p1")).toMatchObject({ kind: "prompt", box: true });
+    expect(shapes.get("b1")).not.toHaveProperty("box");
+  });
+});
+
 describe("canvas_write group ops", () => {
   it("reparents by spec 02's rules and renames by spec 06's, rewriting @ references in the same write", async () => {
     const script = await scriptFolder({
