@@ -193,11 +193,14 @@ export class PictureStore {
     if (dir === undefined) return;
     const before = Date.now() - SWEEP_GRACE_MS;
     const old = async (path: string) => (await modifiedAt(path)) < before;
+    const removeIfOld = async (path: string) => {
+      if (await old(path)) await rm(path, { force: true });
+    };
     const stale = async (paths: ReadonlyArray<string>) => (await Promise.all(paths.map((path) => modifiedAt(path)))).every((at) => at < before || at === Number.POSITIVE_INFINITY);
     const byKey = new Map<string, string[]>();
     for (const name of await listed(dir)) {
       if (name.endsWith(".tmp")) {
-        if (await old(join(dir, name))) await rm(join(dir, name), { force: true });
+        await removeIfOld(join(dir, name));
         continue;
       }
       const key = STORED.exec(name)?.[1];
@@ -205,8 +208,7 @@ export class PictureStore {
     }
     const needed = new Set<string>();
     for (const [key, names] of byKey) {
-      const ages = await Promise.all(names.map((name) => old(join(dir, name))));
-      if (keep !== undefined && !keep.has(key) && !drawing.has(join(dir, key)) && ages.every(Boolean)) {
+      if (keep !== undefined && !keep.has(key)) {
         const removed = await locked(join(dir, key), async () => {
           if (drawing.has(join(dir, key)) || !(await stale(keyFiles(key).map((name) => join(dir, name))))) return false;
           await removeKey(dir, key);
@@ -219,13 +221,8 @@ export class PictureStore {
     for (const folder of ["parts", "signatures"]) {
       for (const name of await listed(join(dir, folder))) {
         const path = join(dir, folder, name);
-        if (name.endsWith(".tmp")) {
-          if (await old(path)) await rm(path, { force: true });
-        } else if (folder === "parts" && !needed.has(name)) {
-          await locked(path, async () => {
-            if (await old(path)) await rm(path, { force: true });
-          });
-        }
+        if (name.endsWith(".tmp")) await removeIfOld(path);
+        else if (folder === "parts" && !needed.has(name)) await locked(path, () => removeIfOld(path));
       }
     }
   }
