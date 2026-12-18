@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
 import { checkSavedState, framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
@@ -92,7 +92,7 @@ export const stubScreenRenderer: ScreenRenderer = async (job) => {
 export const stubScreenRasterizer =
   (hold: string | undefined): ScreenRasterizer =>
   async (job) => {
-    while (hold !== undefined && (await access(hold).then(() => true, () => false))) await sleep(20);
+    while (hold !== undefined && existsSync(hold)) await sleep(20);
     await sleep(50 + Math.min(400, Math.floor(job.html.length / 100)));
     return stubRasters({ html: pictureKey(job.html, job.w, job.h), w: job.w, h: job.h });
   };
