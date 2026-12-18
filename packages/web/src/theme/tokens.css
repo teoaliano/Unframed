@@ -313,7 +313,7 @@
   --button-destructive-surface: var(--color-red-400);
   --button-destructive-surface-hover: var(--button-destructive-surface);
   --button-destructive-surface-pressed: var(--button-destructive-surface);
-  --button-focus-ring: var(--border-focus);
+  --button-focus-ring: var(--text-muted);
   --button-focus-ring-offset: var(--surface-background);
   --button-ghost-destructive-border: color-mix(in srgb, var(--color-white) 0%, transparent);
   --button-ghost-destructive-border-hover: var(--button-secondary-border);

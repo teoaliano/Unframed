@@ -95,3 +95,21 @@ test("text renders with greyscale antialiasing, as the design does, on the body 
   expect(await smoothing("body")).toBe("antialiased");
   expect(await smoothing("[data-slot='top-bar-body']")).toBe("antialiased");
 });
+
+test("a kit button's keyboard focus ring is the neutral muted colour of the theme, not the brand focus colour", async ({ page, engine }) => {
+  const ringOf = () =>
+    page.evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>("button.glass-button:not(:disabled)")!;
+      button.focus();
+      return { focused: button.matches(":focus-visible"), shadow: getComputedStyle(button).boxShadow };
+    });
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await openCanvas(page, engine);
+    await page.keyboard.press("Tab");
+    const ring = await ringOf();
+    expect(ring.focused).toBe(true);
+    expect(ring.shadow).toContain(await resolvedColor(page, "var(--text-muted)"));
+    expect(ring.shadow).not.toContain(await resolvedColor(page, "var(--border-focus)"));
+  }
+});
