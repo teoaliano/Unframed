@@ -290,8 +290,8 @@ export class PictureStore {
     if (dir === undefined || !PICTURE_KEY.test(key)) return false;
     return locked(join(dir, key), async () => {
       const now = new Date();
-      const touched = await Promise.all(keyFiles(key).map((name) => utimes(join(dir, name), now, now).then(() => name, () => undefined)));
-      return (["full", "w384", "w128"] as const).every((variant) => touched.includes(pictureFile(key, variant)));
+      await Promise.all(keyFiles(key).map((name) => utimes(join(dir, name), now, now).catch(() => undefined)));
+      return this.has(project, key);
     });
   }
 
