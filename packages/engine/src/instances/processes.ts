@@ -44,7 +44,7 @@ interface Strays {
 export type AfterStop = { readonly kind: "restarted"; readonly supervisor: string; readonly app: string } | { readonly kind: "left"; readonly app: string; readonly port: number };
 
 interface Recorded {
-  readonly pid: number;
+  readonly pid?: number;
   readonly started?: string | undefined;
   readonly mark?: string;
   readonly ports?: ReadonlyArray<number>;
@@ -70,6 +70,24 @@ export const processTable = (): Promise<string> => output("ps", ["-A", "-ww", "-
 const pidsIn = (text: string): number[] => text.split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
 
 const markFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9a-f]+$/.test(mark) ? join(pidDir, `${mark}.mark`) : undefined);
+
+const stoppedFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9a-f]+$/.test(mark) ? join(pidDir, `stopped-${mark}.json`) : undefined);
+
+export const recordStoppedRun = (pidDir: string, run: StoppedRun): void => {
+  const file = stoppedFileOf(pidDir, run.mark);
+  if (file === undefined) return;
+  try {
+    mkdirSync(pidDir, { recursive: true });
+    writeFileSync(file, JSON.stringify({ mark: run.mark, ports: run.ports } satisfies Recorded));
+  } catch {
+    rmSync(file, { force: true });
+  }
+};
+
+export const forgetStoppedRun = (pidDir: string, run: StoppedRun): void => {
+  const file = stoppedFileOf(pidDir, run.mark);
+  if (file !== undefined) rmSync(file, { force: true });
+};
 
 const markIn = (text: string): string | undefined => [...text.matchAll(MARK_VALUE)].at(-1)?.[1];
 
@@ -348,7 +366,7 @@ export const sweepLeftovers = async (pidDir: string): Promise<void> => {
             }
           }),
       )
-    ).flatMap((run) => (run !== undefined && validPid(run.pid) ? [run] : []));
+    ).flatMap((run) => (run !== undefined && (run.pid === undefined ? run.mark !== undefined : validPid(run.pid)) ? [run] : []));
     if (runs.length === 0) return;
     const rows = parseProcessTable(await processTable());
     const marked = await markedAmong(new Set(runs.flatMap((run) => run.mark ?? [])), rows);
@@ -360,7 +378,7 @@ export const sweepLeftovers = async (pidDir: string): Promise<void> => {
       })),
     );
     for (const { pid, started, mark, holding, listeners } of found) {
-      const same = started !== undefined && isAlive(pid) && startTimeOf(pid) === started;
+      const same = pid !== undefined && started !== undefined && isAlive(pid) && startTimeOf(pid) === started;
       const own = instanceProcesses(rows, {
         root: same ? pid : undefined,
         marked: new Set([...[...marked].flatMap(([each, value]) => (value === mark ? [each] : [])), ...holding]),

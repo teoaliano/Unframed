@@ -73,7 +73,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, freePort, heldByOther, spawnTracked, stopStrays, stopTracked, sweepLeftovers, type StoppedRun, type Tracked } from "./processes.ts";
+import { answers, forgetStoppedRun, freePort, heldByOther, recordStoppedRun, spawnTracked, stopStrays, stopTracked, sweepLeftovers, type StoppedRun, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { SharedStorage } from "./sharedStorage.ts";
 import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
@@ -341,7 +341,10 @@ export const instancesLayer = Layer.effect(
         live.process = tracked;
         const startedAt = Date.now();
         void tracked.exited.then(() => {
-          if (tracked.ports.size > 0) live.stoppedRuns = [...live.stoppedRuns, { mark: tracked.mark, ports: [...tracked.ports] }];
+          if (tracked.ports.size === 0) return;
+          const run = { mark: tracked.mark, ports: [...tracked.ports] };
+          live.stoppedRuns = [...live.stoppedRuns, run];
+          recordStoppedRun(pidDir, run);
         });
         void tracked.exited.then((code) =>
           activity("instance.exit", {
@@ -398,10 +401,11 @@ export const instancesLayer = Layer.effect(
     const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
 
     const stopStraysOf = async (live: Live, single: boolean) => {
-      const owners = single ? [...lives.values()].filter((other) => other.project === live.project) : [live];
+      const owners = [...lives.values()].filter((other) => other.project === live.project && (single || other === live || isRemoved(other)));
       const runs = owners.flatMap((owner) => owner.stoppedRuns);
       const strays = await stopStrays(runs, STOP_GRACE_MS, rootsOfOthers(live));
       for (const owner of owners) owner.stoppedRuns = owner.stoppedRuns.filter((run) => !runs.includes(run) || strays.remembered.includes(run));
+      for (const run of runs) if (!strays.remembered.includes(run)) forgetStoppedRun(pidDir, run);
       for (const { app, port } of strays.stopped) {
         activity("instance.strayStopped", { project: live.project, instance: live.stored.id, app, port });
         appendLog(live, `${strayStopped(app, port)}\n`);
@@ -836,6 +840,7 @@ export const instancesLayer = Layer.effect(
         }
         activity("instance.stop", { project: context.slug, instance: id, reason: "removed", from: live.state });
         yield* halt(live);
+        yield* Effect.promise(() => stopStraysOf(live, false));
         yield* pruneCheckpoints(git, root, id);
         yield* git(root, ["worktree", "remove", "--force", "--force", worktree]);
         yield* Effect.promise(() => rm(worktree, { recursive: true, force: true }));
