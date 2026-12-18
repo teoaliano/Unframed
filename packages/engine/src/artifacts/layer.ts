@@ -41,6 +41,8 @@ import { Instances } from "../instances/layer.ts";
 import { LoginShell } from "../loginShell.ts";
 import { makeGit } from "../repositories/git.ts";
 import { worktreeRevision } from "../screens/worktreeRevision.ts";
+import { revertiblePictures } from "../agent/turnChanges.ts";
+import { ProjectDatabase } from "../projectDatabase.ts";
 import { chromeFrameRenderer, chromeScreenRasterizer, chromeScreenRenderer, ScreenCaptureRefused, ScreenSnapshots, stubFrameRenderer, stubScreenRasterizer, stubScreenRenderer, type FrameRenderer, type PageCopy, type ScreenRasterizer, type ScreenRenderer, type StoredCapture } from "../screens/screenSnapshots.ts";
 import { PictureStore } from "../screens/pictureStore.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
@@ -117,6 +119,7 @@ export const artifactsLayer = Layer.effect(
       publish: (project, snapshot) => void run(PubSub.publish(written, { project, snapshot })),
     });
     const instances = yield* Instances;
+    const database = yield* ProjectDatabase;
     const git = makeGit(yield* LoginShell);
     const statusOf = (project: string, id: string) => Effect.orElseSucceed(instances.status(project, id), () => undefined);
     const preferences = yield* PreferencesStore;
@@ -130,6 +133,7 @@ export const artifactsLayer = Layer.effect(
     const pictures = new PictureStore((project) => media.folder(project));
     const screens = new ScreenSnapshots({
       appearance,
+      revertible: async (project) => (await run(database.peek(project, revertiblePictures))) ?? [],
       renderer: screenRenderer,
       rasterizer: screenRasterizer,
       framer: frameRenderer,

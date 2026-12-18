@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURES, scriptFolder, startAgentEngine } from "./agent.ts";
@@ -119,6 +120,40 @@ describe("reverting a turn that changed a Screen", () => {
     const screen = await roomShape(agent, "sc1");
     expect(screen.props.route).toBe("/settings");
     expect(screen.props.picture).toBeUndefined();
+  });
+
+  it("keeps the picture files of a Screen a turn deleted when the project opens again, so a Revert brings it back with its picture", async () => {
+    const script = await scriptFolder({
+      permission: JSON.parse(await readFile(join(FIXTURES, "permission.json"), "utf8")),
+      drop: { when: "^drop", turns: [{ text: "Dropped.", tools: writes([{ type: "delete", id: "sc1" }]) }] },
+    });
+    const agent = await startAgentEngine({ script });
+    const shown = "c".repeat(40);
+    const unseen = "d".repeat(40);
+    await seed(agent, [screenShape("sc1", { route: "/app", picture: shown })]);
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "drop the Screen");
+    await agent.settled(chatId, 1);
+    expect(await roomShape(agent, "sc1")).toBeUndefined();
+    const dir = join(agent.folder, ".cache", "pictures");
+    const files = (key: string) => [`${key}.html`, `${key}.png`, `${key}.w384.png`, `${key}.w128.png`].map((name) => join(dir, name));
+    const old = new Date(Date.now() - 60 * 60_000);
+    await mkdir(dir, { recursive: true });
+    for (const path of [...files(shown), ...files(unseen)]) {
+      await writeFile(path, "picture");
+      await utimes(path, old, old);
+    }
+    expect((await agent.engine.stop()).code).toBe(0);
+
+    const next = await startAgentEngine({ script, dataDir: agent.engine.dataDir });
+    await next.rpc.call("testCanvas.read", { project: "board" });
+    await expect.poll(() => files(unseen).filter((path) => existsSync(path)).length, { timeout: 10_000 }).toBe(0);
+    expect(files(shown).filter((path) => existsSync(path)).length).toBe(4);
+    await next.dispatch({ type: "thread.turn.revert", threadId: chatId, turnCount: 1 });
+    const chat = await (await next.watch(chatId)).until((current) => current.turns[0]?.reverted !== undefined, "the revert");
+    expect(chat.turns[0]?.reverted).toMatchObject({ restored: ["shape:sc1"], skipped: [] });
+    expect((await roomShape(next, "sc1")).props.picture).toBe(shown);
+    expect(files(shown).filter((path) => existsSync(path)).length).toBe(4);
   });
 
   it("restores a Screen whose only later change is the picture the engine set", async () => {

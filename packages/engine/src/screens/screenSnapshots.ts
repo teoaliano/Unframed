@@ -199,6 +199,7 @@ interface ScreenSnapshotDeps {
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
   readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
+  readonly revertible?: ((project: string) => Promise<Iterable<string>>) | undefined;
 }
 
 interface ProjectScreens {
@@ -331,6 +332,7 @@ export class ScreenSnapshots {
 
   private async kept(project: string): Promise<Set<string>> {
     const keys = new Set<string>(await this.deps.pictures.remembered(project));
+    for (const key of (await this.deps.revertible?.(project)) ?? []) keys.add(key);
     for (const record of await this.deps.read(project)) if (isScreenShape(record) && record.props.picture !== undefined) keys.add(record.props.picture);
     for (const kept of this.liveKeys.get(project)?.values() ?? []) for (const key of kept.keys()) keys.add(key);
     for (const [of, live] of this.livePictures) if (of.startsWith(`${project}/`)) keys.add(live.key);
