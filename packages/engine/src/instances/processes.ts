@@ -73,7 +73,7 @@ const markFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9
 
 const stoppedFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9a-f]+$/.test(mark) ? join(pidDir, `stopped-${mark}.json`) : undefined);
 
-export const forgetStoppedRun = (pidDir: string, run: StoppedRun): void => {
+const forgetStoppedRun = (pidDir: string, run: StoppedRun): void => {
   const file = stoppedFileOf(pidDir, run.mark);
   if (file !== undefined) rmSync(file, { force: true });
 };
@@ -317,8 +317,13 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
   return restarter === undefined ? leftOn(settled) : { kind: "restarted", ...restarter };
 };
 
-export const stopStrays = async (runs: ReadonlyArray<StoppedRun>, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<Strays> => {
-  if (!unix || runs.length === 0) return { stopped: [], remembered: [] };
+export const stopStrays = async (pidDir: string, runs: ReadonlyArray<StoppedRun>, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<Strays> => {
+  const strays = unix && runs.length > 0 ? await stopStraysOn(runs, graceMs, otherRoots) : { stopped: [], remembered: [] };
+  for (const run of runs) if (!strays.remembered.includes(run)) forgetStoppedRun(pidDir, run);
+  return strays;
+};
+
+const stopStraysOn = async (runs: ReadonlyArray<StoppedRun>, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<Strays> => {
   const rows = parseProcessTable(await processTable());
   const marked = await markedAmong(new Set(runs.map((run) => run.mark)), rows);
   const pidsOf = (run: StoppedRun): number[] => [...marked].flatMap(([pid, mark]) => (mark === run.mark ? [pid] : []));

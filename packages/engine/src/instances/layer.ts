@@ -73,7 +73,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, forgetStoppedRun, freePort, heldByOther, spawnTracked, stopStrays, stopTracked, sweepLeftovers, type StoppedRun, type Tracked } from "./processes.ts";
+import { answers, freePort, heldByOther, spawnTracked, stopStrays, stopTracked, sweepLeftovers, type StoppedRun, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { SharedStorage } from "./sharedStorage.ts";
 import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
@@ -400,9 +400,8 @@ export const instancesLayer = Layer.effect(
     const stopStraysOf = async (live: Live, single: boolean) => {
       const owners = [...lives.values()].filter((other) => other.project === live.project && (single || other === live || isRemoved(other)));
       const runs = owners.flatMap((owner) => owner.stoppedRuns);
-      const strays = await stopStrays(runs, STOP_GRACE_MS, rootsOfOthers(live));
+      const strays = await stopStrays(pidDir, runs, STOP_GRACE_MS, rootsOfOthers(live));
       for (const owner of owners) owner.stoppedRuns = owner.stoppedRuns.filter((run) => !runs.includes(run) || strays.remembered.includes(run));
-      for (const run of runs) if (!strays.remembered.includes(run)) forgetStoppedRun(pidDir, run);
       for (const { app, port } of strays.stopped) {
         activity("instance.strayStopped", { project: live.project, instance: live.stored.id, app, port });
         appendLog(live, `${strayStopped(app, port)}\n`);
