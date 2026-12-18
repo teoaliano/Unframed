@@ -463,6 +463,7 @@ describe("Screen pictures while the worktree revision is still being read", () =
       putHtml: async (_project: string, html: string, w: number, h: number) => pictureKey(html, w, h),
       draw: async () => undefined,
       remembered: async () => new Set(remembered.values()),
+      forgetRemembered: async () => undefined,
       sweep: async () => undefined,
       putLost: async () => undefined,
       keyFor: async (_project: string, signature: string) => remembered.get(signature),
@@ -505,7 +506,7 @@ describe("Screen pictures while the worktree revision is still being read", () =
   it("finishes a live capture while the worktree keeps changing faster than its revision is read", async () => {
     const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
     const screen = { typeName: "shape", type: "screen", id: "shape:busy", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
-    const pictures = { has: async () => true, stored: async () => true, keyFor: async () => undefined, remember: async () => undefined, putLost: async () => undefined, putHtml: async (_project: string, html: string, w: number, h: number) => pictureKey(html, w, h) } as unknown as PictureStore;
+    const pictures = { has: async () => true, stored: async () => true, keyFor: async () => undefined, remember: async () => undefined, forgetRemembered: async () => undefined, putLost: async () => undefined, putHtml: async (_project: string, html: string, w: number, h: number) => pictureKey(html, w, h) } as unknown as PictureStore;
     let reads = 0;
     const screens = new ScreenSnapshots({
       renderer: undefined,
@@ -542,6 +543,7 @@ describe("Screens queued for a picture", () => {
       remember: async () => undefined,
       putPicture: async () => "f".repeat(40),
       remembered: async () => new Set(),
+      forgetRemembered: async () => undefined,
       sweep: async () => undefined,
     } as unknown as PictureStore;
     const set: Array<[string, string]> = [];
@@ -809,7 +811,7 @@ describe("a Screen whose saved state fails the checks", () => {
     const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
     const broken = { typeName: "shape", type: "screen", id: "shape:broken", props: { instance: "instance-1", route: "/app", w: 1280, h: 800, state: "an empty list", steps: [{ action: "teleport" }], mocks: [{ url: "/api/items", body: [] }] } };
     const sound = { ...broken, id: "shape:sound", props: { ...broken.props, steps: [{ action: "wait", target: { text: "No items yet" } }] } };
-    const pictures = { has: async () => false, keyFor: async () => undefined, remember: async () => undefined, putPicture: async () => "f".repeat(40), remembered: async () => new Set(), sweep: async () => undefined } as unknown as PictureStore;
+    const pictures = { has: async () => false, keyFor: async () => undefined, remember: async () => undefined, putPicture: async () => "f".repeat(40), remembered: async () => new Set(), forgetRemembered: async () => undefined, sweep: async () => undefined } as unknown as PictureStore;
     const rendered: string[] = [];
     const tokens: unknown[] = [];
     const set: string[] = [];
