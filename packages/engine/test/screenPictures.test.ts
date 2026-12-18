@@ -630,6 +630,39 @@ describe("Screens queued for a picture", () => {
     }
   });
 
+  it("draws a Screen with no state through the picture port, and a Screen frozen to a restore route through the main proxy port, as the canvas holds it", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
+    const pictures = new PictureStore(async () => folder);
+    const rasters = { png: stubSnapshotPng({ variant: "full" }), w384: stubSnapshotPng({ variant: "w384" }), w128: stubSnapshotPng({ variant: "w128" }) };
+    const parked = { typeName: "shape", type: "screen", id: "shape:parked", props: { instance: "instance-1", route: "/parked", w: 1280, h: 800 } };
+    const frozen = { ...parked, id: "shape:frozen", props: { ...parked.props, route: `/frozen?__unframed_restore=s_${"0".repeat(32)}` } };
+    const drawn = new Map<string, string>();
+    const set: string[] = [];
+    const screens = new ScreenSnapshots({
+      renderer: async (job) => {
+        drawn.set(job.url.includes("/frozen") ? frozen.id : parked.id, job.url);
+        return { ...rasters, snapshot: { html: `<!doctype html><html><head></head><body><p>${job.url}</p></body></html>`, w: 1280, h: 800, parts: [] } };
+      },
+      rasterizer: async () => rasters,
+      framer: undefined,
+      pictures,
+      read: async () => [parked, frozen] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 4101 }) as Instance,
+      stateToken: async () => "token",
+      picturePort: async () => 4102,
+      setPicture: async (_project, shape) => void set.push(shape),
+      revision: async () => "revision-1",
+    });
+    try {
+      screens.opened("project", [parked, frozen] as unknown as TLRecord[]);
+      await eventually(async () => set, (shapes) => shapes.includes(parked.id) && shapes.includes(frozen.id), 10_000);
+      expect(drawn.get(parked.id)).toContain("127.0.0.1:4102/parked");
+      expect(drawn.get(frozen.id)).toContain("127.0.0.1:4101/frozen");
+    } finally {
+      screens.forget("project");
+    }
+  });
+
   it.each([
     ["gave the Screen a picture it already knew", false],
     ["found the Screen already showing the picture it knew", true],

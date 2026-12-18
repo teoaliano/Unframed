@@ -1,5 +1,5 @@
 import { UnframedError, type ScreenCapturePart, type ScreenShapeProps, type ScreenStep } from "@unframed/contracts";
-import { checkSteps, describeStep, fixStateInstruction, hasSavedState, lostDetail, lostWords, NO_STATE_BRIDGE, previewHostFor, screenOverlay, screenUrl, stateRoute, stepFailure, takeUnframedParams, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
+import { checkSteps, describeStep, fixStateInstruction, hasSavedState, lostDetail, lostWords, NO_STATE_BRIDGE, previewHostFor, screenHoldsState, screenOverlay, screenUrl, stateRoute, stepFailure, type DialsAnnouncement, type SetupChatState } from "@unframed/domain";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useValue } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -343,7 +343,7 @@ export const useScreenFrame = ({ owner, project, shapeId, props, interactive, re
     if (now !== undefined && now.route === want.route && now.stateKey === want.stateKey && now.port === want.port && now.reloads === want.reloads) return;
     shown.current = want;
     const seq = ++loads.current;
-    const port = engine.call("instances.screenPort", { project, instance: props.instance, shape: shapeId, holdsState: holdsState || takeUnframedParams(props.route).restore !== undefined }).then(
+    const port = engine.call("instances.screenPort", { project, instance: props.instance, shape: shapeId, holdsState: screenHoldsState(props) }).then(
       (answer) => answer.port,
       () => proxyPort,
     );

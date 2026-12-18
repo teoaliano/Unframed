@@ -1,4 +1,5 @@
 import { settableCookie } from "./instanceProxy.ts";
+import { takeUnframedParams } from "./mockRuntime.ts";
 import { normaliseRoute } from "./screens.ts";
 import { SCREEN_STEP_ACTIONS, type ScreenMock, type ScreenSeed, type ScreenStep, type ScreenTarget } from "@unframed/contracts";
 
@@ -178,6 +179,9 @@ export const BROKEN_STATE = "This Screen's saved state does not hold up, so it i
 
 export const hasSavedState = (state: { readonly steps?: ReadonlyArray<unknown>; readonly mocks?: ReadonlyArray<unknown>; readonly seed?: unknown }): boolean =>
   (state.steps?.length ?? 0) > 0 || (state.mocks?.length ?? 0) > 0 || (state.seed !== undefined && state.seed !== null);
+
+export const screenHoldsState = (props: { readonly route: string; readonly steps?: ReadonlyArray<unknown>; readonly mocks?: ReadonlyArray<unknown>; readonly seed?: unknown }): boolean =>
+  hasSavedState(props) || takeUnframedParams(props.route).restore !== undefined;
 
 export const checkSavedState = (props: {
   readonly steps?: unknown;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
-import { checkSavedState, framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
+import { checkSavedState, framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenHoldsState, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
 import { type HeadlessChrome, pageShot } from "../artifacts/headlessChrome.ts";
@@ -551,7 +551,7 @@ export class ScreenSnapshots {
     if ("error" in checked) return;
     const payload = checked.state;
     const token = payload === undefined ? undefined : await this.deps.stateToken(project, instance.id, payload);
-    const port = token === undefined ? ((await this.deps.picturePort?.(project, instance.id)) ?? instance.proxyPort) : instance.proxyPort;
+    const port = screenHoldsState({ ...payload, route: shape.props.route }) ? instance.proxyPort : ((await this.deps.picturePort?.(project, instance.id)) ?? instance.proxyPort);
     const captured = await renderer({
       url: screenUrl(port, token === undefined ? shape.props.route : stateRoute(shape.props.route, token)),
       w: Math.round(shape.props.w),
