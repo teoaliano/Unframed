@@ -223,10 +223,25 @@ describe("process tree memory", () => {
         "  911     1   911    10 ?? /usr/local/bin/node /repo/orphan.js",
       ].join("\n"),
     );
-    expect(restartedBy(after, stopped, new Set([907]))).toEqual({ supervisor: "supervisor", app: "node" });
-    expect(restartedBy(after, stopped, new Set())).toBeUndefined();
-    expect(restartedBy(after, stopped, new Set([911]))).toBeUndefined();
-    expect(restartedBy(after, [], new Set([907]))).toBeUndefined();
+    const before = new Set([900, 905, 906, 910]);
+    expect(restartedBy(after, stopped, new Set([907]), before)).toEqual({ supervisor: "supervisor", app: "node" });
+    expect(restartedBy(after, stopped, new Set(), before)).toBeUndefined();
+    expect(restartedBy(after, stopped, new Set([911]), before)).toBeUndefined();
+    expect(restartedBy(after, [], new Set([907]), before)).toBeUndefined();
+  });
+
+  it("never counts as a restart a marked process that ran beside the stopped one all along, only one the scan before Stop did not find", () => {
+    const stopped = parseProcessTable("  905   900   900    10 ?? /usr/local/bin/node /repo/server.js");
+    const after = parseProcessTable(
+      [
+        "  900     1   900    10 ?? /bin/bash run.sh",
+        "  904   900   900    10 ?? /usr/bin/python3 worker.py",
+        "  907   900   900    10 ?? /usr/local/bin/node /repo/server.js",
+      ].join("\n"),
+    );
+    const before = new Set([900, 904, 905]);
+    expect(restartedBy(after, stopped, new Set([904]), before)).toBeUndefined();
+    expect(restartedBy(after, stopped, new Set([904, 907]), before)).toEqual({ supervisor: "bash", app: "node" });
   });
 
   it("names each process by the program its command line runs", () => {
