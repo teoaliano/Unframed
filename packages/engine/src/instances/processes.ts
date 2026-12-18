@@ -36,7 +36,7 @@ export interface StoppedRun {
   readonly ports: ReadonlyArray<number>;
 }
 
-export interface Strays {
+interface Strays {
   readonly stopped: ReadonlyArray<{ readonly app: string; readonly port: number }>;
   readonly remembered: ReadonlyArray<StoppedRun>;
 }
