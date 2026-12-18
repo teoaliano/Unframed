@@ -287,10 +287,10 @@ export function mockRuntime(
     Promise.resolve()
       .then(read)
       .then(
-        (read: any) => {
-          if (read === undefined) return;
-          if (read.left !== undefined || typeof read.body !== "string") keep({ ...base, left: read.left || "size" });
-          else keep(read.body.length > cap ? { ...base, left: "size" } : { ...base, body: read.body });
+        (result: any) => {
+          if (result === undefined) return;
+          if (result.left !== undefined) keep({ ...base, left: result.left });
+          else keep(result.body.length > cap ? { ...base, left: "size" } : { ...base, body: result.body });
         },
         () => undefined,
       );
