@@ -20,6 +20,7 @@ export interface ScriptTurn {
   readonly tools?: ReadonlyArray<ScriptCall>;
   /** Provider tools: the permission decision only, never executed. */
   readonly provider?: ReadonlyArray<ScriptCall>;
+  readonly files?: Readonly<Record<string, string | null>>;
   readonly retries?: ReadonlyArray<{ readonly attempt: number; readonly maxRetries: number; readonly delayMs: number; readonly status: number }>;
   readonly question?: { readonly questions: ReadonlyArray<UserQuestion> };
   readonly tasks?: ReadonlyArray<{ readonly title: string; readonly status: string }>;

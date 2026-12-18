@@ -26,8 +26,8 @@ test("the frame meter loads only with ?fps=1, learns the frame time, and reports
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() => (window as any).__fps.dump().length)).toBe(1);
   const [gesture] = await page.evaluate(() => (window as any).__fps.dump());
-  expect(gesture).toMatchObject({ kind: "drag", frameTime, median: expect.any(Number), overOne: expect.any(Number), overTwo: expect.any(Number) });
+  expect(gesture).toMatchObject({ kind: "drag", frameTime, median: expect.any(Number), missedOne: expect.any(Number), missedTwo: expect.any(Number) });
   expect(gesture.gaps.length).toBeGreaterThan(5);
-  expect(gesture.overTwo).toBeLessThanOrEqual(gesture.overOne);
-  await expect(meter).toHaveText(/^drag: median \d+\.\d ms · over 1 frame \d+ · over 2 \d+ · \d+ frames$/);
+  expect(gesture.missedTwo).toBeLessThanOrEqual(gesture.missedOne);
+  await expect(meter).toHaveText(/^drag: median \d+\.\d ms · missed 1\+ frame \d+ · missed 2\+ \d+ · \d+ frames$/);
 });

@@ -2,7 +2,7 @@ import type { ScreenShapeProps, ScreenStep } from "@unframed/contracts";
 import { DEMOTE_WAIT_MS, followNavigation, listening, newRecording, recordStep, type Recording, frameProgress, LIVE_UPLOAD_GAP_MS, pictureKeyOf, PROGRESS_SHOW_AFTER_MS, sameIds, SCREEN_APPEARANCE_KEY, type TierState } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { atom, computed, react, useValue, type Atom, type Editor } from "tldraw";
-import { captureFits, lostOf, sameCapture } from "@unframed/domain";
+import { captureFits, lostOf } from "@unframed/domain";
 import { perProject } from "../project/perProject.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 import { CanvasProjectContext, useEngine } from "../context.ts";
@@ -164,7 +164,7 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
   const demoting = tier?.frame === "demoting";
   const self = useRef<HTMLDivElement | null>(null);
   const post = useRef<FramePost | undefined>(undefined);
-  const sent = useRef<PageSnapshotMessage | undefined>(undefined);
+  const sent = useRef<string | undefined>(undefined);
   const finals = useRef(0);
   const uploadedAt = useRef(-Infinity);
   const held = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -193,8 +193,8 @@ const PooledScreen = ({ project, shapeId, entry, host }: { readonly project: str
       }
       return;
     }
-    if (!final && sameCapture(sent.current, snapshot)) return;
-    sent.current = snapshot;
+    if (!final && typeof snapshot.digest === "string" && sent.current === snapshot.digest) return;
+    sent.current = typeof snapshot.digest === "string" ? snapshot.digest : undefined;
     const upload = () => {
       uploadedAt.current = Date.now();
       return engine.call("screens.capture", { project, shape: shapeId, w: snapshot.w, h: snapshot.h, html: snapshot.html, parts: [...snapshot.parts], lost: lostOf(snapshot.lost) }).then((answer) => {

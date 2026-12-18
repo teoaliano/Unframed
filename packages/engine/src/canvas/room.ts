@@ -21,7 +21,7 @@ import {
 } from "@tldraw/tlschema";
 import type { RawData, WebSocket } from "ws";
 import { errorText, logError } from "../log.ts";
-import { LoggedStorage, type ChangeOrigin, type CommittedChange } from "./loggedStorage.ts";
+import { LoggedStorage, SCREEN_PICTURE_ORIGIN, type ChangeOrigin, type CommittedChange } from "./loggedStorage.ts";
 import { SYNC_TABLE_PREFIX } from "./tables.ts";
 
 export interface CanvasChange {
@@ -130,6 +130,7 @@ export class CanvasRoom {
     this.project = project;
     this.hooks = hooks;
     this.db = db;
+    db.prepare("DELETE FROM canvas_changes WHERE origin_kind = ? AND origin_id = ?").run(SCREEN_PICTURE_ORIGIN.kind, SCREEN_PICTURE_ORIGIN.id);
     const sql = new NodeSqliteWrapper(db, { tablePrefix: SYNC_TABLE_PREFIX }) as unknown as TLSyncSqliteWrapper;
     const fresh = !SQLiteSyncStorage.hasBeenInitialized(sql);
     const inner = new SQLiteSyncStorage<TLRecord>(fresh ? { sql, snapshot: initialSnapshot() } : { sql });

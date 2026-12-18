@@ -292,6 +292,10 @@ const server = http.createServer((req, res) => {
       "</script></body></html>",
     ].join(""));
   }
+  if (url.pathname === "/sheet") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end("<!doctype html><html><head><title>Sheet</title><link rel=\\"stylesheet\\" href=\\"" + (url.searchParams.get("assets") || "") + "/theme.css\\"></head><body><p>Sheet</p></body></html>");
+  }
   if (url.pathname === "/shadow-canvas") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end([
