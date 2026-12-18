@@ -88,6 +88,7 @@ export class HeadlessChrome {
             "--disable-extensions",
             "--mute-audio",
             "--hide-scrollbars",
+            "--enable-unsafe-swiftshader",
             // Chrome on a Mac otherwise copies its whole app into the temp folder on every launch.
             "--disable-features=MacAppCodeSignClone",
           ],

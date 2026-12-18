@@ -3,9 +3,9 @@ import { join, relative, sep } from "node:path";
 import {
   isMockFileName,
   MOCK_MODULES_FOLDER,
-  mockFilesSource,
   mockLogKept,
   mockModulePaths,
+  mockReloadSource,
   MOCKS_FOLDER,
   mockRuntimeSource,
   recordingKept,
@@ -137,7 +137,7 @@ export const mockFilesOf = (worktree: string, onRecording: () => void = () => un
       const settings = recording?.settings;
       return `${settings === undefined ? "" : recordPrefix(settings)}${mockRuntimeSource(await files())}`;
     },
-    source: async () => mockFilesSource(await files()),
+    source: async () => mockReloadSource(await files(), recording?.settings),
     module: async (pathname) => {
       const known = await listModules();
       if (known.size === 0) return undefined;
