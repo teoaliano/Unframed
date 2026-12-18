@@ -74,6 +74,13 @@ const writeOnce = (lock: string, path: string, content: Buffer | string): Promis
     await writeAtomic(path, content);
   });
 
+const writeRasters = async (dir: string, key: string, rasters: PictureRasters): Promise<void> => {
+  const at = join(dir, key);
+  await writeOnce(at, join(dir, pictureFile(key, "w128")), rasters.w128);
+  await writeOnce(at, join(dir, pictureFile(key, "w384")), rasters.w384);
+  await writeOnce(at, join(dir, pictureFile(key, "full")), rasters.png);
+};
+
 const modifiedAt = (path: string): Promise<number> =>
   stat(path).then(
     (info) => info.mtimeMs,
@@ -148,11 +155,8 @@ export class PictureStore {
     const dir = await this.dir(project);
     if (dir === undefined) return undefined;
     const key = picture.html === undefined ? hashOf(picture.png) : pictureKey(picture.html, picture.w, picture.h);
-    const at = join(dir, key);
-    if (picture.html !== undefined) await writeOnce(at, join(dir, pictureFile(key, "html")), picture.html);
-    await writeOnce(at, join(dir, pictureFile(key, "w128")), picture.w128);
-    await writeOnce(at, join(dir, pictureFile(key, "w384")), picture.w384);
-    await writeOnce(at, join(dir, pictureFile(key, "full")), picture.png);
+    if (picture.html !== undefined) await writeOnce(join(dir, key), join(dir, pictureFile(key, "html")), picture.html);
+    await writeRasters(dir, key, picture);
     return key;
   }
 
@@ -172,9 +176,7 @@ export class PictureStore {
     const pending = (async () => {
       const drawn = await rasters().catch(() => undefined);
       if (drawn === undefined) return;
-      await writeOnce(at, join(dir, pictureFile(key, "w128")), drawn.w128);
-      await writeOnce(at, join(dir, pictureFile(key, "w384")), drawn.w384);
-      await writeOnce(at, join(dir, pictureFile(key, "full")), drawn.png);
+      await writeRasters(dir, key, drawn);
     })()
       .catch(() => undefined)
       .finally(() => drawing.delete(at));
