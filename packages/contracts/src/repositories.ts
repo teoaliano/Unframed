@@ -53,6 +53,7 @@ export const InstanceRecording = Schema.Struct({
   responses: Schema.Number,
   origins: Schema.Array(Schema.String),
   otherOrigins: Schema.Array(Schema.String),
+  otherOriginsMore: Schema.Number,
   file: Schema.String,
   full: Schema.Boolean,
 });
@@ -231,6 +232,9 @@ export const InstancesCheckpointChanges = Rpc.make("instances.checkpointChanges"
 
 export const InstancesRollBack = Rpc.make("instances.rollBack", { payload: CheckpointRef, success: Schema.Struct({ files: Schema.Array(CodeChange) }), error: UnframedError });
 
+const KeptIn = Schema.Struct({ instance: Schema.String, branch: Schema.String, files: Schema.Array(Schema.String) });
+export type KeptIn = typeof KeptIn.Type;
+
 export const MockRecordResult = Schema.Struct({
   file: Schema.NullOr(Schema.String),
   responses: Schema.Number,
@@ -238,7 +242,9 @@ export const MockRecordResult = Schema.Struct({
   collections: Schema.Array(Schema.String),
   left: Schema.Array(Schema.Struct({ method: Schema.String, url: Schema.String, reason: Schema.String })),
   otherOrigins: Schema.Array(Schema.String),
+  otherOriginsMore: Schema.Number,
   copiedInto: Schema.Array(Schema.String),
+  keptIn: Schema.Array(KeptIn),
 });
 export type MockRecordResult = typeof MockRecordResult.Type;
 

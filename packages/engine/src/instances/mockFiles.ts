@@ -8,6 +8,7 @@ import {
   mockReloadSource,
   MOCKS_FOLDER,
   mockRuntimeSource,
+  otherOriginsAdded,
   recordingKept,
   recordPrefix,
   type MockLogEntry,
@@ -183,9 +184,11 @@ export const mockFilesOf = (worktree: string, onRecording: () => void = () => un
     },
     recorded: (batch) => {
       const current = recording;
-      if (current === undefined || (batch.kept.length === 0 && batch.otherOrigins.every((origin) => current.otherOrigins.includes(origin)))) return;
+      if (current === undefined) return;
+      const otherOrigins = otherOriginsAdded(current.otherOrigins, batch.otherOrigins);
+      if (batch.kept.length === 0 && otherOrigins === current.otherOrigins) return;
       const kept = recordingKept(current.exchanges, batch.kept);
-      recording = { ...current, exchanges: kept.exchanges, otherOrigins: [...new Set([...current.otherOrigins, ...batch.otherOrigins])], full: current.full || kept.full };
+      recording = { ...current, exchanges: kept.exchanges, otherOrigins, full: current.full || kept.full };
       onRecording();
     },
     stopRecording: (options) => {

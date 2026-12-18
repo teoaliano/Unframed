@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { refusal, type McpBinding, type McpTool, type ToolAnswer } from "../agent/mcp.ts";
 import { answerOrRefusal, Refused, toolSchema } from "../agent/toolRefusals.ts";
 import { untilLive } from "../instances/liveInstance.ts";
+import type { SharedFiles } from "../instances/layer.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
 import type { ScreenRenderer } from "../screens/screenSnapshots.ts";
 
@@ -21,7 +22,7 @@ export interface SetupToolDeps {
   readonly start: (project: string, id: string) => Promise<Instance>;
   readonly status: (project: string, id: string) => Promise<Instance>;
   readonly render: () => ScreenRenderer | undefined;
-  readonly saveSetup: (project: string, setup: RepositorySetup, from: string) => Promise<{ readonly copiedInto: ReadonlyArray<string> }>;
+  readonly saveSetup: (project: string, setup: RepositorySetup, from: string) => Promise<SharedFiles>;
   readonly saved: (project: string) => Promise<RepositorySetup | null>;
   readonly loginWaitMs?: number;
 }
@@ -142,7 +143,7 @@ export class SetupTools {
     const screen = await this.screenOf(binding, undefined);
     const stored = await this.deps.saveSetup(binding.project, setup, screen.props.instance);
     this.activity(binding, SETUP_PROPOSED, "Setup proposed done", { shapeId: screen.id });
-    return { value: { saved: true, files: setup.files, copiedInto: stored.copiedInto } };
+    return { value: { saved: true, files: setup.files, copiedInto: stored.copiedInto, keptIn: stored.keptIn } };
   }
 
   private async run(binding: McpBinding, name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
