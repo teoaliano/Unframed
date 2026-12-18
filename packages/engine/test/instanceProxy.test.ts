@@ -5,7 +5,7 @@ import net from "node:net";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { git, makeRepo, repoEngineEnv } from "./gitRepos.ts";
+import { git, makeRepo, putScreen, repoEngineEnv } from "./gitRepos.ts";
 import { rawRequest, startEngine } from "./harness.ts";
 
 const TAG = '<script src="/__unframed/bridge.js"></script>';
@@ -38,7 +38,7 @@ const eventually = async <T>(read: () => Promise<T>, accept: (value: T) => boole
 const liveInstance = async (env: Record<string, string> = {}) => {
   const root = await makeRepo();
   await writeFile(join(root, ".env.local"), "SECRET=shh\n");
-  const engine = await startEngine({ env: await repoEngineEnv(env) });
+  const engine = await startEngine({ env: await repoEngineEnv({ UNFRAMED_TEST_CANVAS: "1", ...env }) });
   const rpc = await engine.rpc();
   const added = await rpc.call("repositories.add", { path: root });
   const project = added.name;
@@ -263,6 +263,8 @@ describe("serving a live Instance through its proxy", () => {
   it("gives each Screen a port of its own on the Instance's proxy, the same one each time and again after a restart, serving the same pages keyed to their origin and closing on stop", async () => {
     const { rpc, project, id, proxy } = await liveInstance();
     const portOf = (shape: string) => rpc.call("instances.screenPort", { project, instance: id, shape });
+    await putScreen(rpc, project, "shape:a", id, "a5");
+    await putScreen(rpc, project, "shape:b", id, "a6");
     const [first, again, second] = await Promise.all([portOf("shape:a"), portOf("shape:a"), portOf("shape:b")]);
     expect(new Set([proxy, first.port, second.port]).size).toBe(3);
     expect(again.port).toBe(first.port);

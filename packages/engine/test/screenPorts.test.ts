@@ -1,0 +1,232 @@
+import http from "node:http";
+import net from "node:net";
+import type { Instance } from "@unframed/contracts";
+import { SHARED_STORAGE_LIMIT, stateRoute, STORAGE_EVENTS_PATH, STORAGE_PATH } from "@unframed/domain";
+import { describe, expect, it } from "vitest";
+import { makeRepo, putScreen, repoEngineEnv, screenShapesOf } from "./gitRepos.ts";
+import { rawRequest, startEngine } from "./harness.ts";
+import type { TestRpcClient } from "./rpcClient.ts";
+
+const eventually = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, timeoutMs = 20_000): Promise<T> => {
+  const started = Date.now();
+  for (;;) {
+    const value = await read();
+    if (accept(value)) return value;
+    if (Date.now() - started > timeoutMs) throw new Error(`Timed out; last value: ${JSON.stringify(value)}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+};
+
+const answers = (port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    socket.setTimeout(500);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+    socket.once("timeout", () => {
+      socket.destroy();
+      resolve(false);
+    });
+  });
+
+const becomes = (rpc: TestRpcClient, project: string, id: string, state: Instance["state"]) =>
+  eventually(
+    () => rpc.call("instances.status", { project, id }),
+    (instance) => instance.state === state,
+  );
+
+const twoLiveBranches = async () => {
+  const root = await makeRepo();
+  const engine = await startEngine({ env: await repoEngineEnv({ UNFRAMED_TEST_CANVAS: "1" }) });
+  const rpc = await engine.rpc();
+  const added = await rpc.call("repositories.add", { path: root });
+  const project = added.name;
+  const a = added.instance.id;
+  await becomes(rpc, project, a, "stopped");
+  const b = (await rpc.call("instances.create", { project })).id;
+  await becomes(rpc, project, b, "stopped");
+  const live = await rpc.call("instances.start", { project, id: a });
+  await rpc.call("instances.start", { project, id: b });
+  const portOf = async (instance: string, shape: string) => (await rpc.call("instances.screenPort", { project, instance, shape })).port;
+  const change = (put: any[], remove: string[] = []) => rpc.call("testCanvas.apply", { project, change: { put, remove }, origin: { kind: "server", id: "test" } });
+  return { engine, rpc, project, a, b, proxy: live.proxyPort!, portOf, change };
+};
+
+const page = (port: number, extra: Record<string, string> = {}) => ({ host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, "sec-fetch-site": "same-origin", ...extra });
+
+const bridgeOf = async (port: number, extra: Record<string, string | undefined> = {}) => (await rawRequest(port, "/__unframed/bridge.js", { headers: { host: `127.0.0.1:${port}`, "sec-fetch-site": "same-origin", ...extra } })).text;
+
+const write = (port: number, body: unknown, extra: Record<string, string> = {}) =>
+  rawRequest(port, STORAGE_PATH, { method: "POST", body: JSON.stringify(body), headers: { ...page(port), "content-type": "application/json", ...extra } });
+
+const firstEvent = (port: number, client: string) =>
+  new Promise<{ readonly next: Promise<string>; readonly close: () => void }>((resolve, reject) => {
+    const request = http.get({ host: "127.0.0.1", port, path: `${STORAGE_EVENTS_PATH}?client=${client}`, headers: { host: `127.0.0.1:${port}`, "sec-fetch-site": "same-origin" } }, (res) => {
+      let text = "";
+      const next = new Promise<string>((done) => {
+        res.on("data", (chunk: Buffer) => {
+          text += chunk.toString("utf8");
+          const line = text.split("\n").find((each) => each.startsWith("data: "));
+          if (line !== undefined) done(line.slice("data: ".length));
+        });
+      });
+      resolve({ next, close: () => request.destroy() });
+    });
+    request.on("error", reject);
+  });
+
+describe("a Screen's own port on its branch's proxy", () => {
+  it("is given only to a Screen of that branch: another branch's Screen, a record that is not a shape and a shape that never arrives are refused, and a Screen that arrives a moment late is served", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, b, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:theirs", b, "a5");
+    await expect(portOf(a, "shape:theirs")).rejects.toMatchObject({ code: "bad_request", message: "That shape is not a Screen of this branch." });
+    await expect(portOf(a, "document:document")).rejects.toMatchObject({ code: "bad_request" });
+    const started = Date.now();
+    await expect(portOf(a, "shape:never")).rejects.toMatchObject({ code: "bad_request" });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(2500);
+    const late = portOf(a, "shape:late");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await putScreen(rpc, project, "shape:late", a, "a6");
+    expect(await answers(await late)).toBe(true);
+    expect(await answers(await portOf(b, "shape:theirs"))).toBe(true);
+  });
+
+  it("closes when its Screen is deleted or moved to another branch, and leaves the branch's other Screens' ports open", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, b, proxy, portOf, change } = await twoLiveBranches();
+    const gone = await putScreen(rpc, project, "shape:gone", a, "a5");
+    const moved = await putScreen(rpc, project, "shape:moved", a, "a6");
+    const kept = await putScreen(rpc, project, "shape:kept", a, "a7");
+    const [gonePort, movedPort, keptPort] = await Promise.all([portOf(a, gone.id), portOf(a, moved.id), portOf(a, kept.id)]);
+    await change([], [gone.id]);
+    await eventually(() => answers(gonePort), (open) => !open);
+    const current = (await screenShapesOf(rpc, project)).find((shape) => shape.id === moved.id);
+    await change([{ ...current, props: { ...current.props, instance: b } }]);
+    await eventually(() => answers(movedPort), (open) => !open);
+    expect(await answers(keptPort)).toBe(true);
+    expect(await answers(proxy)).toBe(true);
+    await expect(portOf(a, moved.id)).rejects.toMatchObject({ code: "bad_request" });
+    expect(await answers(await portOf(b, moved.id))).toBe(true);
+    await change([gone]);
+    expect(await answers(await portOf(a, gone.id))).toBe(true);
+  });
+});
+
+describe("localStorage shared among a branch's Screens", () => {
+  it("seeds each Screen of the branch with what another Screen wrote, and no Screen of another branch, the main proxy port or a script another site loads", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, b, proxy, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:two", a, "a6");
+    await putScreen(rpc, project, "shape:other", b, "a7");
+    const [one, two, other] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:two"), portOf(b, "shape:other")]);
+
+    expect(await bridgeOf(two)).toContain(STORAGE_EVENTS_PATH);
+    expect((await write(one, { client: "one", set: [["token", "t-1"], ["theme", "dark"]], remove: [] })).status).toBe(204);
+    expect((await write(one, { client: "one", set: [], remove: ["theme"] })).status).toBe(204);
+    expect(await bridgeOf(two)).toContain('[["token","t-1"]]');
+    expect(await bridgeOf(one)).toContain('[["token","t-1"]]');
+
+    expect(await bridgeOf(other)).not.toContain("t-1");
+    for (const site of ["cross-site", "same-site", undefined]) expect(await bridgeOf(two, { "sec-fetch-site": site })).not.toContain("t-1");
+    const main = await bridgeOf(proxy);
+    expect(main).not.toContain("t-1");
+    expect(main).not.toContain(STORAGE_EVENTS_PATH);
+
+    expect((await write(two, { client: "two", set: [["token", "evil"]], remove: [] }, { origin: `http://127.0.0.1:${one}` })).status).toBe(403);
+    expect((await write(two, { client: "two", set: [["token", "evil"]], remove: [] }, { "sec-fetch-site": "cross-site" })).status).toBe(404);
+    expect((await write(proxy, { client: "main", set: [["token", "evil"]], remove: [] })).status).toBe(404);
+    expect((await write(two, { client: "two", set: "nope" })).status).toBe(400);
+    expect(await bridgeOf(two)).toContain('[["token","t-1"]]');
+
+    await rpc.call("instances.stop", { project, id: a });
+    await rpc.call("instances.start", { project, id: a });
+    expect(await bridgeOf(await portOf(a, "shape:two"))).toContain('[["token","t-1"]]');
+  });
+
+  it("pushes a change to the branch's other open Screens, not back to the Screen that made it", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:two", a, "a6");
+    const [one, two] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:two")]);
+    const theirs = await firstEvent(two, "two");
+    const own = await firstEvent(one, "one");
+    await write(one, { client: "one", set: [["token", "t-2"]], remove: [] });
+    expect(JSON.parse(await theirs.next)).toEqual({ set: [["token", "t-2"]], remove: [] });
+    await write(two, { client: "two", set: [], remove: ["token"] });
+    expect(JSON.parse(await own.next)).toEqual({ set: [], remove: ["token"] });
+    theirs.close();
+    own.close();
+  });
+
+  it("hands a Screen the writes made after its seed and before its events stream connected", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:two", a, "a6");
+    const [one, two] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:two")]);
+    const bridge = await bridgeOf(two);
+    expect(bridge).not.toContain("t-5");
+    const client = /"client":"([^"]+)"/.exec(bridge)![1]!;
+    expect((await write(one, { client: "one", set: [["token", "t-5"]], remove: [] })).status).toBe(204);
+    const late = await firstEvent(two, client);
+    expect(JSON.parse(await late.next)).toEqual({ set: [["token", "t-5"]], remove: [] });
+    late.close();
+  });
+
+  it("does not hand a Screen an earlier write to a key the Screen itself wrote since its seed", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:two", a, "a6");
+    const [one, two] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:two")]);
+    const client = /"client":"([^"]+)"/.exec(await bridgeOf(two))![1]!;
+    expect((await write(one, { client: "one", set: [["token", "a"], ["theme", "dark"]], remove: [] })).status).toBe(204);
+    expect((await write(two, { client, set: [["token", "b"]], remove: [] })).status).toBe(204);
+    const late = await firstEvent(two, client);
+    expect(JSON.parse(await late.next)).toEqual({ set: [["theme", "dark"]], remove: [] });
+    late.close();
+    expect(await bridgeOf(two)).toContain('["token","b"]');
+  });
+
+  it("waits for a write still arriving before it seeds a Screen, and keeps a value past the cap out of the snapshot", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:two", a, "a6");
+    const [one, two] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:two")]);
+    const body = JSON.stringify({ client: "one", set: [["token", "t-3"]], remove: [] });
+    const slow = http.request({ host: "127.0.0.1", port: one, path: STORAGE_PATH, method: "POST", headers: { ...page(one), "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) } });
+    slow.write(body.slice(0, 10));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const seeded = bridgeOf(two);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    slow.end(body.slice(10));
+    expect(await seeded).toContain('[["token","t-3"]]');
+
+    expect((await write(one, { client: "one", set: [["big", "x".repeat(SHARED_STORAGE_LIMIT)]], remove: [] })).status).toBe(204);
+    const after = await bridgeOf(two);
+    expect(after).toContain('[["token","t-3"]]');
+    expect(after).not.toContain("xxxxxxxxxx");
+  });
+
+  it("keeps a Screen showing a saved state out of the sharing while the state lasts, through its own navigations, until the canvas loads it without one", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:held", a, "a6");
+    const [one, held] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:held")]);
+    expect((await write(one, { client: "one", set: [["token", "t-4"]], remove: [] })).status).toBe(204);
+    const navigate = (route: string, site: string) => rawRequest(held, route, { headers: { host: `127.0.0.1:${held}`, "sec-fetch-mode": "navigate", "sec-fetch-site": site } });
+    const shares = async () => {
+      const bridge = await bridgeOf(held);
+      return { seeded: bridge.includes("t-4"), synced: bridge.includes(STORAGE_EVENTS_PATH), writes: (await write(held, { client: "held", set: [["held", "1"]], remove: [] })).status };
+    };
+
+    const { token } = await rpc.call("screens.stateToken", { project, instance: a, steps: [], mocks: [], seed: { local: { mine: "1" } } });
+    expect(token).not.toBeNull();
+    await navigate(stateRoute("/", token!), "cross-site");
+    expect(await shares()).toEqual({ seeded: false, synced: false, writes: 404 });
+    await navigate("/next", "same-origin");
+    expect(await shares()).toEqual({ seeded: false, synced: false, writes: 404 });
+    await navigate("/", "cross-site");
+    expect(await shares()).toEqual({ seeded: true, synced: true, writes: 204 });
+  });
+});
