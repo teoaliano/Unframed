@@ -656,16 +656,18 @@ export const instancesLayer = Layer.effect(
           try: async (): Promise<SharedFiles> => {
             const stored = join(folder, SETUP_FILES_FOLDER);
             await copyOver(live.stored.worktree, stored, files);
-            const sources = new Map<string, string | undefined>();
-            for (const file of files) sources.set(file, await sha256Of(join(stored, file)));
+            const sources: Array<{ readonly file: string; readonly sha256: string }> = [];
+            for (const file of files) {
+              const sha256 = await sha256Of(join(stored, file));
+              if (sha256 !== undefined) sources.push({ file, sha256 });
+            }
             const copiedInto: string[] = [];
             const keptIn: Array<SharedFiles["keptIn"][number]> = [];
             for (const other of others) {
               const kept = [...other.tracked];
               let copied = false;
-              for (const file of files) {
-                const sha256 = sources.get(file);
-                if (kept.includes(file) || sha256 === undefined) continue;
+              for (const { file, sha256 } of sources) {
+                if (other.tracked.includes(file)) continue;
                 if (!(await replaceable(db, other.id, other.worktree, file, sha256))) {
                   kept.push(file);
                   continue;
