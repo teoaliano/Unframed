@@ -770,7 +770,7 @@ test("a live Screen in a group that turns keeps its picture on its card while it
 
 test("a live Screen's upright frame is hidden in the same frame its group turns, so no frame paints it over the turned card", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
-    const { id, screen, host, turn } = await screenInTurningGroup(page, engine, project);
+    const { id, host, turn } = await screenInTurningGroup(page, engine, project);
     await page.evaluate((id) => {
       const flashes: number[] = [];
       Object.assign(window, { uprightFlashes: flashes });
