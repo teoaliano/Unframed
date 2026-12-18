@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { centre, emptyCanvasPoint, openCanvas, roomRecords, shapeOnScreen, toast, waitForRoom } from "./canvas.ts";
-import { expect, startAgentEngine, test as base } from "./agent.ts";
+import { readFile } from "node:fs/promises";
+import { CODE_CHANGED } from "@unframed/domain";
+import { createChat, engineChat, expect, openChat, scriptFolder, sendThrough, startAgentEngine, test as base } from "./agent.ts";
+import { EDIT_SCRIPTS } from "./screenHarness.ts";
 import { makeTempDir, type TestEngine } from "../../engine/test/engineProcess.ts";
 import { filledArtifact } from "./artifacts.ts";
 import { column, frameOf, region } from "./editorHarness.ts";
@@ -244,6 +247,30 @@ test("with repositories off, a Repository opens read-only on its Screens' last s
     await page.getByRole("button", { name: "All projects" }).click();
     await expect(page.getByRole("menuitem", { name: "Run Setup again" })).toHaveCount(0);
     await expect(offRpc.call("instances.status", { project: "shop", id: added.instance.id })).rejects.toMatchObject({ message: "Repositories are not available in this build." });
+  } finally {
+    await off.dispose();
+  }
+});
+
+test("with repositories off, a turn's code changes still list on its recap card, with no Roll back", async ({ page }) => {
+  const root = await makeRepo("shop");
+  const dataDir = await makeTempDir();
+  const on = await startHostedEngine({ dataDir, env: await repoEngineEnv({ UNFRAMED_TEST_AGENT_SCRIPT: await scriptFolder(EDIT_SCRIPTS) }) });
+  const onRpc = await on.rpc();
+  const added = await onRpc.call("repositories.add", { path: root });
+  const screen = ((await onRpc.call("testCanvas.read", { project: "shop" })).records as any[]).find((record) => record.type === "screen");
+  const chatId = await createChat(on, { title: "Heading" }, "shop");
+  await sendThrough(on, chatId, "Change the heading", [screen.id], "shop");
+  await expect.poll(async () => (await engineChat(on, chatId, "shop")).activities.some((activity) => activity.kind === CODE_CHANGED), { timeout: 30_000 }).toBe(true);
+  await on.dispose();
+  const off = await startHostedEngine({ dataDir, samplePrompts: false, env: await repoEngineEnv({ UNFRAMED_FEATURES: undefined }) });
+  try {
+    await (await off.rpc()).call("preferences.set", { key: "project.active", value: "shop" });
+    await openCanvas(page, off, "shop");
+    const card = (await openChat(page, "Heading")).getByTestId("recap-card");
+    await expect(card.getByTestId("recap-code-row")).toHaveText(["src/pages/index.html", "src/pages/pricing.htmlnew"]);
+    await expect(card.getByRole("button", { name: "Roll back code" })).toHaveCount(0);
+    expect(await readFile(join(added.instance.worktree, "src", "pages", "index.html"), "utf8")).toBe("<h1>Changed</h1>\n");
   } finally {
     await off.dispose();
   }

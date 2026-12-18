@@ -142,14 +142,44 @@ export const lostDetail = (lost: PictureLost): string => {
 export interface CaptureContent {
   readonly html: string;
   readonly parts: ReadonlyArray<{ readonly url: string; readonly type: string; readonly data: string | null }>;
+  readonly lost?: unknown;
 }
 
-export function sameCapture(before: CaptureContent | undefined, after: CaptureContent): boolean {
-  if (before === undefined || before.html !== after.html || before.parts.length !== after.parts.length) return false;
-  return before.parts.every((part, index) => {
-    const other = after.parts[index]!;
-    return part.url === other.url && part.type === other.type && part.data === other.data;
-  });
+export function captureDigest(content: CaptureContent, memo?: Map<string, string>): string {
+  const MEMO_FROM = 4096;
+  const hash = (text: string): string => {
+    let a = 0x811c9dc5;
+    let b = 0x5bd1e995;
+    let c = 0x1b873593;
+    let d = 0xcc9e2d51;
+    const size = text.length;
+    const whole = size - (size % 4);
+    let index = 0;
+    for (; index < whole; index += 4) {
+      a = Math.imul(a ^ text.charCodeAt(index), 0x01000193);
+      b = Math.imul(b ^ text.charCodeAt(index + 1), 0x01000193);
+      c = Math.imul(c ^ text.charCodeAt(index + 2), 0x01000193);
+      d = Math.imul(d ^ text.charCodeAt(index + 3), 0x01000193);
+    }
+    for (; index < size; index += 1) a = Math.imul(a ^ text.charCodeAt(index), 0x01000193);
+    return `${(a >>> 0).toString(16)}.${(b >>> 0).toString(16)}.${(c >>> 0).toString(16)}.${(d >>> 0).toString(16)}.${size}`;
+  };
+  const seen = new Set<string>();
+  const partHash = (data: string | null): string => {
+    if (data === null) return "-";
+    if (memo === undefined || data.length < MEMO_FROM) return hash(data);
+    seen.add(data);
+    let known = memo.get(data);
+    if (known === undefined) {
+      known = hash(data);
+      memo.set(data, known);
+    }
+    return known;
+  };
+  const fields = [hash(content.html), `${content.parts.length}`, content.lost === undefined ? "-" : hash(JSON.stringify(content.lost))];
+  for (const part of content.parts) fields.push(hash(part.url), hash(part.type), partHash(part.data));
+  if (memo !== undefined) for (const data of memo.keys()) if (!seen.has(data)) memo.delete(data);
+  return hash(fields.join("|"));
 }
 
 export const CAPTURE_MAX_BYTES = 48 * 1_048_576;
