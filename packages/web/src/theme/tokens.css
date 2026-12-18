@@ -1280,6 +1280,13 @@
   --onboarding-step-indicator-done: var(--status-success);
   --onboarding-step-surface-current: var(--surface-muted);
   --onboarding-surface: var(--surface-popover);
+  --pages-panel-divider: var(--border-default);
+  --pages-panel-row-foreground: var(--text-muted);
+  --pages-panel-row-foreground-current: var(--text-default);
+  --pages-panel-row-icon: var(--icon-muted);
+  --pages-panel-row-surface-current: var(--surface-accent);
+  --pages-panel-row-surface-hover: var(--surface-accent);
+  --pages-panel-title: var(--text-muted);
   --parameters-dock-border: var(--border-default);
   --parameters-dock-foreground: var(--text-default);
   --parameters-dock-surface: var(--surface-background);

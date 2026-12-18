@@ -25,7 +25,7 @@ export const Settings = Schema.Struct({
 });
 export type Settings = typeof Settings.Type;
 
-export const FEATURES = ["nodes", "element-editing", "native-app"] as const;
+export const FEATURES = ["nodes", "element-editing", "native-app", "canvas-pages"] as const;
 export const Feature = Schema.Literals(FEATURES);
 export type Feature = typeof Feature.Type;
 
