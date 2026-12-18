@@ -559,7 +559,7 @@ export class ScreenSnapshots {
     const lost = shape.props.picture !== undefined && !(await this.deps.pictures.stored(project, shape.props.picture));
     if (live !== undefined && live.signature === signature && (live.key === shape.props.picture || (lost && (await this.deps.pictures.stored(project, live.key))))) return keepPicture(live.key);
     const known = await this.deps.pictures.keyFor(project, signature);
-    if (known !== undefined && (await this.deps.pictures.has(project, known))) return keepPicture(known);
+    if (known !== undefined && (await this.deps.pictures.reuse(project, known))) return keepPicture(known);
     const renderer = this.deps.renderer;
     if (renderer === undefined || (!lost && state.attempted.get(shapeId) === signature)) return;
     const instance = await this.deps.instance(project, shape.props.instance);

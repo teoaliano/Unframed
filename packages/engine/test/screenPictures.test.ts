@@ -458,6 +458,7 @@ describe("Screen pictures while the worktree revision is still being read", () =
     const screen = { typeName: "shape", type: "screen", id: "shape:live", props: { instance: "instance-1", route: "/", w: 1280, h: 800 } };
     const pictures = {
       has: async () => true,
+      reuse: async () => true,
       stored: async () => true,
       putPart: async () => "part",
       putHtml: async (_project: string, html: string, w: number, h: number) => pictureKey(html, w, h),
@@ -763,6 +764,66 @@ describe("the picture store's sweep", () => {
     expect(await readdir(join(dir, "signatures"))).toHaveLength(1);
     expect(await pictures.remembered("project")).toEqual(new Set([newer]));
     second.forget("project");
+  });
+
+  it("keeps the files of a picture a render reuses from a signature the sweep forgets before the Screen shows it", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
+    const dir = join(folder, PICTURE_FOLDER);
+    let forgetting: () => void = () => undefined;
+    let swept: () => void = () => undefined;
+    const forgetHeld = new Promise<void>((resolve) => (forgetting = resolve));
+    const sweepDone = new Promise<void>((resolve) => (swept = resolve));
+    const pictures = new (class extends PictureStore {
+      override async forgetRemembered(project: string, stale: Parameters<PictureStore["forgetRemembered"]>[1]) {
+        await forgetHeld;
+        return super.forgetRemembered(project, stale);
+      }
+      override async sweep(project: string, keep?: ReadonlySet<string>) {
+        await super.sweep(project, keep);
+        swept();
+      }
+    })(async () => folder);
+    const reused = (await pictures.putPicture("project", { ...rasters, html: page("reused"), w: 1280, h: 800 }))!;
+    const signature = screenSignature({ instance: "instance-1", revision: "revision-1", route: "/", w: 1280, h: 800 });
+    await mkdir(join(dir, "signatures"), { recursive: true });
+    await writeFile(join(dir, "signatures", hash(signature)), reused);
+    await age(dir);
+    let picture: string | undefined;
+    let showing: () => void = () => undefined;
+    let shown: () => void = () => undefined;
+    const showHeld = new Promise<void>((resolve) => (shown = resolve));
+    const asked = new Promise<void>((resolve) => (showing = resolve));
+    const records = () => [{ typeName: "shape", type: "screen", id: "shape:screen", props: { instance: "instance-1", route: "/", w: 1280, h: 800, picture } }];
+    const screens = new ScreenSnapshots({
+      renderer: undefined,
+      rasterizer: async () => rasters,
+      framer: undefined,
+      pictures,
+      read: async () => records() as unknown as TLRecord[],
+      instance: async () => undefined,
+      stateToken: async () => "token",
+      setPicture: async (_project, _shape, key) => {
+        showing();
+        await showHeld;
+        picture = key;
+      },
+      revision: async () => "revision-1",
+    });
+    try {
+      screens.opened("project", records() as unknown as TLRecord[]);
+      await asked;
+      forgetting();
+      await sweepDone;
+      shown();
+      await eventually(async () => picture, (key) => key !== undefined, 5000);
+      expect(picture).toBe(reused);
+      expect(await pictures.has("project", reused)).toBe(true);
+      expect(existsSync(join(dir, `${reused}.html`))).toBe(true);
+    } finally {
+      forgetting();
+      shown();
+      screens.forget("project");
+    }
   });
 
   it("keeps a part a capture reuses while a sweep that found it old and unnamed is removing it", async () => {

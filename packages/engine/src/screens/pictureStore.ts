@@ -285,6 +285,16 @@ export class PictureStore {
     return found.every(Boolean);
   }
 
+  async reuse(project: string, key: string): Promise<boolean> {
+    const dir = await this.dir(project);
+    if (dir === undefined || !PICTURE_KEY.test(key)) return false;
+    return locked(join(dir, key), async () => {
+      const now = new Date();
+      const touched = await Promise.all(keyFiles(key).map((name) => utimes(join(dir, name), now, now).then(() => name, () => undefined)));
+      return (["full", "w384", "w128"] as const).every((variant) => touched.includes(pictureFile(key, variant)));
+    });
+  }
+
   async keyFor(project: string, signature: string): Promise<string | undefined> {
     const dir = await this.dir(project);
     return dir === undefined ? undefined : (await memoOf(dir)).get(hashOf(signature))?.key;
