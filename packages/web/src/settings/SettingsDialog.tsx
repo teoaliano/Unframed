@@ -23,6 +23,7 @@ import { IpadAccess, useIpadAvailable } from "./IpadAccess.tsx";
 import { NativeApp } from "./NativeApp.tsx";
 import { useFeature } from "../features.ts";
 import { OutsideAgents } from "./OutsideAgents.tsx";
+import { Updates } from "./Updates.tsx";
 import type { SettingsSection } from "./settingsEvents.ts";
 import { useSettingsUi, type SettingsUi } from "./settingsUi.ts";
 import { KeyWarning, RemoveKeyButton, useKeyRemoval } from "./keyRemoval.tsx";
@@ -663,6 +664,7 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
           </Button>
         </section>
       )}
+      {!device && <Updates />}
     </>
   );
 
