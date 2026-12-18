@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { classifyOrigin, shapeKind, type SkippedBy, type TurnFile } from "@unframed/domain";
+import { classifyOrigin, pictureKeyOf, shapeKind, type SkippedBy, type TurnFile } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { CanvasChange, ChangeLogRow } from "../canvas/rooms.ts";
+import { isScreenShape } from "../screens/firstScreen.ts";
 
 export interface TurnChangeRow {
   readonly shapeId: string;
@@ -37,6 +38,16 @@ const withoutPicture = (record: TLRecord | null): TLRecord | null => {
 };
 
 const unchangedSince = (now: TLRecord | null, after: TLRecord | null): boolean => sameRecord(now, after) || sameRecord(withoutPicture(now), withoutPicture(after));
+
+export const revertiblePictures = (db: DatabaseSync): string[] =>
+  db
+    .prepare("SELECT before_json FROM turn_changes WHERE before_json LIKE '%\"picture\":%'")
+    .all()
+    .flatMap((row) => {
+      const record = JSON.parse(String(row.before_json)) as TLRecord;
+      const key = isScreenShape(record) ? pictureKeyOf(record.props) : undefined;
+      return key === undefined ? [] : [key];
+    });
 
 export class TurnChanges {
   private readonly db: DatabaseSync;

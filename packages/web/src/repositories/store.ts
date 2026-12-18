@@ -1,6 +1,7 @@
 import type { Instance, Repository } from "@unframed/contracts";
 import { atom, type Atom, useValue } from "tldraw";
 import type { EngineConnection } from "../rpc/engine.ts";
+import { notePictureLost } from "./pictureLost.ts";
 
 export interface RepositoryState {
   readonly repository: Atom<Repository | null | undefined>;
@@ -35,6 +36,7 @@ export const watchRepository = (engine: EngineConnection, project: string): (() 
   const state = repositoryState(project);
   let stopped = false;
   let stopInstances: (() => void) | undefined;
+  let stopLost: (() => void) | undefined;
   void engine
     .call("repositories.read", { project })
     .then(async ({ repository }) => {
@@ -42,6 +44,7 @@ export const watchRepository = (engine: EngineConnection, project: string): (() 
       state.repository.set(repository);
       if (repository === null) return;
       stopInstances = engine.subscribe("instances.subscribe", { project }, (instance) => putInstance(state, instance));
+      stopLost = engine.subscribe("screens.pictureLostChanges", { project }, ({ key, lost }) => notePictureLost(project, key, lost ?? undefined));
       const { instances } = await engine.call("instances.list", { project });
       if (stopped) return;
       for (const instance of instances) if (!state.instances.get().has(instance.id)) putInstance(state, instance);
@@ -51,6 +54,7 @@ export const watchRepository = (engine: EngineConnection, project: string): (() 
   return () => {
     stopped = true;
     stopInstances?.();
+    stopLost?.();
   };
 };
 

@@ -31,6 +31,16 @@ export interface Tracked {
   readonly holdsPort: (port: number) => void;
 }
 
+export interface StoppedRun {
+  readonly mark: string;
+  readonly ports: ReadonlyArray<number>;
+}
+
+interface Strays {
+  readonly stopped: ReadonlyArray<{ readonly app: string; readonly port: number }>;
+  readonly remembered: ReadonlyArray<StoppedRun>;
+}
+
 export type AfterStop = { readonly kind: "restarted"; readonly supervisor: string; readonly app: string } | { readonly kind: "left"; readonly app: string; readonly port: number };
 
 interface Recorded {
@@ -268,7 +278,8 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
   tracked.claim();
   const root = tracked.child.pid;
   const look = (alive: boolean) => scan(tracked.mark, tracked.markFile, tracked.ports, alive ? root : undefined, otherRoots);
-  const daemons = unix && root !== undefined ? outsideGroup(await look(true), root) : [];
+  const before = unix && root !== undefined ? await look(true) : undefined;
+  const daemons = before === undefined || root === undefined ? [] : outsideGroup(before, root);
   signalGroup(tracked.child, "SIGTERM");
   signalAll(daemons, "SIGTERM");
   let timer: NodeJS.Timeout | undefined;
@@ -290,8 +301,36 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
     settled.rows,
     [...daemons, ...stopped].filter((row) => row.ppid !== process.pid),
     settled.evidence.marked,
+    new Set(before?.rows.map((row) => row.pid)),
   );
   return restarter === undefined ? leftOn(settled) : { kind: "restarted", ...restarter };
+};
+
+export const stopStrays = async (runs: ReadonlyArray<StoppedRun>, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<Strays> => {
+  if (!unix || runs.length === 0) return { stopped: [], remembered: [] };
+  const rows = parseProcessTable(await processTable());
+  const marked = await markedAmong(new Set(runs.map((run) => run.mark)), rows);
+  const pidsOf = (run: StoppedRun): number[] => [...marked].flatMap(([pid, mark]) => (mark === run.mark ? [pid] : []));
+  const strays = new Map<number, ProcessRow>();
+  const stopped: Array<{ readonly app: string; readonly port: number }> = [];
+  for (const run of runs) {
+    const ofRun = new Set(pidsOf(run));
+    if (ofRun.size === 0) continue;
+    for (const [port, listeners] of await listenersOn(run.ports)) {
+      const own = instanceProcesses(rows, { root: undefined, marked: ofRun, listeners, otherRoots });
+      for (const row of rows) if (own.has(row.pid) && row.pid !== process.pid) strays.set(row.pid, row);
+      const app = rows.find((row) => listeners.includes(row.pid) && own.has(row.pid))?.name;
+      if (app !== undefined) stopped.push({ app, port });
+    }
+  }
+  const doomed = [...strays.values()];
+  signalAll(doomed, "SIGTERM");
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), graceMs)));
+  await allGone(doomed, late);
+  clearTimeout(timer);
+  signalAll(doomed.filter((row) => isAlive(row.pid)), "SIGKILL");
+  return { stopped, remembered: runs.filter((run) => pidsOf(run).some((pid) => !strays.has(pid))) };
 };
 
 export const sweepLeftovers = async (pidDir: string): Promise<void> => {
