@@ -105,7 +105,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
     const screenOfInstance = (project: string, instance: string, shape: string) =>
       Effect.gen(function* () {
         for (let waited = 0; ; waited += SCREEN_WAIT_STEP_MS) {
-          const record = (yield* rooms.read(project)).find((each) => each.id === shape);
+          const record = yield* rooms.record(project, shape);
           if (isScreenShape(record) && record.props.instance === instance) return;
           if (record !== undefined || waited >= SCREEN_WAIT_MS) return yield* unframedError("bad_request", NOT_A_SCREEN_OF_INSTANCE);
           yield* Effect.sleep(SCREEN_WAIT_STEP_MS);
