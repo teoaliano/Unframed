@@ -88,7 +88,7 @@ describe("mock files", () => {
     ]);
     expect(bridge.indexOf("__unframedMockFiles.load(")).toBeLessThan(bridge.indexOf("__unframedScreenBridge = true"));
     const source = await text(proxy, "/__unframed/mocks.js");
-    expect(source.trim().startsWith('window.__unframedMockFiles && window.__unframedMockFiles.load("todos.mock.js"')).toBe(true);
+    expect(source.trim().startsWith('window.__unframedMockFiles && window.__unframedMockFiles.record(null);\nwindow.__unframedMockFiles && window.__unframedMockFiles.load("todos.mock.js"')).toBe(true);
 
     const written = await agent.rpc.call("instances.patch", { project: agent.project, id: agent.instance.id });
     expect(written.patch).toBe("");

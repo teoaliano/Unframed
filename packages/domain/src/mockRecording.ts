@@ -6,6 +6,8 @@ export const RECORD_BODY_CHARS = 1_000_000;
 export const RECORDED_ANSWER_CHARS = 100_000;
 export const RECORD_KEEP = 200;
 export const RECORD_TOTAL_CHARS = 16_000_000;
+export const MOCKS_LOG_BYTES = 256_000;
+export const MOCKS_RECORD_BYTES = 8_000_000;
 
 export interface RecordSettings {
   readonly origins: ReadonlyArray<string>;
@@ -18,7 +20,7 @@ export interface RecordedExchange {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string | null;
-  readonly left?: "size" | "type";
+  readonly left?: "size" | "type" | "stream";
 }
 
 export interface RecordedBatch {
@@ -105,7 +107,9 @@ export const recordFileName = (value: unknown): string | { readonly error: strin
   return /^[A-Za-z0-9][A-Za-z0-9._-]*\.mock\.js$/.test(name) ? name : { error: "file is a .mock.js name in .unframed/mocks/, such as recorded.mock.js" };
 };
 
-export const recordPrefix = (settings: RecordSettings): string => `window.__unframedRecord = ${JSON.stringify({ origins: settings.origins, skip: settings.file, cap: RECORD_BODY_CHARS })};\n`;
+export const recordConfig = (settings: RecordSettings) => ({ origins: settings.origins, skip: settings.file, cap: RECORD_BODY_CHARS });
+
+export const recordPrefix = (settings: RecordSettings): string => `window.__unframedRecord = ${JSON.stringify(recordConfig(settings))};\n`;
 
 export const recordedExchanges = (value: unknown, where: { readonly pageOrigin: string; readonly origins: ReadonlyArray<string> }): RecordedBatch => {
   const kept: RecordedExchange[] = [];
@@ -134,7 +138,7 @@ export const recordedExchanges = (value: unknown, where: { readonly pageOrigin: 
     const status = typeof entry.status === "number" && Number.isInteger(entry.status) && entry.status >= 200 && entry.status <= 599 ? entry.status : undefined;
     if (status === undefined) continue;
     const path = `${local ? "" : url.origin}${url.pathname}${withoutCredentialParams(url)}`;
-    const left = entry.left === "size" || entry.left === "type" ? entry.left : typeof entry.body === "string" && entry.body.length > RECORD_BODY_CHARS ? "size" : undefined;
+    const left = entry.left === "size" || entry.left === "type" || entry.left === "stream" ? entry.left : typeof entry.body === "string" && entry.body.length > RECORD_BODY_CHARS ? "size" : undefined;
     const body = left === undefined && typeof entry.body === "string" ? entry.body : null;
     kept.push({ method, url: path, status, headers: keptHeaders(entry.headers), body, ...(left === undefined ? {} : { left }) });
   }
@@ -289,18 +293,20 @@ interface Group {
 const literal = (value: unknown): string => JSON.stringify(value);
 
 const SIZE_REASON = `the response is over the ${RECORDED_ANSWER_CHARS / 1000} KB a recorded response may be`;
+const STREAM_REASON = "the response is a stream of events, which a mock file does not replay";
 const FILE_REASON = "the mock file would be over the size a mock file may be";
+const LEFT_REASON: Record<NonNullable<RecordedExchange["left"]>, string> = {
+  type: "the response is not text or JSON",
+  stream: STREAM_REASON,
+  size: SIZE_REASON,
+};
 
 export const recordedMockFile = (exchanges: ReadonlyArray<RecordedExchange>, options: { readonly maxBytes: number }): RecordedMockFile => {
   const left: LeftOut[] = [];
   const usable: Array<{ readonly exchange: RecordedExchange; readonly answer: Answer }> = [];
   for (const exchange of exchanges) {
-    if (exchange.left === "type") {
-      left.push({ method: exchange.method, url: exchange.url, reason: "the response is not text or JSON" });
-      continue;
-    }
-    if (exchange.left === "size") {
-      left.push({ method: exchange.method, url: exchange.url, reason: SIZE_REASON });
+    if (exchange.left !== undefined) {
+      left.push({ method: exchange.method, url: exchange.url, reason: LEFT_REASON[exchange.left] });
       continue;
     }
     const fitted = capped(answerOf(exchange));
@@ -311,16 +317,20 @@ export const recordedMockFile = (exchanges: ReadonlyArray<RecordedExchange>, opt
     if (fitted.trimmed) left.push({ method: exchange.method, url: exchange.url, reason: `${SIZE_REASON}, so only the first rows of its list are kept` });
     usable.push({ exchange, answer: fitted.answer });
   }
-  const largestFirst = usable
-    .map((entry, at) => ({ at, size: answerChars(entry.answer) }))
-    .sort((a, b) => b.size - a.size)
-    .map((entry) => entry.at);
-  for (let count = 0; ; count++) {
-    const dropped = largestFirst.slice(0, count);
-    const built = buildFile(usable.filter((_, at) => !dropped.includes(at)));
-    if (new TextEncoder().encode(built.source).length <= options.maxBytes || count === usable.length) {
-      const fileLeft = dropped.map((at) => ({ method: usable[at]!.exchange.method, url: usable[at]!.exchange.url, reason: FILE_REASON }));
+  const encoder = new TextEncoder();
+  const largestFirst = usable.map((entry, at) => ({ at, size: encoder.encode(JSON.stringify(entry.answer)).length })).sort((a, b) => b.size - a.size);
+  const dropped = new Set<number>();
+  let next = 0;
+  for (;;) {
+    const built = buildFile(usable.filter((_, at) => !dropped.has(at)));
+    const over = encoder.encode(built.source).length - options.maxBytes;
+    if (over <= 0 || next === largestFirst.length) {
+      const fileLeft = [...dropped].map((at) => ({ method: usable[at]!.exchange.method, url: usable[at]!.exchange.url, reason: FILE_REASON }));
       return { ...built, left: [...left, ...fileLeft] };
+    }
+    for (let freed = 0; next < largestFirst.length && freed < over; next++) {
+      dropped.add(largestFirst[next]!.at);
+      freed += largestFirst[next]!.size;
     }
   }
 };
@@ -421,7 +431,15 @@ export const recordedResponsesLabel = (responses: number): string => (responses 
 export const recordSaveNote = (file: string): string =>
   `Saves the responses this Instance's pages get from their own origin as .unframed/mocks/${file}, so its Screens answer without the backend. Bodies stay on this computer, and credentials are left out.`;
 
-export const otherOriginsNote = (origins: ReadonlyArray<string>): string => `Not recorded, from another origin: ${origins.join(", ")}. Ask the agent to record an origin you name.`;
+export const OTHER_ORIGINS_SHOWN = 3;
+
+export const otherOriginsNote = (origins: ReadonlyArray<string>, all: boolean): string => {
+  const shown = all ? origins : origins.slice(0, OTHER_ORIGINS_SHOWN);
+  const more = origins.length - shown.length;
+  return `Not recorded, from ${origins.length === 1 ? "another origin" : `${origins.length} other origins`}: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}. Ask the agent to record an origin you name.`;
+};
+
+export const NOTHING_RECORDED_YET = "Load or use the Screen to record responses.";
 
 export const recordSavedMessage = (result: { readonly file: string | null; readonly responses: number; readonly left: ReadonlyArray<LeftOut> }): { readonly title: string; readonly description?: string } => {
   if (result.file === null) return { title: "Nothing was saved: no response could be kept." };
