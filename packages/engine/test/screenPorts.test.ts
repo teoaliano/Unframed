@@ -114,6 +114,19 @@ describe("a Screen's own port on its branch's proxy", () => {
   });
 });
 
+describe("a Screen removed while its port opens", () => {
+  it("leaves no port open: the port is refused or closes, whichever of the removal and the opening comes first", { timeout: 60_000 }, async () => {
+    const { rpc, project, a, portOf, change } = await twoLiveBranches();
+    const opened: number[] = [];
+    for (let round = 0; round < 8; round += 1) {
+      const screen = await putScreen(rpc, project, `shape:brief${round}`, a, `a${round + 2}V`);
+      const [port] = await Promise.allSettled([portOf(a, screen.id), change([], [screen.id])]);
+      if (port.status === "fulfilled") opened.push(port.value);
+    }
+    for (const port of opened) await eventually(() => answers(port), (open) => !open);
+  });
+});
+
 describe("localStorage shared among a branch's Screens", () => {
   it("seeds each Screen of the branch with what another Screen wrote, and no Screen of another branch, the main proxy port or a script another site loads", { timeout: 40_000 }, async () => {
     const { rpc, project, a, b, proxy, portOf } = await twoLiveBranches();

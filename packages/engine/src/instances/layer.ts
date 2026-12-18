@@ -125,6 +125,7 @@ export class Instances extends Context.Service<
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Effect.Effect<string, UnframedError>;
     readonly screenPort: (project: string, id: string, shape: string, holdsState: boolean) => Effect.Effect<number, UnframedError>;
+    readonly releaseScreen: (project: string, id: string, shape: string) => Effect.Effect<void>;
     readonly screensChanged: (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => void;
     readonly noteChanges: (project: string, id: string, count: number) => void;
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
@@ -1018,6 +1019,14 @@ export const instancesLayer = Layer.effect(
         return port;
       });
 
+    const releaseScreen = (project: string, id: string, shape: string) =>
+      Effect.flatMap(Effect.orElseSucceed(Effect.map(find(project, id), ({ live }) => live), () => undefined), (live) => {
+        if (live === undefined) return Effect.void;
+        live.screenPorts.delete(shape);
+        const proxy = live.proxy;
+        return proxy === undefined ? Effect.void : Effect.promise(() => proxy.releaseScreen(shape));
+      });
+
     const screensChanged = (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => {
       const slug = projectSlug(project);
       const changed = [...records.values()].filter((record) => record.typeName === "shape");
@@ -1031,6 +1040,6 @@ export const instancesLayer = Layer.effect(
       }
     };
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, screensChanged, mockLog, recordStart, recordStop, shareSetupFiles });
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, releaseScreen, screensChanged, mockLog, recordStart, recordStop, shareSetupFiles });
   }),
 );
