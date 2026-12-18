@@ -53,6 +53,7 @@ export const InstanceRecording = Schema.Struct({
   responses: Schema.Number,
   origins: Schema.Array(Schema.String),
   otherOrigins: Schema.Array(Schema.String),
+  otherOriginsMore: Schema.Number,
   file: Schema.String,
   full: Schema.Boolean,
 });
@@ -231,7 +232,9 @@ export const MockRecordResult = Schema.Struct({
   collections: Schema.Array(Schema.String),
   left: Schema.Array(Schema.Struct({ method: Schema.String, url: Schema.String, reason: Schema.String })),
   otherOrigins: Schema.Array(Schema.String),
+  otherOriginsMore: Schema.Number,
   copiedInto: Schema.Array(Schema.String),
+  keptIn: Schema.Array(Schema.Struct({ instance: Schema.String, branch: Schema.String })),
 });
 export type MockRecordResult = typeof MockRecordResult.Type;
 

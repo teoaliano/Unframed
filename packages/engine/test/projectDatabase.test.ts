@@ -76,11 +76,13 @@ describe("project database migrations", () => {
       { id: 7, name: "instances" },
       { id: 8, name: "repository setup_chat" },
       { id: 9, name: "instances last_used_at" },
+      { id: 10, name: "instance_copies" },
       { id: 1_000_000, name: "test migration" },
     ]);
     expect(tables(path)).toEqual([
       "canvas_changes",
       "comment_chats",
+      "instance_copies",
       "instances",
       "legacy_import_report",
       "orchestration_command_receipts",
@@ -109,7 +111,7 @@ describe("project database migrations", () => {
     await (await second.rpc()).call("projects.create", { name: "Two" });
     await second.stop();
     expect(readLedger(path).rows).toEqual(ledger);
-    expect(readLedger(join(dataDir, "output", "two", "unframed.sqlite")).rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 1_000_000]);
+    expect(readLedger(join(dataDir, "output", "two", "unframed.sqlite")).rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1_000_000]);
   });
 
   it("rolls a failing migration back whole and answers the failure", async () => {
@@ -122,7 +124,7 @@ describe("project database migrations", () => {
     await engine.stop();
     const path = join(engine.dataDir, "output", "broken", "unframed.sqlite");
     expect(tables(path)).not.toContain("probe");
-    expect(readLedger(path).rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(readLedger(path).rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 });
 
