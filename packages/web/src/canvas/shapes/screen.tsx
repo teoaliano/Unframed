@@ -196,7 +196,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     >
       <ShapeLabel shapeId={shape.id} kind="screen" width={props.w} text={label.text} detail={label.detail} />
       <div ref={element} className="absolute inset-0 overflow-hidden" style={{ contain: "strict" }} data-screen-slot="">
-        {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
+        {level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} hidden={revealed} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
         {repositories && !revealed && !tooBig && key !== undefined && level !== undefined && <ScreenLostNote project={project} shapeId={shape.id} pictureKey={key} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />
