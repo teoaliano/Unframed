@@ -276,27 +276,60 @@ export function mockRuntime(
     for (const name of Object.keys(raw)) if (!credential(name)) out[name] = raw[name]!;
     return out;
   };
-  const streamed = (type: string) => /^\s*text\/event-stream/i.test(type);
-  const captureText = (base: any, type: string, length: number, read: () => Promise<string> | string) => {
-    if (streamed(type)) {
-      keep({ ...base, left: "stream" });
-      return;
-    }
-    if (type !== "" && !/json|^text\/|xml|javascript/i.test(type)) {
-      keep({ ...base, left: "type" });
-      return;
-    }
+  const streamed = (type: string) => /^\s*(text\/event-stream|multipart\/x-mixed-replace|application\/(x-)?(ndjson|jsonl|jsonlines|json-seq|stream\+json))\s*(;|$)/i.test(type);
+  const declined = (base: any, type: string, length: number): boolean => {
+    const left = streamed(type) ? "stream" : type !== "" && !/json|^text\/|xml|javascript/i.test(type) ? "type" : length > record.cap ? "size" : undefined;
+    if (left !== undefined) keep({ ...base, left });
+    return left !== undefined;
+  };
+  const captureText = (base: any, read: () => Promise<any>) => {
     const cap = record.cap;
-    if (length > cap) {
-      keep({ ...base, left: "size" });
-      return;
-    }
     Promise.resolve()
       .then(read)
       .then(
-        (text: string) => keep(text.length > cap ? { ...base, left: "size" } : { ...base, body: text }),
+        (result: any) => {
+          if (result === undefined) return;
+          if (result.left !== undefined) keep({ ...base, left: result.left });
+          else keep(result.body.length > cap ? { ...base, left: "size" } : { ...base, body: result.body });
+        },
         () => undefined,
       );
+  };
+  const readCapped = (copy: any, cap: number, wait: number | undefined): Promise<any> => {
+    const body = copy.body;
+    if (!body || typeof body.getReader !== "function" || typeof win.TextDecoder !== "function") return copy.text().then((text: string) => ({ body: text }));
+    return new Promise((resolve) => {
+      const reader = body.getReader();
+      const decoder = new win.TextDecoder();
+      let text = "";
+      let done = false;
+      let timer: any;
+      const finish = (result: any, cancel: boolean) => {
+        if (done) return;
+        done = true;
+        if (timer !== undefined && typeof win.clearTimeout === "function") win.clearTimeout(timer);
+        if (cancel) Promise.resolve(reader.cancel()).catch(() => undefined);
+        resolve(result);
+      };
+      if (wait !== undefined) timer = win.setTimeout(() => finish({ left: "stream" }, true), wait);
+      const pump = (): void => {
+        reader.read().then(
+          (step: any) => {
+            if (done) return;
+            if (step.done) {
+              text += decoder.decode();
+              finish(text.length > cap ? { left: "size" } : { body: text }, false);
+              return;
+            }
+            text += decoder.decode(step.value, { stream: true });
+            if (text.length > cap) finish({ left: "size" }, true);
+            else pump();
+          },
+          () => finish(undefined, false),
+        );
+      };
+      pump();
+    });
   };
   const captureFetch = (method: string, href: string, response: any) => {
     const kind = recordable(href);
@@ -314,17 +347,16 @@ export function mockRuntime(
       return;
     }
     const base = { method, url: href, status: response.status, headers: safeHeaders(raw) };
-    if (streamed(raw["content-type"] || "")) {
-      keep({ ...base, left: "stream" });
-      return;
-    }
+    if (declined(base, raw["content-type"] || "", Number(raw["content-length"]) || 0)) return;
     let copy: any;
     try {
       copy = response.clone();
     } catch {
       return;
     }
-    captureText(base, raw["content-type"] || "", Number(raw["content-length"]) || 0, () => copy.text());
+    const { cap, wait } = record;
+    const open = raw["content-length"] === undefined && typeof wait === "number";
+    captureText(base, () => readCapped(copy, cap, open ? wait : undefined));
   };
   const captureXhr = (method: string, href: string, xhr: any) => {
     const kind = recordable(href);
@@ -344,7 +376,8 @@ export function mockRuntime(
       keep({ ...base, left: "type" });
       return;
     }
-    captureText(base, raw["content-type"] || "", 0, () => (type === "json" ? (xhr.response === null ? "" : JSON.stringify(xhr.response)) : String(xhr.responseText || "")));
+    if (declined(base, raw["content-type"] || "", 0)) return;
+    captureText(base, () => Promise.resolve({ body: type === "json" ? (xhr.response === null ? "" : JSON.stringify(xhr.response)) : String(xhr.responseText || "") }));
   };
   const shortUrl = (href: string) => {
     try {

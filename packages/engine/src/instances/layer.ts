@@ -1,11 +1,11 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { totalmem } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
-import { UnframedError, unframedError, type Instance, type InstanceRecording, type InstanceState, type MockRecordResult, type RepositorySetup } from "@unframed/contracts";
-import { MOCKS_FOLDER, recordedMockFile, type MockLogEntry, type RecordSettings } from "@unframed/domain";
+import { UnframedError, unframedError, type Instance, type InstanceRecording, type InstanceState, type KeptIn, type MockRecordResult, type RepositorySetup } from "@unframed/contracts";
+import { MOCKS_FOLDER, otherOriginsListed, recordedMockFile, type MockLogEntry, type RecordSettings } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import {
   INSTANCE_IDLE_MS,
@@ -80,7 +80,7 @@ import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./m
 import { readFrozen } from "../screens/frozenStates.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
-import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readInstances, type StoredInstance } from "./tables.ts";
+import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readCopied, readInstances, writeCopied, type StoredInstance } from "./tables.ts";
 import { sweepStaleIndexes } from "./instancePatch.ts";
 import { pruneCheckpoints } from "./checkpoints.ts";
 import { instanceScheduler } from "./scheduler.ts";
@@ -97,6 +97,14 @@ const STOP_GRACE_MS = 3_000;
 const SHUTDOWN_GRACE_MS = 1_500;
 const SETUP_FILES_FOLDER = "setup-files";
 const SAMPLE_EVERY_MS = 15_000;
+
+const sha256Hex = (bytes: string | Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const sha256Of = (path: string): Promise<string | undefined> => readFile(path).then(sha256Hex, () => undefined);
+
+export interface SharedFiles {
+  readonly copiedInto: ReadonlyArray<string>;
+  readonly keptIn: ReadonlyArray<KeptIn>;
+}
 
 export interface CreateOptions {
   readonly base?: string;
@@ -121,7 +129,7 @@ export class Instances extends Context.Service<
     readonly release: (connection: string) => Effect.Effect<void>;
     readonly prestart: (project: string, id?: string) => Effect.Effect<{ readonly instance: string | null }, UnframedError>;
     readonly branches: (project: string) => Effect.Effect<{ readonly branches: ReadonlyArray<string>; readonly current: string }, UnframedError>;
-    readonly saveSetup: (project: string, setup: RepositorySetup, from: string) => Effect.Effect<{ readonly copiedInto: ReadonlyArray<string> }, UnframedError>;
+    readonly saveSetup: (project: string, setup: RepositorySetup, from: string) => Effect.Effect<SharedFiles, UnframedError>;
     readonly everyChange: Stream.Stream<Instance>;
     readonly changes: (project: string) => Stream.Stream<Instance, UnframedError>;
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
@@ -132,7 +140,7 @@ export class Instances extends Context.Service<
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
     readonly recordStart: (project: string, id: string, settings: RecordSettings) => Effect.Effect<Instance, UnframedError>;
     readonly recordStop: (project: string, id: string, save: boolean) => Effect.Effect<MockRecordResult, UnframedError>;
-    readonly shareSetupFiles: (project: string, from: string, files: ReadonlyArray<string>) => Effect.Effect<{ readonly copiedInto: ReadonlyArray<string> }, UnframedError>;
+    readonly shareSetupFiles: (project: string, from: string, files: ReadonlyArray<string>) => Effect.Effect<SharedFiles, UnframedError>;
   }
 >()("unframed/engine/Instances") {}
 
@@ -177,7 +185,7 @@ interface RepositoryContext {
 const isRemoved = (live: Live): boolean => live.state === "removed";
 
 const recordingView = (recording: Recording | undefined): InstanceRecording | null =>
-  recording === undefined ? null : { responses: recording.exchanges.length, origins: recording.settings.origins, otherOrigins: recording.otherOrigins, file: recording.settings.file, full: recording.full };
+  recording === undefined ? null : { responses: recording.exchanges.length, origins: recording.settings.origins, ...otherOriginsListed(recording.otherOrigins), file: recording.settings.file, full: recording.full };
 
 const fileExists = (path: string): Promise<boolean> => stat(path).then((info) => info.isFile(), () => false);
 
@@ -605,14 +613,17 @@ export const instancesLayer = Layer.effect(
         }
       });
 
-    const copyInto = async (from: string, to: string, files: ReadonlyArray<string>): Promise<void> => {
+    const copyInto = async (from: string, to: string, files: ReadonlyArray<string>): Promise<ReadonlyArray<string>> => {
+      const copied: string[] = [];
       for (const file of files) {
         const source = join(from, file);
         const target = join(to, file);
         if (!(await fileExists(source)) || existsSync(target)) continue;
         await mkdir(dirname(target), { recursive: true });
         await copyFile(source, target);
+        copied.push(file);
       }
+      return copied;
     };
 
     const prepareWorktree = (context: RepositoryContext, live: Live) =>
@@ -622,10 +633,15 @@ export const instancesLayer = Layer.effect(
         const envFiles = copiedEnvFiles(ignored.split("\0").filter((path) => path !== ""));
         const setupFiles = context.repository.setup?.files ?? [];
         const folder = yield* projects.folder(context.slug);
+        const { db } = yield* database.open(context.slug);
         yield* Effect.tryPromise({
           try: async () => {
             await copyInto(root, live.stored.worktree, envFiles);
-            if (folder !== undefined) await copyInto(join(folder, SETUP_FILES_FOLDER), live.stored.worktree, setupFiles);
+            const copied = folder === undefined ? [] : await copyInto(join(folder, SETUP_FILES_FOLDER), live.stored.worktree, setupFiles);
+            for (const file of copied) {
+              const sha256 = await sha256Of(join(live.stored.worktree, file));
+              if (sha256 !== undefined) writeCopied(db, live.stored.id, file, sha256);
+            }
             await excludeFromGit(gitCommonDir, [...envFiles, ...setupFiles]);
           },
           catch: (error) => unframedError("internal", `Could not prepare the worktree: ${errorText(error)}`),
@@ -637,6 +653,13 @@ export const instancesLayer = Layer.effect(
         await mkdir(dirname(join(to, file)), { recursive: true });
         await copyFile(join(from, file), join(to, file));
       }
+    };
+
+    const replaceable = async (db: DatabaseSync, instance: string, worktree: string, file: string, sha256: string): Promise<boolean> => {
+      const path = join(worktree, file);
+      if (!existsSync(path)) return true;
+      const now = await sha256Of(path);
+      return now !== undefined && (now === sha256 || now === readCopied(db, instance, file));
     };
 
     const checkFiles = (live: Live, asked: ReadonlyArray<string>) =>
@@ -656,22 +679,45 @@ export const instancesLayer = Layer.effect(
       Effect.gen(function* () {
         const folder = yield* projects.folder(context.slug);
         if (folder === undefined) return yield* unframedError("not_found", REPOSITORY_NOT_FOUND);
-        const others: Array<{ readonly id: string; readonly worktree: string; readonly files: ReadonlyArray<string> }> = [];
+        const { db } = yield* database.open(context.slug);
+        const others: Array<{ readonly id: string; readonly branch: string; readonly worktree: string; readonly tracked: ReadonlyArray<string> }> = [];
         for (const other of lives.values()) {
           if (other.project !== context.slug || other === live || isRemoved(other)) continue;
           const listed = gitStdout(yield* git(other.stored.worktree, ["ls-files", "-z", "--", ...files]));
-          const copied = listed === undefined ? [] : files.filter((file) => !listed.split("\0").includes(file));
-          if (copied.length > 0) others.push({ id: other.stored.id, worktree: other.stored.worktree, files: copied });
+          if (listed !== undefined) others.push({ id: other.stored.id, branch: other.stored.branch, worktree: other.stored.worktree, tracked: listed.split("\0").filter((file) => files.includes(file)) });
         }
-        yield* Effect.tryPromise({
-          try: async () => {
-            await copyOver(live.stored.worktree, join(folder, SETUP_FILES_FOLDER), files);
-            for (const other of others) await copyOver(join(folder, SETUP_FILES_FOLDER), other.worktree, other.files);
+        return yield* Effect.tryPromise({
+          try: async (): Promise<SharedFiles> => {
+            const stored = join(folder, SETUP_FILES_FOLDER);
+            await copyOver(live.stored.worktree, stored, files);
+            const sources: Array<{ readonly file: string; readonly sha256: string }> = [];
+            for (const file of files) {
+              const sha256 = await sha256Of(join(stored, file));
+              if (sha256 !== undefined) sources.push({ file, sha256 });
+            }
+            const copiedInto: string[] = [];
+            const keptIn: KeptIn[] = [];
+            for (const other of others) {
+              const kept = [...other.tracked];
+              let copied = false;
+              for (const { file, sha256 } of sources) {
+                if (other.tracked.includes(file)) continue;
+                if (!(await replaceable(db, other.id, other.worktree, file, sha256))) {
+                  kept.push(file);
+                  continue;
+                }
+                await copyOver(stored, other.worktree, [file]);
+                writeCopied(db, other.id, file, sha256);
+                copied = true;
+              }
+              if (copied) copiedInto.push(other.id);
+              if (kept.length > 0) keptIn.push({ instance: other.id, branch: other.branch, files: kept });
+            }
             await excludeFromGit(context.repository.gitCommonDir, files);
+            return { copiedInto, keptIn };
           },
           catch: (error) => unframedError("internal", `Could not copy Setup's files: ${errorText(error)}`),
         });
-        return others.map((other) => other.id);
       });
 
     const shareFiles = (project: string, from: string, asked: ReadonlyArray<string>) =>
@@ -679,8 +725,8 @@ export const instancesLayer = Layer.effect(
         const { context, live } = yield* find(project, from);
         if (isRemoved(live)) return yield* unframedError("bad_request", INSTANCE_REMOVED);
         const files = yield* checkFiles(live, asked);
-        const copiedInto = yield* copySetupFiles(context, live, files);
-        return { context, files, copiedInto };
+        const shared = yield* copySetupFiles(context, live, files);
+        return { context, files, shared };
       });
 
     const runsAs = (setup: RepositorySetup | null | undefined, candidate: RepositorySetup) =>
@@ -710,26 +756,26 @@ export const instancesLayer = Layer.effect(
         const files = yield* checkFiles(live, setup.files);
         const refused = yield* prove(context, live, { ...setup, files });
         if (refused !== undefined) return yield* unframedError("bad_request", setupRunRefused(refused));
-        const copiedInto = yield* copySetupFiles(context, live, files);
+        const { copiedInto, keptIn } = yield* copySetupFiles(context, live, files);
         let previous: RepositorySetup | null = null;
         yield* writeDb(context.slug, (db) => {
           const current = readRepository(db) ?? context.repository;
           previous = current.setup;
           writeRepository(db, { ...current, setup: { ...setup, files } });
         });
-        activity("setup.save", { project: context.slug, instance: from, changed: changedFields(previous, { ...setup, files }), copiedInto, runCommand: setup.runCommand, portMode: setup.portMode, warnings: setup.warnings.length, mocks: setup.mocks.length, files });
-        return { copiedInto };
+        activity("setup.save", { project: context.slug, instance: from, changed: changedFields(previous, { ...setup, files }), copiedInto, kept: keptIn.length, runCommand: setup.runCommand, portMode: setup.portMode, warnings: setup.warnings.length, mocks: setup.mocks.length, files });
+        return { copiedInto, keptIn };
       });
 
     const shareSetupFiles = (project: string, from: string, asked: ReadonlyArray<string>) =>
       Effect.gen(function* () {
-        const { context, files, copiedInto } = yield* shareFiles(project, from, asked);
+        const { context, files, shared } = yield* shareFiles(project, from, asked);
         yield* writeDb(context.slug, (db) => {
           const current = readRepository(db) ?? context.repository;
           if (current.setup === null) return;
           writeRepository(db, { ...current, setup: { ...current.setup, files: [...new Set([...current.setup.files, ...files])] } });
         });
-        return { copiedInto };
+        return shared;
       });
 
     const mockLog = (project: string, id: string) => Effect.map(find(project, id), ({ live }) => live.mocks.log());
@@ -748,12 +794,12 @@ export const instancesLayer = Layer.effect(
         const { context, live } = yield* find(project, id);
         const recording = live.mocks.recording();
         if (recording === undefined) return yield* unframedError("bad_request", NOT_RECORDING);
-        const empty: MockRecordResult = { file: null, responses: recording.exchanges.length, handlers: [], collections: [], left: [], otherOrigins: [...recording.otherOrigins], copiedInto: [] };
+        const origins = otherOriginsListed(recording.otherOrigins);
         const built = save && !isRemoved(live) && recording.exchanges.length > 0 ? recordedMockFile(recording.exchanges, { maxBytes: MAX_MOCK_BYTES }) : undefined;
         if (built === undefined || built.handlers.length === 0) {
           live.mocks.stopRecording();
           activity("mocks.record.stop", { project: context.slug, instance: id, saved: false, responses: recording.exchanges.length, left: built?.left.length ?? 0 });
-          return { ...empty, left: [...(built?.left ?? [])] };
+          return { ...origins, file: null, responses: recording.exchanges.length, handlers: [], collections: [], left: [...(built?.left ?? [])], copiedInto: [], keptIn: [] } satisfies MockRecordResult;
         }
         const path = `${MOCKS_FOLDER}/${recording.settings.file}`;
         if (gitOutput(yield* git(live.stored.worktree, ["ls-files", "--error-unmatch", "--", path])) !== undefined) return yield* unframedError("bad_request", setupFileTracked(path));
@@ -764,11 +810,21 @@ export const instancesLayer = Layer.effect(
           },
           catch: (error) => unframedError("internal", `Could not write the recorded mock file: ${errorText(error)}`),
         });
+        yield* writeDb(context.slug, (db) => writeCopied(db, live.stored.id, path, sha256Hex(built.source)));
         live.mocks.stopRecording({ quiet: true });
         live.mocks.touched(path);
-        const { copiedInto } = yield* shareSetupFiles(project, id, [path]);
-        activity("mocks.record.stop", { project: context.slug, instance: id, saved: true, responses: built.responses, handlers: built.handlers.length, collections: built.collections.length, left: built.left.length, copiedInto: copiedInto.length });
-        return { file: path, responses: built.responses, handlers: [...built.handlers], collections: [...built.collections], left: [...built.left], otherOrigins: [...recording.otherOrigins], copiedInto: [...copiedInto] };
+        const { copiedInto, keptIn } = yield* shareSetupFiles(project, id, [path]);
+        activity("mocks.record.stop", { project: context.slug, instance: id, saved: true, responses: built.responses, handlers: built.handlers.length, collections: built.collections.length, left: built.left.length, copiedInto: copiedInto.length, kept: keptIn.length });
+        return {
+          ...origins,
+          file: path,
+          responses: built.responses,
+          handlers: [...built.handlers],
+          collections: [...built.collections],
+          left: [...built.left],
+          copiedInto: [...copiedInto],
+          keptIn,
+        } satisfies MockRecordResult;
       });
 
     const create = (project: string, options: CreateOptions) =>
