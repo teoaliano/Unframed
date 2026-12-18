@@ -2091,6 +2091,13 @@ Components	tabs/tab/foreground	COLOR	{text/muted}
 Components	tabs/tab/foreground-active	COLOR	{text/default}		
 Components	tabs/tab/foreground-hover	COLOR	{text/default}		
 Components	tabs/tab/ring-focus	COLOR	{border/focus}		
+Components	text-box/border	COLOR	{border/default}		
+Components	text-box/card/border	COLOR	{border/default}		
+Components	text-box/card/surface	COLOR	{surface/card}		
+Components	text-box/hint	COLOR	{text/muted}		
+Components	text-box/icon	COLOR	{icon/muted}		
+Components	text-box/surface	COLOR	{surface/muted}		
+Components	text-box/title	COLOR	{text/muted}		
 Components	tether/stroke	COLOR	{border/default}		
 Components	textarea/border	COLOR	{input/border}		
 Components	textarea/border-focus	COLOR	{input/border-focus}		

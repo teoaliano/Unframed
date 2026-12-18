@@ -1523,6 +1523,13 @@
   --tabs-tab-foreground-active: var(--text-default);
   --tabs-tab-foreground-hover: var(--text-default);
   --tabs-tab-ring-focus: var(--border-focus);
+  --text-box-border: var(--border-default);
+  --text-box-card-border: var(--border-default);
+  --text-box-card-surface: var(--surface-card);
+  --text-box-hint: var(--text-muted);
+  --text-box-icon: var(--icon-muted);
+  --text-box-surface: var(--surface-muted);
+  --text-box-title: var(--text-muted);
   --tether-stroke: var(--border-default);
   --textarea-border: var(--input-border);
   --textarea-border-focus: var(--input-border-focus);

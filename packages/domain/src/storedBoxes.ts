@@ -17,7 +17,7 @@ const pointsBox = (points: ReadonlyArray<{ x?: unknown; y?: unknown }>): { x: nu
   const y = Math.min(...ys);
   return { x, y, w: Math.max(1, Math.max(...xs) - x), h: Math.max(1, Math.max(...ys) - y) };
 };
-const textHeight = (props: Record<string, unknown>, width: number): number => {
+export const estimatedTextHeight = (props: Record<string, unknown>, width: number): number => {
   const size = FONT_SIZES[String(props.size)] ?? 18;
   const perLine = Math.max(1, Math.floor(width / (size * 0.55)));
   const lines = plainText(props.richText)
@@ -25,16 +25,22 @@ const textHeight = (props: Record<string, unknown>, width: number): number => {
     .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)), 0);
   return Math.max(28, lines * size * 1.35);
 };
+export const estimatedPromptWidth = (props: Record<string, unknown>, sized: boolean): number => {
+  if (sized) return num(props.w, 320);
+  const size = FONT_SIZES[String(props.size)] ?? 18;
+  const longest = Math.max(1, ...plainText(props.richText).split("\n").map((line) => line.length));
+  return Math.min(num(props.w, 320), longest * size * 0.55 + 4);
+};
+
 const localBox = (shape: ShapeLike): Box => {
   const { props } = shape;
   const scale = num(props.scale, 1);
   switch (shape.type) {
     case "text": {
-      const sized = (shape as { meta?: { sized?: unknown } }).meta?.sized === true;
-      const size = FONT_SIZES[String(props.size)] ?? 18;
-      const longest = Math.max(1, ...plainText(props.richText).split("\n").map((line) => line.length));
-      const w = (sized ? num(props.w, 320) : Math.min(num(props.w, 320), longest * size * 0.55 + 4)) * scale;
-      return { x: shape.x, y: shape.y, w, h: textHeight(props, w) * scale };
+      const meta = (shape as { meta?: { sized?: unknown; box?: { h?: unknown } } }).meta;
+      if (meta?.box !== undefined) return { x: shape.x, y: shape.y, w: num(props.w, 320) * scale, h: num(meta.box.h, 1) * scale };
+      const w = estimatedPromptWidth(props, meta?.sized === true) * scale;
+      return { x: shape.x, y: shape.y, w, h: estimatedTextHeight(props, w) * scale };
     }
     case "note":
       return { x: shape.x, y: shape.y, w: 200 * scale, h: (200 + num(props.growY)) * scale };
