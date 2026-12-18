@@ -201,6 +201,24 @@ test("a dotted chain of short camelCase names in inline code wraps only before a
   }
 });
 
+test("a lowercase dotted package name in inline code wraps after a dot or before a capital, never mid-word", async ({ page }) => {
+  const names = ["com.example.app.settings.NotificationPreferencesFragment", "org.example.billing.notifications.preferences", "self.navigationController"];
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^package", turns: [{ text: `Open \`${names[0]}\` first, then \`${names[1]}\` and \`${names[2]}\`.` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "package please");
+    const codes = panel.locator("[data-role='assistant'] .chat-markdown code");
+    await expect(codes).toHaveText(names);
+    expect(await breakMarks(codes)).toEqual(["com.|example.|app.|settings.|Notification|Preferences|Fragment", "org.|example.|billing.|notifications.|preferences", "self.navigation|Controller"]);
+    const breaks = (await Promise.all([0, 1].map((index) => lineBreaks(codes.nth(index))))).flat();
+    expect(breaks.length).toBeGreaterThan(0);
+    for (const pair of breaks) expect(pair, `broke between "${pair}"`).toMatch(/^\.[a-z\dA-Z]$|^[a-z][A-Z]$/);
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("long env names and camelCase identifiers in inline code wrap after an underscore or before a capital, never mid-word", async ({ page }) => {
   const env = "NEXT_PUBLIC_SUPABASE_ANON_KEY_FOR_LOCAL_DEVELOPMENT_ONLY_WITH_A_MUCH_LONGER_NAME_THAN_FITS_IN_THE_PANEL";
   const hook = "useRepositorySetupAnalysisWithEveryRouteAndEverySectionPlacedAfterTheFirstScreenLoadsCompletely";

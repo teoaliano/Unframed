@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, instanceProcesses, parseProcessTable, portHolder, processTreeRss, restartedBy } from "../src/index.ts";
+import { INSTANCE_IDLE_MS, countsAsChange, evictionsOverBudget, idleToStop, instanceMemoryBudget, instanceProcesses, leftListening, parseProcessTable, portHolder, processTreeRss, restartedBy } from "../src/index.ts";
 
 const GB = 1024 ** 3;
 
@@ -69,19 +69,19 @@ describe("idle stop", () => {
 describe("process tree memory", () => {
   const table = parseProcessTable(
     [
-      "  PID  PPID  PGID   RSS COMMAND",
-      "  100     1   100  1000 /bin/sh",
-      "  101   100   100  2000 /bin/sh",
-      "  102   101   102   500 /bin/sh",
-      "  103     1   100   250 /bin/sh",
-      "  200     1   200  9999 /usr/local/bin/node",
+      "  PID  PPID  PGID   RSS TTY COMMAND",
+      "  100     1   100  1000 ?? /bin/sh",
+      "  101   100   100  2000 ?? /bin/sh",
+      "  102   101   102   500 ?? /bin/sh",
+      "  103     1   100   250 ?? /bin/sh",
+      "  200     1   200  9999 ?? /usr/local/bin/node",
       "garbage",
     ].join("\n"),
   );
 
   it("parses ps output, skipping lines that are not rows", () => {
     expect(table).toHaveLength(5);
-    expect(table[0]).toEqual({ pid: 100, ppid: 1, pgid: 100, rssKb: 1000, name: "sh" });
+    expect(table[0]).toEqual({ pid: 100, ppid: 1, pgid: 100, rssKb: 1000, terminal: false, name: "sh" });
   });
 
   it("sums the RSS of the process, its descendants and its process group, in bytes", () => {
@@ -102,7 +102,7 @@ describe("process tree memory", () => {
   });
 
   it("takes a listener outside the run command's processes for its own only when it carries the run's mark or descends from a process that does, however young it is", () => {
-    const rows = [...table, ...parseProcessTable(["  300     1   300    10 /usr/local/bin/node", "  301   300   300    10 /usr/bin/python3", "  302     1   302    10 /usr/local/bin/node"].join("\n"))];
+    const rows = [...table, ...parseProcessTable(["  300     1   300    10 ?? /usr/local/bin/node", "  301   300   300    10 ?? /usr/bin/python3", "  302     1   302    10 ?? /usr/local/bin/node"].join("\n"))];
     expect(portHolder(rows, 100, [300])).toBe("node");
     expect(portHolder(rows, 100, [300], [], new Set([300]))).toBeUndefined();
     expect(portHolder(rows, 100, [301], [], new Set([300]))).toBeUndefined();
@@ -110,7 +110,7 @@ describe("process tree memory", () => {
   });
 
   it("names a listener inside another Instance's run command as the holder", () => {
-    const rows = [...table, ...parseProcessTable(["  400     1   400    10 /bin/sh", "  401   400   400    10 /usr/local/bin/node"].join("\n"))];
+    const rows = [...table, ...parseProcessTable(["  400     1   400    10 ?? /bin/sh", "  401   400   400    10 ?? /usr/local/bin/node"].join("\n"))];
     expect(portHolder(rows, 100, [401])).toBe("node");
     expect(portHolder(rows, 100, [401], [400])).toBe("node");
     expect(portHolder(rows, 100, [102], [400])).toBeUndefined();
@@ -124,66 +124,125 @@ describe("process tree memory", () => {
       "/opt/podman/bin/gvproxy -listen-qemu unix:///tmp/qemu.sock",
       "/Applications/OrbStack.app/Contents/Frameworks/OrbStack Helper.app/Contents/MacOS/OrbStack Helper vmgr",
     ]) {
-      expect(portHolder([...table, ...parseProcessTable(`  300     1   300    10 ${command}`)], 100, [300])).toBeUndefined();
+      expect(portHolder([...table, ...parseProcessTable(`  300     1   300    10 ?? ${command}`)], 100, [300])).toBeUndefined();
     }
-    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10 /usr/local/bin/docker compose up")], 100, [300])).toBe("docker");
-    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10 /usr/bin/node /srv/docker-proxy-docs/server.js")], 100, [300])).toBe("node");
-    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10 /usr/local/bin/node lib/docker-proxy --port 3000")], 100, [300])).toBe("node");
-    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10 /usr/bin/python3 vendor/gvproxy")], 100, [300])).toBe("python3");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10 ?? /usr/local/bin/docker compose up")], 100, [300])).toBe("docker");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10 ?? /usr/bin/node /srv/docker-proxy-docs/server.js")], 100, [300])).toBe("node");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10 ?? /usr/local/bin/node lib/docker-proxy --port 3000")], 100, [300])).toBe("node");
+    expect(portHolder([...table, ...parseProcessTable("  300     1   300    10 ?? /usr/bin/python3 vendor/gvproxy")], 100, [300])).toBe("python3");
   });
 
-  it("holds as an Instance's processes its run command's tree and group, every process carrying the run's mark and their descendants, and nothing of another Instance", () => {
+  it("holds as an Instance's processes its run command's tree and group, and a process outside them only when it carries the run's mark and listens on the Instance's port, with its marked descendants", () => {
     const rows = [
       ...table,
       ...parseProcessTable(
         [
-          "  300     1   299    10 /usr/local/bin/node",
-          "  301   300   299    10 /usr/bin/python3",
-          "  400     1   400    10 /bin/sh",
-          "  401   400   400    10 /usr/local/bin/node",
-          "  500     1   500    10 /usr/local/bin/node",
-          "  900     1   900    10 PM2 v5.3.0: God Daemon",
-          "  901   900   900    10 /usr/local/bin/node /repo/server.js",
-          "  902   900   900    10 /usr/local/bin/node /other/project/api.js",
+          "  104   101   104    10 ?? /usr/local/bin/node worker.js",
+          "  300     1   300    10 ?? /usr/local/bin/node server.js",
+          "  301   300   300    10 ?? /usr/local/bin/node worker.js",
+          "  302   300   300    10 ?? /bin/zsh",
+          "  303   302   300    10 ?? /usr/local/bin/node marked-under-a-shell.js",
+          "  304   300   300    10 ?? /usr/bin/python3 unmarked.py",
+          "  400     1   400    10 ?? /bin/sh",
+          "  401   400   400    10 ?? /usr/local/bin/node",
+          "  500     1   500    10 ?? /usr/local/bin/node /repo/node_modules/.bin/turbo daemon",
         ].join("\n"),
       ),
     ];
-    const held = (marked: number[], otherRoots: number[] = []) => [...instanceProcesses(rows, 100, new Set(marked), otherRoots)].sort((a, b) => a - b);
-    expect(held([])).toEqual([100, 101, 102, 103]);
-    expect(held([300])).toEqual([100, 101, 102, 103, 300, 301]);
-    expect(held([901])).toEqual([100, 101, 102, 103, 901]);
-    expect(held([401], [400])).toEqual([100, 101, 102, 103]);
-    expect([...instanceProcesses(rows, 999, new Set([500]))]).toEqual([500]);
+    const held = (marked: number[], listeners: number[] = [], otherRoots: number[] = []) => [...instanceProcesses(rows, { root: 100, marked: new Set(marked), listeners, otherRoots })].sort((a, b) => a - b);
+    expect(held([])).toEqual([100, 101, 102, 103, 104]);
+    expect(held([300, 301, 303, 500])).toEqual([100, 101, 102, 103, 104]);
+    expect(held([300, 301, 303, 500], [300])).toEqual([100, 101, 102, 103, 104, 300, 301]);
+    expect(held([300, 301], [301])).toEqual([100, 101, 102, 103, 104, 301]);
+    expect(held([], [300])).toEqual([100, 101, 102, 103, 104]);
+    expect(held([401], [401], [400])).toEqual([100, 101, 102, 103, 104]);
+    expect([...instanceProcesses(rows, { root: undefined, marked: new Set([300]), listeners: [300] })]).toEqual([300]);
   });
 
-  it("names the program that started a stopped run's process again and the process it started, and nobody for an orphan", () => {
+  it("never holds a process with a terminal, a terminal multiplexer, an agent or an editor outside the run command's group, nor anything under one, even when it carries the run's mark", () => {
     const rows = parseProcessTable(
       [
-        "  900     1   900    10 /usr/local/bin/supervisor",
-        "  905   900   900    10 /usr/local/bin/node /repo/server.js",
-        "  906   905   900    10 /usr/bin/python3 worker.py",
-        "  910     1   910    10 /usr/local/bin/node /repo/orphan.js",
+        "  100     1   100    10 ?? /bin/sh -c npm run dev",
+        "  101   100   100    10 ttys001 /usr/local/bin/node vite",
+        "  102   100   102    10 ttys002 /bin/zsh -l",
+        "  103   102   102    10 ttys002 /usr/bin/vim notes.md",
+        "  104   100   104    10 ?? /usr/local/bin/node watcher.js",
+        "  200     1   200    10 ?? tmux new-session -d",
+        "  201   200   201    10 ttys003 -zsh",
+        "  202   201   202    10 ttys003 /usr/local/bin/node server.js",
+        "  300     1   300    10 ?? /usr/local/bin/node server.js",
+        "  301   300   301    10 ?? /usr/bin/gpg-agent --daemon",
+        "  302   301   300    10 ?? /usr/local/bin/node helper.js",
+        "  500     1   500    10 ?? /usr/bin/ssh-agent",
+        "  600     1   600    10 ?? /usr/bin/emacs --daemon",
+        "  601   600   601    10 ?? /bin/sh -c npm run dev",
+        "  602   601   601    10 ?? /usr/local/bin/node server.js",
       ].join("\n"),
     );
-    expect(restartedBy(rows, new Set([905, 906]))).toEqual({ supervisor: "supervisor", app: "node" });
-    expect(restartedBy(rows, new Set([910]))).toBeUndefined();
-    expect(restartedBy(rows, new Set())).toBeUndefined();
+    const marked = new Set(rows.map((row) => row.pid));
+    const held = (listeners: number[]) => [...instanceProcesses(rows, { root: 100, marked, listeners })].sort((a, b) => a - b);
+    expect(held([])).toEqual([100, 101, 104]);
+    expect(held([202])).toEqual([100, 101, 104]);
+    expect(held([300])).toEqual([100, 101, 104, 300]);
+    expect(held([500, 600])).toEqual([100, 101, 104]);
+    expect(held([302, 602])).toEqual([100, 101, 104]);
+  });
+
+  it("names a listener the run started that Stop leaves running because it may be the person's, and nobody once the listeners are the run's own or another program's", () => {
+    const rows = parseProcessTable(
+      [
+        "  200     1   200    10 ?? tmux new-session -d",
+        "  201   200   201    10 ttys003 -zsh",
+        "  202   201   202    10 ttys003 /usr/local/bin/node server.js",
+        "  300     1   300    10 ?? /usr/local/bin/node server.js",
+        "  301   300   300    10 ?? /usr/bin/ruby -run -e httpd",
+        "  700     1   700    10 ?? /usr/local/bin/node bystander.js",
+      ].join("\n"),
+    );
+    const marked = new Set([200, 201, 202, 300]);
+    expect(leftListening(rows, { root: undefined, marked, listeners: [202] })).toBe("node");
+    expect(leftListening(rows, { root: undefined, marked, listeners: [301] })).toBe("ruby");
+    expect(leftListening(rows, { root: undefined, marked, listeners: [300] })).toBeUndefined();
+    expect(leftListening(rows, { root: undefined, marked, listeners: [700] })).toBeUndefined();
+    expect(leftListening(rows, { root: undefined, marked, listeners: [] })).toBeUndefined();
+  });
+
+  it("names the program that started a stopped process again under the same parent, only when the new process carries the run's mark", () => {
+    const stopped = parseProcessTable(
+      [
+        "  905   900   900    10 ?? /usr/local/bin/node /repo/server.js",
+        "  906   905   900    10 ?? /usr/bin/python3 worker.py",
+        "  910     1   910    10 ?? /usr/local/bin/node /repo/orphan.js",
+      ].join("\n"),
+    );
+    const after = parseProcessTable(
+      [
+        "  900     1   900    10 ?? /usr/local/bin/supervisor",
+        "  907   900   900    10 ?? /usr/local/bin/node /repo/server.js",
+        "  908   900   900    10 ?? /usr/local/bin/node /other/app.js",
+        "  911     1   911    10 ?? /usr/local/bin/node /repo/orphan.js",
+      ].join("\n"),
+    );
+    expect(restartedBy(after, stopped, new Set([907]))).toEqual({ supervisor: "supervisor", app: "node" });
+    expect(restartedBy(after, stopped, new Set())).toBeUndefined();
+    expect(restartedBy(after, stopped, new Set([911]))).toBeUndefined();
+    expect(restartedBy(after, [], new Set([907]))).toBeUndefined();
   });
 
   it("names each process by the program its command line runs", () => {
     expect(
       parseProcessTable(
         [
-          "  7   1   7  100 /Applications/My App.app/Contents/MacOS/My App --flag",
-          "  8   1   8  100 sh -c next dev",
-          "9 1 9 100 /opt/hostedtoolcache/node/22.12.0/x64/bin/node /home/runner/work/app/server.js",
+          "  7   1   7  100 ?? /Applications/My App.app/Contents/MacOS/My App --flag",
+          "  8   1   8  100 pts/0 sh -c next dev",
+          "9 1 9 100 ? /opt/hostedtoolcache/node/22.12.0/x64/bin/node /home/runner/work/app/server.js",
           "garbage",
         ].join("\n"),
       ),
     ).toEqual([
-      { pid: 7, ppid: 1, pgid: 7, rssKb: 100, name: "My App" },
-      { pid: 8, ppid: 1, pgid: 8, rssKb: 100, name: "sh" },
-      { pid: 9, ppid: 1, pgid: 9, rssKb: 100, name: "node" },
+      { pid: 7, ppid: 1, pgid: 7, rssKb: 100, terminal: false, name: "My App" },
+      { pid: 8, ppid: 1, pgid: 8, rssKb: 100, terminal: true, name: "sh" },
+      { pid: 9, ppid: 1, pgid: 9, rssKb: 100, terminal: false, name: "node" },
     ]);
   });
 });
