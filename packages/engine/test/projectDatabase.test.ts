@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { makeTempDir, startEngine } from "./harness.ts";
 
+// Opened read-write so that closing, as the last connection, removes the -wal and -shm
+// files it creates, and the folder listing afterwards shows only what the engine left.
 const readLedger = (path: string) => {
   const db = new DatabaseSync(path);
   try {
