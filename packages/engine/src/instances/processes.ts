@@ -306,23 +306,15 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
   return restarter === undefined ? leftOn(settled) : { kind: "restarted", ...restarter };
 };
 
-const stopWithin = async (rows: ReadonlyArray<ProcessRow>, graceMs: number): Promise<void> => {
-  signalAll(rows, "SIGTERM");
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), graceMs)));
-  await allGone(rows, late);
-  clearTimeout(timer);
-  signalAll(rows.filter((row) => isAlive(row.pid)), "SIGKILL");
-};
-
 export const stopStrays = async (runs: ReadonlyArray<StoppedRun>, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<Strays> => {
   if (!unix || runs.length === 0) return { stopped: [], remembered: [] };
   const rows = parseProcessTable(await processTable());
   const marked = await markedAmong(new Set(runs.map((run) => run.mark)), rows);
+  const pidsOf = (run: StoppedRun): number[] => [...marked].flatMap(([pid, mark]) => (mark === run.mark ? [pid] : []));
   const strays = new Map<number, ProcessRow>();
   const stopped: Array<{ readonly app: string; readonly port: number }> = [];
   for (const run of runs) {
-    const ofRun = new Set([...marked].flatMap(([pid, mark]) => (mark === run.mark ? [pid] : [])));
+    const ofRun = new Set(pidsOf(run));
     if (ofRun.size === 0) continue;
     for (const [port, listeners] of await listenersOn(run.ports)) {
       const own = instanceProcesses(rows, { root: undefined, marked: ofRun, listeners, otherRoots });
@@ -331,8 +323,14 @@ export const stopStrays = async (runs: ReadonlyArray<StoppedRun>, graceMs: numbe
       if (app !== undefined) stopped.push({ app, port });
     }
   }
-  await stopWithin([...strays.values()], graceMs);
-  return { stopped, remembered: runs.filter((run) => [...marked].some(([pid, mark]) => mark === run.mark && !strays.has(pid))) };
+  const doomed = [...strays.values()];
+  signalAll(doomed, "SIGTERM");
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), graceMs)));
+  await allGone(doomed, late);
+  clearTimeout(timer);
+  signalAll(doomed.filter((row) => isAlive(row.pid)), "SIGKILL");
+  return { stopped, remembered: runs.filter((run) => pidsOf(run).some((pid) => !strays.has(pid))) };
 };
 
 export const sweepLeftovers = async (pidDir: string): Promise<void> => {
