@@ -65,24 +65,27 @@ const TEMPORARY_INDEX_FILE = new RegExp(`^${TEMPORARY_INDEX}[0-9a-f]+(\\.lock)?$
 
 const STALE_INDEX_MS = 10 * 60_000;
 
-export const sweepStaleIndexes = async (worktree: string): Promise<void> => {
-  const gitDir = await worktreeGitDir(worktree);
-  const names = await readdir(gitDir).catch(() => []);
+export const temporaryIndexIn = (dir: string): string => join(dir, `${TEMPORARY_INDEX}${randomBytes(6).toString("hex")}`);
+
+export const sweepTemporaryIndexes = async (dir: string): Promise<void> => {
+  const names = await readdir(dir).catch(() => []);
   await Promise.all(
     names
       .filter((name) => TEMPORARY_INDEX_FILE.test(name))
       .map(async (name) => {
-        const info = await lstat(join(gitDir, name)).catch(() => undefined);
-        if (info?.isFile() && Date.now() - info.mtimeMs > STALE_INDEX_MS) await rm(join(gitDir, name), { force: true });
+        const info = await lstat(join(dir, name)).catch(() => undefined);
+        if (info?.isFile() && Date.now() - info.mtimeMs > STALE_INDEX_MS) await rm(join(dir, name), { force: true });
       }),
   );
 };
+
+export const sweepStaleIndexes = async (worktree: string): Promise<void> => sweepTemporaryIndexes(await worktreeGitDir(worktree));
 
 export const withTemporaryIndex = <A>(git: Git, worktree: string, run: (env: Record<string, string>) => Effect.Effect<A, UnframedError>) =>
   Effect.gen(function* () {
     const real = gitOutput(yield* git(worktree, ["rev-parse", "--git-path", "index"]))?.trim();
     const realIndex = real && (isAbsolute(real) ? real : join(worktree, real));
-    const path = join(realIndex ? dirname(realIndex) : tmpdir(), `${TEMPORARY_INDEX}${randomBytes(6).toString("hex")}`);
+    const path = temporaryIndexIn(realIndex ? dirname(realIndex) : tmpdir());
     if (realIndex) yield* Effect.promise(() => copyFile(realIndex, path).catch(() => undefined));
     return yield* run({ GIT_INDEX_FILE: path }).pipe(Effect.ensuring(Effect.promise(() => Promise.all([rm(path, { force: true }), rm(`${path}.lock`, { force: true })]))));
   });

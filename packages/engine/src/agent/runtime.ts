@@ -21,6 +21,8 @@ import {
   QUIT_MID_TURN,
   CODE_CHANGED,
   CODE_FILES_KEPT,
+  checkpointRef,
+  keptCheckpointRefs,
   SEARCH_LIMIT_MAX,
   searchChats,
   selectionLabel,
@@ -144,6 +146,7 @@ export interface AgentRepository {
   readonly worktreeOf: (instance: string) => Promise<string | undefined>;
   readonly checkpoint: (instance: string, chatId: string, turn: number) => Promise<void>;
   readonly checkpointChanges: (instance: string, chatId: string, turn: number) => Promise<ReadonlyArray<CodeChange>>;
+  readonly sweepCheckpoints: (keep: (ref: string) => boolean) => Promise<void>;
 }
 
 const offeredIn = (repository: AgentRepository | undefined, chatId: string) => (tool: McpTool): boolean => {
@@ -217,7 +220,7 @@ export class AgentRuntime {
   private readonly projects = new Map<string, Promise<ProjectAgent>>();
   private readonly chatProjects = new Map<string, string>();
   private readonly activeTurns = new Map<string, ActiveTurn>();
-  private readonly checkpointed = new Map<string, { readonly turnId: string; readonly instance: string }>();
+  private readonly checkpointed = new Map<string, { readonly turnId: string; readonly turnCount: number; readonly instance: string }>();
   private readonly heldMentions = new Map<string, Array<{ readonly project: string; readonly threadId: string; readonly provider: AgentProvider }>>();
   private readonly paidRuns = new Map<string, number>();
   private readonly adapters = new Map<AgentProvider, ProviderAdapter>();
@@ -386,10 +389,12 @@ export class AgentRuntime {
   }
 
   private async checkpointTurn(chatId: string, turn: { readonly turnId: string; readonly turnCount: number }, working: { readonly instance: string; readonly repository: AgentRepository }): Promise<void> {
+    const pending = { turnId: turn.turnId, turnCount: turn.turnCount, instance: working.instance };
+    this.checkpointed.set(chatId, pending);
     try {
       await working.repository.checkpoint(working.instance, chatId, turn.turnCount);
-      this.checkpointed.set(chatId, { turnId: turn.turnId, instance: working.instance });
     } catch (error) {
+      if (this.checkpointed.get(chatId) === pending) this.checkpointed.delete(chatId);
       logError(`chat ${chatId}: could not checkpoint Instance ${working.instance}: ${errorText(error)}`);
     }
   }
@@ -397,10 +402,9 @@ export class AgentRuntime {
   private async noteCodeChanges(agent: ProjectAgent, chatId: string, turn: { readonly turnId: string; readonly turnCount: number }): Promise<void> {
     const checkpoint = this.checkpointed.get(chatId);
     if (checkpoint === undefined || checkpoint.turnId !== turn.turnId) return;
-    this.checkpointed.delete(chatId);
-    const repository = await this.repositoryOf(agent.slug);
-    if (repository === undefined) return;
     try {
+      const repository = await this.repositoryOf(agent.slug);
+      if (repository === undefined) return;
       const files = await repository.checkpointChanges(checkpoint.instance, chatId, turn.turnCount);
       if (files.length === 0) return;
       const summary = `Changed ${files.length} ${files.length === 1 ? "file" : "files"} of the code`;
@@ -415,7 +419,19 @@ export class AgentRuntime {
       });
     } catch (error) {
       logError(`chat ${chatId}: could not read the code changes of turn ${turn.turnCount}: ${errorText(error)}`);
+    } finally {
+      if (this.checkpointed.get(chatId) === checkpoint) this.checkpointed.delete(chatId);
     }
+  }
+
+  private async sweepCheckpoints(agent: ProjectAgent): Promise<void> {
+    const repository = await this.repositoryOf(agent.slug);
+    if (repository === undefined) return;
+    const inFlight = (ref: string) =>
+      [...this.checkpointed].some(([chatId, checkpoint]) => agent.engine.chat(chatId)?.deletedAt === null && checkpointRef(checkpoint.instance, chatId, checkpoint.turnCount) === ref);
+    const kept = () => new Set(keptCheckpointRefs(Object.values(agent.engine.model.chats)));
+    const first = kept();
+    await repository.sweepCheckpoints((ref) => first.has(ref) || inFlight(ref) || kept().has(ref)).catch((error: unknown) => logError(`${agent.slug}: could not prune checkpoints: ${errorText(error)}`));
   }
 
   async setupScreen(project: string, chatId: string): Promise<string | undefined> {
@@ -568,6 +584,7 @@ export class AgentRuntime {
       await this.deps.registerCloser(slug, "chat store", () => this.closeProject(agent));
       this.settledAgents.set(slug, agent);
       await this.reconcile(agent);
+      void this.sweepCheckpoints(agent);
       return agent;
     })();
     this.projects.set(slug, opening);
@@ -793,7 +810,7 @@ export class AgentRuntime {
           });
           break;
         case "thread.deleted":
-          void this.providers.serial(chatId, () => this.providers.stop(chatId, "deleted"));
+          void this.providers.serial(chatId, () => this.providers.stop(chatId, "deleted")).then(() => this.sweepCheckpoints(agent));
           break;
         case "thread.turn-revert-requested":
           void this.providers.serial(chatId, () => this.revertTurn(agent, chatId, Number(p.turnCount)));
@@ -1278,6 +1295,7 @@ export class AgentRuntime {
         .catch((error: unknown) => logError(`chat ${chatId}: rollback: ${errorText(error)}`));
     }
     agent.turnChanges.dropAfter(chatId, rewind.keep);
+    if (rewind.dropped > 0) await this.sweepCheckpoints(agent);
   }
 
   async searchThreads(project: string, query: string, limit: number | undefined): Promise<ThreadSearchMatch[]> {

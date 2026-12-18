@@ -862,7 +862,7 @@ Components	button/destructive/shadow-hover	COLOR	{button/destructive/shadow}
 Components	button/destructive/surface	COLOR	{color/red/400}	{color/red/500}	
 Components	button/destructive/surface-hover	COLOR	{button/destructive/surface}		
 Components	button/destructive/surface-pressed	COLOR	{button/destructive/surface}		
-Components	button/focus-ring	COLOR	{border/focus}		
+Components	button/focus-ring	COLOR	{text/muted}		
 Components	button/focus-ring-offset	COLOR	{surface/background}		
 Components	button/ghost-destructive/border	COLOR	{color-alpha/white/0}		
 Components	button/ghost-destructive/border-hover	COLOR	{button/secondary/border}		

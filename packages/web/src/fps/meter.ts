@@ -93,7 +93,9 @@ const start = () => {
   };
   requestAnimationFrame(tick);
 
+  const totals: Record<string, number> = {};
   setRenderSink((shapeId) => {
+    totals[shapeId] = (totals[shapeId] ?? 0) + 1;
     if (current) current.renders[shapeId] = (current.renders[shapeId] ?? 0) + 1;
   });
   setClipSink((shapeId) => {
@@ -109,6 +111,7 @@ const start = () => {
 
   (window as Window & { __fps?: unknown }).__fps = {
     dump: (): Gesture[] => settled.slice(),
+    renders: (): Record<string, number> => ({ ...totals }),
     frameTime: () => frameTime,
     screens: () => screenCounts(),
   };
