@@ -725,6 +725,22 @@ describe("the picture store's sweep", () => {
     screens.forget("project");
   });
 
+  it("keeps a part a capture reuses while a sweep that found it old and unnamed is removing it", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
+    const pictures = new PictureStore(async () => folder);
+    const bytes = Buffer.from("a part a capture reuses");
+    const name = (await pictures.putPart("project", bytes, "image/png"))!;
+    const path = join(folder, PICTURE_FOLDER, "parts", name);
+    for (let round = 0; round < 60; round++) {
+      await utimes(path, old, old);
+      const sweeping = pictures.sweep("project");
+      for (let tick = 0; tick < round % 12; tick++) await new Promise((resolve) => setImmediate(resolve));
+      expect(await pictures.putPart("project", bytes, "image/png")).toBe(name);
+      await sweeping;
+      expect(existsSync(path)).toBe(true);
+    }
+  });
+
   it("removes the parts only a live Screen's dropped capture named once four newer captures follow", async () => {
     const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
     const dir = join(folder, PICTURE_FOLDER);

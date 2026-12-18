@@ -24,6 +24,7 @@ const exists = (path: string) =>
 let written = 0;
 
 const drawing = new Map<string, Promise<void>>();
+const locks = new Map<string, Promise<unknown>>();
 const memos = new Map<string, Promise<Map<string, string>>>();
 const partsNamed = new Map<string, ReadonlySet<string>>();
 const RASTER = /^([0-9a-f]{40})\.(?:w384\.|w128\.)?png$/;
@@ -43,14 +44,25 @@ const writeAtomic = async (path: string, content: Buffer | string): Promise<void
   await rename(temp, path);
 };
 
-const writeOnce = async (path: string, content: Buffer | string): Promise<void> => {
-  if (await exists(path)) {
-    const now = new Date();
-    await utimes(path, now, now).catch(() => undefined);
-    return;
-  }
-  await writeAtomic(path, content);
+const locked = <T>(at: string, run: () => Promise<T>): Promise<T> => {
+  const next = (locks.get(at) ?? Promise.resolve()).then(run, run);
+  const settled = next.catch(() => undefined);
+  locks.set(at, settled);
+  void settled.then(() => {
+    if (locks.get(at) === settled) locks.delete(at);
+  });
+  return next;
 };
+
+const writeOnce = (lock: string, path: string, content: Buffer | string): Promise<void> =>
+  locked(lock, async () => {
+    if (await exists(path)) {
+      const now = new Date();
+      await utimes(path, now, now).catch(() => undefined);
+      return;
+    }
+    await writeAtomic(path, content);
+  });
 
 const modifiedAt = (path: string): Promise<number> =>
   stat(path).then(
@@ -83,6 +95,13 @@ const namedBy = async (path: string): Promise<ReadonlySet<string>> => {
   return names;
 };
 
+const keyFiles = (key: string): string[] => [...(["html", "full", "w384", "w128"] as const).map((variant) => pictureFile(key, variant)), `${key}.lost.json`];
+
+const removeKey = async (dir: string, key: string): Promise<void> => {
+  partsNamed.delete(join(dir, pictureFile(key, "html")));
+  await Promise.all(keyFiles(key).map((name) => rm(join(dir, name), { force: true })));
+};
+
 export class PictureStore {
   private readonly folder: (project: string) => Promise<string | undefined>;
 
@@ -100,7 +119,7 @@ export class PictureStore {
     const dir = await this.dir(project);
     if (extension === undefined || dir === undefined || bytes.length > PART_LIMIT) return undefined;
     const name = `${hashOf(bytes)}.${extension}`;
-    await writeOnce(join(dir, "parts", name), bytes);
+    await writeOnce(join(dir, "parts", name), join(dir, "parts", name), bytes);
     return name;
   }
 
@@ -108,10 +127,11 @@ export class PictureStore {
     const dir = await this.dir(project);
     if (dir === undefined) return undefined;
     const key = picture.html === undefined ? hashOf(picture.png) : pictureKey(picture.html, picture.w, picture.h);
-    if (picture.html !== undefined) await writeOnce(join(dir, pictureFile(key, "html")), picture.html);
-    await writeOnce(join(dir, pictureFile(key, "w128")), picture.w128);
-    await writeOnce(join(dir, pictureFile(key, "w384")), picture.w384);
-    await writeOnce(join(dir, pictureFile(key, "full")), picture.png);
+    const at = join(dir, key);
+    if (picture.html !== undefined) await writeOnce(at, join(dir, pictureFile(key, "html")), picture.html);
+    await writeOnce(at, join(dir, pictureFile(key, "w128")), picture.w128);
+    await writeOnce(at, join(dir, pictureFile(key, "w384")), picture.w384);
+    await writeOnce(at, join(dir, pictureFile(key, "full")), picture.png);
     return key;
   }
 
@@ -119,7 +139,7 @@ export class PictureStore {
     const dir = await this.dir(project);
     if (dir === undefined) return undefined;
     const key = pictureKey(html, w, h);
-    await writeOnce(join(dir, pictureFile(key, "html")), html);
+    await writeOnce(join(dir, key), join(dir, pictureFile(key, "html")), html);
     return key;
   }
 
@@ -131,9 +151,9 @@ export class PictureStore {
     const pending = (async () => {
       const drawn = await rasters().catch(() => undefined);
       if (drawn === undefined) return;
-      await writeOnce(join(dir, pictureFile(key, "w128")), drawn.w128);
-      await writeOnce(join(dir, pictureFile(key, "w384")), drawn.w384);
-      await writeOnce(join(dir, pictureFile(key, "full")), drawn.png);
+      await writeOnce(at, join(dir, pictureFile(key, "w128")), drawn.w128);
+      await writeOnce(at, join(dir, pictureFile(key, "w384")), drawn.w384);
+      await writeOnce(at, join(dir, pictureFile(key, "full")), drawn.png);
     })()
       .catch(() => undefined)
       .finally(() => drawing.delete(at));
@@ -144,8 +164,7 @@ export class PictureStore {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return;
     await drawing.get(join(dir, key));
-    partsNamed.delete(join(dir, pictureFile(key, "html")));
-    await Promise.all([...(["html", "full", "w384", "w128"] as const).map((variant) => pictureFile(key, variant)), `${key}.lost.json`].map((name) => rm(join(dir, name), { force: true })));
+    await locked(join(dir, key), () => removeKey(dir, key));
   }
 
   async sweep(project: string, keep?: ReadonlySet<string>): Promise<void> {
@@ -153,6 +172,7 @@ export class PictureStore {
     if (dir === undefined) return;
     const before = Date.now() - SWEEP_GRACE_MS;
     const old = async (path: string) => (await modifiedAt(path)) < before;
+    const stale = async (paths: ReadonlyArray<string>) => (await Promise.all(paths.map((path) => modifiedAt(path)))).every((at) => at < before || at === Number.POSITIVE_INFINITY);
     const byKey = new Map<string, string[]>();
     for (const name of await listed(dir)) {
       if (name.endsWith(".tmp")) {
@@ -166,16 +186,25 @@ export class PictureStore {
     for (const [key, names] of byKey) {
       const ages = await Promise.all(names.map((name) => old(join(dir, name))));
       if (keep !== undefined && !keep.has(key) && !drawing.has(join(dir, key)) && ages.every(Boolean)) {
-        await this.remove(project, key);
-        continue;
+        const removed = await locked(join(dir, key), async () => {
+          if (drawing.has(join(dir, key)) || !(await stale(keyFiles(key).map((name) => join(dir, name))))) return false;
+          await removeKey(dir, key);
+          return true;
+        });
+        if (removed) continue;
       }
       if (names.includes(pictureFile(key, "html"))) for (const part of await namedBy(join(dir, pictureFile(key, "html")))) needed.add(part);
     }
     for (const folder of ["parts", "signatures"]) {
       for (const name of await listed(join(dir, folder))) {
         const path = join(dir, folder, name);
-        const unused = name.endsWith(".tmp") || (folder === "parts" && !needed.has(name));
-        if (unused && (await old(path))) await rm(path, { force: true });
+        if (name.endsWith(".tmp")) {
+          if (await old(path)) await rm(path, { force: true });
+        } else if (folder === "parts" && !needed.has(name)) {
+          await locked(path, async () => {
+            if (await old(path)) await rm(path, { force: true });
+          });
+        }
       }
     }
   }
@@ -189,9 +218,11 @@ export class PictureStore {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return;
     const path = join(dir, `${key}.lost.json`);
-    if (lost === undefined) return void (await rm(path, { force: true }));
-    const text = JSON.stringify(lost);
-    if ((await readFile(path, "utf8").catch(() => undefined)) !== text) await writeAtomic(path, text);
+    await locked(join(dir, key), async () => {
+      if (lost === undefined) return void (await rm(path, { force: true }));
+      const text = JSON.stringify(lost);
+      if ((await readFile(path, "utf8").catch(() => undefined)) !== text) await writeAtomic(path, text);
+    });
   }
 
   async lost(project: string, key: string): Promise<PictureLost | undefined> {
