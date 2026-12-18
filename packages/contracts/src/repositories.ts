@@ -196,6 +196,13 @@ export const ScreensPictureLost = Rpc.make("screens.pictureLost", {
   error: UnframedError,
 });
 
+export const ScreensPictureLostChanges = Rpc.make("screens.pictureLostChanges", {
+  payload: Schema.Struct({ project: Schema.String }),
+  success: Schema.Struct({ key: Schema.String, lost: Schema.NullOr(PictureLost) }),
+  error: UnframedError,
+  stream: true,
+});
+
 export const DiffFile = Schema.Struct({ path: Schema.String, additions: Schema.Number, deletions: Schema.Number, binary: Schema.Boolean });
 export type DiffFile = typeof DiffFile.Type;
 

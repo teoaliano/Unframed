@@ -63,6 +63,7 @@ import {
   RepositoriesSetupVerdict,
   ScreensCapture,
   ScreensPictureLost,
+  ScreensPictureLostChanges,
   ScreensStateToken,
   InstancesScreenPort,
 } from "./repositories.ts";
@@ -405,6 +406,7 @@ export const UnframedRpcs = RpcGroup.make(
   RepositoriesSetupVerdict,
   ScreensCapture,
   ScreensPictureLost,
+  ScreensPictureLostChanges,
   ScreensStateToken,
   InstancesScreenPort,
   SettingsRemoveKey,
