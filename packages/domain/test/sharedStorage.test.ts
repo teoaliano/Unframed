@@ -255,6 +255,7 @@ describe("the bridge's part of the shared localStorage", () => {
     expect(win.localStorage).toBe(storage);
     expect(storage.getItem).toBe(storage.getItem);
     expect(storage instanceof Storage).toBe(true);
+    expect(storage.constructor).toBe(Storage);
     expect(storage.length).toBe(1);
     expect(storage.a).toBe("1");
     expect(Storage.prototype.getItem.call(storage, "a")).toBe("1");
