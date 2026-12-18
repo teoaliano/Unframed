@@ -123,7 +123,7 @@ describe("parseSince and matchesActivity", () => {
 describe("frameChanges", () => {
   it("names each Screen whose frame moved between two tier states", () => {
     const run = (events: ReadonlyArray<TierEvent>, from: TierState = emptyTiers()) => events.reduce(reduceTiers, from);
-    const viewed = run([{ type: "view", screens: [{ id: "a", width: 600, dpr: 2, near: true, visible: true, distance: 0, pictured: true }, { id: "b", width: 600, dpr: 2, near: true, visible: true, distance: 10, pictured: true }] }]);
+    const viewed = run([{ type: "view", screens: [{ id: "a", width: 600, dpr: 2, near: true, visible: true, upright: true, distance: 0, pictured: true }, { id: "b", width: 600, dpr: 2, near: true, visible: true, upright: true, distance: 10, pictured: true }] }]);
     const warming = run([{ type: "activate", id: "a" }], viewed);
     expect(frameChanges(viewed, warming)).toEqual([{ id: "a", from: "none", to: "warming" }]);
     const live = run([{ type: "ready", id: "a" }], warming);
