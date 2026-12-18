@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { checkpointRef, checkpointStorePath, CODE_CHANGED, CODE_ROLLED_BACK, type Chat } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
@@ -176,6 +176,46 @@ describe("an Instance's checkpoints", () => {
     expect(git(nested, "log", "--format=%s")).toBe("lib\n");
   });
 
+  it("leaves the files of a nested repository alone when the turn removed its .git, and names it", { timeout: 120_000 }, async () => {
+    const agent = await startRepositoryAgent();
+    const { worktree } = agent.instance;
+    await setupSettled(agent);
+    const nested = join(worktree, "vendor", "lib");
+    await mkdir(nested, { recursive: true });
+    git(nested, "init", "-q");
+    await writeFile(join(nested, "lib.js"), "export {};\n");
+    git(nested, "add", "lib.js");
+    git(nested, "commit", "-q", "-m", "lib");
+    await agent.script("unwrap", { when: "^unwrap", turns: [{ text: "Done.", files: { "src/added.ts": "export const y = 2;\n" } }] });
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "unwrap the vendor", { selection: [agent.screen.id] });
+    await agent.settled(chatId, 1);
+    await rm(join(nested, ".git"), { recursive: true, force: true });
+
+    const call = { project: agent.project, id: agent.instance.id, chat: chatId, turn: 1 };
+    expect((await agent.rpc.call("instances.checkpointChanges", call)).files).toEqual([
+      { path: "src/added.ts", change: "added" },
+      { path: "vendor/lib", change: "deleted", repository: true },
+      { path: "vendor/lib/lib.js", change: "added" },
+    ]);
+    expect((await agent.rpc.call("instances.rollBack", call)).files).toEqual([{ path: "src/added.ts", change: "added" }]);
+    expect(await read(agent, "vendor/lib/lib.js")).toBe("export {};\n");
+    expect(existsSync(join(worktree, "src", "added.ts"))).toBe(false);
+  });
+
+  it("starts the store's index afresh when git cannot use it", { timeout: 120_000 }, async () => {
+    const agent = await startRepositoryAgent();
+    await setupSettled(agent);
+    await agent.script("edit", { when: "^edit", turns: [{ text: "Done.", files: { "src/added.ts": "export const y = 2;\n" } }] });
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "edit the app", { selection: [agent.screen.id] });
+    await agent.settled(chatId, 1);
+    await writeFile(join(storeOf(agent), "index"), "not an index");
+
+    const call = { project: agent.project, id: agent.instance.id, chat: chatId, turn: 1 };
+    expect((await agent.rpc.call("instances.checkpointChanges", call)).files).toEqual([{ path: "src/added.ts", change: "added" }]);
+  });
+
   it("decides which added files are ignored only after removing the .gitignore files the turn added", { timeout: 120_000 }, async () => {
     const agent = await startRepositoryAgent({}, {}, { ".gitignore": "secret.txt\nnode_modules/\npackage-lock.json\ninstalled.txt\n" });
     const { worktree } = agent.instance;
@@ -260,6 +300,10 @@ describe("an Instance's checkpoints", () => {
     const store = storeOf(agent);
     git(store, "--git-dir", store, "update-ref", ref(kept, 7), ref(kept, 1));
     git(agent.root, "update-ref", "refs/unframed/checkpoints/old/chat/1", "HEAD");
+    await writeFile(join(store, "index-stale"), "left by a crash");
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    await utimes(join(store, "index-stale"), hourAgo, hourAgo);
+    await writeFile(join(store, "index-fresh"), "in use");
     expect((await agent.engine.stop()).code).toBe(0);
     const next = await startEngine({ dataDir: agent.engine.dataDir, env: await repoEngineEnv({ UNFRAMED_TEST_AGENT_SCRIPT: agent.scripts, UNFRAMED_TEST_CANVAS: "1" }) });
     try {
@@ -269,6 +313,8 @@ describe("an Instance's checkpoints", () => {
       await eventually(async () => !refsIn(store).includes(ref(kept, 7)) && unframedRefs(agent.root).length === 0, "the cut-short turn's and the old checkpoints to go");
       await watched.close();
       expect(refsIn(store)).toEqual([ref(kept, 1)]);
+      expect(existsSync(join(store, "index-stale"))).toBe(false);
+      expect(existsSync(join(store, "index-fresh"))).toBe(true);
       expect(unframedRefs(agent.root)).toEqual([]);
       expect((await rpc.call("instances.checkpointChanges", { project: agent.project, id: agent.instance.id, chat: kept, turn: 1 })).files.map((file) => file.path)).toEqual(["src/one.ts", "src/other.ts", "src/two.ts"]);
     } finally {

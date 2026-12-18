@@ -64,7 +64,10 @@ export const parseRawDiff = (output: string): CodeChange[] => {
   return changes.sort(byPath);
 };
 
-export const rollableFiles = (files: ReadonlyArray<CodeChange>): CodeChange[] => files.filter((file) => file.repository !== true);
+export const rollableFiles = (files: ReadonlyArray<CodeChange>): CodeChange[] => {
+  const repositories = files.filter((file) => file.repository === true).map((file) => `${file.path}/`);
+  return files.filter((file) => file.repository !== true && !repositories.some((folder) => file.path.startsWith(folder)));
+};
 
 const NAMED = 6;
 

@@ -123,7 +123,7 @@ const exists = (worktree: string, path: string) => lstat(join(worktree, path)).t
 const snapshotTree = (git: Git, at: CheckpointPlace, skipped: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     yield* ensureStore(git, at.store);
-    return yield* withStoreIndex(at, (env) =>
+    const snapshot = withStoreIndex(at, (env) =>
       Effect.gen(function* () {
         const added = yield* git(at.worktree, ["add", "-A", ...scope(at, skipped)], env);
         if (gitOutput(added) === undefined) return yield* gitFailure("Could not read the Instance's files", added);
@@ -141,6 +141,7 @@ const snapshotTree = (git: Git, at: CheckpointPlace, skipped: ReadonlyArray<stri
         return tree;
       }),
     );
+    return yield* snapshot.pipe(Effect.catch(() => Effect.andThen(Effect.promise(() => rm(join(at.store, "index"), { force: true })), snapshot)));
   });
 
 export const captureCheckpoint = (git: Git, at: CheckpointPlace, ref: string) =>
@@ -254,12 +255,28 @@ export const dropLegacyCheckpoints = (git: Git, root: string, instance?: string)
     for (const ref of listed.split("\n").map((line) => line.trim()).filter((line) => line !== "")) yield* git(root, ["update-ref", "-d", ref]);
   });
 
+const STALE_INDEX_MS = 10 * 60 * 1000;
+
+const removeStaleIndexes = async (store: string): Promise<void> => {
+  const names = await readdir(store).catch(() => [] as string[]);
+  const cutoff = Date.now() - STALE_INDEX_MS;
+  for (const name of names.filter((entry) => entry.startsWith("index-"))) {
+    const path = join(store, name);
+    const stat = await lstat(path).catch(() => undefined);
+    if (stat !== undefined && stat.mtimeMs < cutoff) await rm(path, { force: true });
+  }
+};
+
 export const removeCheckpointStore = (store: string) => Effect.promise(() => rm(store, { recursive: true, force: true }));
 
 export const sweepCheckpointStore = (git: Git, store: string, keep: (ref: string) => boolean) =>
   Effect.gen(function* () {
     if (!existsSync(join(store, "objects"))) return;
-    const listed = gitStdout(yield* inStore(git, store, ["for-each-ref", "--format=%(refname)", `${CHECKPOINT_REFS}/`])) ?? "";
-    for (const ref of listed.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !keep(line))) yield* inStore(git, store, ["update-ref", "-d", ref]);
+    yield* Effect.promise(() => removeStaleIndexes(store));
+    const listed = gitStdout(yield* inStore(git, store, ["for-each-ref", "--format=%(objectname) %(refname)", `${CHECKPOINT_REFS}/`])) ?? "";
+    for (const line of listed.split("\n").map((entry) => entry.trim()).filter((entry) => entry !== "")) {
+      const [sha, ref] = [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)];
+      if (!keep(ref)) yield* inStore(git, store, ["update-ref", "-d", ref, sha]);
+    }
     yield* inStore(git, store, ["prune", `--expire=${STALE_OBJECTS}`]);
   });

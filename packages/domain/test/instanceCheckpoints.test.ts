@@ -64,6 +64,11 @@ describe("an Instance's checkpoints", () => {
       "Restore the code to how it was before this turn. This changes a.ts, and drops any later edit to it. Unframed leaves vendor/lib as it is, because it is a separate git repository.",
     );
     expect(rollBackSentence([lib, { ...lib, path: "vendor/two" }])).toBe("Unframed leaves vendor/lib and vendor/two as they are, because they are separate git repositories.");
+    const unwrapped = [{ path: "vendor/lib", change: "deleted" as const, repository: true }, { path: "vendor/lib/lib.js", change: "added" as const }, { path: "vendor/library.js", change: "added" as const }];
+    expect(rollableFiles(unwrapped)).toEqual([{ path: "vendor/library.js", change: "added" }]);
+    expect(rollBackSentence(unwrapped)).toBe(
+      "Restore the code to how it was before this turn. This changes vendor/library.js, and drops any later edit to it. Unframed leaves vendor/lib as it is, because it is a separate git repository.",
+    );
   });
 
   it("reads a turn's code changes and whether they were rolled back from its activities", () => {
