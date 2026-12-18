@@ -16,7 +16,9 @@ import {
   mockLogEntries,
   MOCKS_EVENTS_PATH,
   ORIGIN_KEYED,
+  MOCKS_LOG_BYTES,
   MOCKS_LOG_PATH,
+  MOCKS_RECORD_BYTES,
   MOCKS_RECORD_PATH,
   MOCKS_SOURCE_PATH,
   nextCrossSite,
@@ -51,8 +53,6 @@ import type { MockFiles } from "./mockFiles.ts";
 import type { SharedStorage } from "./sharedStorage.ts";
 import type { StateTokens } from "./stateTokens.ts";
 
-const LOG_BODY_LIMIT = 256_000;
-const RECORD_BODY_LIMIT = 8_000_000;
 const SCRIPT_HEADERS = { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" };
 
 const sendScript = (res: http.ServerResponse, body?: string) => {
@@ -271,7 +271,7 @@ export const startInstanceProxy = async (input: {
       return;
     }
     if (mocks !== undefined && pathname === MOCKS_LOG_PATH && req.method === "POST") {
-      void readBody(req, LOG_BODY_LIMIT).then((text) => {
+      void readBody(req, MOCKS_LOG_BYTES).then((text) => {
         mocks.note(mockLogEntries(parsedJson(text)));
         res.writeHead(204);
         res.end();
@@ -279,7 +279,7 @@ export const startInstanceProxy = async (input: {
       return;
     }
     if (mocks !== undefined && pathname === MOCKS_RECORD_PATH && req.method === "POST") {
-      void readBody(req, RECORD_BODY_LIMIT).then((text) => {
+      void readBody(req, MOCKS_RECORD_BYTES).then((text) => {
         const settings = mocks.recording()?.settings;
         if (settings !== undefined) mocks.recorded(recordedExchanges(parsedJson(text), { pageOrigin: `http://${req.headers.host}`, origins: settings.origins }));
         res.writeHead(204);
