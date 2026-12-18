@@ -14,9 +14,18 @@ export class SharedStorage {
 
   write(write: ClientStorageWrite): void {
     const applied = this.entries.apply(write);
+    this.supersede(write);
     if (isEmptyWrite(applied)) return;
     for (const [client, queue] of this.reserved) if (client !== write.client) queue.push(applied);
     for (const [client, listeners] of this.listeners) if (client !== write.client) for (const listener of listeners) listener(applied);
+  }
+
+  private supersede(write: ClientStorageWrite): void {
+    const queue = this.reserved.get(write.client);
+    if (queue === undefined) return;
+    const own = new Set([...write.set.map(([key]) => key), ...write.remove]);
+    const kept = queue.map((each) => ({ set: each.set.filter(([key]) => !own.has(key)), remove: each.remove.filter((key) => !own.has(key)) })).filter((each) => !isEmptyWrite(each));
+    queue.splice(0, queue.length, ...kept);
   }
 
   reserve(client: string): void {

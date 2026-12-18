@@ -174,6 +174,20 @@ describe("localStorage shared among a branch's Screens", () => {
     late.close();
   });
 
+  it("does not hand a Screen an earlier write to a key the Screen itself wrote since its seed", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    await putScreen(rpc, project, "shape:two", a, "a6");
+    const [one, two] = await Promise.all([portOf(a, "shape:one"), portOf(a, "shape:two")]);
+    const client = /"client":"([^"]+)"/.exec(await bridgeOf(two))![1]!;
+    expect((await write(one, { client: "one", set: [["token", "a"], ["theme", "dark"]], remove: [] })).status).toBe(204);
+    expect((await write(two, { client, set: [["token", "b"]], remove: [] })).status).toBe(204);
+    const late = await firstEvent(two, client);
+    expect(JSON.parse(await late.next)).toEqual({ set: [["theme", "dark"]], remove: [] });
+    late.close();
+    expect(await bridgeOf(two)).toContain('["token","b"]');
+  });
+
   it("waits for a write still arriving before it seeds a Screen, and keeps a value past the cap out of the snapshot", { timeout: 40_000 }, async () => {
     const { rpc, project, a, portOf } = await twoLiveBranches();
     await putScreen(rpc, project, "shape:one", a, "a5");
