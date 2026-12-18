@@ -215,6 +215,15 @@ export type InstancePatch = typeof InstancePatch.Type;
 
 export const InstancesPatch = Rpc.make("instances.patch", { payload: InstanceRef, success: InstancePatch, error: UnframedError });
 
+export const CodeChange = Schema.Struct({ path: Schema.String, change: Schema.Literals(["added", "modified", "deleted"]) });
+export type CodeChange = typeof CodeChange.Type;
+
+const CheckpointRef = Schema.Struct({ project: Schema.String, id: Schema.String, chat: Schema.String, turn: Schema.Number });
+
+export const InstancesCheckpointChanges = Rpc.make("instances.checkpointChanges", { payload: CheckpointRef, success: Schema.Struct({ files: Schema.Array(CodeChange) }), error: UnframedError });
+
+export const InstancesRollBack = Rpc.make("instances.rollBack", { payload: CheckpointRef, success: Schema.Struct({ files: Schema.Array(CodeChange) }), error: UnframedError });
+
 export const MockRecordResult = Schema.Struct({
   file: Schema.NullOr(Schema.String),
   responses: Schema.Number,

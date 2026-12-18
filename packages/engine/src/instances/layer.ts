@@ -80,6 +80,7 @@ import { isScreenShape } from "../screens/firstScreen.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
 import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readInstances, type StoredInstance } from "./tables.ts";
 import { sweepStaleIndexes } from "./instancePatch.ts";
+import { pruneCheckpoints } from "./checkpoints.ts";
 import { instanceScheduler } from "./scheduler.ts";
 
 const LOG_TAIL_CHARS = 16_000;
@@ -803,6 +804,7 @@ export const instancesLayer = Layer.effect(
         }
         activity("instance.stop", { project: context.slug, instance: id, reason: "removed", from: live.state });
         yield* halt(live);
+        yield* pruneCheckpoints(git, root, id);
         yield* git(root, ["worktree", "remove", "--force", "--force", worktree]);
         yield* Effect.promise(() => rm(worktree, { recursive: true, force: true }));
         yield* git(root, ["worktree", "prune"]);

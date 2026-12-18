@@ -1,5 +1,8 @@
-import { UnframedError, unframedError, type GitAction, type GitActionResult, type InstanceDiff } from "@unframed/contracts";
+import { randomUUID } from "node:crypto";
+import { UnframedError, unframedError, type CodeChange, type GitAction, type GitActionResult, type InstanceDiff } from "@unframed/contracts";
 import {
+  checkpointRef,
+  CODE_ROLLED_BACK,
   COMMIT_SYSTEM_PROMPT,
   NO_GITHUB_TOKEN,
   NO_REMOTE,
@@ -30,6 +33,7 @@ import { ProjectDatabase } from "../projectDatabase.ts";
 import { changedPaths, gitFailure, gitOutput, gitStdout, makeGit } from "../repositories/git.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { Instances } from "./layer.ts";
+import { changesSince, rollBack as rollBackTo } from "./checkpoints.ts";
 import { instancePatch, mergeBaseOf, resolveInstanceTarget, stagedDiff, type InstancePatch, type InstanceTarget } from "./instancePatch.ts";
 
 export class InstanceGit extends Context.Service<
@@ -38,6 +42,8 @@ export class InstanceGit extends Context.Service<
     readonly diff: (project: string, id: string) => Effect.Effect<InstanceDiff, UnframedError>;
     readonly act: (project: string, id: string, action: GitAction) => Effect.Effect<GitActionResult, UnframedError>;
     readonly patch: (project: string, id: string) => Effect.Effect<InstancePatch, UnframedError>;
+    readonly checkpointChanges: (project: string, id: string, chat: string, turn: number) => Effect.Effect<{ readonly files: ReadonlyArray<CodeChange> }, UnframedError>;
+    readonly rollBack: (project: string, id: string, chat: string, turn: number) => Effect.Effect<{ readonly files: ReadonlyArray<CodeChange> }, UnframedError>;
   }
 >()("unframed/engine/InstanceGit") {}
 
@@ -207,6 +213,31 @@ export const instanceGitLayer = Layer.effect(
         return { action, commit: commit === null ? null : { sha: commit.sha, subject: commit.subject }, push, pr: opened } satisfies GitActionResult;
       });
 
+    const checkpointChanges = (project: string, id: string, chat: string, turn: number) =>
+      Effect.gen(function* () {
+        const at = yield* target(project, id);
+        const { files } = yield* changesSince(git, at, checkpointRef(id, chat, turn));
+        return { files };
+      });
+
+    const rollBack = (project: string, id: string, chat: string, turn: number) =>
+      Effect.gen(function* () {
+        const at = yield* target(project, id);
+        const files = yield* rollBackTo(git, at, checkpointRef(id, chat, turn));
+        const turnId = (yield* Effect.promise(() => agents.runtime.chat(at.slug, chat)))?.turns.find((known) => known.turnCount === turn)?.turnId ?? null;
+        agents.runtime.appendActivity(at.slug, chat, {
+          id: `${CODE_ROLLED_BACK}:${randomUUID()}`,
+          tone: "info",
+          kind: CODE_ROLLED_BACK,
+          summary: `Rolled back ${files.length} ${files.length === 1 ? "file" : "files"} of the code`,
+          payload: { instance: id, turnCount: turn, files },
+          turnId,
+          createdAt: new Date().toISOString(),
+        });
+        recount(at.slug, id);
+        return { files };
+      });
+
     const counting = new Map<string, boolean>();
     const recount = (project: string, id: string): void => {
       const key = `${project}/${id}`;
@@ -224,6 +255,6 @@ export const instanceGitLayer = Layer.effect(
     };
     Effect.runFork(Stream.runForEach(instances.touched, ({ project, id }) => Effect.sync(() => recount(project, id))));
 
-    return InstanceGit.of({ diff, patch, act: (project, id, action) => Effect.tap(act(project, id, action), () => Effect.sync(() => recount(projectSlug(project), id))) });
+    return InstanceGit.of({ diff, patch, checkpointChanges, rollBack, act: (project, id, action) => Effect.tap(act(project, id, action), () => Effect.sync(() => recount(projectSlug(project), id))) });
   }),
 );
