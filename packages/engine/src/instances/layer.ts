@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs
 import { totalmem } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
-import { UnframedError, unframedError, type Instance, type InstanceRecording, type InstanceState, type MockRecordResult, type RepositorySetup } from "@unframed/contracts";
+import { UnframedError, unframedError, type Instance, type InstanceRecording, type InstanceState, type KeptIn, type MockRecordResult, type RepositorySetup } from "@unframed/contracts";
 import { MOCKS_FOLDER, otherOriginsListed, recordedMockFile, type MockLogEntry, type RecordSettings } from "@unframed/domain";
 import {
   INSTANCE_IDLE_MS,
@@ -94,7 +94,7 @@ const SETUP_FILES_FOLDER = "setup-files";
 
 export interface SharedFiles {
   readonly copiedInto: ReadonlyArray<string>;
-  readonly keptIn: ReadonlyArray<{ readonly instance: string; readonly branch: string; readonly files: ReadonlyArray<string> }>;
+  readonly keptIn: ReadonlyArray<KeptIn>;
 }
 
 const sha256Of = (path: string): Promise<string | undefined> => readFile(path).then((bytes) => createHash("sha256").update(bytes).digest("hex"), () => undefined);
@@ -662,7 +662,7 @@ export const instancesLayer = Layer.effect(
               if (sha256 !== undefined) sources.push({ file, sha256 });
             }
             const copiedInto: string[] = [];
-            const keptIn: Array<SharedFiles["keptIn"][number]> = [];
+            const keptIn: KeptIn[] = [];
             for (const other of others) {
               const kept = [...other.tracked];
               let copied = false;
@@ -790,7 +790,7 @@ export const instancesLayer = Layer.effect(
           collections: [...built.collections],
           left: [...built.left],
           copiedInto: [...copiedInto],
-          keptIn: keptIn.map((kept) => ({ instance: kept.instance, branch: kept.branch })),
+          keptIn,
         };
       });
 
