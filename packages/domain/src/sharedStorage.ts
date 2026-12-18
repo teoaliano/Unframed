@@ -110,16 +110,36 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
     }
     return out;
   };
-  let mirror = read();
+  const mirror = read();
+  const touched = new Set<string>();
+  let everything = false;
   let queued = false;
   const flush = () => {
     queued = false;
-    const now = read();
     const set: Array<[string, string]> = [];
     const remove: string[] = [];
-    for (const [key, value] of now) if (mirror.get(key) !== value) set.push([key, value]);
-    for (const key of mirror.keys()) if (!now.has(key)) remove.push(key);
-    mirror = now;
+    const sweep = () => {
+      const now = read();
+      for (const [key, value] of now) if (mirror.get(key) !== value) set.push([key, value]);
+      for (const key of mirror.keys()) if (!now.has(key)) remove.push(key);
+      mirror.clear();
+      for (const [key, value] of now) mirror.set(key, value);
+    };
+    if (everything) sweep();
+    else {
+      for (const key of touched) {
+        const value = store.getItem(key);
+        if (value === null) {
+          if (mirror.delete(key)) remove.push(key);
+        } else if (mirror.get(key) !== value) {
+          set.push([key, value]);
+          mirror.set(key, value);
+        }
+      }
+      if (store.length !== mirror.size) sweep();
+    }
+    touched.clear();
+    everything = false;
     if (set.length === 0 && remove.length === 0) return;
     const body = JSON.stringify({ client, set, remove });
     realFetch(config.path, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: body.length < config.keepalive }).catch(() => undefined);
@@ -133,11 +153,18 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
     const original = proto[name];
     proto[name] = function (this: unknown, ...args: unknown[]) {
       const result = original.apply(this, args);
-      if (this === store) schedule();
+      if (this === store) {
+        if (name === "clear") everything = true;
+        else touched.add(String(args[0]));
+        schedule();
+      }
       return result;
     };
   }
-  win.addEventListener("pagehide", flush);
+  win.addEventListener("pagehide", () => {
+    everything = true;
+    flush();
+  });
   if (typeof win.EventSource !== "function") return;
   const apply = (key: string, value: string | null) => {
     const old = store.getItem(key);

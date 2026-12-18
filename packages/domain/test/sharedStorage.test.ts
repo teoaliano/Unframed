@@ -142,6 +142,29 @@ describe("the bridge's part of the shared localStorage", () => {
     expect(posts[2].body.remove.sort()).toEqual(["direct", "theme", "token"]);
   });
 
+  it("reads only the keys a task wrote, not the whole store, and still sees a key added by a property write", () => {
+    const stored = Object.fromEntries(Array.from({ length: 500 }, (_, index) => [`key${index}`, "x"]));
+    const { win, localStorage, posts, settle } = fakeWindow(stored);
+    run(storageSyncSource("client-1"), win);
+    let reads = 0;
+    const getItem = localStorage.getItem.bind(localStorage);
+    localStorage.getItem = (key: string) => {
+      reads += 1;
+      return getItem(key);
+    };
+    localStorage.setItem("key7", "y");
+    localStorage.setItem("key7", "z");
+    localStorage.removeItem("key9");
+    settle();
+    expect(posts[0].body).toMatchObject({ set: [["key7", "z"]], remove: ["key9"] });
+    expect(reads).toBeLessThan(5);
+    localStorage.items.set("direct", "1");
+    localStorage.setItem("other", "2");
+    settle();
+    expect(posts[1].body.set.sort()).toEqual([["direct", "1"], ["other", "2"]]);
+    expect(posts[1].body.remove).toEqual([]);
+  });
+
   it("takes another Screen's change as a browser takes one from another tab: it fires storage events and does not send it back", () => {
     const { win, localStorage, posts, dispatched, sources, settle } = fakeWindow({ token: "old" });
     run(storageSyncSource("client-1"), win);
