@@ -4,6 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile 
 import net from "node:net";
 import { getPriority, tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
 import { spawnTracked, stopTracked, sweepLeftovers } from "../src/instances/processes.ts";
@@ -413,6 +414,37 @@ describe("running an Instance", () => {
       expect(goneOrZombie(daemon)).toBe(true);
       expect((await info(live.upstreamPort!)).pid).not.toBe(daemon);
       await rpc.call("instances.stop", { project, id: first.id });
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("on a single-port Repository, stops a daemon another Instance's stopped run left on the fixed port before starting this one", async () => {
+    const fixed = await freePort();
+    const signals = await mkdtemp(join(tmpdir(), "unframed-stray-"));
+    const served = join(signals, "pid");
+    const release = join(signals, "release");
+    const { engine, rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_AWAIT: release, UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const db = new DatabaseSync(join(engine.dataDir, "output", project, "unframed.sqlite"));
+    try {
+      const setup = { setupCommand: "", runCommand: "npm run dev", packageManager: "npm", portMode: { mode: "single", port: fixed }, files: [], mocks: [], warnings: [] };
+      db.prepare("UPDATE repository SET setup = ? WHERE id = 1").run(JSON.stringify(setup));
+    } finally {
+      db.close();
+    }
+    const second = await settled(rpc, project, (await rpc.call("instances.create", { project })).id);
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const daemon = Number(await eventually(() => readFile(served, "utf8").catch(() => ""), (text) => text !== ""));
+    try {
+      expect((await rpc.call("instances.stop", { project, id: first.id })).state).toBe("stopped");
+      await starting;
+      await writeFile(release, "");
+      await eventually(() => answers(fixed), Boolean);
+      const live = await rpc.call("instances.start", { project, id: second.id });
+      expect(live).toMatchObject({ state: "live", upstreamPort: fixed, error: null });
+      expect(goneOrZombie(daemon)).toBe(true);
+      expect((await info(fixed)).cwd).toBe(await realpath(second.worktree));
+      await rpc.call("instances.stop", { project, id: second.id });
     } finally {
       if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
     }

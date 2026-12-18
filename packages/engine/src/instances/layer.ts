@@ -397,10 +397,11 @@ export const instancesLayer = Layer.effect(
 
     const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
 
-    const stopStraysOf = async (live: Live) => {
-      const runs = live.stoppedRuns;
+    const stopStraysOf = async (live: Live, single: boolean) => {
+      const owners = single ? [...lives.values()].filter((other) => other.project === live.project) : [live];
+      const runs = owners.flatMap((owner) => owner.stoppedRuns);
       const strays = await stopStrays(runs, STOP_GRACE_MS, rootsOfOthers(live));
-      live.stoppedRuns = live.stoppedRuns.filter((run) => !runs.includes(run) || strays.remembered.includes(run));
+      for (const owner of owners) owner.stoppedRuns = owner.stoppedRuns.filter((run) => !runs.includes(run) || strays.remembered.includes(run));
       for (const { app, port } of strays.stopped) {
         activity("instance.strayStopped", { project: live.project, instance: live.stored.id, app, port });
         appendLog(live, `${strayStopped(app, port)}\n`);
@@ -500,8 +501,8 @@ export const instancesLayer = Layer.effect(
         if (!live.stored.installed && setup.setupCommand.trim() !== "") {
           if (!(yield* runSetup(live, setup.setupCommand))) return undefined;
         }
-        yield* Effect.promise(() => stopStraysOf(live));
         const single = setup.portMode.mode === "single";
+        yield* Effect.promise(() => stopStraysOf(live, single));
         let port = setup.portMode.mode === "single" ? setup.portMode.port : yield* Effect.promise(() => freePort(reservedPorts()));
         if (single && (yield* Effect.promise(() => heldAfterRelease(port)))) {
           setState(live, "failed", { upstreamPort: null, error: live.leftBehind ?? portInUse(port) });
