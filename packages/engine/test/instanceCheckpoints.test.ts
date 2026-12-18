@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { checkpointRef, checkpointStorePath, CODE_CHANGED, CODE_ROLLED_BACK, type Chat } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
@@ -214,6 +214,23 @@ describe("an Instance's checkpoints", () => {
 
     const call = { project: agent.project, id: agent.instance.id, chat: chatId, turn: 1 };
     expect((await agent.rpc.call("instances.checkpointChanges", call)).files).toEqual([{ path: "src/added.ts", change: "added" }]);
+  });
+
+  it("removes the Instance even when its checkpoint store cannot be removed", { timeout: 120_000 }, async () => {
+    const agent = await startRepositoryAgent();
+    await setupSettled(agent);
+    await agent.script("edit", { when: "^edit", turns: [{ text: "Done.", files: { "src/added.ts": "export const y = 2;\n" } }] });
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "edit the app", { selection: [agent.screen.id] });
+    await agent.settled(chatId, 1);
+    const objects = join(storeOf(agent), "objects");
+    await chmod(objects, 0o555);
+    try {
+      expect(await agent.rpc.call("instances.remove", { project: agent.project, id: agent.instance.id, force: true })).toMatchObject({ state: "removed" });
+      expect(existsSync(agent.instance.worktree)).toBe(false);
+    } finally {
+      await chmod(objects, 0o755);
+    }
   });
 
   it("decides which added files are ignored only after removing the .gitignore files the turn added", { timeout: 120_000 }, async () => {

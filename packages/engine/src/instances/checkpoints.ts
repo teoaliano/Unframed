@@ -255,7 +255,8 @@ export const dropLegacyCheckpoints = (git: Git, root: string, instance?: string)
     for (const ref of listed.split("\n").map((line) => line.trim()).filter((line) => line !== "")) yield* git(root, ["update-ref", "-d", ref]);
   });
 
-export const removeCheckpointStore = (store: string) => Effect.promise(() => rm(store, { recursive: true, force: true }));
+export const removeCheckpointStore = (store: string) =>
+  Effect.promise(() => rm(store, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => undefined));
 
 export const sweepCheckpointStore = (git: Git, store: string, keep: (ref: string) => boolean) =>
   Effect.gen(function* () {
