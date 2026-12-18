@@ -453,17 +453,27 @@ export const recordSaveNote = (file: string): string =>
 
 export const OTHER_ORIGINS_SHOWN = 3;
 
+const count = new Intl.NumberFormat("en-US");
+
 export const otherOriginsNote = (origins: ReadonlyArray<string>, more: number, all: boolean): string => {
   const total = origins.length + more;
+  const capped = total >= RECORD_OTHER_ORIGINS_COUNTED;
   const shown = all ? origins : origins.slice(0, OTHER_ORIGINS_SHOWN);
   const rest = total - shown.length;
-  const tail = rest === 0 ? "" : all ? ` and ${rest} more, not listed` : ` and ${rest} more`;
-  return `Not recorded, from ${total === 1 ? "another origin" : `${total} other origins`}: ${shown.join(", ")}${tail}. Ask the agent to record an origin you name.`;
+  const restLabel = capped ? `at least ${count.format(rest)} more` : `${count.format(rest)} more`;
+  const tail = rest === 0 ? "" : all ? ` and ${restLabel}, not listed` : ` and ${restLabel}`;
+  const from = total === 1 ? "another origin" : `${count.format(total)}${capped ? " or more" : ""} other origins`;
+  return `Not recorded, from ${from}: ${shown.join(", ")}${tail}. Ask the agent to record an origin you name.`;
 };
 
 export const NOTHING_RECORDED_YET = "Load or use the Screen to record responses.";
 
-const listed = (items: ReadonlyArray<string>): string => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+export const KEPT_IN_SHOWN = 3;
+
+const listed = (items: ReadonlyArray<string>): string => {
+  if (items.length > KEPT_IN_SHOWN) return `${items.slice(0, KEPT_IN_SHOWN).join(", ")} and ${count.format(items.length - KEPT_IN_SHOWN)} more`;
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+};
 
 export const recordSavedMessage = (result: {
   readonly file: string | null;

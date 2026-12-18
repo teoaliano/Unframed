@@ -288,6 +288,14 @@ describe("the other origins a recording names", () => {
     expect(otherOriginsNote(origins, 10, true)).toBe(`Not recorded, from 30 other origins: ${origins.join(", ")} and 10 more, not listed. Ask the agent to record an origin you name.`);
     expect(otherOriginsNote(origins.slice(0, 2), 0, true)).toBe(`Not recorded, from 2 other origins: ${origins.slice(0, 2).join(", ")}. Ask the agent to record an origin you name.`);
   });
+
+  it("says the count is a floor once the engine stops counting, with thousands separated", () => {
+    const origins = Array.from({ length: RECORD_OTHER_ORIGINS_LISTED }, (_, at) => `https://cdn${at}.example.com`);
+    const more = RECORD_OTHER_ORIGINS_COUNTED - RECORD_OTHER_ORIGINS_LISTED;
+    expect(otherOriginsNote(origins, more, false)).toBe(`Not recorded, from 1,000 or more other origins: ${origins.slice(0, 3).join(", ")} and at least 997 more. Ask the agent to record an origin you name.`);
+    expect(otherOriginsNote(origins, more, true)).toBe(`Not recorded, from 1,000 or more other origins: ${origins.join(", ")} and at least 980 more, not listed. Ask the agent to record an origin you name.`);
+    expect(otherOriginsNote(origins, more - 1, false)).toBe(`Not recorded, from 999 other origins: ${origins.slice(0, 3).join(", ")} and 996 more. Ask the agent to record an origin you name.`);
+  });
 });
 
 describe("the message after saving a recording", () => {
@@ -300,6 +308,8 @@ describe("the message after saving a recording", () => {
     expect(recordSavedMessage({ file: ".unframed/mocks/recorded.mock.js", responses: 2, left: [{ method: "GET", url: "/a", reason: "size" }], keptIn: [{ branch: "a" }, { branch: "b" }, { branch: "c" }] }).description).toBe(
       "1 response was left out or cut to fit the size a mock file may be. Kept your own recorded.mock.js in a, b and c.",
     );
+    const many = Array.from({ length: 13 }, (_, at) => ({ branch: `feature/${at}` }));
+    expect(recordSavedMessage({ file: ".unframed/mocks/recorded.mock.js", responses: 2, left: [], keptIn: many }).description).toBe("Kept your own recorded.mock.js in feature/0, feature/1, feature/2 and 10 more.");
   });
 });
 
