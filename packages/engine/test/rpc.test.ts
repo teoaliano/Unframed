@@ -9,7 +9,7 @@ describe("RPC socket", () => {
     const health = await rpc.call("server.health");
     expect(health).toEqual({
       ok: true,
-      features: ["nodes", "element-editing", "native-app"],
+      features: ["nodes", "element-editing", "native-app", "canvas-pages"],
       apiLevel: 1,
       machine: expect.any(String),
       kind: process.platform === "darwin" ? "mac" : "linux",

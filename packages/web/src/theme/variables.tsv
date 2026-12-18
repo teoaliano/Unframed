@@ -1844,6 +1844,13 @@ Components	onboarding/step-indicator-current	COLOR	{action/highlight}
 Components	onboarding/step-indicator-done	COLOR	{status/success}		
 Components	onboarding/step-surface-current	COLOR	{surface/muted}		
 Components	onboarding/surface	COLOR	{surface/popover}		
+Components	pages-panel/divider	COLOR	{border/default}		
+Components	pages-panel/row/foreground	COLOR	{text/muted}		
+Components	pages-panel/row/foreground-current	COLOR	{text/default}		
+Components	pages-panel/row/icon	COLOR	{icon/muted}		
+Components	pages-panel/row/surface-current	COLOR	{surface/accent}		
+Components	pages-panel/row/surface-hover	COLOR	{surface/accent}		
+Components	pages-panel/title	COLOR	{text/muted}		
 Components	parameters-dock/border	COLOR	{border/default}		
 Components	parameters-dock/foreground	COLOR	{text/default}		
 Components	parameters-dock/surface	COLOR	{surface/background}		

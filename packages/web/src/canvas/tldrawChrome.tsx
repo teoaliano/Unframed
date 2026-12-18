@@ -13,6 +13,8 @@ import { lucideIconUrls } from "./icons.tsx";
 const tldrawAssets = getAssetUrlsByImport();
 export const TLDRAW_ASSET_URLS = { ...tldrawAssets, icons: { ...tldrawAssets.icons, ...lucideIconUrls() } };
 
+export const CANVAS_PAGES_MAX = 40;
+
 export const TLDRAW_OPTIONS: Partial<TldrawOptions> = {
   maxPages: 1,
   actionShortcutsLocation: "toolbar",

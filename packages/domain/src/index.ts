@@ -17,6 +17,7 @@ export * from "./grouping.ts";
 export * from "./chromeLevels.ts";
 export * from "./clockTime.ts";
 export * from "./features.ts";
+export * from "./canvasPages.ts";
 export * from "./menuRules.ts";
 export * from "./canvasShapes.ts";
 export * from "./references.ts";
