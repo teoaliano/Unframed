@@ -22,9 +22,18 @@ const REFUSED_EDIT = {
   turns: [{ tools: [{ name: "page_edit", input: { shapeId: "g1", edits: [{ old_string: "text that is not on the page", new_string: "New headline" }] } }], text: "The edit was refused." }],
 };
 
+const RECAPS = {
+  when: "^recap",
+  turns: [
+    { tools: [{ name: "canvas_write", input: { ops: [retitle("m1", "Intro (blue)")] } }], text: "First." },
+    { tools: [{ name: "canvas_write", input: { ops: [retitle("m2", "Outro (blue)")] } }], text: "Second." },
+    { text: "Streamed reply.", stream: { parts: Array.from({ length: 60 }, (_, index) => `word${index} `), gapMs: 80 } },
+  ],
+};
+
 const test = base.extend<{ agent: TestEngine }>({
   agent: async ({}, use) => {
-    const engine = await startAgentEngine({ script: await scriptFolder({ retitle: RETITLE, refused: REFUSED_WRITE, refusedEdit: REFUSED_EDIT }) });
+    const engine = await startAgentEngine({ script: await scriptFolder({ retitle: RETITLE, refused: REFUSED_WRITE, refusedEdit: REFUSED_EDIT, recaps: RECAPS }) });
     await use(engine);
     await engine.dispose();
   },
@@ -40,6 +49,32 @@ const twoMotions = async (engine: TestEngine) => {
 };
 
 const titleOf = async (engine: TestEngine, id: string) => (await roomShapes(engine, "default", "motion")).find((shape) => shape.id === id)?.props.title;
+
+test("recap cards of earlier turns do not render again while a later turn streams its reply", async ({ page, agent }) => {
+  await twoMotions(agent);
+  await page.goto(`${agent.origin}/?fps=1`);
+  await expect(page.locator("[data-canvas-project] .tl-canvas")).toBeVisible({ timeout: 20_000 });
+  const panel = await openNewChat(page);
+  const assistant = panel.locator("[data-role='assistant']");
+  await say(panel, "recap the first");
+  await expect(assistant.last()).toContainText("First.");
+  await say(panel, "recap the second");
+  await expect(assistant.last()).toContainText("Second.");
+  await expect(panel.getByTestId("recap-card")).toHaveCount(2);
+  const recapRenders = () =>
+    page.evaluate(() => Object.fromEntries(Object.entries((window as any).__fps.renders() as Record<string, number>).filter(([key]) => key.startsWith("recap:"))));
+  const before = await recapRenders();
+  expect(Object.keys(before)).toHaveLength(2);
+  expect(Object.values(before).every((count) => count > 0)).toBe(true);
+
+  await say(panel, "recap with a long reply");
+  await expect(assistant.last()).toContainText("word10 ");
+  const streaming = await recapRenders();
+  await expect(assistant.last()).toContainText("word40 ");
+  const streamed = await recapRenders();
+  await expect(assistant.last()).toHaveAttribute("data-streaming", "");
+  expect(streamed).toEqual(streaming);
+});
 
 test("after a turn the recap card lists what it touched with Editor and Locate, folds with Hide and Show, and strikes a deleted shape through", async ({ page, agent }) => {
   await openCanvas(page, agent);

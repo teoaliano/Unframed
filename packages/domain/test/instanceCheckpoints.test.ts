@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatActivity } from "../src/index.ts";
-import { checkpointMessage, checkpointRef, codeCheckpointOf, CODE_CHANGED, CODE_ROLLED_BACK, instanceCheckpointRefs, parseNameStatus, rollBackSentence, skippedOf } from "../src/index.ts";
+import { checkpointMessage, checkpointRef, codeCheckpointOf, CODE_CHANGED, CODE_ROLLED_BACK, checkpointStorePath, emptyFoldersOf, instanceCheckpointRefs, keptCheckpointRefs, parseRawDiff, rollableFiles, rollBackSentence, skippedOf, type Chat } from "../src/index.ts";
 
 const activity = (kind: string, turnId: string, payload: unknown): ChatActivity => ({ id: `${kind}:${turnId}`, tone: "info", kind, summary: kind, payload, turnId, sequence: 1, createdAt: "2026-12-16T00:00:00.000Z" });
 
@@ -12,21 +12,40 @@ describe("an Instance's checkpoints", () => {
     expect(checkpointRef("a1b2c3d4", "chat", 2).startsWith(instanceCheckpointRefs("a1b2c3d4"))).toBe(true);
   });
 
-  it("records the files a checkpoint left out in its message and reads them back", () => {
+  it("keeps each Instance's checkpoints in its own store under the data folder, outside the person's repository", () => {
+    expect(checkpointStorePath("/data/", "my-app", "a1b2c3d4")).toBe("/data/checkpoints/my-app/a1b2c3d4.git");
+    expect(checkpointStorePath("/data", "my-app", "../x")).toBe("/data/checkpoints/my-app/_2e__2e__2f_x.git");
+  });
+
+  it("records the files a checkpoint left out and the empty folders it saw in its message and reads them back", () => {
     expect(checkpointMessage([])).toBe("Unframed checkpoint");
-    const message = checkpointMessage(["big.mov", 'odd "name".bin']);
+    const message = checkpointMessage(["big.mov", 'odd "name".bin'], ["uploads", "tmp/cache"]);
     expect(skippedOf(message)).toEqual(["big.mov", 'odd "name".bin']);
+    expect(emptyFoldersOf(message)).toEqual(["uploads", "tmp/cache"]);
+    expect(emptyFoldersOf(checkpointMessage(["big.mov"]))).toEqual([]);
     expect(skippedOf("Unframed checkpoint\n\nSkipped: not json")).toEqual([]);
   });
 
-  it("reads -z name-status into added, modified and deleted files sorted by path", () => {
-    expect(parseNameStatus("M\0src/b.ts\0A\0src/a b.ts\0D\0old.txt\0T\0link\0")).toEqual([
+  it("reads a -z raw diff into added, modified and deleted files sorted by path, marking nested repositories", () => {
+    const zero = "0".repeat(40);
+    const sha = "a".repeat(40);
+    const raw = [
+      `:100644 100644 ${sha} ${sha} M`, "src/b.ts",
+      `:000000 100644 ${zero} ${sha} A`, "src/a b.ts",
+      `:100644 000000 ${sha} ${zero} D`, "old.txt",
+      `:100644 120000 ${sha} ${sha} T`, "link",
+      `:000000 160000 ${zero} ${sha} A`, "vendor/lib",
+      "",
+    ].join("\0");
+    expect(parseRawDiff(raw)).toEqual([
       { path: "link", change: "modified" },
       { path: "old.txt", change: "deleted" },
       { path: "src/a b.ts", change: "added" },
       { path: "src/b.ts", change: "modified" },
+      { path: "vendor/lib", change: "added", repository: true },
     ]);
-    expect(parseNameStatus("")).toEqual([]);
+    expect(parseRawDiff("")).toEqual([]);
+    expect(rollableFiles(parseRawDiff(raw)).map((file) => file.path)).toEqual(["link", "old.txt", "src/a b.ts", "src/b.ts"]);
   });
 
   it("names the files a roll back changes, up to six, then counts the rest", () => {
@@ -38,6 +57,15 @@ describe("an Instance's checkpoints", () => {
     expect(rollBackSentence(many.slice(0, 7))).toContain("f5.ts and 1 more file,");
   });
 
+  it("names the nested repositories a roll back leaves alone", () => {
+    const lib = { path: "vendor/lib", change: "added" as const, repository: true };
+    expect(rollBackSentence([lib])).toBe("Unframed leaves vendor/lib as it is, because it is a separate git repository.");
+    expect(rollBackSentence([{ path: "a.ts", change: "modified" }, lib])).toBe(
+      "Restore the code to how it was before this turn. This changes a.ts, and drops any later edit to it. Unframed leaves vendor/lib as it is, because it is a separate git repository.",
+    );
+    expect(rollBackSentence([lib, { ...lib, path: "vendor/two" }])).toBe("Unframed leaves vendor/lib and vendor/two as they are, because they are separate git repositories.");
+  });
+
   it("reads a turn's code changes and whether they were rolled back from its activities", () => {
     const files = [{ path: "src/App.tsx", change: "modified" }, { path: "junk", change: "renamed" }];
     const activities = [activity(CODE_CHANGED, "t1", { instance: "i1", files, count: 3 }), activity(CODE_CHANGED, "t2", { instance: "i1", files: [] })];
@@ -46,5 +74,16 @@ describe("an Instance's checkpoints", () => {
     expect(codeCheckpointOf([activity(CODE_CHANGED, "t1", {})], "t1")).toBeUndefined();
     expect(codeCheckpointOf([...activities, activity(CODE_ROLLED_BACK, "t1", { files })], "t1")?.rolledBack).toBe(true);
     expect(codeCheckpointOf([...activities, activity(CODE_ROLLED_BACK, "t1", { files })], "t2")?.rolledBack).toBe(false);
+    expect(codeCheckpointOf([activity(CODE_CHANGED, "t1", { instance: "i1", files: [{ path: "vendor/lib", change: "added", repository: true }] })], "t1")?.files).toEqual([{ path: "vendor/lib", change: "added", repository: true }]);
+  });
+
+  it("keeps the checkpoints of turns a chat still lists with code changes, and none of a deleted chat", () => {
+    const chat = (id: string, turns: string[], activities: ChatActivity[], deletedAt: string | null = null) =>
+      ({ id, deletedAt, turns: turns.map((turnId, index) => ({ turnId, turnCount: index + 1 })), activities }) as unknown as Chat;
+    const kept = keptCheckpointRefs([
+      chat("c1", ["t1", "t2", "t3"], [activity(CODE_CHANGED, "t1", { instance: "i1" }), activity(CODE_CHANGED, "t3", { instance: "i2" }), activity(CODE_CHANGED, "gone", { instance: "i1" }), activity(CODE_ROLLED_BACK, "t2", {})]),
+      chat("c2", ["u1"], [activity(CODE_CHANGED, "u1", { instance: "i1" })], "2026-12-17T00:00:00.000Z"),
+    ]);
+    expect(kept).toEqual([checkpointRef("i1", "c1", 1), checkpointRef("i2", "c1", 3)]);
   });
 });

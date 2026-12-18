@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { NodeRuns } from "../nodes/nodeRuns.ts";
 import { MediaStore } from "../media/mediaStore.ts";
@@ -33,7 +34,7 @@ import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 import { PreferencesStore } from "../preferencesStore.ts";
 import { Projects } from "../projects.ts";
-import { checkpointRef, GENERATION_PROVIDERS, providerKeysOf } from "@unframed/domain";
+import { checkpointRef, checkpointStorePath, GENERATION_PROVIDERS, providerKeysOf } from "@unframed/domain";
 import { providerCatalogues } from "../runs/providers.ts";
 import { AgentRuntime, DispatchError } from "./runtime.ts";
 import { ArtifactTools } from "../artifacts/artifactTools.ts";
@@ -51,7 +52,7 @@ import { analyseWorktree } from "../repositories/analysis.ts";
 import { makeGit } from "../repositories/git.ts";
 import { LoginShell } from "../loginShell.ts";
 import { instancePatch, resolveInstanceTarget } from "../instances/instancePatch.ts";
-import { captureCheckpoint, changesSince } from "../instances/checkpoints.ts";
+import { captureCheckpoint, changesSince, checkpointPlace, dropCheckpoint, dropLegacyCheckpoints, removeCheckpointStore, sweepCheckpointStore } from "../instances/checkpoints.ts";
 import { chromeFreezer, chromeRestoreProver } from "../screens/frozenStates.ts";
 
 export class Agents extends Context.Service<
@@ -122,6 +123,7 @@ export const agentsLayer = Layer.effect(
 
     const repositoriesOn = config.features.has("repositories");
     const instanceTarget = (project: string, id: string) => resolveInstanceTarget({ repositories, instances, database }, project, id);
+    const checkpointAt = (project: string, id: string) => Effect.map(instanceTarget(project, id), (at) => checkpointPlace(config.dataDir, id, at));
     const instanceTools = new InstanceTools({
       create: (project, options) => run(instances.create(project, options)),
       remove: (project, id, options) => run(instances.remove(project, id, options)),
@@ -238,17 +240,33 @@ export const agentsLayer = Layer.effect(
             const instance = await run(instances.status(project, id)).catch(() => undefined);
             return instance === undefined || instance.state === "removed" ? undefined : instance.worktree;
           },
-          checkpoint: (id, chatId, turn) => run(Effect.flatMap(instanceTarget(project, id), (at) => captureCheckpoint(git, at, checkpointRef(id, chatId, turn)))),
+          checkpoint: (id, chatId, turn) => run(Effect.flatMap(checkpointAt(project, id), (at) => captureCheckpoint(git, at, checkpointRef(id, chatId, turn)))),
           checkpointChanges: (id, chatId, turn) =>
             run(
               Effect.gen(function* () {
-                const at = yield* instanceTarget(project, id);
+                const at = yield* checkpointAt(project, id);
                 const ref = checkpointRef(id, chatId, turn);
                 const { files } = yield* changesSince(git, at, ref);
-                if (files.length === 0) yield* git(at.worktree, ["update-ref", "-d", ref]);
+                if (files.length === 0) yield* dropCheckpoint(git, at, ref);
                 return files;
               }),
             ),
+          sweepCheckpoints: (keep) =>
+            repositoriesOn
+              ? run(
+                  Effect.gen(function* () {
+                    const slug = projectSlug(project);
+                    const live = new Set((yield* instances.list(slug)).filter((instance) => instance.state !== "removed").map((instance) => checkpointStorePath(config.dataDir, slug, instance.id)));
+                    const folder = join(config.dataDir, "checkpoints", slug);
+                    const stores = yield* Effect.promise(() => readdir(folder).catch(() => [] as string[]));
+                    for (const name of stores.filter((entry) => entry.endsWith(".git"))) {
+                      const store = checkpointStorePath(config.dataDir, slug, name.slice(0, -".git".length));
+                      yield* live.has(store) ? sweepCheckpointStore(git, store, keep) : removeCheckpointStore(store);
+                    }
+                    yield* dropLegacyCheckpoints(git, repository.root);
+                  }),
+                )
+              : Promise.resolve(),
         };
       },
       onSessionClosed: (_project, chatId) => void preview.closeChat(chatId),
