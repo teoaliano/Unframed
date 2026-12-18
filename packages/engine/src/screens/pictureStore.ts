@@ -235,14 +235,16 @@ export class PictureStore {
     return dir === undefined ? new Set() : new Set([...(await memoOf(dir)).values()].map((entry) => entry.key));
   }
 
-  async putLost(project: string, key: string, lost: PictureLost | undefined): Promise<void> {
+  async putLost(project: string, key: string, lost: PictureLost | undefined): Promise<boolean> {
     const dir = await this.dir(project);
-    if (dir === undefined || !PICTURE_KEY.test(key)) return;
+    if (dir === undefined || !PICTURE_KEY.test(key)) return false;
     const path = join(dir, `${key}.lost.json`);
-    await locked(join(dir, key), async () => {
-      if (lost === undefined) return void (await rm(path, { force: true }));
-      const text = JSON.stringify(lost);
-      if ((await readFile(path, "utf8").catch(() => undefined)) !== text) await writeAtomic(path, text);
+    return locked(join(dir, key), async () => {
+      const text = lost === undefined ? undefined : JSON.stringify(lost);
+      if ((await readFile(path, "utf8").catch(() => undefined)) === text) return false;
+      if (text === undefined) await rm(path, { force: true });
+      else await writeAtomic(path, text);
+      return true;
     });
   }
 

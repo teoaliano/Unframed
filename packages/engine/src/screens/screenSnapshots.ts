@@ -199,6 +199,7 @@ interface ScreenSnapshotDeps {
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
   readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
+  readonly lostChanged?: ((project: string, key: string, lost: PictureLost | undefined) => void) | undefined;
   readonly revertible?: ((project: string) => Promise<Iterable<string>>) | undefined;
 }
 
@@ -475,7 +476,7 @@ export class ScreenSnapshots {
 
   private async keepLost(project: string, key: string, lost: PictureLost): Promise<PictureLost | undefined> {
     const kept = lostSomething(lost) ? lost : undefined;
-    await this.deps.pictures.putLost(project, key, kept);
+    if (await this.deps.pictures.putLost(project, key, kept)) this.deps.lostChanged?.(project, key, kept);
     return kept;
   }
 
