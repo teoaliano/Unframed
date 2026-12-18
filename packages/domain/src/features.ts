@@ -17,5 +17,4 @@ export const FEATURE_OFF_MESSAGES: Record<Feature, string> = {
   nodes: "Nodes are not available in this build.",
   "element-editing": "Element editing is not available in this build.",
   "native-app": "The iPhone and iPad app is not available in this build.",
-  "canvas-pages": "Pages are not available in this build.",
 };

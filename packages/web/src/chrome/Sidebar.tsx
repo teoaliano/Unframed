@@ -6,7 +6,6 @@ import { TooltipProvider } from "~/components/ui/tooltip";
 import { PagesPanel } from "../canvasPages/PagesPanel.tsx";
 import { useOpenablePageGuard } from "../canvasPages/pages.ts";
 import { useEngine } from "../context.ts";
-import { useFeature } from "../features.ts";
 import { DrawerGrip, useDrawerWidth } from "./drawerGrip.tsx";
 import { useSidebarWidth } from "./sidebarWidth.ts";
 import { sidebar, useSidebarSection, type SidebarSection } from "./sidebar.ts";
@@ -44,10 +43,8 @@ const PANEL_CLASS =
 export const Sidebar = () => {
   const editor = useEditor();
   const engine = useEngine();
-  const pagesOn = useFeature("canvas-pages");
   const section = useSidebarSection();
-  useOpenablePageGuard(editor, pagesOn);
-  const sections = pagesOn ? SECTIONS : SECTIONS.filter((each) => each.id !== "pages");
+  useOpenablePageGuard(editor);
   const { agentPanel: AgentPanel, libraryPanel: LibraryPanel, kitPanel: KitPanel, agentActivity = 0 } = useSlots();
   const [width, saveWidth] = useSidebarWidth(engine);
   useDrawerWidth(SIDEBAR_WIDTH_VAR, width);
@@ -80,7 +77,7 @@ export const Sidebar = () => {
       element.removeEventListener("keyup", mark);
     };
   }, [editor]);
-  const Panel = shown === "pages" && pagesOn ? PagesPanel : shown === "agent" ? AgentPanel : shown === "library" ? LibraryPanel : shown === "kit" ? KitPanel : undefined;
+  const Panel = shown === "pages" ? PagesPanel : shown === "agent" ? AgentPanel : shown === "library" ? LibraryPanel : shown === "kit" ? KitPanel : undefined;
   const label = SECTIONS.find((each) => each.id === shown)?.label;
   // Beside tldraw's container, not in it, like the chat: its own panels would sit on top.
   const host = editor.getContainer().parentElement;
@@ -93,7 +90,7 @@ export const Sidebar = () => {
         className="pointer-events-auto absolute top-9 bottom-0 left-0 z-[610] box-border flex w-(--sidebar-rail-width) flex-col items-center gap-1 border-r border-(--sidebar-border) bg-(--sidebar-surface) py-2"
         onPointerDown={(event) => event.stopPropagation()}
       >
-        {sections.map(({ id, label: name, Icon }) => (
+        {SECTIONS.map(({ id, label: name, Icon }) => (
           <Tip key={id} label={name} side="right">
             {/* oxlint-disable-next-line react/forbid-elements -- a sidebar section toggle with an activity count, painted with the sidebar's own tokens */}
             <button type="button" aria-label={name} aria-pressed={section === id} className={ICON_CLASS} onClick={() => sidebar.toggle(id)}>

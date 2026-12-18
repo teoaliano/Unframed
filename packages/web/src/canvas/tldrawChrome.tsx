@@ -13,10 +13,8 @@ import { lucideIconUrls } from "./icons.tsx";
 const tldrawAssets = getAssetUrlsByImport();
 export const TLDRAW_ASSET_URLS = { ...tldrawAssets, icons: { ...tldrawAssets.icons, ...lucideIconUrls() } };
 
-export const CANVAS_PAGES_MAX = 40;
-
 export const TLDRAW_OPTIONS: Partial<TldrawOptions> = {
-  maxPages: 1,
+  maxPages: 40,
   actionShortcutsLocation: "toolbar",
   // A resize pins a prompt from its first move of 2 px.
   dragDistanceSquared: 4,

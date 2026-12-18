@@ -81,10 +81,3 @@ test("with native-app off, Settings has no iPhone and iPad app section", async (
   await expect(dialog.getByRole("tab", { name: "General", exact: true })).toBeVisible();
   await expect(dialog.getByRole("tab", { name: "iPhone and iPad app" })).toHaveCount(0);
 });
-
-test("with canvas pages off, the sidebar has no Pages section", async ({ page, plain }) => {
-  await openCanvas(page, plain);
-  const sidebar = page.getByTestId("sidebar");
-  await expect(sidebar.getByRole("button", { name: "Agent" })).toBeVisible();
-  await expect(sidebar.getByRole("button", { name: "Pages" })).toHaveCount(0);
-});

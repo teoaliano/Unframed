@@ -103,16 +103,16 @@ export const deleteCanvasPage = (editor: Editor, id: TLPageId): void => {
   });
 };
 
-export const useOpenablePageGuard = (editor: Editor, on: boolean): void => {
-  useEffect(() => {
-    if (!on) return;
-    return react("openable page guard", () => {
-      const page = editor.getCurrentPage();
-      if (isCanvasPageOpenable(page.name)) return;
-      queueMicrotask(() => {
-        const current = editor.getCurrentPage();
-        if (!isCanvasPageOpenable(current.name)) editor.run(() => leave(editor, current.id), { history: "ignore" });
-      });
-    });
-  }, [editor, on]);
+export const useOpenablePageGuard = (editor: Editor): void => {
+  useEffect(
+    () =>
+      react("openable page guard", () => {
+        if (isCanvasPageOpenable(editor.getCurrentPage().name)) return;
+        queueMicrotask(() => {
+          const current = editor.getCurrentPage();
+          if (!isCanvasPageOpenable(current.name)) editor.run(() => leave(editor, current.id), { history: "ignore" });
+        });
+      }),
+    [editor],
+  );
 };
