@@ -39,7 +39,7 @@ describe("recording an Instance's responses without a page", () => {
 
     await expect(agent.rpc.call("instances.recordStart", { project: agent.project, id: agent.instance.id, origins: ["ftp://x"] })).rejects.toMatchObject({ code: "bad_request" });
     const started = await agent.rpc.call("instances.recordStart", { project: agent.project, id: agent.instance.id, origins: ["https://api.example.com"] });
-    expect(started.recording).toEqual({ responses: 0, origins: ["https://api.example.com"], otherOrigins: [], file: "recorded.mock.js", full: false });
+    expect(started.recording).toEqual({ responses: 0, origins: ["https://api.example.com"], otherOrigins: [], otherOriginsMore: 0, file: "recorded.mock.js", full: false });
     expect(await (await fetch(`http://127.0.0.1:${proxy}/__unframed/bridge.js`)).text()).toContain('window.__unframedRecord = {"origins":["https://api.example.com"],"skip":"recorded.mock.js"');
     expect(await (await fetch(`http://127.0.0.1:${proxy}/__unframed/mocks.js`)).text()).toContain('window.__unframedMockFiles.record({"origins":["https://api.example.com"],"skip":"recorded.mock.js"');
     await post([
@@ -76,10 +76,62 @@ describe("recording an Instance's responses without a page", () => {
     });
     await until(() => agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id }), (instance) => instance.recording?.responses === 1, "the recorded response");
     const saved = await agent.rpc.call("instances.recordStop", { project: agent.project, id: agent.instance.id, save: true });
-    expect(saved).toMatchObject({ file: ".unframed/mocks/recorded.mock.js", responses: 1, copiedInto: [] });
+    expect(saved).toMatchObject({ file: ".unframed/mocks/recorded.mock.js", responses: 1, copiedInto: [], keptIn: [{ instance: other.id, branch: "tracks-recorded" }] });
     expect(await readFile(join(agent.instance.worktree, ".unframed/mocks/recorded.mock.js"), "utf8")).toContain("Ada");
     expect(await readFile(join(other.worktree, ".unframed/mocks/recorded.mock.js"), "utf8")).toBe(tracked);
     expect(git(other.worktree, "status", "--porcelain")).toBe("");
+  });
+
+  it("lists the first other origins a recording meets and counts the rest, however many a page calls", { timeout: 90_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const origins = Array.from({ length: 1500 }, (_, at) => `https://ad${at}.example.com`);
+    await agent.rpc.call("instances.recordStart", { project: agent.project, id: agent.instance.id });
+    for (let at = 0; at < origins.length; at += 200)
+      await rawRequest(proxy, "/__unframed/mocks/record", {
+        method: "POST",
+        body: JSON.stringify(origins.slice(at, at + 200).map((origin) => ({ method: "GET", url: `${origin}/pixel.json`, other: true }))),
+        headers: { host: `127.0.0.1:${proxy}`, origin: `http://127.0.0.1:${proxy}`, "content-type": "application/json" },
+      });
+    const recording = (await until(() => agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id }), (instance) => (instance.recording?.otherOriginsMore ?? 0) > 0, "the counted origins")).recording!;
+    expect(recording.otherOrigins).toEqual(origins.slice(0, 20));
+    expect(recording.otherOriginsMore).toBe(980);
+    const discarded = await agent.rpc.call("instances.recordStop", { project: agent.project, id: agent.instance.id, save: false });
+    expect(discarded).toMatchObject({ otherOrigins: origins.slice(0, 20), otherOriginsMore: 980 });
+  });
+
+  it("copies a saved recording into another worktree only where the file is missing or is the copy Unframed wrote there, and names the worktrees that keep their own", { timeout: 120_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const handKept = await agent.rpc.call("instances.create", { project: agent.project, branch: "hand-kept" });
+    const copied = await agent.rpc.call("instances.create", { project: agent.project, branch: "copied-before" });
+    const file = (worktree: string) => join(worktree, ".unframed/mocks/recorded.mock.js");
+    const own = "unframed.mock(({ http }) => { http.get(\"/api/a\", () => ({ name: \"Mine\" })); });\n";
+    await mkdir(join(handKept.worktree, ".unframed/mocks"), { recursive: true });
+    await writeFile(file(handKept.worktree), own);
+    const record = async (name: string) => {
+      await agent.rpc.call("instances.recordStart", { project: agent.project, id: agent.instance.id });
+      await rawRequest(proxy, "/__unframed/mocks/record", {
+        method: "POST",
+        body: JSON.stringify([{ method: "GET", url: `http://127.0.0.1:${proxy}/api/a`, status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) }]),
+        headers: { host: `127.0.0.1:${proxy}`, origin: `http://127.0.0.1:${proxy}`, "content-type": "application/json" },
+      });
+      await until(() => agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id }), (instance) => instance.recording?.responses === 1, "the recorded response");
+      return agent.rpc.call("instances.recordStop", { project: agent.project, id: agent.instance.id, save: true });
+    };
+
+    expect(await record("Ada")).toMatchObject({ copiedInto: [copied.id], keptIn: [{ instance: handKept.id, branch: "hand-kept" }] });
+    expect(await readFile(file(handKept.worktree), "utf8")).toBe(own);
+    expect(await readFile(file(copied.worktree), "utf8")).toContain("Ada");
+
+    expect(await record("Grace")).toMatchObject({ copiedInto: [copied.id], keptIn: [{ instance: handKept.id, branch: "hand-kept" }] });
+    expect(await readFile(file(agent.instance.worktree), "utf8")).toContain("Grace");
+    expect(await readFile(file(copied.worktree), "utf8")).toContain("Grace");
+    expect(await readFile(file(handKept.worktree), "utf8")).toBe(own);
+
+    const edited = (await readFile(file(copied.worktree), "utf8")).replace("Grace", "Edited by hand");
+    await writeFile(file(copied.worktree), edited);
+    expect(await record("Linus")).toMatchObject({ copiedInto: [], keptIn: [{ instance: handKept.id, branch: "hand-kept" }, { instance: copied.id, branch: "copied-before" }] });
+    expect(await readFile(file(copied.worktree), "utf8")).toBe(edited);
+    expect(await readFile(file(agent.instance.worktree), "utf8")).toContain("Linus");
   });
 
   it("refuses to save over a mock file git tracks, leaving it as it was and the recording on", { timeout: 90_000 }, async () => {

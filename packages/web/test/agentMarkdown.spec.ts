@@ -271,6 +271,34 @@ test("a wrapped inline code chip never reaches past the reply's text column", as
   }
 });
 
+test("a wrapped inline code chip in a bulleted reply never reaches past its list item", async ({ page }) => {
+  const names = ["mobile.settings.notifications.NotificationPreferencesFragment", "packages/engine/src/repositories/analysis-tools/placement/after-setup/sections/every-route/analysisTools.ts", "NEXT_PUBLIC_SUPABASE_ANON_KEY_FOR_LOCAL_DEVELOPMENT_ONLY_WITH_A_MUCH_LONGER_NAME"];
+  const items = Array.from({ length: 36 }, (_, at) => `- ${"Open ".repeat(at % 12)}${"x".repeat(Math.floor(at / 12) * 2)} \`${names[at % names.length]}\``);
+  const agent = await startAgentEngine({ script: await scriptFolder({ code: { when: "^bullets", turns: [{ text: items.join("\n") }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "bullets please");
+    const reply = panel.locator("[data-role='assistant'] .chat-markdown");
+    await expect(reply.locator("li code")).toHaveCount(items.length);
+    const { overhang, lineEnds } = await reply.evaluate((element) => {
+      let overhang = 0;
+      let lineEnds = 0;
+      for (const code of element.querySelectorAll("li > code")) {
+        const edge = code.closest("li")!.getBoundingClientRect().right;
+        const rects = [...code.getClientRects()];
+        lineEnds += rects.length - 1;
+        for (const rect of rects) overhang = Math.max(overhang, rect.right - edge);
+      }
+      return { overhang, lineEnds };
+    });
+    expect(lineEnds).toBeGreaterThan(0);
+    expect(overhang).toBeLessThanOrEqual(0.5);
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("a short camelCase identifier in inline code moves whole to the next line instead of splitting at a line end", async ({ page }) => {
   const names = ["useState", "useLayoutEffect", "componentDidMount", "useImperativeHandle"];
   const lines = Array.from({ length: 48 }, (_, at) => `${"Step ".repeat(at % 16)}${"x".repeat(Math.floor(at / 16) * 3)} then call \`${names[at % names.length]}\` here`);
