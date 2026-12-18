@@ -17,9 +17,14 @@ interface Reservation {
   readonly timer: NodeJS.Timeout;
 }
 
+interface Held {
+  readonly write: ClientStorageWrite;
+  readonly answer: () => void;
+}
+
 interface Order {
   next: number;
-  readonly held: Map<number, ClientStorageWrite>;
+  readonly held: Map<number, Held>;
   timer: NodeJS.Timeout | undefined;
   done: (() => void) | undefined;
 }
@@ -37,14 +42,15 @@ export class SharedStorage {
     return this.entries.entries();
   }
 
-  receive(write: ClientStorageWrite): void {
+  receive(write: ClientStorageWrite): Promise<void> {
     const order = this.orderOf(write.client);
-    if (write.seq < order.next || order.held.has(write.seq)) return;
-    order.held.set(write.seq, write);
+    if (write.seq < order.next || order.held.has(write.seq)) return Promise.resolve();
+    const answered = new Promise<void>((answer) => order.held.set(write.seq, { write, answer }));
     this.heldWrites += 1;
     this.heldChars += writeChars(write);
     this.drain(order);
     while (order.held.size > 0 && (this.heldWrites > HELD_WRITES || this.heldChars > HELD_CHARS)) this.skipGap(order);
+    return answered;
   }
 
   private orderOf(client: string): Order {
@@ -65,12 +71,13 @@ export class SharedStorage {
   }
 
   private drain(order: Order): void {
-    for (let write = order.held.get(order.next); write !== undefined; write = order.held.get(order.next)) {
+    for (let held = order.held.get(order.next); held !== undefined; held = order.held.get(order.next)) {
       order.held.delete(order.next);
       order.next += 1;
       this.heldWrites -= 1;
-      this.heldChars -= writeChars(write);
-      this.apply(write);
+      this.heldChars -= writeChars(held.write);
+      this.apply(held.write);
+      held.answer();
     }
     if (order.held.size === 0) {
       clearTimeout(order.timer);
@@ -169,6 +176,7 @@ export class SharedStorage {
     for (const client of [...this.reserved.keys()]) this.unreserve(client);
     for (const order of this.orders.values()) {
       clearTimeout(order.timer);
+      for (const held of order.held.values()) held.answer();
       order.done?.();
     }
     this.orders.clear();

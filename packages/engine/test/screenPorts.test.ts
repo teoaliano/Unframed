@@ -298,12 +298,29 @@ describe("the writes a Screen sends", () => {
     const { rpc, project, a, portOf } = await twoLiveBranches();
     await putScreen(rpc, project, "shape:one", a, "a5");
     const one = await portOf(a, "shape:one");
-    expect((await write(one, { client: "c", seq: 1, set: [["token", "second"]], remove: [] })).status).toBe(204);
+    const second = write(one, { client: "c", seq: 1, set: [["token", "second"]], remove: [] });
     expect((await write(one, { client: "c", seq: 0, set: [["token", "first"], ["theme", "dark"]], remove: [] })).status).toBe(204);
+    expect((await second).status).toBe(204);
     expect(await bridgeOf(one)).toContain('[["token","second"],["theme","dark"]]');
     expect((await write(one, { client: "c", seq: 1, set: [["token", "again"]], remove: [] })).status).toBe(204);
     expect((await write(one, { client: "c", seq: 0, set: [["token", "stale"]], remove: [] })).status).toBe(204);
     expect(await bridgeOf(one)).toContain('[["token","second"],["theme","dark"]]');
+  });
+
+  it("are answered only once applied, so a write held for an earlier one keeps its page waiting until the gap clears", { timeout: 40_000 }, async () => {
+    const { rpc, project, a, portOf } = await twoLiveBranches();
+    await putScreen(rpc, project, "shape:one", a, "a5");
+    const one = await portOf(a, "shape:one");
+    let answered = false;
+    const second = write(one, { client: "held", seq: 1, set: [["token", "second"]], remove: [] }).then((response) => {
+      answered = true;
+      return response;
+    });
+    await new Promise((resolve) => setTimeout(resolve, ORDER_WAIT_MS / 2));
+    expect(answered).toBe(false);
+    expect((await write(one, { client: "held", seq: 0, set: [["theme", "dark"]], remove: [] })).status).toBe(204);
+    expect((await second).status).toBe(204);
+    expect(await bridgeOf(one)).toContain('[["theme","dark"],["token","second"]]');
   });
 
   it("are applied after a short wait when an earlier write never arrives, and a Screen's seed waits for them", { timeout: 40_000 }, async () => {

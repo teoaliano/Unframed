@@ -209,9 +209,9 @@ export const startInstanceProxy = async (input: {
   let crossSite: ReadonlySet<string> = new Set(input.crossSite.names);
 
   const storageWrite = (req: http.IncomingMessage, res: http.ServerResponse, storage: SharedStorage) => {
-    const writing = readBody(req, STORAGE_BODY_LIMIT).then((text) => {
+    const writing = readBody(req, STORAGE_BODY_LIMIT).then(async (text) => {
       const write = storageWriteOf(parsedJson(text));
-      if (write !== undefined) storage.receive(write);
+      if (write !== undefined) await storage.receive(write);
       res.writeHead(write === undefined ? 400 : 204);
       res.end();
     });
