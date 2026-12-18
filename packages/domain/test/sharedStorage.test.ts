@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyStorageWrite, sharesStorage, STORAGE_EVENTS_PATH, STORAGE_PATH, storageSeedSource, storageSyncSource, storageWriteOf } from "../src/index.ts";
-
-const entries = (...pairs: Array<[string, string]>) => new Map(pairs);
+import { sharesStorage, StorageSnapshot, STORAGE_EVENTS_PATH, STORAGE_PATH, storageSeedSource, storageSyncSource, storageWriteOf } from "../src/index.ts";
 
 class FakeStorage {
   readonly items = new Map<string, string>();
@@ -79,19 +77,19 @@ const run = (source: string, win: unknown) => new Function("window", source)(win
 
 describe("the snapshot of localStorage a branch's Screens share", () => {
   it("applies a Screen's writes and removals and reports only what changed", () => {
-    const { next, applied } = applyStorageWrite(entries(["token", "a"], ["theme", "dark"]), { set: [["token", "b"], ["theme", "dark"], ["new", "1"]], remove: ["missing"] });
-    expect([...next]).toEqual([["token", "b"], ["theme", "dark"], ["new", "1"]]);
-    expect(applied).toEqual({ set: [["token", "b"], ["new", "1"]], remove: [] });
-    expect(applyStorageWrite(next, { set: [], remove: ["token"] }).applied).toEqual({ set: [], remove: ["token"] });
-    expect(applyStorageWrite(entries(["token", "a"]), { set: [["token", "a"]], remove: ["token"] }).applied).toEqual({ set: [], remove: [] });
+    const snapshot = new StorageSnapshot([["token", "a"], ["theme", "dark"]]);
+    expect(snapshot.apply({ set: [["token", "b"], ["theme", "dark"], ["new", "1"]], remove: ["missing"] })).toEqual({ set: [["token", "b"], ["new", "1"]], remove: [] });
+    expect(snapshot.entries()).toEqual([["token", "b"], ["theme", "dark"], ["new", "1"]]);
+    expect(snapshot.apply({ set: [], remove: ["token"] })).toEqual({ set: [], remove: ["token"] });
+    expect(new StorageSnapshot([["token", "a"]]).apply({ set: [["token", "a"]], remove: ["token"] })).toEqual({ set: [], remove: [] });
   });
 
   it("keeps the snapshot under its cap: a value that would pass it is not shared, and an older copy of that key leaves the snapshot", () => {
-    const { next, applied } = applyStorageWrite(entries(["token", "abc"], ["big", "old"]), { set: [["big", "x".repeat(20)], ["small", "1"]], remove: [] }, 20);
-    expect([...next]).toEqual([["token", "abc"], ["small", "1"]]);
-    expect(applied).toEqual({ set: [["small", "1"]], remove: ["big"] });
-    expect(applyStorageWrite(entries(), { set: [["k", "x".repeat(19)]], remove: [] }, 20).applied.set).toEqual([["k", "x".repeat(19)]]);
-    expect(applyStorageWrite(entries(), { set: [["k", "x".repeat(20)]], remove: [] }, 20).applied.set).toEqual([]);
+    const snapshot = new StorageSnapshot([["token", "abc"], ["big", "old"]]);
+    expect(snapshot.apply({ set: [["big", "x".repeat(20)], ["small", "1"]], remove: [] }, 20)).toEqual({ set: [["small", "1"]], remove: ["big"] });
+    expect(snapshot.entries()).toEqual([["token", "abc"], ["small", "1"]]);
+    expect(new StorageSnapshot().apply({ set: [["k", "x".repeat(19)]], remove: [] }, 20).set).toEqual([["k", "x".repeat(19)]]);
+    expect(new StorageSnapshot().apply({ set: [["k", "x".repeat(20)]], remove: [] }, 20).set).toEqual([]);
   });
 
   it("reads only a well formed write from a Screen", () => {

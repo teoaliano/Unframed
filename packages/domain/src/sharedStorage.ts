@@ -29,41 +29,59 @@ export const storageWriteOf = (value: unknown): ClientStorageWrite | undefined =
   return { client: raw.client, set: raw.set, remove: raw.remove };
 };
 
-export const storageSize = (entries: ReadonlyMap<string, string>): number => {
-  let size = 0;
-  for (const [key, value] of entries) size += key.length + value.length;
-  return size;
-};
+export class StorageSnapshot {
+  private readonly values = new Map<string, string>();
+  private size = 0;
 
-export const applyStorageWrite = (
-  entries: ReadonlyMap<string, string>,
-  write: StorageWrite,
-  limit: number = SHARED_STORAGE_LIMIT,
-): { readonly next: Map<string, string>; readonly applied: StorageWrite } => {
-  const next = new Map(entries);
-  let size = storageSize(next);
-  const drop = (key: string) => {
-    const old = next.get(key);
-    if (old === undefined) return;
-    next.delete(key);
-    size -= key.length + old.length;
-  };
-  for (const key of write.remove) drop(key);
-  for (const [key, value] of write.set) {
-    const old = next.get(key);
-    if (old === value) continue;
-    const grown = size - (old === undefined ? 0 : key.length + old.length) + key.length + value.length;
-    if (grown > limit) {
-      drop(key);
-      continue;
+  constructor(entries: StorageEntries = []) {
+    for (const [key, value] of entries) {
+      this.values.set(key, value);
+      this.size += key.length + value.length;
     }
-    next.set(key, value);
-    size = grown;
   }
-  const set = [...next].filter(([key, value]) => entries.get(key) !== value);
-  const remove = [...entries.keys()].filter((key) => !next.has(key));
-  return { next, applied: { set, remove } };
-};
+
+  entries(): StorageEntries {
+    return [...this.values];
+  }
+
+  apply(write: StorageWrite, limit: number = SHARED_STORAGE_LIMIT): StorageWrite {
+    const before = new Map<string, string | undefined>();
+    const touch = (key: string) => {
+      if (!before.has(key)) before.set(key, this.values.get(key));
+    };
+    const drop = (key: string) => {
+      const old = this.values.get(key);
+      if (old === undefined) return;
+      this.values.delete(key);
+      this.size -= key.length + old.length;
+    };
+    for (const key of write.remove) {
+      touch(key);
+      drop(key);
+    }
+    for (const [key, value] of write.set) {
+      touch(key);
+      const old = this.values.get(key);
+      if (old === value) continue;
+      const grown = this.size - (old === undefined ? 0 : key.length + old.length) + key.length + value.length;
+      if (grown > limit) {
+        drop(key);
+        continue;
+      }
+      this.values.set(key, value);
+      this.size = grown;
+    }
+    const set: Array<[string, string]> = [];
+    const remove: string[] = [];
+    for (const [key, old] of before) {
+      const now = this.values.get(key);
+      if (now === old) continue;
+      if (now === undefined) remove.push(key);
+      else set.push([key, now]);
+    }
+    return { set, remove };
+  }
+}
 
 export const isEmptyWrite = (write: StorageWrite): boolean => write.set.length === 0 && write.remove.length === 0;
 

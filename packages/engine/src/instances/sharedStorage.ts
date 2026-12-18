@@ -1,20 +1,19 @@
-import { applyStorageWrite, isEmptyWrite, type ClientStorageWrite, type StorageEntries, type StorageWrite } from "@unframed/domain";
+import { isEmptyWrite, StorageSnapshot, type ClientStorageWrite, type StorageEntries, type StorageWrite } from "@unframed/domain";
 
 const RESERVATION_MS = 60_000;
 
 export class SharedStorage {
-  private entries = new Map<string, string>();
+  private entries = new StorageSnapshot();
   private readonly listeners = new Map<string, Set<(write: StorageWrite) => void>>();
   private readonly writing = new Set<Promise<unknown>>();
   private readonly reserved = new Map<string, StorageWrite[]>();
 
   snapshot(): StorageEntries {
-    return [...this.entries];
+    return this.entries.entries();
   }
 
   write(write: ClientStorageWrite): void {
-    const { next, applied } = applyStorageWrite(this.entries, write);
-    this.entries = next;
+    const applied = this.entries.apply(write);
     if (isEmptyWrite(applied)) return;
     for (const [client, queue] of this.reserved) if (client !== write.client) queue.push(applied);
     for (const [client, listeners] of this.listeners) if (client !== write.client) for (const listener of listeners) listener(applied);
@@ -51,6 +50,6 @@ export class SharedStorage {
   }
 
   clear(): void {
-    this.entries = new Map();
+    this.entries = new StorageSnapshot();
   }
 }
