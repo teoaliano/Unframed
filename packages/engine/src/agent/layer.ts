@@ -52,7 +52,7 @@ import { analyseWorktree } from "../repositories/analysis.ts";
 import { makeGit } from "../repositories/git.ts";
 import { LoginShell } from "../loginShell.ts";
 import { instancePatch, resolveInstanceTarget } from "../instances/instancePatch.ts";
-import { captureCheckpoint, changesSince, checkpointPlace, dropCheckpoint, dropLegacyCheckpoints, removeCheckpointStore, sweepCheckpointStore } from "../instances/checkpoints.ts";
+import { captureCheckpoint, changesSince, checkpointPlace, dropCheckpoint, dropLegacyCheckpoints, removeCheckpointStore, sweepCheckpointStore, sweepUnfinishedStores } from "../instances/checkpoints.ts";
 import { chromeFreezer, chromeRestoreProver } from "../screens/frozenStates.ts";
 
 export class Agents extends Context.Service<
@@ -258,6 +258,7 @@ export const agentsLayer = Layer.effect(
                     const slug = projectSlug(project);
                     const live = new Set((yield* instances.list(slug)).filter((instance) => instance.state !== "removed").map((instance) => checkpointStorePath(config.dataDir, slug, instance.id)));
                     const folder = join(config.dataDir, "checkpoints", slug);
+                    yield* Effect.promise(() => sweepUnfinishedStores(folder));
                     const stores = yield* Effect.promise(() => readdir(folder).catch(() => [] as string[]));
                     for (const name of stores.filter((entry) => entry.endsWith(".git"))) {
                       const store = checkpointStorePath(config.dataDir, slug, name.slice(0, -".git".length));

@@ -216,6 +216,24 @@ describe("an Instance's checkpoints", () => {
     expect((await agent.rpc.call("instances.checkpointChanges", call)).files).toEqual([{ path: "src/added.ts", change: "added" }]);
   });
 
+  it("makes the store once when two chats take an Instance's first checkpoints together", { timeout: 120_000 }, async () => {
+    const agent = await startRepositoryAgent();
+    await setupSettled(agent);
+    await rm(storeOf(agent), { recursive: true, force: true });
+    await agent.script("one", { when: "^one", turns: [{ text: "Done.", files: { "src/one.ts": "export const one = 1;\n" } }] });
+    await agent.script("two", { when: "^two", turns: [{ text: "Done.", files: { "src/two.ts": "export const two = 2;\n" } }] });
+    const [first, second] = await Promise.all([agent.createChat(), agent.createChat()]);
+    await Promise.all([agent.send(first, "one", { selection: [agent.screen.id] }), agent.send(second, "two", { selection: [agent.screen.id] })]);
+    await Promise.all([agent.settled(first, 1), agent.settled(second, 1)]);
+    for (const chatId of [first, second]) {
+      const watched = await agent.watch(chatId);
+      await watched.until((chat) => codeChanged(chat, 1) !== undefined, "the turn's code changes");
+      await watched.close();
+    }
+    expect(checkpoints(agent)).toEqual(expect.arrayContaining([checkpointRef(agent.instance.id, first, 1), checkpointRef(agent.instance.id, second, 1)]));
+    expect((await readdir(join(storeOf(agent), ".."))).filter((name) => name.endsWith(".new"))).toEqual([]);
+  });
+
   it("removes the Instance even when its checkpoint store cannot be removed", { timeout: 120_000 }, async () => {
     const agent = await startRepositoryAgent();
     await setupSettled(agent);
@@ -321,6 +339,11 @@ describe("an Instance's checkpoints", () => {
     const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
     await utimes(join(store, "unframed-index-a1b2"), hourAgo, hourAgo);
     await writeFile(join(store, "unframed-index-c3d4"), "in use");
+    const crashed = `${store}.a1b2c3.new`;
+    const making = `${store}.d4e5f6.new`;
+    await mkdir(join(crashed, "objects"), { recursive: true });
+    await utimes(crashed, hourAgo, hourAgo);
+    await mkdir(join(making, "objects"), { recursive: true });
     expect((await agent.engine.stop()).code).toBe(0);
     const next = await startEngine({ dataDir: agent.engine.dataDir, env: await repoEngineEnv({ UNFRAMED_TEST_AGENT_SCRIPT: agent.scripts, UNFRAMED_TEST_CANVAS: "1" }) });
     try {
@@ -332,6 +355,8 @@ describe("an Instance's checkpoints", () => {
       expect(refsIn(store)).toEqual([ref(kept, 1)]);
       expect(existsSync(join(store, "unframed-index-a1b2"))).toBe(false);
       expect(existsSync(join(store, "unframed-index-c3d4"))).toBe(true);
+      expect(existsSync(crashed)).toBe(false);
+      expect(existsSync(making)).toBe(true);
       expect(unframedRefs(agent.root)).toEqual([]);
       expect((await rpc.call("instances.checkpointChanges", { project: agent.project, id: agent.instance.id, chat: kept, turn: 1 })).files.map((file) => file.path)).toEqual(["src/one.ts", "src/other.ts", "src/two.ts"]);
     } finally {

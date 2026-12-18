@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, rename, rm, rmdir } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -56,13 +57,32 @@ const listing = (git: Git, cwd: string, args: ReadonlyArray<string>, env?: Recor
     return nulList(names);
   });
 
+const UNFINISHED_STORE = /\.git\.[0-9a-f]+\.new$/;
+
+const STALE_STORE_MS = 10 * 60_000;
+
 const ensureStore = (git: Git, store: string) =>
   Effect.gen(function* () {
     if (existsSync(join(store, "objects"))) return;
     yield* Effect.promise(() => mkdir(dirname(store), { recursive: true }));
-    const made = yield* git(dirname(store), ["init", "--bare", "--quiet", store]);
-    if (gitOutput(made) === undefined) return yield* gitFailure("Could not make the checkpoint store", made);
+    const fresh = `${store}.${randomBytes(6).toString("hex")}.new`;
+    const made = yield* git(dirname(store), ["init", "--bare", "--quiet", fresh]);
+    const moved = gitOutput(made) !== undefined && (yield* Effect.promise(() => rename(fresh, store).then(() => true, () => false)));
+    if (!moved) yield* Effect.promise(() => rm(fresh, { recursive: true, force: true }));
+    if (!existsSync(join(store, "objects"))) return yield* gitFailure("Could not make the checkpoint store", made);
   });
+
+export const sweepUnfinishedStores = async (folder: string): Promise<void> => {
+  const names = await readdir(folder).catch(() => [] as string[]);
+  await Promise.all(
+    names
+      .filter((name) => UNFINISHED_STORE.test(name))
+      .map(async (name) => {
+        const info = await lstat(join(folder, name)).catch(() => undefined);
+        if (info !== undefined && Date.now() - info.mtimeMs > STALE_STORE_MS) await rm(join(folder, name), { recursive: true, force: true }).catch(() => undefined);
+      }),
+  );
+};
 
 const largeUntracked = (git: Git, at: CheckpointPlace) =>
   Effect.gen(function* () {
