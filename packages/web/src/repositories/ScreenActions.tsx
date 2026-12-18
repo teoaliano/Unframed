@@ -178,7 +178,7 @@ const MapFlow = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <Workflow aria-hidden />
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Map a Flow">
+      <PopoverPopup side="bottom" align="start" sideOffset={10} padding="compact" className="w-80" aria-label="Map a Flow">
         <form
           className="flex flex-col gap-2"
           aria-label="Map a Flow"
@@ -267,7 +267,7 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <span className="min-w-27 text-start tabular-nums">{recordingLabel(recording)}</span>
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded state" finalFocus={() => recordingOf(project, shapeId) !== undefined}>
+      <PopoverPopup side="bottom" align="start" sideOffset={10} padding="compact" className="w-80" aria-label="Save the recorded state" finalFocus={() => recordingOf(project, shapeId) !== undefined}>
         <form
           className="flex flex-col gap-2"
           aria-label="Save the recorded state"
@@ -370,7 +370,7 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <span className="min-w-27 text-start tabular-nums">{recordedResponsesLabel(recording.responses)}</span>
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded responses">
+      <PopoverPopup side="bottom" align="start" sideOffset={10} padding="compact" className="w-80" aria-label="Save the recorded responses">
         <div className="flex max-h-[calc(var(--available-height)-(--spacing(4)))] flex-col gap-2 text-xs">
           <p className="m-0">{recordSaveNote(recording.file)}</p>
           {recording.otherOrigins.length > 0 && (
@@ -486,7 +486,7 @@ const SetupNotes = () => {
           {warnings.length > 0 && warnings.length}
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="From Setup">
+      <PopoverPopup side="bottom" align="start" sideOffset={10} padding="compact" className="w-80" aria-label="From Setup">
         <div className="flex flex-col gap-3 text-xs">
           {warnings.length > 0 && (
             <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Setup warnings">

@@ -91,6 +91,12 @@ test("The recorded responses popover says how to record when nothing is recorded
     const popup = page.getByRole("dialog", { name: "Save the recorded responses" });
     const save = popup.getByRole("button", { name: "Save as mock file" });
     await expect(save).toBeDisabled();
+    await expect
+      .poll(async () => {
+        const [bar, opened] = await Promise.all([toolbar.boundingBox(), popup.boundingBox()]);
+        return Math.round(opened!.y - (bar!.y + bar!.height));
+      })
+      .toBeGreaterThanOrEqual(4);
     await expect(save).toHaveAccessibleDescription("Load or use the Screen to record responses.");
 
     const origins = Array.from({ length: 30 }, (_, at) => `https://cdn${at}.example.com`);
