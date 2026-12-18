@@ -102,7 +102,7 @@ const NO_ACTIVITIES: ReadonlyArray<ChatActivity> = [];
 const sameItems = <A,>(a: ReadonlyArray<A>, b: ReadonlyArray<A>) => a.length === b.length && a.every((item, index) => item === b[index]);
 
 const useTurnActivities = (activities: ReadonlyArray<ChatActivity> | undefined): ReadonlyMap<string, ReadonlyArray<ChatActivity>> => {
-  const [cache] = useState(() => new Map<string, ReadonlyArray<ChatActivity>>());
+  const previous = useRef<ReadonlyMap<string, ReadonlyArray<ChatActivity>>>(new Map());
   return useMemo(() => {
     const grouped = new Map<string, ChatActivity[]>();
     for (const activity of activities ?? []) {
@@ -113,13 +113,12 @@ const useTurnActivities = (activities: ReadonlyArray<ChatActivity> | undefined):
     }
     const slices = new Map<string, ReadonlyArray<ChatActivity>>();
     for (const [turnId, slice] of grouped) {
-      const before = cache.get(turnId);
+      const before = previous.current.get(turnId);
       slices.set(turnId, before !== undefined && sameItems(before, slice) ? before : slice);
     }
-    cache.clear();
-    for (const [turnId, slice] of slices) cache.set(turnId, slice);
+    previous.current = slices;
     return slices;
-  }, [activities, cache]);
+  }, [activities]);
 };
 
 export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }: TranscriptProps) => {
