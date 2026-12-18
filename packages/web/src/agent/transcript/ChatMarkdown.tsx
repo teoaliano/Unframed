@@ -145,10 +145,15 @@ const htmlAsText = () => (tree: MarkdownNode) => {
 const SEPARATOR_BREAK = /[^\s/_-][/_-]+(?=[^/_-])/g;
 const LONG_WORD = /[A-Za-z\d.]{21,}/g;
 const CAMEL_BREAK = /(?<=[A-Za-z\d])[a-z](?=[A-Z])/g;
+const PACKAGE_PREFIX = /^(?:[a-z\d]+\.){2,}/;
+const DOT = /\./g;
 
 const breakPoints = (value: string): number[] => {
   const points = [...value.matchAll(SEPARATOR_BREAK)].map((match) => match.index + match[0].length);
-  for (const word of value.matchAll(LONG_WORD)) for (const camel of word[0].matchAll(CAMEL_BREAK)) points.push(word.index + camel.index + 1);
+  for (const word of value.matchAll(LONG_WORD)) {
+    for (const camel of word[0].matchAll(CAMEL_BREAK)) points.push(word.index + camel.index + 1);
+    for (const dot of (PACKAGE_PREFIX.exec(word[0])?.[0] ?? "").matchAll(DOT)) if (word.index + dot.index + 1 < value.length) points.push(word.index + dot.index + 1);
+  }
   return points.sort((left, right) => left - right);
 };
 
