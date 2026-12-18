@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, rename, rm, rmdir } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -19,6 +18,7 @@ import {
 } from "@unframed/domain";
 import * as Effect from "effect/Effect";
 import { gitFailure, gitOutput, gitStdout, nulList, type Git } from "../repositories/git.ts";
+import { sweepTemporaryIndexes, temporaryIndexIn } from "./instancePatch.ts";
 
 export interface CheckpointPlace {
   readonly worktree: string;
@@ -101,7 +101,7 @@ const emptyFolders = (git: Git, at: CheckpointPlace) =>
 const withStoreIndex = <A, E>(at: CheckpointPlace, run: (env: Record<string, string>) => Effect.Effect<A, E>) =>
   Effect.suspend(() => {
     const index = join(at.store, "index");
-    const path = join(at.store, `index-${randomBytes(6).toString("hex")}`);
+    const path = temporaryIndexIn(at.store);
     return Effect.gen(function* () {
       yield* Effect.promise(() => copyFile(index, path).catch(() => undefined));
       const result = yield* run({ ...objects(at.store), GIT_INDEX_FILE: path });
@@ -255,24 +255,12 @@ export const dropLegacyCheckpoints = (git: Git, root: string, instance?: string)
     for (const ref of listed.split("\n").map((line) => line.trim()).filter((line) => line !== "")) yield* git(root, ["update-ref", "-d", ref]);
   });
 
-const STALE_INDEX_MS = 10 * 60 * 1000;
-
-const removeStaleIndexes = async (store: string): Promise<void> => {
-  const names = await readdir(store).catch(() => [] as string[]);
-  const cutoff = Date.now() - STALE_INDEX_MS;
-  for (const name of names.filter((entry) => entry.startsWith("index-"))) {
-    const path = join(store, name);
-    const stat = await lstat(path).catch(() => undefined);
-    if (stat !== undefined && stat.mtimeMs < cutoff) await rm(path, { force: true });
-  }
-};
-
 export const removeCheckpointStore = (store: string) => Effect.promise(() => rm(store, { recursive: true, force: true }));
 
 export const sweepCheckpointStore = (git: Git, store: string, keep: (ref: string) => boolean) =>
   Effect.gen(function* () {
     if (!existsSync(join(store, "objects"))) return;
-    yield* Effect.promise(() => removeStaleIndexes(store));
+    yield* Effect.promise(() => sweepTemporaryIndexes(store));
     const listed = gitStdout(yield* inStore(git, store, ["for-each-ref", "--format=%(objectname) %(refname)", `${CHECKPOINT_REFS}/`])) ?? "";
     for (const line of listed.split("\n").map((entry) => entry.trim()).filter((entry) => entry !== "")) {
       const [sha, ref] = [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)];

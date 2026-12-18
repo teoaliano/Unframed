@@ -300,10 +300,10 @@ describe("an Instance's checkpoints", () => {
     const store = storeOf(agent);
     git(store, "--git-dir", store, "update-ref", ref(kept, 7), ref(kept, 1));
     git(agent.root, "update-ref", "refs/unframed/checkpoints/old/chat/1", "HEAD");
-    await writeFile(join(store, "index-stale"), "left by a crash");
+    await writeFile(join(store, "unframed-index-a1b2"), "left by a crash");
     const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    await utimes(join(store, "index-stale"), hourAgo, hourAgo);
-    await writeFile(join(store, "index-fresh"), "in use");
+    await utimes(join(store, "unframed-index-a1b2"), hourAgo, hourAgo);
+    await writeFile(join(store, "unframed-index-c3d4"), "in use");
     expect((await agent.engine.stop()).code).toBe(0);
     const next = await startEngine({ dataDir: agent.engine.dataDir, env: await repoEngineEnv({ UNFRAMED_TEST_AGENT_SCRIPT: agent.scripts, UNFRAMED_TEST_CANVAS: "1" }) });
     try {
@@ -313,8 +313,8 @@ describe("an Instance's checkpoints", () => {
       await eventually(async () => !refsIn(store).includes(ref(kept, 7)) && unframedRefs(agent.root).length === 0, "the cut-short turn's and the old checkpoints to go");
       await watched.close();
       expect(refsIn(store)).toEqual([ref(kept, 1)]);
-      expect(existsSync(join(store, "index-stale"))).toBe(false);
-      expect(existsSync(join(store, "index-fresh"))).toBe(true);
+      expect(existsSync(join(store, "unframed-index-a1b2"))).toBe(false);
+      expect(existsSync(join(store, "unframed-index-c3d4"))).toBe(true);
       expect(unframedRefs(agent.root)).toEqual([]);
       expect((await rpc.call("instances.checkpointChanges", { project: agent.project, id: agent.instance.id, chat: kept, turn: 1 })).files.map((file) => file.path)).toEqual(["src/one.ts", "src/other.ts", "src/two.ts"]);
     } finally {
