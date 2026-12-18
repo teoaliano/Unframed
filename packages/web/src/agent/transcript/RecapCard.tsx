@@ -12,7 +12,6 @@ import { noteRender } from "../../fps/renders.ts";
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
-/** The turn's rows, re-read as the canvas changes, so a deleted shape strikes through at once. */
 const useRecapRows = (editor: CanvasReader | null, activities: ReadonlyArray<ChatActivity>, files: ChatTurn["files"]): RecapRow[] => {
   const ids = useMemo(() => recapRows(activities, files ?? [], []).map((row) => row.shapeId), [activities, files]);
   const key = useValue(
@@ -88,7 +87,6 @@ export interface RecapCardProps {
   readonly editor: CanvasReader | null;
   readonly turn: ChatTurn;
   readonly activities: ReadonlyArray<ChatActivity>;
-  /** The chat is running a turn: nothing can be reverted until it ends. */
   readonly running: boolean;
   /** The newest card offers every change of the chat. */
   readonly newest: boolean;
@@ -101,7 +99,6 @@ export interface RecapCardProps {
   readonly onOpenEditor?: ((shapeId: string) => void) | undefined;
 }
 
-/** What a turn read or changed, with Open, Locate and View diff per row, and Revert this turn. */
 export const RecapCard = memo(({ editor, turn, activities, running, newest, labelOf, onRevert, onRollBack, onDiff, onDiffAll, onLocate, onOpenEditor }: RecapCardProps) => {
   noteRender(`recap:${turn.turnId}`);
   const rows = useRecapRows(editor, activities, turn.files);
@@ -110,7 +107,6 @@ export const RecapCard = memo(({ editor, turn, activities, running, newest, labe
   if (rows.length === 0 && code === undefined) return null;
   const count = rows.length + (code?.count ?? 0);
   const rest = code === undefined ? 0 : code.count - code.files.length;
-  // What the turn's paid generations cost, counted from their activities (spec 14, "Cost shown").
   const spendLine = generationRecapLine(generationSpendOf(activities, turn.turnId));
   const changed = (turn.files?.length ?? 0) > 0;
   const reverted = turn.reverted;

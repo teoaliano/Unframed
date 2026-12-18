@@ -39,7 +39,6 @@ const test = base.extend<{ agent: TestEngine }>({
   },
 });
 
-/** Two motions: Intro beside the sample prompts, Outro far off to the right, out of view. */
 const twoMotions = async (engine: TestEngine) => {
   const [intro, outro] = artifactColumn([
     { id: "shape:m1", kind: "motion", title: "Intro" },
@@ -108,7 +107,6 @@ test("after a turn the recap card lists what it touched with Editor and Locate, 
   await expect(rows.nth(1).getByRole("button")).toHaveCount(0);
   await expect(rows.nth(1).getByTestId("recap-label")).toHaveCSS("text-decoration-line", "line-through");
 
-  // Editor goes into the editor (spec 09).
   await rows.nth(0).getByRole("button", { name: "Editor" }).click();
   const region = page.getByRole("region", { name: "Editing Intro (red)" });
   await expect(region).toBeVisible();
