@@ -268,6 +268,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
     if (message.role === "reasoning") return <Reasoning key={message.id} message={message} />;
     return assistant(message);
   };
+  const nothingToRollBack = rollingBack !== null && rollableFiles(rollingBack.files).length === 0;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scroller} className={SCROLLER_CLASS} data-scrolls="true" data-testid="transcript" onScroll={onScroll}>
@@ -295,10 +296,10 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
         <ConfirmDialog
           open={rollBackOpen}
           onOpenChange={setRollBackOpen}
-          title={rollingBack !== null && rollableFiles(rollingBack.files).length === 0 ? "Nothing to roll back" : "Roll back the code?"}
+          title={nothingToRollBack ? "Nothing to roll back" : "Roll back the code?"}
           description={rollBackSentence(rollingBack?.files ?? [])}
           actions={
-            rollingBack === null || rollableFiles(rollingBack.files).length === 0
+            rollingBack === null || nothingToRollBack
               ? []
               : [
                   {
