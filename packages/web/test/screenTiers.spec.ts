@@ -719,23 +719,30 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-test("a live Screen in a group that turns keeps its picture on its card while its frame is hidden, and shows its live frame again once the group is upright", async ({ page }) => {
-  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
-    const [first] = await screenShapes(engine, project);
-    const group = { id: "shape:turning-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 800, h: 600, name: "turning", color: "black" }, meta: {} };
-    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 80, y: 80, props: { ...first.props, w: 640, h: 400 } }]);
-    const screen = screenOf(page, first.id);
-    const host = page.locator(`[data-screen-of="${first.id}"]`);
-    const picture = screen.locator("img[data-testid=screen-snapshot]");
-    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
-    await page.mouse.click(5, 300);
-    await page.keyboard.press("Shift+1");
+const screenInTurningGroup = async (page: Page, engine: Parameters<Parameters<typeof withRepository>[2]>[0], project: string, { rotation = 0, live = true } = {}) => {
+  const [first] = await screenShapes(engine, project);
+  const group = { id: "shape:turning-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 800, h: 600, name: "turning", color: "black" }, meta: {} };
+  await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 80, y: 80, props: { ...first.props, w: 640, h: 400 } }]);
+  const screen = screenOf(page, first.id);
+  const host = page.locator(`[data-screen-of="${first.id}"]`);
+  await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
+  await page.mouse.click(5, 300);
+  await page.keyboard.press("Shift+1");
+  if (live) {
     await clickShape(page, first.id);
     await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     await expect(host).toHaveCSS("visibility", "visible");
+  }
+  return { id: first.id as string, screen, host, turn: (to: number) => putShapes(engine, project, [{ ...group, rotation: to }]) };
+};
+
+test("a live Screen in a group that turns keeps its picture on its card while its frame is hidden, and shows its live frame again once the group is upright", async ({ page }) => {
+  await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
+    const { id, screen, host, turn } = await screenInTurningGroup(page, engine, project);
+    const picture = screen.locator("img[data-testid=screen-snapshot]");
     await expect(picture).toBeHidden();
 
-    await putShapes(engine, project, [{ ...group, rotation: 0.3 }]);
+    await turn(0.3);
     await expect(host).toHaveCSS("visibility", "hidden");
     await expect(screen).toHaveAttribute("data-tier", "live");
     await expect(screen).not.toHaveAttribute("data-painted", "true");
@@ -752,8 +759,8 @@ test("a live Screen in a group that turns keeps its picture on its card while it
         requestAnimationFrame(watch);
       };
       requestAnimationFrame(watch);
-    }, first.id);
-    await putShapes(engine, project, [{ ...group, rotation: 0 }]);
+    }, id);
+    await turn(0);
     await expect(screen).toHaveAttribute("data-painted", "true");
     await expect(host).toHaveCSS("visibility", "visible");
     await expect(picture).toBeHidden();
@@ -763,17 +770,7 @@ test("a live Screen in a group that turns keeps its picture on its card while it
 
 test("a live Screen's upright frame is hidden in the same frame its group turns, so no frame paints it over the turned card", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
-    const [first] = await screenShapes(engine, project);
-    const group = { id: "shape:flashing-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 800, h: 600, name: "flashing", color: "black" }, meta: {} };
-    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 80, y: 80, props: { ...first.props, w: 640, h: 400 } }]);
-    const screen = screenOf(page, first.id);
-    const host = page.locator(`[data-screen-of="${first.id}"]`);
-    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
-    await page.mouse.click(5, 300);
-    await page.keyboard.press("Shift+1");
-    await clickShape(page, first.id);
-    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
-    await expect(host).toHaveCSS("visibility", "visible");
+    const { id, screen, host, turn } = await screenInTurningGroup(page, engine, project);
     await page.evaluate((id) => {
       const flashes: number[] = [];
       Object.assign(window, { uprightFlashes: flashes });
@@ -785,9 +782,9 @@ test("a live Screen's upright frame is hidden in the same frame its group turns,
         requestAnimationFrame(watch);
       };
       requestAnimationFrame(watch);
-    }, first.id);
+    }, id);
     for (const rotation of [0.3, 0, 0.3, 0]) {
-      await putShapes(engine, project, [{ ...group, rotation }]);
+      await turn(rotation);
       await expect(host).toHaveCSS("visibility", rotation === 0 ? "visible" : "hidden");
     }
     expect(await page.evaluate(() => (window as unknown as { uprightFlashes: number[] }).uprightFlashes)).toEqual([]);
@@ -796,19 +793,9 @@ test("a live Screen's upright frame is hidden in the same frame its group turns,
 
 test("a live Screen keeps its latest picture loaded under its frame, so the first frame its group turns shows that picture with nothing left to load", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
-    const [first] = await screenShapes(engine, project);
-    const group = { id: "shape:repictured-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 800, h: 600, name: "repictured", color: "black" }, meta: {} };
-    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 80, y: 80, props: { ...first.props, w: 640, h: 400 } }]);
-    const screen = screenOf(page, first.id);
-    const host = page.locator(`[data-screen-of="${first.id}"]`);
-    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
-    await page.mouse.click(5, 300);
-    await page.keyboard.press("Shift+1");
-    await clickShape(page, first.id);
-    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
-    await expect(host).toHaveCSS("visibility", "visible");
+    const { id, screen, host, turn } = await screenInTurningGroup(page, engine, project);
     const before = (await screen.getAttribute("data-picture"))!;
-    await page.frameLocator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`).locator("body").evaluate((body) => body.append("Changed while live"));
+    await page.frameLocator(`[data-screen-of="${id}"] iframe[data-screen-frame]`).locator("body").evaluate((body) => body.append("Changed while live"));
     await expect(screen).not.toHaveAttribute("data-picture", before, { timeout: 30_000 });
     const kept = screen.locator("img[data-testid=screen-snapshot]");
     const current = (await screen.getAttribute("data-picture"))!;
@@ -835,8 +822,8 @@ test("a live Screen keeps its latest picture loaded under its frame, so the firs
         requestAnimationFrame(watch);
       };
       requestAnimationFrame(watch);
-    }, first.id);
-    await putShapes(engine, project, [{ ...group, rotation: 0.3 }]);
+    }, id);
+    await turn(0.3);
     await expect(host).toHaveCSS("visibility", "hidden");
     await expect(kept).toBeVisible();
     expect(await kept.evaluate((image) => (image as unknown as { keptUnderFrame?: boolean }).keptUnderFrame)).toBe(true);
@@ -847,25 +834,19 @@ test("a live Screen keeps its latest picture loaded under its frame, so the firs
 
 test("a Screen selected while its group is turned settles as its picture instead of warming, and goes live once the group is upright", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
-    const [first] = await screenShapes(engine, project);
-    const group = { id: "shape:settling-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0.3, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 800, h: 600, name: "settling", color: "black" }, meta: {} };
-    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 80, y: 80, props: { ...first.props, w: 640, h: 400 } }]);
-    const screen = screenOf(page, first.id);
-    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
-    await page.mouse.click(5, 300);
-    await page.keyboard.press("Shift+1");
+    const { id, screen, host, turn } = await screenInTurningGroup(page, engine, project, { rotation: 0.3, live: false });
     await screen.evaluate((card) => {
       const tiers: string[] = [];
       Object.assign(window, { turnedTiers: tiers });
       new MutationObserver(() => tiers.push(card.getAttribute("data-tier") ?? "")).observe(card, { attributes: true, attributeFilter: ["data-tier"] });
     });
-    await clickShape(page, first.id);
+    await clickShape(page, id);
     await page.waitForTimeout(3000);
     await expect(screen).toHaveAttribute("data-tier", /^(picture|snapshot)$/);
     expect(await page.evaluate(() => (window as unknown as { turnedTiers: string[] }).turnedTiers)).not.toContain("warming");
-    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCount(0);
+    await expect(host).toHaveCount(0);
 
-    await putShapes(engine, project, [{ ...group, rotation: 0 }]);
+    await turn(0);
     await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     await expect(screen).toHaveAttribute("data-tier", "live");
   });
@@ -873,18 +854,9 @@ test("a Screen selected while its group is turned settles as its picture instead
 
 test("a brush over a live Screen in a rotated group, whose frame stays hidden, paints no second overlay over the canvas", async ({ page }) => {
   await withRepository(page, { UNFRAMED_TEST_RENDERER: "ok" }, async (engine, project) => {
-    const [first] = await screenShapes(engine, project);
-    const group = { id: "shape:turned-group", typeName: "shape", type: "frame", x: 0, y: 0, rotation: 0, index: "a8", parentId: "page:page", isLocked: false, opacity: 1, props: { w: 800, h: 600, name: "turned", color: "black" }, meta: {} };
-    await putShapes(engine, project, [group, { ...first, parentId: group.id, x: 80, y: 80, props: { ...first.props, w: 640, h: 400 } }]);
-    const screen = screenOf(page, first.id);
-    await expect(screen).toHaveAttribute("data-picture", /^[a-f0-9]{40}$/, { timeout: 30_000 });
-    await page.mouse.click(5, 300);
-    await page.keyboard.press("Shift+1");
-    await clickShape(page, first.id);
-    await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
-    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "visible");
-    await putShapes(engine, project, [{ ...group, rotation: 0.3 }]);
-    await expect(page.locator(`[data-screen-of="${first.id}"]`)).toHaveCSS("visibility", "hidden");
+    const { screen, host, turn } = await screenInTurningGroup(page, engine, project);
+    await turn(0.3);
+    await expect(host).toHaveCSS("visibility", "hidden");
     await expect(screen).toHaveAttribute("data-tier", "live");
     const painted = () =>
       page.evaluate(() => {
