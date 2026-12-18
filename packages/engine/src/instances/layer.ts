@@ -35,6 +35,7 @@ import {
   portHeldBy,
   proxyFailed,
   leftRunning,
+  strayStopped,
   restartedAfterStop,
   packageScripts,
   prestartFinished,
@@ -72,7 +73,7 @@ import { excludeFromGit, makeGit, gitOutput, gitStdout } from "../repositories/g
 import { readRepository, readRepositoryProject, writeRepository, type StoredRepository } from "../repositories/tables.ts";
 import { Config } from "../services.ts";
 import { Shutdown } from "../shutdown.ts";
-import { answers, freePort, heldByOther, spawnTracked, stopTracked, sweepLeftovers, type Tracked } from "./processes.ts";
+import { answers, freePort, heldByOther, spawnTracked, stopStrays, stopTracked, sweepLeftovers, type StoppedRun, type Tracked } from "./processes.ts";
 import { StateTokens, type ScreenStatePayload } from "./stateTokens.ts";
 import { SharedStorage } from "./sharedStorage.ts";
 import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./mockFiles.ts";
@@ -172,6 +173,7 @@ interface Live {
   logTimer: NodeJS.Timeout | undefined;
   running: RepositorySetup | undefined;
   leftBehind: string | undefined;
+  stoppedRuns: ReadonlyArray<StoppedRun>;
 }
 
 interface RepositoryContext {
@@ -289,6 +291,7 @@ export const instancesLayer = Layer.effect(
       logTimer: undefined,
       running: undefined,
       leftBehind: undefined,
+      stoppedRuns: [],
       };
       return live;
     };
@@ -345,6 +348,9 @@ export const instancesLayer = Layer.effect(
         });
         live.process = tracked;
         const startedAt = Date.now();
+        void tracked.exited.then(() => {
+          if (tracked.ports.size > 0) live.stoppedRuns = [...live.stoppedRuns, { mark: tracked.mark, ports: [...tracked.ports] }];
+        });
         void tracked.exited.then((code) =>
           activity("instance.exit", {
             project: live.project,
@@ -398,6 +404,17 @@ export const instancesLayer = Layer.effect(
     };
 
     const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
+
+    const stopStraysOf = async (live: Live, single: boolean) => {
+      const owners = single ? [...lives.values()].filter((other) => other.project === live.project) : [live];
+      const runs = owners.flatMap((owner) => owner.stoppedRuns);
+      const strays = await stopStrays(runs, STOP_GRACE_MS, rootsOfOthers(live));
+      for (const owner of owners) owner.stoppedRuns = owner.stoppedRuns.filter((run) => !runs.includes(run) || strays.remembered.includes(run));
+      for (const { app, port } of strays.stopped) {
+        activity("instance.strayStopped", { project: live.project, instance: live.stored.id, app, port });
+        appendLog(live, `${strayStopped(app, port)}\n`);
+      }
+    };
 
     const stopRun = async (live: Live, tracked: Tracked, graceMs: number) => {
       live.leftBehind = undefined;
@@ -493,6 +510,7 @@ export const instancesLayer = Layer.effect(
           if (!(yield* runSetup(live, setup.setupCommand))) return undefined;
         }
         const single = setup.portMode.mode === "single";
+        yield* Effect.promise(() => stopStraysOf(live, single));
         let port = setup.portMode.mode === "single" ? setup.portMode.port : yield* Effect.promise(() => freePort(reservedPorts()));
         if (single && (yield* Effect.promise(() => heldAfterRelease(port)))) {
           setState(live, "failed", { upstreamPort: null, error: live.leftBehind ?? portInUse(port) });
