@@ -233,19 +233,13 @@ export const startInstanceProxy = async (input: {
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
     res.write(": shared\n\n");
     let closed = false;
-    let stop: (() => void) | undefined;
+    const subscribed = storage.subscribe(client, (event) => {
+      if (!closed) res.write(event.kind === "reset" ? storageResetText(event.entries) : storageEventText(event.write));
+    });
     res.on("close", () => {
       closed = true;
-      stop?.();
+      void subscribed.then((unsubscribe) => unsubscribe());
     });
-    void storage
-      .subscribe(client, (event) => {
-        if (!closed) res.write(event.kind === "reset" ? storageResetText(event.entries) : storageEventText(event.write));
-      })
-      .then((unsubscribe) => {
-        if (closed) unsubscribe();
-        else stop = unsubscribe;
-      });
   };
 
   const onRequest = (screen: ScreenSession | undefined) => (req: http.IncomingMessage, res: http.ServerResponse) => {
