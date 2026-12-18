@@ -762,12 +762,11 @@ export const instancesLayer = Layer.effect(
         const recording = live.mocks.recording();
         if (recording === undefined) return yield* unframedError("bad_request", NOT_RECORDING);
         const origins = otherOriginsListed(recording.otherOrigins);
-        const empty: MockRecordResult = { file: null, responses: recording.exchanges.length, handlers: [], collections: [], left: [], otherOrigins: [...origins.otherOrigins], otherOriginsMore: origins.otherOriginsMore, copiedInto: [], keptIn: [] };
         const built = save && !isRemoved(live) && recording.exchanges.length > 0 ? recordedMockFile(recording.exchanges, { maxBytes: MAX_MOCK_BYTES }) : undefined;
         if (built === undefined || built.handlers.length === 0) {
           live.mocks.stopRecording();
           activity("mocks.record.stop", { project: context.slug, instance: id, saved: false, responses: recording.exchanges.length, left: built?.left.length ?? 0 });
-          return { ...empty, left: [...(built?.left ?? [])] };
+          return { ...origins, file: null, responses: recording.exchanges.length, handlers: [], collections: [], left: [...(built?.left ?? [])], copiedInto: [], keptIn: [] } satisfies MockRecordResult;
         }
         const path = `${MOCKS_FOLDER}/${recording.settings.file}`;
         if (gitOutput(yield* git(live.stored.worktree, ["ls-files", "--error-unmatch", "--", path])) !== undefined) return yield* unframedError("bad_request", setupFileTracked(path));
@@ -784,7 +783,7 @@ export const instancesLayer = Layer.effect(
         const { copiedInto, keptIn } = yield* shareSetupFiles(project, id, [path]);
         activity("mocks.record.stop", { project: context.slug, instance: id, saved: true, responses: built.responses, handlers: built.handlers.length, collections: built.collections.length, left: built.left.length, copiedInto: copiedInto.length, kept: keptIn.length });
         return {
-          ...empty,
+          ...origins,
           file: path,
           responses: built.responses,
           handlers: [...built.handlers],
@@ -792,7 +791,7 @@ export const instancesLayer = Layer.effect(
           left: [...built.left],
           copiedInto: [...copiedInto],
           keptIn,
-        };
+        } satisfies MockRecordResult;
       });
 
     const create = (project: string, options: CreateOptions) =>
