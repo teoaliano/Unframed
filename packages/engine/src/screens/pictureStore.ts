@@ -7,6 +7,16 @@ export const PICTURE_FOLDER = join(".cache", "pictures");
 export const PART_LIMIT = 8 * 1_048_576;
 export const SWEEP_GRACE_MS = 5 * 60_000;
 
+export interface RenderedAt {
+  readonly instance: string;
+  readonly revision: string;
+}
+
+interface Remembered {
+  readonly key: string;
+  readonly at?: RenderedAt | undefined;
+}
+
 export interface PictureRasters {
   readonly png: Buffer;
   readonly w384: Buffer;
@@ -25,7 +35,7 @@ let written = 0;
 
 const drawing = new Map<string, Promise<void>>();
 const locks = new Map<string, Promise<unknown>>();
-const memos = new Map<string, Promise<Map<string, string>>>();
+const memos = new Map<string, Promise<Map<string, Remembered>>>();
 const partsNamed = new Map<string, ReadonlySet<string>>();
 const RASTER = /^([0-9a-f]{40})\.(?:w384\.|w128\.)?png$/;
 const STORED = /^([0-9a-f]{40})\.(?:html|png|w384\.png|w128\.png|lost\.json)$/;
@@ -72,15 +82,26 @@ const modifiedAt = (path: string): Promise<number> =>
 
 const listed = (dir: string): Promise<string[]> => readdir(dir).catch(() => []);
 
-const readMemo = async (dir: string): Promise<Map<string, string>> => {
-  const folder = join(dir, "signatures");
-  const entries = await Promise.all(
-    (await listed(folder)).filter((name) => SIGNATURE.test(name)).map(async (name) => [name, await readFile(join(folder, name), "utf8").catch(() => "")] as const),
-  );
-  return new Map(entries.filter(([, key]) => PICTURE_KEY.test(key)));
+const rememberedOf = (text: string): Remembered | undefined => {
+  if (PICTURE_KEY.test(text)) return { key: text };
+  try {
+    const entry = JSON.parse(text) as { key?: unknown; instance?: unknown; revision?: unknown };
+    if (typeof entry.key !== "string" || !PICTURE_KEY.test(entry.key)) return undefined;
+    return typeof entry.instance === "string" && typeof entry.revision === "string" ? { key: entry.key, at: { instance: entry.instance, revision: entry.revision } } : { key: entry.key };
+  } catch {
+    return undefined;
+  }
 };
 
-const memoOf = (dir: string): Promise<Map<string, string>> => {
+const readMemo = async (dir: string): Promise<Map<string, Remembered>> => {
+  const folder = join(dir, "signatures");
+  const entries = await Promise.all(
+    (await listed(folder)).filter((name) => SIGNATURE.test(name)).map(async (name) => [name, rememberedOf(await readFile(join(folder, name), "utf8").catch(() => ""))] as const),
+  );
+  return new Map(entries.flatMap(([name, entry]) => (entry === undefined ? [] : [[name, entry] as const])));
+};
+
+const memoOf = (dir: string): Promise<Map<string, Remembered>> => {
   const known = memos.get(dir) ?? readMemo(dir);
   memos.set(dir, known);
   return known;
@@ -211,7 +232,7 @@ export class PictureStore {
 
   async remembered(project: string): Promise<ReadonlySet<string>> {
     const dir = await this.dir(project);
-    return dir === undefined ? new Set() : new Set((await memoOf(dir)).values());
+    return dir === undefined ? new Set() : new Set([...(await memoOf(dir)).values()].map((entry) => entry.key));
   }
 
   async putLost(project: string, key: string, lost: PictureLost | undefined): Promise<void> {
@@ -265,17 +286,29 @@ export class PictureStore {
 
   async keyFor(project: string, signature: string): Promise<string | undefined> {
     const dir = await this.dir(project);
-    return dir === undefined ? undefined : (await memoOf(dir)).get(hashOf(signature));
+    return dir === undefined ? undefined : (await memoOf(dir)).get(hashOf(signature))?.key;
   }
 
-  async remember(project: string, signature: string, key: string): Promise<void> {
+  async remember(project: string, signature: string, key: string, at: RenderedAt): Promise<void> {
     const dir = await this.dir(project);
     if (dir === undefined || !PICTURE_KEY.test(key)) return;
     const memo = await memoOf(dir);
     const name = hashOf(signature);
-    if (memo.get(name) === key) return;
-    await writeAtomic(join(dir, "signatures", name), key);
-    memo.set(name, key);
+    const known = memo.get(name);
+    if (known?.key === key && known.at?.instance === at.instance && known.at.revision === at.revision) return;
+    await writeAtomic(join(dir, "signatures", name), JSON.stringify({ key, instance: at.instance, revision: at.revision }));
+    memo.set(name, { key, at });
+  }
+
+  async forgetRemembered(project: string, stale: (at: RenderedAt | undefined) => Promise<boolean>): Promise<void> {
+    const dir = await this.dir(project);
+    if (dir === undefined) return;
+    const memo = await memoOf(dir);
+    for (const [name, entry] of [...memo]) {
+      if (!(await stale(entry.at)) || memo.get(name) !== entry) continue;
+      memo.delete(name);
+      await rm(join(dir, "signatures", name), { force: true });
+    }
   }
 
   async path(project: string, name: string): Promise<string | undefined> {

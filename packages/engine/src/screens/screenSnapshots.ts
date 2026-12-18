@@ -358,6 +358,7 @@ export class ScreenSnapshots {
     next.done = (earlier?.done ?? Promise.resolve())
       .then(async () => {
         next.started = true;
+        if (next.whole) await this.forgetOldRevisions(project);
         await this.deps.pictures.sweep(project, next.whole ? await this.kept(project) : undefined);
       })
       .catch((error: unknown) => logError(`${project}: could not sweep the pictures: ${errorText(error)}`))
@@ -366,6 +367,20 @@ export class ScreenSnapshots {
       });
     this.sweeps.set(project, next);
     return next.done;
+  }
+
+  private async forgetOldRevisions(project: string): Promise<void> {
+    const current = new Map<string, Promise<string | undefined>>();
+    const revisionNow = (id: string) => {
+      const known = current.get(id) ?? this.deps.revision(project, id).catch(() => undefined);
+      current.set(id, known);
+      return known;
+    };
+    await this.deps.pictures.forgetRemembered(project, async (at) => {
+      if (at === undefined) return true;
+      const now = await revisionNow(at.instance);
+      return now !== undefined && now !== at.revision;
+    });
   }
 
   private claimRender(of: string): number {
@@ -419,10 +434,10 @@ export class ScreenSnapshots {
     }
   }
 
-  private signatureOf(project: string, shape: ScreenShape, appearance: ScreenAppearance | undefined): string {
+  private signatureOf(project: string, shape: ScreenShape, appearance: ScreenAppearance | undefined, revision = this.revisionOf(project, shape.props.instance)): string {
     return screenSignature({
       instance: shape.props.instance,
-      revision: this.revisionOf(project, shape.props.instance),
+      revision,
       route: shape.props.route,
       steps: Array.isArray(shape.props.steps) ? shape.props.steps : [],
       mocks: Array.isArray(shape.props.mocks) ? shape.props.mocks : [],
@@ -533,7 +548,8 @@ export class ScreenSnapshots {
     const shape = (await this.deps.read(project)).find((record) => record.id === shapeId);
     if (!isScreenShape(shape) || this.latestCaptures.has(of)) return;
     const appearance = await this.appearance();
-    const signature = this.signatureOf(project, shape, appearance);
+    const revision = this.revisionOf(project, shape.props.instance);
+    const signature = this.signatureOf(project, shape, appearance, revision);
     const keepPicture = async (key: string) => {
       this.claimRender(of);
       if (shape.props.picture !== key) await this.deps.setPicture(project, shapeId, key);
@@ -566,7 +582,7 @@ export class ScreenSnapshots {
     void stored()
       .then(async (key) => {
         if (key === undefined) return;
-        await this.deps.pictures.remember(project, signature, key);
+        await this.deps.pictures.remember(project, signature, key, { instance: shape.props.instance, revision });
         activity("screen.picture", { project, shape: shapeId, ok: true, picture: key, route: shape.props.route, appearance: appearance ?? "unknown" });
         logInfo(`${project}: captured a picture of ${shapeId}`);
         if (this.projects.get(project) === state && this.latestRenders.get(of) === rendering && this.liveTickets.get(of) === ticket) await this.deps.setPicture(project, shapeId, key);

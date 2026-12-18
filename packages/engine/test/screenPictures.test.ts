@@ -638,7 +638,7 @@ describe("Screens queued for a picture", () => {
     const slow = { typeName: "shape", type: "screen", id: "shape:screen", props: { instance: "instance-1", route: "/slow", w: 1280, h: 800 } };
     let shape = slow;
     const known = (await pictures.putPicture("project", { ...rasters, html: "<p>Known</p>", w: 1280, h: 800 }))!;
-    await pictures.remember("project", screenSignature({ instance: "instance-1", revision: "revision-1", route: "/known", w: 1280, h: 800 }), known);
+    await pictures.remember("project", screenSignature({ instance: "instance-1", revision: "revision-1", route: "/known", w: 1280, h: 800 }), known, { instance: "instance-1", revision: "revision-1" });
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     const set: string[] = [];
@@ -708,7 +708,7 @@ describe("the picture store's sweep", () => {
     const dropped = await put(page("dropped", sharedPart));
     const unseen = await put(page("unseen", orphanPart));
     await pictures.putLost("project", dropped, { sheets: [], canvases: 1, videos: 0, frames: 0 });
-    await pictures.remember("project", "a signature", remembered);
+    await pictures.remember("project", "a signature", remembered, { instance: "instance-1", revision: "revision-1" });
     await writeFile(join(dir, `${shown}.html.1.2.tmp`), "half");
     await mkdir(join(dir, "parts"), { recursive: true });
     await writeFile(join(dir, "parts", "leftover.tmp"), "half");
@@ -723,6 +723,44 @@ describe("the picture store's sweep", () => {
     expect((await readdir(dir)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     expect(await pictures.keyFor("project", "a signature")).toBe(remembered);
     screens.forget("project");
+  });
+
+  it("forgets, when a project opens, the signatures of a code revision the Instance has moved past, and removes the pictures only they kept", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
+    const dir = join(folder, PICTURE_FOLDER);
+    const pictures = new PictureStore(async () => folder);
+    let revision = "revision-1";
+    let picture: string | undefined;
+    const records = () => [{ typeName: "shape", type: "screen", id: "shape:screen", props: { instance: "instance-1", route: "/", w: 1280, h: 800, picture } }] as unknown as TLRecord[];
+    const screens = () =>
+      new ScreenSnapshots({
+        renderer: async () => ({ ...rasters, snapshot: { html: page(`drawn at ${revision}`), w: 1280, h: 800, parts: [] } }),
+        rasterizer: async () => rasters,
+        framer: undefined,
+        pictures,
+        read: async () => records(),
+        instance: async () => ({ id: "instance-1", state: "live", proxyPort: 4000 }) as Instance,
+        stateToken: async () => "token",
+        setPicture: async (_project, _shape, key) => void (picture = key),
+        revision: async () => revision,
+      });
+    const first = screens();
+    first.opened("project", records());
+    const older = (await eventually(async () => picture, (key) => key !== undefined, 10_000))!;
+    revision = "revision-2";
+    first.touched("project", "instance-1");
+    const newer = (await eventually(async () => picture, (key) => key !== undefined && key !== older, 10_000))!;
+    expect(await readdir(join(dir, "signatures"))).toHaveLength(2);
+    first.forget("project");
+    await age(dir);
+
+    const second = screens();
+    second.opened("project", records());
+    const files = (key: string) => [`${key}.html`, `${key}.png`, `${key}.w384.png`, `${key}.w128.png`].filter((name) => existsSync(join(dir, name))).length;
+    await eventually(async () => [older, newer].map(files).join(), (counts) => counts === "0,4", 5000);
+    expect(await readdir(join(dir, "signatures"))).toHaveLength(1);
+    expect(await pictures.remembered("project")).toEqual(new Set([newer]));
+    second.forget("project");
   });
 
   it("keeps a part a capture reuses while a sweep that found it old and unnamed is removing it", async () => {
