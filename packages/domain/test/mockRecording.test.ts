@@ -356,6 +356,22 @@ describe("the runtime while recording a stream", () => {
     expect(page.copies()).toBe(0);
   });
 
+  it("never copies an answer it will not record, so an endless body of another type is not held", async () => {
+    const page = recordingWindow(() => new Response(endless("audio"), { headers: { "content-type": "application/octet-stream" } }), recordConfig({ origins: [], file: "recorded.mock.js" }));
+    await page.win.fetch("/api/radio");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(page.sent()).toEqual([{ method: "GET", url: `${PAGE}/api/radio`, status: 200, headers: { "content-type": "application/octet-stream" }, left: "type" }]);
+    expect(page.copies()).toBe(0);
+  });
+
+  it("never copies an answer whose length is over the size a response may be captured at", async () => {
+    const page = recordingWindow(() => new Response("x".repeat(2000), { headers: { "content-type": "application/json", "content-length": "2000" } }), { origins: [], skip: "recorded.mock.js", cap: 1000, wait: 60_000 });
+    await page.win.fetch("/api/big");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(page.sent()).toEqual([{ method: "GET", url: `${PAGE}/api/big`, status: 200, headers: { "content-type": "application/json", "content-length": "2000" }, left: "size" }]);
+    expect(page.copies()).toBe(0);
+  });
+
   it("stops reading a text answer with no length that stays open, and lists it as a stream, while the page keeps reading its own", async () => {
     const page = recordingWindow(() => new Response(endless("log line\n"), { headers: { "content-type": "text/plain" } }), { origins: [], skip: "recorded.mock.js", cap: 1_000_000, wait: 100 });
     const response: Response = await page.win.fetch("/api/logs");

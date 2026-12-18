@@ -277,20 +277,13 @@ export function mockRuntime(
     return out;
   };
   const streamed = (type: string) => /^\s*(text\/event-stream|multipart\/x-mixed-replace|application\/(x-)?(ndjson|jsonl|jsonlines|json-seq|stream\+json))\s*(;|$)/i.test(type);
-  const captureText = (base: any, type: string, length: number, read: () => Promise<any>) => {
-    if (streamed(type)) {
-      keep({ ...base, left: "stream" });
-      return;
-    }
-    if (type !== "" && !/json|^text\/|xml|javascript/i.test(type)) {
-      keep({ ...base, left: "type" });
-      return;
-    }
+  const declined = (base: any, type: string, length: number): boolean => {
+    const left = streamed(type) ? "stream" : type !== "" && !/json|^text\/|xml|javascript/i.test(type) ? "type" : length > record.cap ? "size" : undefined;
+    if (left !== undefined) keep({ ...base, left });
+    return left !== undefined;
+  };
+  const captureText = (base: any, read: () => Promise<any>) => {
     const cap = record.cap;
-    if (length > cap) {
-      keep({ ...base, left: "size" });
-      return;
-    }
     Promise.resolve()
       .then(read)
       .then(
@@ -354,10 +347,7 @@ export function mockRuntime(
       return;
     }
     const base = { method, url: href, status: response.status, headers: safeHeaders(raw) };
-    if (streamed(raw["content-type"] || "")) {
-      keep({ ...base, left: "stream" });
-      return;
-    }
+    if (declined(base, raw["content-type"] || "", Number(raw["content-length"]) || 0)) return;
     let copy: any;
     try {
       copy = response.clone();
@@ -366,7 +356,7 @@ export function mockRuntime(
     }
     const { cap, wait } = record;
     const open = raw["content-length"] === undefined && typeof wait === "number";
-    captureText(base, raw["content-type"] || "", Number(raw["content-length"]) || 0, () => readCapped(copy, cap, open ? wait : undefined));
+    captureText(base, () => readCapped(copy, cap, open ? wait : undefined));
   };
   const captureXhr = (method: string, href: string, xhr: any) => {
     const kind = recordable(href);
@@ -386,7 +376,8 @@ export function mockRuntime(
       keep({ ...base, left: "type" });
       return;
     }
-    captureText(base, raw["content-type"] || "", 0, () => Promise.resolve({ body: type === "json" ? (xhr.response === null ? "" : JSON.stringify(xhr.response)) : String(xhr.responseText || "") }));
+    if (declined(base, raw["content-type"] || "", 0)) return;
+    captureText(base, () => Promise.resolve({ body: type === "json" ? (xhr.response === null ? "" : JSON.stringify(xhr.response)) : String(xhr.responseText || "") }));
   };
   const shortUrl = (href: string) => {
     try {
