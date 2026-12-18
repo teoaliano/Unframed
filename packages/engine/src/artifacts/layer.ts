@@ -136,7 +136,11 @@ export const artifactsLayer = Layer.effect(
     const screens = new ScreenSnapshots({
       appearance,
       lostChanged: (project, key, lost) => Effect.runSync(PubSub.publish(lostChanges, { project, key, lost: lost ?? null })),
-      revertible: async (project) => (await run(database.peek(project, revertiblePictures))) ?? [],
+      revertible: async (project) => {
+        const keys = await run(database.peek(project, revertiblePictures));
+        if (keys === undefined) throw new Error("could not read the pictures a Revert can bring back");
+        return keys;
+      },
       renderer: screenRenderer,
       rasterizer: screenRasterizer,
       framer: frameRenderer,
