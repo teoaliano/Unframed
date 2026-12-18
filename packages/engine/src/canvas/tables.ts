@@ -1,13 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
-/** tldraw's SQLite sync storage keeps its tables under this prefix in the project database. */
 export const SYNC_TABLE_PREFIX = "tldraw_";
 
-/**
- * tldraw's sync storage tables, as its own storage migration 3 leaves them. The metadata
- * row's empty schema means "never initialised", so the room writes its initial snapshot the
- * first time it opens, and tldraw's own migrations continue from version 3.
- */
 export const createSyncStorageTables = (db: DatabaseSync): void => {
   const p = SYNC_TABLE_PREFIX;
   db.exec(`
@@ -38,10 +32,6 @@ export const createSyncStorageTables = (db: DatabaseSync): void => {
   `);
 };
 
-/**
- * The one canvas change log: every change the room commits, with who asked for it.
- * Spec 07 reads it and adds none of its own.
- */
 export const createCanvasChangesTable = (db: DatabaseSync): void => {
   db.exec(`
     CREATE TABLE canvas_changes (
