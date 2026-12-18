@@ -1,4 +1,4 @@
-import { activityLabel, agentShapeId, resetMoment, roomShapeId, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, formatWorkDuration, revertSkipLine, type Chat, type ChatMessage, type ChatTurn } from "@unframed/domain";
+import { activityLabel, agentShapeId, codeCheckpointOf, resetMoment, roomShapeId, rollBackSentence, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, formatWorkDuration, revertSkipLine, type Chat, type ChatMessage, type ChatTurn } from "@unframed/domain";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Brain, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
 import type { TLShapeId } from "tldraw";
@@ -15,6 +15,9 @@ import { PlanCard } from "./PlanCard.tsx";
 import { RecapCard } from "./RecapCard.tsx";
 import { record } from "../record.ts";
 import { SetupCard } from "../../repositories/SetupCard.tsx";
+import { useEngine } from "../../context.ts";
+import { useFeature } from "../../features.ts";
+import type { CodeChange } from "@unframed/contracts";
 
 export const EMPTY_CHAT = "Ask about what is on the canvas, or say what should change or be made. Whatever is selected comes with the message as context.";
 
@@ -97,6 +100,10 @@ const OutsideNote = ({ activities, latestTurn }: { readonly activities: Chat["ac
 export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }: TranscriptProps) => {
   const chat = useWatchedThread(client, chatId);
   const editor = useCanvasReader();
+  const engine = useEngine();
+  const repositoriesOn = useFeature("repositories");
+  const [rollingBack, setRollingBack] = useState<{ readonly id: string; readonly turn: number; readonly files: ReadonlyArray<CodeChange> } | null>(null);
+  const [rollBackOpen, setRollBackOpen] = useState(false);
   const running = chat?.latestTurn?.state === "running";
 
   const seenRewinds = useRef<Set<string> | undefined>(undefined);
@@ -182,25 +189,40 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
   );
   const labelOf = (id: string) => (editor && describeShape(editor, id)?.label) ?? agentShapeId(id);
   const newestChanged = Math.max(-1, ...chat.turns.filter((turn) => (turn.files?.length ?? 0) > 0).map((turn) => turn.turnCount));
-  const recap = (turn: ChatTurn) => (
-    <RecapCard
-      key={`recap:${turn.turnId}`}
-      editor={editor}
-      turn={turn}
-      activities={chat.activities.filter((activity) => activity.turnId === turn.turnId)}
-      running={running}
-      newest={turn.turnCount === newestChanged}
-      labelOf={labelOf}
-      onRevert={() => {
-        client.setUi({ error: undefined });
-        void client.dispatch({ type: "thread.turn.revert", threadId: chat.id, turnCount: turn.turnCount }).catch((error: unknown) => client.reportError(error));
-      }}
-      onDiff={(shapeId) => client.setUi({ diff: { threadId: chat.id, turnCount: turn.turnCount, ...(shapeId ? { shapeId } : {}) } })}
-      onDiffAll={() => client.setUi({ diff: { threadId: chat.id, turnCount: "all" } })}
-      onLocate={embedded ? undefined : onLocate}
-      onOpenEditor={onOpenEditor}
-    />
-  );
+  const rollBackTo = (turn: ChatTurn, instance: string) => {
+    client.setUi({ error: undefined });
+    engine
+      .call("instances.checkpointChanges", { project: client.project, id: instance, chat: chat.id, turn: turn.turnCount })
+      .then(({ files }) => {
+        setRollingBack({ id: instance, turn: turn.turnCount, files });
+        setRollBackOpen(true);
+      })
+      .catch((error: unknown) => client.reportError(error));
+  };
+  const recap = (turn: ChatTurn) => {
+    const code = codeCheckpointOf(chat.activities, turn.turnId);
+    return (
+      <RecapCard
+        key={`recap:${turn.turnId}`}
+        editor={editor}
+        turn={turn}
+        activities={chat.activities.filter((activity) => activity.turnId === turn.turnId)}
+        running={running}
+        newest={turn.turnCount === newestChanged}
+        labelOf={labelOf}
+        onRevert={() => {
+          client.setUi({ error: undefined });
+          void client.dispatch({ type: "thread.turn.revert", threadId: chat.id, turnCount: turn.turnCount }).catch((error: unknown) => client.reportError(error));
+        }}
+        code={code}
+        onRollBack={code !== undefined && repositoriesOn ? () => rollBackTo(turn, code.instance) : undefined}
+        onDiff={(shapeId) => client.setUi({ diff: { threadId: chat.id, turnCount: turn.turnCount, ...(shapeId ? { shapeId } : {}) } })}
+        onDiffAll={() => client.setUi({ diff: { threadId: chat.id, turnCount: "all" } })}
+        onLocate={embedded ? undefined : onLocate}
+        onOpenEditor={onOpenEditor}
+      />
+    );
+  };
   const block = (item: TimelineBlock) => {
     if (item.kind === "work") return <WorkEntries key={item.id} entries={item.entries} />;
     if (item.kind === "retry") return <RetryLine key={item.activity.id} payload={item.activity.payload} />;
@@ -234,6 +256,24 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
           );
         })}
         <SetupCard project={client.project} chat={chat} />
+        <ConfirmDialog
+          open={rollBackOpen}
+          onOpenChange={setRollBackOpen}
+          title={rollingBack !== null && rollingBack.files.length === 0 ? "Nothing to roll back" : "Roll back the code?"}
+          description={rollBackSentence(rollingBack?.files ?? [])}
+          actions={
+            rollingBack === null || rollingBack.files.length === 0
+              ? []
+              : [
+                  {
+                    label: "Roll back",
+                    destructive: true,
+                    onClick: () =>
+                      void engine.call("instances.rollBack", { project: client.project, id: rollingBack.id, chat: chat.id, turn: rollingBack.turn }).catch((error: unknown) => client.reportError(error)),
+                  },
+                ]
+          }
+        />
         <PlacedLine chat={chat} />
         <LimitLine chat={chat} />
         {running && !streaming && latest && (

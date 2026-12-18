@@ -185,6 +185,8 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "instances.branches": ({ project }) => featureOn("repositories", () => instances.branches(project)),
       "instances.diff": ({ project, id }) => featureOn("repositories", () => instanceGit.diff(project, id)),
       "instances.patch": ({ project, id }) => featureOn("repositories", () => instanceGit.patch(project, id)),
+      "instances.checkpointChanges": ({ project, id, chat, turn }) => featureOn("repositories", () => instanceGit.checkpointChanges(project, id, chat, turn)),
+      "instances.rollBack": ({ project, id, chat, turn }) => featureOn("repositories", () => instanceGit.rollBack(project, id, chat, turn)),
       "instances.recordStart": ({ project, id, origins }) =>
         featureOn("repositories", () => {
           const named = recordOrigins(origins);
