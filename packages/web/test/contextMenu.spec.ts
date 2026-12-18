@@ -222,6 +222,28 @@ test("the menu has the kit's label and disabled looks, at 188 px, and its rows h
   });
 });
 
+test("every heading and row label starts at the same left edge", async ({ page, engine }) => {
+  await withEmptyClipboard(page);
+  await openCanvas(page, engine);
+  await rightClick(page, await emptyCanvasPoint(page));
+  const lefts = await menu(page).evaluate((root) => {
+    const textLeft = (element: Element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: (node) => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+      const text = walker.nextNode();
+      if (!text) return undefined;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return Math.round(range.getBoundingClientRect().left);
+    };
+    const elements = [...root.querySelectorAll("[data-testid='context-menu-heading'], [role='menuitem'] .tlui-button__label")];
+    return elements.map((element) => ({ text: element.textContent ?? "", left: textLeft(element) }));
+  });
+  expect(lefts.length).toBeGreaterThan(5);
+  const first = lefts[0]!.left;
+  expect(lefts.filter((entry) => entry.left !== first)).toEqual([]);
+  await closeMenu(page);
+});
+
 test.describe("in a browser set to Italian", () => {
   test.use({ locale: "it-IT" });
   test("tldraw's own rows are in English, like Unframed's", async ({ page, engine }) => {
