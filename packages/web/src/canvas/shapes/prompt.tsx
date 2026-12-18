@@ -21,6 +21,8 @@ import { Spinner } from "~/components/ui/spinner";
 import { ShapeLabel } from "./ShapeLabel.tsx";
 import { customValuesFor, weightStyle } from "./designed.tsx";
 import { noteRender } from "../../fps/renders.ts";
+import { TEXT_BOX_MIN, textBoxTextWidth } from "@unframed/domain";
+import { TextBox, textBoxOf } from "./textBox.tsx";
 
 export const PROMPT_HUG_WIDTH = 320;
 export const PROMPT_MIN_WIDTH = 40;
@@ -31,7 +33,7 @@ export const PROMPT_RUNNING = "Running…";
 
 const HINT_TEXT = toRichText(PROMPT_HINT);
 
-type PromptMeta = { ref?: string; sized?: boolean; unframed?: { design?: unknown } };
+type PromptMeta = { ref?: string; sized?: boolean; box?: { h: number }; unframed?: { design?: unknown } };
 const metaOf = (shape: TLTextShape) => shape.meta as PromptMeta;
 
 export const isEmptyPrompt = (shape: TLTextShape): boolean => plainText(shape.props.richText).trim() === "";
@@ -53,7 +55,12 @@ const measure = (editor: Editor, shape: TLTextShape, dv: TextShapeUtilDisplayVal
  * widths round up so the last word never wraps. Once sized it keeps its width and wraps
  * inside it.
  */
-const promptBox = (editor: Editor, shape: TLTextShape, dv: TextShapeUtilDisplayValues) => {
+const promptBox = (editor: Editor, shape: TLTextShape, dv: TextShapeUtilDisplayValues): { width: number; height: number; textHeight?: number } => {
+  const box = textBoxOf(shape);
+  if (box) {
+    const width = Math.max(TEXT_BOX_MIN.w, shape.props.w);
+    return { width, height: Math.max(TEXT_BOX_MIN.h, box.h), textHeight: measure(editor, shape, dv, textBoxTextWidth(width)).h };
+  }
   if (metaOf(shape).sized) {
     const width = Math.max(PROMPT_MIN_WIDTH, shape.props.w);
     return { width, height: Math.max(PROMPT_MIN_HEIGHT, measure(editor, shape, dv, width).h) };
@@ -73,7 +80,7 @@ const boxCache = createComputedCache(
     const util = editor.getShapeUtil(shape) as PromptShapeUtil;
     return promptBox(editor, shape, getDisplayValues(util, shape));
   },
-  { areRecordsEqual: (a, b) => a.props === b.props && metaOf(a).sized === metaOf(b).sized && metaOf(a).unframed?.design === metaOf(b).unframed?.design },
+  { areRecordsEqual: (a, b) => a.props === b.props && metaOf(a).sized === metaOf(b).sized && metaOf(a).box?.h === metaOf(b).box?.h && metaOf(a).unframed?.design === metaOf(b).unframed?.design },
 );
 
 /**
@@ -94,7 +101,7 @@ export class PromptShapeUtil extends TextShapeUtil.configure({ getCustomDisplayV
 
   override component(shape: TLTextShape) {
     noteRender(shape.id);
-    return <PromptShape shape={shape} util={this} />;
+    return textBoxOf(shape) ? <TextBoxShape shape={shape} util={this} /> : <PromptShape shape={shape} util={this} />;
   }
 
   override onBeforeUpdate() {
@@ -104,7 +111,17 @@ export class PromptShapeUtil extends TextShapeUtil.configure({ getCustomDisplayV
   override onEditEnd() {}
 
   override onResize(shape: TLTextShape, info: TLResizeInfo<TLTextShape>) {
-    const { newPoint, initialBounds, initialShape, scaleX, handle } = info;
+    const { newPoint, initialBounds, initialShape, scaleX, scaleY, handle } = info;
+    if (textBoxOf(shape)) {
+      const scale = initialShape.props.scale;
+      const width = Math.max(TEXT_BOX_MIN.w, Math.abs(initialBounds.width * scaleX) / scale);
+      const height = Math.max(TEXT_BOX_MIN.h, Math.abs(initialBounds.height * scaleY) / scale);
+      let point = Vec.From(newPoint);
+      if (scaleX < 0) point = Vec.Sub(point, Vec.FromAngle(shape.rotation).mul(width * scale));
+      if (scaleY < 0) point = Vec.Sub(point, Vec.FromAngle(shape.rotation + Math.PI / 2).mul(height * scale));
+      const partial: TLShapePartial<TLTextShape> = { id: shape.id, type: shape.type, x: point.x, y: point.y, props: { w: width, autoSize: false }, meta: { ...shape.meta, box: { h: height } } };
+      return partial as ReturnType<TextShapeUtil["onResize"]>;
+    }
     const pinned = { ...shape.meta, sized: true };
     const partial: TLShapePartial<TLTextShape> =
       handle === "top" || handle === "bottom"
@@ -118,10 +135,19 @@ export class PromptShapeUtil extends TextShapeUtil.configure({ getCustomDisplayV
     return partial as ReturnType<TextShapeUtil["onResize"]>;
   }
 
-  override onDoubleClickEdge(shape: TLTextShape): TLShapePartial<TLTextShape> {
+  override onDoubleClickEdge(shape: TLTextShape): TLShapePartial<TLTextShape> | void {
+    if (textBoxOf(shape)) return;
     return { id: shape.id, type: shape.type, meta: { ...shape.meta, sized: false } };
   }
 }
+
+const TextBoxShape = ({ shape, util }: { readonly shape: TLTextShape; readonly util: PromptShapeUtil }) => {
+  noteRender(shape.id);
+  const colorMode = useColorMode();
+  const dv = getDisplayValues(util, shape, colorMode);
+  const { width, height, textHeight } = util.getMinDimensions(shape);
+  return <TextBox shape={shape} dv={dv} width={width} height={height} textHeight={textHeight ?? height} name={metaOf(shape).ref} empty={isEmptyPrompt(shape)} hint={PROMPT_HINT} />;
+};
 
 const PromptShape = ({ shape, util }: { readonly shape: TLTextShape; readonly util: PromptShapeUtil }) => {
   noteRender(shape.id);

@@ -5,6 +5,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { Route, UpgradeRoute } from "../http/api.ts";
+import { previewPrefix, signedPreviewPath } from "../http/signedPreview.ts";
 import { errorText, logError, logInfo } from "../log.ts";
 import { Config } from "../services.ts";
 import { SettingsStore } from "../settingsStore.ts";
@@ -12,6 +13,7 @@ import { CertificateStore } from "./certificates.ts";
 import { DeviceStore } from "./deviceStore.ts";
 import { readLocalName } from "./localName.ts";
 import { startIpadListener, type IpadListener } from "./listener.ts";
+import { startIpadPreviewListener, type IpadPreviewListener } from "./previewListener.ts";
 import { Presence } from "./presence.ts";
 import { writeProfile } from "./profile.ts";
 
@@ -21,6 +23,7 @@ const TEST_RENEWAL_CHECK_MS = 1000;
 export interface IpadRoutes {
   readonly routes: ReadonlyArray<Route>;
   readonly upgrades: ReadonlyArray<UpgradeRoute>;
+  readonly outputDir: () => Promise<string>;
 }
 
 export class IpadAccess extends Context.Service<
@@ -34,6 +37,7 @@ export class IpadAccess extends Context.Service<
     readonly devices: Effect.Effect<ReadonlyArray<IpadDevice>>;
     readonly revoke: (id: string) => Effect.Effect<void, UnframedError>;
     readonly exportProfile: Effect.Effect<string, UnframedError>;
+    readonly previewBase: (deviceId: string, project: string) => string | null;
     readonly stop: Effect.Effect<void>;
   }
 >()("unframed/engine/IpadAccess") {}
@@ -53,6 +57,7 @@ export const ipadLayer = Layer.effect(
     let available = testing;
     let installed: IpadRoutes | undefined;
     let listener: IpadListener | undefined;
+    let preview: IpadPreviewListener | undefined;
     let portTaken = false;
     let renewalTimer: NodeJS.Timeout | undefined;
     let warned = false;
@@ -65,6 +70,8 @@ export const ipadLayer = Layer.effect(
         clearInterval(renewalTimer);
         renewalTimer = undefined;
       }
+      preview?.stop();
+      preview = undefined;
       if (running === undefined) return;
       running.stop();
       await presence.closeAll(code);
@@ -86,6 +93,7 @@ export const ipadLayer = Layer.effect(
       });
       if (made === undefined) return;
       running.update({ certificates: made, localName: name });
+      preview?.update({ certificates: made, localName: name });
       if (name !== before) logInfo(`  iPad:     ${deviceAddress(name, running.port)}`);
     };
 
@@ -119,6 +127,18 @@ export const ipadLayer = Layer.effect(
       }
       portTaken = false;
       listener = started.listener;
+      if (config.features.has("native-app")) {
+        const previewStarted = await startIpadPreviewListener({
+          localName,
+          canvasPort: started.listener.port,
+          certificates: made,
+          acceptLoopback: testing,
+          outputDir: installed.outputDir,
+          verify: (prefix, token) => store.verifyPath(prefix, token) !== undefined,
+        });
+        if (previewStarted.ok) preview = previewStarted.listener;
+        else logInfo(`  iPad access: the preview listener could not start: ${previewStarted.error}`);
+      }
       renewalTimer = setInterval(() => void renew(), testing ? TEST_RENEWAL_CHECK_MS : RENEWAL_CHECK_MS);
       renewalTimer.unref();
       logInfo(`  iPad:     ${deviceAddress(localName, started.listener.port)}`);
@@ -211,6 +231,11 @@ export const ipadLayer = Layer.effect(
                   catch: (error) => unframedError("internal", `Could not write the iPad profile: ${errorText(error)}`),
                 }),
         ),
+      previewBase: (deviceId, project) => {
+        if (preview === undefined || localName === undefined) return null;
+        const token = store.signPath(deviceId, previewPrefix(project), config.signedUrlTtlMs);
+        return token === undefined ? null : `${deviceAddress(localName, preview.port)}${signedPreviewPath(token, project)}`;
+      },
       stop: Effect.promise(() => stopListener(1001)),
     });
   }),

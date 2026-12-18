@@ -31,7 +31,7 @@ import { currentSlots } from "../chrome/slots.ts";
 import { copyAsPrompt } from "../generate/copyAsPrompt.ts";
 import { isTextResult } from "../generate/facts.ts";
 import { useActivation, useEngine } from "../context.ts";
-import { useIsDevice } from "../deviceMode.ts";
+import { useMachineActionsHidden } from "../deviceMode.ts";
 import { useFeatures } from "../features.ts";
 import { useActiveProject } from "../project/activation.ts";
 import { showError, showNotice } from "../toasts.tsx";
@@ -41,6 +41,7 @@ import { groupRecipeOf, setGroupRecipe } from "./groupRecipes.ts";
 import { ungroup, wrapSelection } from "./groups.ts";
 import { platform } from "./platform.ts";
 import { labelJustRightClicked, startRename } from "./rename.ts";
+import { convertToPrompt, convertToTextBox } from "./textBoxConvert.ts";
 import { pinnedAtom, togglePin } from "../artifacts/state.ts";
 import { copyLink } from "../chrome/copyLink.ts";
 
@@ -66,6 +67,7 @@ const menuShape = (editor: Editor, shape: TLShape): MenuShape => {
     ...(marker?.kind === "project-file" ? { file: marker.file } : artifactFile ? { file: artifactFile } : audioFile ? { file: audioFile } : {}),
     ...(marker?.kind === "link" ? { link: true } : {}),
     ...(isTextResult(shape) ? { textResult: true } : {}),
+    ...(shape.type === "text" && (shape.meta as { box?: unknown }).box !== undefined ? { textBox: true } : {}),
     ...(parent?.type === "frame" ? { parent: parent.id } : {}),
     ...(groupRecipeOf(shape) ? { recipe: true } : {}),
     ...(artifactFile ? { filledArtifact: true } : {}),
@@ -110,7 +112,7 @@ const UnframedSections = () => {
   const engine = useEngine();
   const project = useActiveProject(useActivation()) ?? "";
   const actions = useActions();
-  const device = useIsDevice();
+  const machineHidden = useMachineActionsHidden();
   const features = useFeatures();
   const [opened] = useState<Opened>(() => {
     const point = editor.inputs.getCurrentPagePoint().clone();
@@ -132,7 +134,7 @@ const UnframedSections = () => {
     libraryRegistered: currentSlots().addToLibrary !== undefined,
     platform: platform(),
     pinned: pinnedAtom(project).get(),
-    device,
+    device: machineHidden,
     features,
   });
 
@@ -180,6 +182,12 @@ const UnframedSections = () => {
       case "copy-as-prompt":
         if (opened.clicked) copyAsPrompt(editor, opened.clicked);
         return;
+      case "convert-to-text-box":
+        convertToTextBox(editor, item.shapes);
+        return;
+      case "convert-to-prompt":
+        convertToPrompt(editor, item.shapes);
+        return;
       case "cut":
       case "copy":
         selectClickedWhenEmpty();
@@ -215,8 +223,8 @@ const UnframedSections = () => {
     <>
       {sections.map((section) => (
         <TldrawUiMenuGroup key={section.section} id={`unframed-${section.section}`}>
-          {/* tldraw's menu is not a kit Menu, so the heading carries the kit's menu label recipe itself. */}
-          <div data-testid="context-menu-heading" role="presentation" className="px-2 py-1.5 text-xs font-medium text-(--tldraw-menu-heading)">
+          {/* tldraw's menu is not a kit Menu, so the heading carries the kit's menu label recipe, inset to tldraw's row text. */}
+          <div data-testid="context-menu-heading" role="presentation" className="px-3 py-1.5 text-xs font-medium text-(--tldraw-menu-heading)">
             {section.heading}
           </div>
           {section.items.map((item) =>

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { TextRunRequest } from "@unframed/contracts";
 import { plainText } from "@unframed/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { promptShape } from "./canvasRecords.ts";
 import { eventsOf, finished, pngBytes, until } from "./generation.ts";
 import { gate } from "./openRouterStub.ts";
 import { folderOf, readSidecar, roomShapes, startTexting, textSidecars, upload, type Texting } from "./texting.ts";
@@ -140,6 +141,18 @@ describe("run.text", () => {
     const firstSidecar = shapes.find((shape) => shape.id === first.placeholders[0]).meta.unframed.result.sidecar;
     const secondShape = shapes.find((shape) => shape.id === second.placeholders[0]);
     expect((await readSidecar(texting, secondShape.meta.unframed.result.sidecar)).recipe.of).toEqual({ sidecar: firstSidecar, action: "regenerate" });
+  });
+
+  it("lands on the page its sources are on, not the file's first page", async () => {
+    await texting.rpc.call("testCanvas.apply", {
+      project: "board",
+      change: { put: [{ id: "page:second", typeName: "page", name: "Second", index: "a9", meta: {} }, promptShape("on-second", "290", "a fox on page two", { parentId: "page:second" })], remove: [] },
+      origin: { kind: "system", id: "test-seed" },
+    });
+    texting.answerText(() => ({ kind: "text", text: "an answer" }));
+    const run = await texting.rpc.call("run.text", textRequest({ sources: ["shape:on-second"] }));
+    await finished(texting.events, run.runId);
+    expect((await roomShapes(texting)).find((shape) => shape.id === run.placeholders[0]).parentId).toBe("page:second");
   });
 
   it("deletes its placeholder when the call fails, and reports why", async () => {

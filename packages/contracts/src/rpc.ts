@@ -31,7 +31,8 @@ import { LegacyImportMarkSeen, LegacyImportReport, LegacyImportRetry, LegacyImpo
 import { AgentConnectionsCreate, AgentConnectionsCreateAnswer, AgentConnectionsListAnswer, AgentConnectionsRevoke, AgentConnectionsSetSpendLimit } from "./agentConnections.ts";
 import { SelectionApply, SelectionReport, SelectionSnapshotResult, SelectionSubscribe } from "./selection.ts";
 import { IpadDevicesAnswer, IpadExportProfileAnswer, IpadPairStartAnswer, IpadRevoke, IpadSetAvailability, IpadStatus } from "./ipad.ts";
-import { ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
+import { NativeDevicesAnswer, NativeItemsAnswer, NativeItemsRequest, NativePairStartAnswer, NativeApplyDialsTextAnswer, NativeApplyDialsTextRequest, NativePreviewBaseAnswer, NativePreviewBaseRequest, NativeRevoke, NativeSetDials, NativeStatus } from "./native.ts";
+import { ArtifactApplyDials, ArtifactEdit, ArtifactImages, ArtifactPrepareEdit, ArtifactSourceTree } from "./elementEdits.ts";
 
 const Empty = Schema.Struct({});
 
@@ -111,6 +112,52 @@ export const IpadRevokeRpc = Rpc.make("ipad.revoke", {
 
 export const IpadExportProfileRpc = Rpc.make("ipad.exportProfile", {
   success: IpadExportProfileAnswer,
+  error: UnframedError,
+});
+
+export const NativeStatusRpc = Rpc.make("native.status", {
+  success: NativeStatus,
+  error: UnframedError,
+});
+
+export const NativePairStartRpc = Rpc.make("native.pairStart", {
+  success: NativePairStartAnswer,
+  error: UnframedError,
+});
+
+export const NativeDevicesRpc = Rpc.make("native.devices", {
+  success: NativeDevicesAnswer,
+  error: UnframedError,
+});
+
+export const NativeRevokeRpc = Rpc.make("native.revoke", {
+  payload: NativeRevoke,
+  success: Empty,
+  error: UnframedError,
+});
+
+export const NativeItemsRpc = Rpc.make("native.items", {
+  payload: NativeItemsRequest,
+  success: NativeItemsAnswer,
+  error: UnframedError,
+  stream: true,
+});
+
+export const NativeSetDialsRpc = Rpc.make("native.setDials", {
+  payload: NativeSetDials,
+  success: Empty,
+  error: UnframedError,
+});
+
+export const NativeApplyDialsTextRpc = Rpc.make("native.applyDialsText", {
+  payload: NativeApplyDialsTextRequest,
+  success: NativeApplyDialsTextAnswer,
+  error: UnframedError,
+});
+
+export const NativePreviewBaseRpc = Rpc.make("native.previewBase", {
+  payload: NativePreviewBaseRequest,
+  success: NativePreviewBaseAnswer,
   error: UnframedError,
 });
 
@@ -331,6 +378,14 @@ export const OrchestrationGetFullThreadDiff = Rpc.make("orchestration.getFullThr
 
 export const UnframedRpcs = RpcGroup.make(
   ServerHealth,
+  NativeStatusRpc,
+  NativePairStartRpc,
+  NativeDevicesRpc,
+  NativeRevokeRpc,
+  NativeItemsRpc,
+  NativeSetDialsRpc,
+  NativeApplyDialsTextRpc,
+  NativePreviewBaseRpc,
   SettingsGet,
   SettingsUpdate,
   SettingsSubscribe,
@@ -417,6 +472,7 @@ export const UnframedRpcs = RpcGroup.make(
   ArtifactSourceTree,
   ArtifactPrepareEdit,
   ArtifactEdit,
+  ArtifactApplyDials,
   ArtifactImages,
   NodeRun,
   ChainRun,

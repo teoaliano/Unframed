@@ -6,7 +6,9 @@ import { installLinkInbox } from "./project/designLinks.ts";
 import { installUpdateInbox } from "./settings/desktopUpdates.ts";
 import { followTheme } from "./theme/theme.ts";
 import "./theme/theme.css";
+import { installNativeSockets } from "./native/device.ts";
 
+installNativeSockets();
 followTheme();
 installLinkInbox();
 installUpdateInbox();

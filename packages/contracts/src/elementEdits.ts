@@ -98,6 +98,20 @@ export const ArtifactEdit = Rpc.make("artifact.edit", {
   error: UnframedError,
 });
 
+export const DialSkip = Schema.Struct({ path: Schema.String, reason: Schema.String });
+export type DialSkip = typeof DialSkip.Type;
+
+export const ArtifactApplyDials = Rpc.make("artifact.applyDials", {
+  payload: Schema.Struct({
+    project: Schema.String,
+    shapeId: Schema.String,
+    baseFile: Schema.String,
+    values: Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+  }),
+  success: Schema.Struct({ file: Schema.String, written: Schema.Array(Schema.String), skipped: Schema.Array(DialSkip) }),
+  error: UnframedError,
+});
+
 export const ArtifactImages = Rpc.make("artifact.images", {
   payload: Schema.Struct({ project: Schema.String, originalNames: Schema.optionalKey(Schema.Boolean) }),
   success: Schema.Struct({ images: Schema.Array(ArtifactImage) }),

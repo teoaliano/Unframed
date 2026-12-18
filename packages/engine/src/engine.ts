@@ -41,6 +41,7 @@ import { Agents, agentsLayer } from "./agent/layer.ts";
 import { RpcSockets, rpcSocketsLayer } from "./rpc/sockets.ts";
 import { IpadAccess, ipadLayer } from "./ipad/layer.ts";
 import { presenceLayer } from "./ipad/presence.ts";
+import { NativeAccess, nativeLayer as nativeAccessLayer } from "./nativeApp/layer.ts";
 import { Config } from "./services.ts";
 import { SettingsStore, settingsStoreLayer } from "./settingsStore.ts";
 import { Shutdown, shutdownLayer } from "./shutdown.ts";
@@ -124,7 +125,7 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
     Layer.provideMerge(mediaStoreLayer),
     Layer.provideMerge(canvasRoomsLayer),
     Layer.provideMerge(nativeLayer),
-    Layer.provideMerge(Layer.mergeAll(preferencesStoreLayer, agentConnectionsLayer, selectionHubLayer, ipadLayer)),
+    Layer.provideMerge(Layer.mergeAll(preferencesStoreLayer, agentConnectionsLayer, selectionHubLayer, ipadLayer, nativeAccessLayer)),
     Layer.provideMerge(projectsLayer),
     Layer.provideMerge(projectDatabaseLayer),
     Layer.provideMerge(openProjectsLayer),
@@ -160,13 +161,14 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
         agents: yield* Agents,
         oauth: yield* OAuth,
         ipad: yield* IpadAccess,
+        nativeAccess: yield* NativeAccess,
         shutdown,
         outputDir: store.outputDir,
       };
     }),
   );
   outputDir = () => runtime.runPromise(booted.outputDir);
-  const { settings, sockets, rooms, media, projects, shutdown, agents, oauth, ipad } = booted;
+  const { settings, sockets, rooms, media, projects, shutdown, agents, oauth, ipad, nativeAccess } = booted;
 
   const fileRoute = projectFileRoute((project) => runtime.runPromise(projects.folder(project)));
   const upload = uploadRoute(media);
@@ -186,6 +188,14 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
     ipad.install({
       routes: [fileRoute, upload, ...agents.attachmentRoutes, ...clientRoutes],
       upgrades: upgrade,
+      outputDir: () => runtime.runPromise(booted.outputDir),
+    }),
+  );
+  await runtime.runPromise(
+    nativeAccess.install({
+      routes: [fileRoute, upload, ...agents.attachmentRoutes, ...clientRoutes],
+      upgrades: upgrade,
+      outputDir: () => runtime.runPromise(booted.outputDir),
     }),
   );
   process.stdout.write(banner(apiPort, settings));
@@ -202,6 +212,7 @@ export const startEngine = async (host: EngineHost): Promise<RunningEngine> => {
     stopListening(api);
     preview.stopListening();
     await runtime.runPromise(ipad.stop);
+    await runtime.runPromise(nativeAccess.stop);
     await removeDiscovery(config.discoveryPath);
     await Promise.all([sockets.closeAll(1001), rooms.closeSockets(1001)]);
     await runtime.runPromise(shutdown.runHooks(startedAt));

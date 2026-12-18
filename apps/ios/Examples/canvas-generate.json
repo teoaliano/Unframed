@@ -1,0 +1,50 @@
+{
+  "type": "generate",
+  "tray": {
+    "medium": "image",
+    "media": [
+      {
+        "id": "image",
+        "label": "image"
+      },
+      {
+        "id": "video",
+        "label": "video"
+      }
+    ],
+    "sources": "2 sources",
+    "instruction": "make it blue",
+    "placeholder": "What should this make?",
+    "model": {
+      "id": "openai/gpt-image-2",
+      "label": "GPT Image 2"
+    },
+    "models": [
+      {
+        "id": "openai/gpt-image-2",
+        "label": "GPT Image 2"
+      }
+    ],
+    "props": [
+      {
+        "key": "size",
+        "label": "Size",
+        "value": "1024x1024",
+        "values": [
+          "1024x1024",
+          "1536x1024"
+        ]
+      }
+    ],
+    "finalPrompt": "A lone red fox\n\nmake it blue",
+    "cost": "$0.04",
+    "warnings": [
+      "One reference is too large and was shrunk."
+    ],
+    "blockers": [],
+    "failure": null,
+    "sendLabel": "Generate",
+    "sending": false,
+    "canGenerate": true
+  }
+}

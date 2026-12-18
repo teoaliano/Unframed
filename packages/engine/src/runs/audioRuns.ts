@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import { join } from "node:path";
 import {
   AUDIO_DEFAULT_SIZE,
@@ -71,7 +72,7 @@ export const makeAudioRuns = (deps: AudioRunDeps) => {
         const sidecar = resultMetaOf(records.find((record) => record.id === request.of!.shapeId) ?? {})?.sidecar;
         if (typeof sidecar === "string") of = { sidecar, action: request.of.action };
       }
-      const pageId = records.find((record) => record.typeName === "page")?.id ?? "page:page";
+      const pageId = pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, [...request.sources, request.of?.shapeId]);
       const [at] = placeResults(request.anchor, [AUDIO_DEFAULT_SIZE], deps.obstacles(records, request));
       let versionId: string | undefined;
       const placeholder = audioPlaceholder({
