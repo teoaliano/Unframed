@@ -5,6 +5,7 @@ export const STORAGE_EVENTS_PATH = "/__unframed/storage/events";
 export const SHARED_STORAGE_LIMIT = 1_000_000;
 export const STORAGE_BODY_LIMIT = 8_000_000;
 const KEEPALIVE_LIMIT = 60_000;
+const OPEN_LIMIT_MS = 15_000;
 
 export type StorageEntries = ReadonlyArray<readonly [string, string]>;
 
@@ -88,7 +89,7 @@ function seedSharedStorage(win: any, entries: ReadonlyArray<readonly [string, st
   }
 }
 
-function syncSharedStorage(win: any, config: { readonly path: string; readonly events: string; readonly keepalive: number; readonly client: string }): void {
+function syncSharedStorage(win: any, config: { readonly path: string; readonly events: string; readonly keepalive: number; readonly openLimit: number; readonly client: string }): void {
   let store: any;
   try {
     store = win.localStorage;
@@ -151,22 +152,32 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
     else mirror.set(key, value);
     win.dispatchEvent(new win.StorageEvent("storage", { key, oldValue: old, newValue: value, url: win.location.href, storageArea: store }));
   };
-  const events = new win.EventSource(`${config.events}?client=${encodeURIComponent(client)}`);
-  events.onmessage = (event: { data: string }) => {
-    let change: any;
-    try {
-      change = JSON.parse(event.data);
-    } catch {
-      return;
-    }
-    for (const entry of Array.isArray(change?.set) ? change.set : []) if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string") apply(entry[0], entry[1]);
-    for (const key of Array.isArray(change?.remove) ? change.remove : []) if (typeof key === "string") apply(key, null);
+  let events: any;
+  const open = () => {
+    if (events) return;
+    events = new win.EventSource(`${config.events}?client=${encodeURIComponent(client)}`);
+    events.onmessage = (event: { data: string }) => {
+      let change: any;
+      try {
+        change = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      for (const entry of Array.isArray(change?.set) ? change.set : []) if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string") apply(entry[0], entry[1]);
+      for (const key of Array.isArray(change?.remove) ? change.remove : []) if (typeof key === "string") apply(key, null);
+    };
   };
+  if (win.document?.readyState === "complete") {
+    open();
+    return;
+  }
+  win.addEventListener("load", open);
+  if (typeof win.setTimeout === "function") win.setTimeout(open, config.openLimit);
 }
 
 export const storageSeedSource = (entries: StorageEntries): string => `(${seedSharedStorage.toString()})(window, ${scriptJson(entries)});\n`;
 
 export const storageSyncSource = (client: string): string =>
-  `(${syncSharedStorage.toString()})(window, ${JSON.stringify({ path: STORAGE_PATH, events: STORAGE_EVENTS_PATH, keepalive: KEEPALIVE_LIMIT, client })});\n`;
+  `(${syncSharedStorage.toString()})(window, ${JSON.stringify({ path: STORAGE_PATH, events: STORAGE_EVENTS_PATH, keepalive: KEEPALIVE_LIMIT, openLimit: OPEN_LIMIT_MS, client })});\n`;
 
 export const storageEventText = (write: StorageWrite): string => `data: ${JSON.stringify(write)}\n\n`;

@@ -25,7 +25,7 @@ class FakeStorage {
   }
 }
 
-const fakeWindow = (items: Record<string, string>) => {
+const fakeWindow = (items: Record<string, string>, readyState = "complete") => {
   class Storage extends FakeStorage {}
   const localStorage = new Storage();
   const sessionStorage = new Storage();
@@ -35,6 +35,7 @@ const fakeWindow = (items: Record<string, string>) => {
   const sources: any[] = [];
   const listeners = new Map<string, () => void>();
   const microtasks: Array<() => void> = [];
+  const timers: Array<{ readonly run: () => void; readonly ms: number }> = [];
   class EventSource {
     onmessage: ((event: { data: string }) => void) | undefined;
     readonly url: string;
@@ -62,6 +63,8 @@ const fakeWindow = (items: Record<string, string>) => {
       posts.push({ url, body: JSON.parse(init.body), keepalive: init.keepalive });
       return Promise.resolve();
     },
+    document: { readyState },
+    setTimeout: (run: () => void, ms: number) => timers.push({ run, ms }),
     queueMicrotask: (run: () => void) => microtasks.push(run),
     addEventListener: (name: string, run: () => void) => listeners.set(name, run),
     dispatchEvent: (event: unknown) => dispatched.push(event),
@@ -69,7 +72,7 @@ const fakeWindow = (items: Record<string, string>) => {
   const settle = () => {
     while (microtasks.length > 0) microtasks.shift()!();
   };
-  return { win, localStorage, sessionStorage, posts, dispatched, sources, listeners, settle };
+  return { win, localStorage, sessionStorage, posts, dispatched, sources, listeners, timers, settle };
 };
 
 const run = (source: string, win: unknown) => new Function("window", source)(win);
@@ -153,6 +156,24 @@ describe("the bridge's part of the shared localStorage", () => {
       ["storage", "same", null, "1", true],
     ]);
     expect(posts).toEqual([]);
+  });
+
+  it("holds its event connection back until the page has loaded, so it does not take one of the page's connections while the page loads, and opens it at the latest after a limit", () => {
+    const loaded = fakeWindow({}, "loading");
+    run(storageSyncSource("client-1"), loaded.win);
+    expect(loaded.sources).toHaveLength(0);
+    loaded.listeners.get("load")!();
+    expect(loaded.sources).toHaveLength(1);
+    loaded.timers[0]!.run();
+    expect(loaded.sources).toHaveLength(1);
+
+    const slow = fakeWindow({}, "loading");
+    run(storageSyncSource("client-2"), slow.win);
+    expect(slow.timers[0]!.ms).toBeLessThan(60_000);
+    slow.timers[0]!.run();
+    expect(slow.sources).toHaveLength(1);
+    slow.listeners.get("load")!();
+    expect(slow.sources).toHaveLength(1);
   });
 
   it("sends a batch too large for keepalive as an ordinary request", () => {
