@@ -26,7 +26,7 @@ test("a new Repository's first Screen gets its picture, goes live through the pr
     await expect(page.frameLocator("[data-screen-of] iframe[data-screen-frame]").getByRole("heading", { name: "Fake app" })).toBeVisible();
     await expect(screen).toHaveAttribute("data-painted", "true");
     await expect(frame).toHaveCSS("pointer-events", "auto");
-    await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveCount(0);
+    await expect(screen.locator("[data-testid=screen-snapshot]")).toHaveCSS("visibility", "hidden");
 
     await page.keyboard.press("Escape");
     await expect(screen).toHaveAttribute("data-tier", "parked");
