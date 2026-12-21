@@ -8,30 +8,42 @@ export const webDist = (): string => {
   return dist;
 };
 
-// Provider detection must never find the machine's own Claude or Codex, nor start the
-// person's login shell: a test that needs them names fakes in the data folder's `.env`
-// (which wins over these) or its own SHELL.
+// Keeps tests off the machine's own Claude, Codex and login shell: a test that needs one names a fake in `.env` or its own SHELL.
 const NO_AGENT_CLI = { CLAUDE_PATH: "/nonexistent/unframed-test/claude", CODEX_PATH: "/nonexistent/unframed-test/codex", SHELL: "/bin/sh" };
 
-/** The key a hosted engine has unless the test gives it a `.env` of its own. */
 export const FIXTURE_KEY = "sk-or-v1-test-key-0000abcd";
 
-// Every test but the onboarding's starts past the first-run checklist, on the `default` project.
 export const ONBOARDING_DONE = { onboarding: { done: true, seen: [] } };
 
 export interface HostedEngineOptions extends EngineOptions {
-  /** Create `default` with the two sample prompts on it before the app opens (default true). New projects start empty. */
   readonly samplePrompts?: boolean;
 }
 
-export const startHostedEngine = async ({ samplePrompts = true, ...options }: HostedEngineOptions = {}): Promise<TestEngine> => {
+const STARTUP_BUDGET = 120_000;
+
+export const startUp = async <T>(start: () => Promise<T>): Promise<T> => {
+  const info = base.info();
+  const budget = info.timeout;
+  if (budget === 0) return start();
+  const began = Date.now();
+  info.setTimeout(budget + STARTUP_BUDGET);
+  try {
+    return await start();
+  } finally {
+    info.setTimeout(budget + Date.now() - began);
+  }
+};
+
+export const startHostedEngine = (options: HostedEngineOptions = {}): Promise<TestEngine> => startUp(() => hostedEngine(options));
+
+const hostedEngine = async ({ samplePrompts = true, ...options }: HostedEngineOptions): Promise<TestEngine> => {
   const engine = await startEngine({
     clientDist: webDist(),
     preferences: ONBOARDING_DONE,
     ...options,
     env: {
       UNFRAMED_TEST_CANVAS: "1",
-      // Spec 09: no engine-owned Chrome for snapshots or renders unless a test asks for the stub.
+      // No engine-owned Chrome for snapshots or renders unless a test asks for the stub.
       UNFRAMED_TEST_RENDERER: "no-chrome",
       ...NO_AGENT_CLI,
       ...(options.dotenv === undefined ? { OPENROUTER_API_KEY: FIXTURE_KEY } : {}),
@@ -62,13 +74,11 @@ export const test = base.extend<Fixtures>({
 export { expect } from "@playwright/test";
 
 export interface RpcSocketWatch {
-  /** Every socket the page opened to `/ws`, in order. */
   readonly sockets: Array<{ socket: WebSocket; openedAt: number; closedAt?: number; frames: any[] }>;
-  /** Resolves once socket `index` has received a frame that matches. */
   frame(index: number, predicate: (message: any) => boolean, timeout?: number): Promise<any>;
 }
 
-/** Records every `/ws` socket the page opens and every frame it receives. Attach before navigating. */
+/** Attach before navigating. */
 export const watchRpcSockets = (page: Page): RpcSocketWatch => {
   const sockets: RpcSocketWatch["sockets"] = [];
   page.on("websocket", (socket) => {
@@ -103,7 +113,6 @@ export const watchRpcSockets = (page: Page): RpcSocketWatch => {
   };
 };
 
-/** A settings chunk from `settings.subscribe`, optionally with a given text model. */
 export const isSettingsChunk =
   (textModel?: string) =>
   (message: any): boolean =>
