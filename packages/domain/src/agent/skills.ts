@@ -90,15 +90,15 @@ export const parseSkillFrontmatter = (text: string): SkillFrontmatter | undefine
   };
 };
 
-export const SCRIPT_PUNCTUATION = /(?=[　-〿＀-￯،؛؟۔])[\p{P}\p{S}]/u;
+const SCRIPT_PUNCTUATION = String.raw`(?=[　-〿＀-￯،؛؟۔])[\p{P}\p{S}]`;
 
-const SKILL_TRAILING_PUNCTUATION = `*~.,;:!?…)]}"'’”»`;
-const SKILL_TRAILING_END = String.raw`\s|$|${SCRIPT_PUNCTUATION.source}`;
-const SKILL_TRAILING_BOUNDARY = String.raw`(?=${SKILL_TRAILING_END}|[${SKILL_TRAILING_PUNCTUATION.replace("]", "\\]")}]+(?=${SKILL_TRAILING_END}))`;
+const SKILL_TRAILING_PUNCTUATION = String.raw`*~.,;:!?…)\]}"'’”»`;
+const SKILL_TRAILING_END = String.raw`\s|$|${SCRIPT_PUNCTUATION}`;
+const SKILL_TRAILING_BOUNDARY = String.raw`(?=${SKILL_TRAILING_END}|[${SKILL_TRAILING_PUNCTUATION}]+(?=${SKILL_TRAILING_END}))`;
 const AMOUNT = String.raw`[0-9][0-9_]*(?:[kK]|[mMbBtT]n?|[eE][0-9]+)?`;
-const SKILL_MENTION_SOURCE = String.raw`((?:^|\s|${SCRIPT_PUNCTUATION.source})[*~]*)\p{Sc}(?!${AMOUNT}(?:-${AMOUNT})?(?![a-zA-Z0-9_-]|:[a-zA-Z0-9_-]))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)`;
+const SKILL_MENTION_SOURCE = String.raw`((?:^|\s|${SCRIPT_PUNCTUATION})[*~]*)\p{Sc}(?!${AMOUNT}(?:-${AMOUNT})?(?![a-zA-Z0-9_-]|:[a-zA-Z0-9_-]))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)`;
 
-export const SKILL_MENTION_PATTERN = new RegExp(`${SKILL_MENTION_SOURCE}${SKILL_TRAILING_BOUNDARY}`, "gu");
+const SKILL_MENTION_PATTERN = new RegExp(`${SKILL_MENTION_SOURCE}${SKILL_TRAILING_BOUNDARY}`, "gu");
 
 export const hasSkillMention = (text: string): boolean => !text.matchAll(SKILL_MENTION_PATTERN).next().done;
 
@@ -247,7 +247,7 @@ export const enabledPluginInstalls = (
   return installs;
 };
 
-export const syncedPluginDirectoryName = (name: string): string => name.replace(/[<>:"|?*\\/]/g, "_").replace(/[. ]+$/, "");
+const syncedPluginDirectoryName =(name: string): string => name.replace(/[<>:"|?*\\/]/g, "_").replace(/[. ]+$/, "");
 
 const ACCOUNT_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
