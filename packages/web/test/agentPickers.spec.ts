@@ -104,6 +104,16 @@ test("/ offers the built-ins, the provider's commands and its skills; each does 
   await expect(box.locator("[data-agent-chip='skill']")).toHaveText("$brand");
   await clear(page);
 
+  await box.pressSequentially("tidy this with /");
+  await expect(commands(page).getByRole("option")).toHaveText(["/modelSwitch response model for this chat", "/skill:brandApply the house brandClaude"]);
+  await box.pressSequentially("br");
+  await page.keyboard.press("Enter");
+  await expect(box.locator("[data-agent-chip='skill']")).toHaveText("$brand");
+  await clear(page);
+  await box.pressSequentially("read /src/a");
+  await expect(commands(page)).toHaveCount(0);
+  await clear(page);
+
   // Nothing matches.
   await box.pressSequentially("/zzzz");
   await expect(commands(page).getByText("No matching command.", { exact: true })).toBeVisible();

@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { ProviderStatus, ProviderStatuses } from "@unframed/contracts";
@@ -12,11 +11,10 @@ import {
   claudeCommands,
   claudeModelRows,
   claudeProbeAuth,
-  claudeSkills,
   classifyProvider,
   codexSkills,
   mergePath,
-  mergeSkillOverrides,
+  offeredSkills,
   parseCodexLoginStatus,
   resolveWindowsCommand,
   runEnvironment as buildEnvironment,
@@ -25,7 +23,6 @@ import {
   type AuthProbe,
   type ModelRow,
   type OfferedCommand,
-  type SkillFile,
   type VersionRun,
 } from "@unframed/domain";
 import * as Context from "effect/Context";
@@ -34,6 +31,7 @@ import * as Layer from "effect/Layer";
 import { errorText, logInfo } from "../log.ts";
 import { Config } from "../services.ts";
 import { SettingsStore } from "../settingsStore.ts";
+import { scanClaudeSkills } from "./claudeSkills.ts";
 import { CodexRpc, initializeCodex } from "./codexRpc.ts";
 import { ENGINE_VERSION } from "./version.ts";
 
@@ -195,39 +193,6 @@ const probeClaude = async (run: RunEnvironment): Promise<ClaudeProbe> => {
   }
 };
 
-const readSkillFolder = async (root: string): Promise<SkillFile[]> => {
-  const names = await readdir(root).catch(() => [] as string[]);
-  const files: SkillFile[] = [];
-  for (const folder of names.sort()) {
-    const text = await readFile(join(root, folder, "SKILL.md"), "utf8").catch(() => undefined);
-    if (text !== undefined) files.push({ folder, text });
-  }
-  return files;
-};
-
-const readJson = async (path: string): Promise<unknown> => {
-  try {
-    return JSON.parse(await readFile(path, "utf8"));
-  } catch {
-    return undefined;
-  }
-};
-
-/** Claude's skills from the config folder and the project's `.claude/skills`. */
-const scanClaudeSkills = async (env: Record<string, string>, projectFolder: string | undefined): Promise<OfferedCommand[]> => {
-  const configDir = env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".claude");
-  const settings = [await readJson(join(configDir, "settings.json"))];
-  if (projectFolder !== undefined) {
-    settings.push(await readJson(join(projectFolder, ".claude", "settings.json")));
-    settings.push(await readJson(join(projectFolder, ".claude", "settings.local.json")));
-  }
-  return claudeSkills({
-    config: await readSkillFolder(join(configDir, "skills")),
-    project: projectFolder === undefined ? [] : await readSkillFolder(join(projectFolder, ".claude", "skills")),
-    overrides: mergeSkillOverrides(settings),
-  });
-};
-
 interface CodexListing {
   readonly models: ReadonlyArray<ModelRow>;
   readonly skills: ReadonlyArray<OfferedCommand>;
@@ -351,7 +316,7 @@ export const providerDetectionLayer = Layer.effect(
         probe = claude.auth;
         models = claude.models;
         commands = claude.commands;
-        skills = await scanClaudeSkills(run.env, projectFolder);
+        skills = offeredSkills(await scanClaudeSkills(run.env, projectFolder, config.platform));
       } else if (ran) {
         const login = await runCommand(run.executable, ["login", "status"], run.env, CODEX_LOGIN_TIMEOUT_MS);
         probe = login.kind === "exited" ? parseCodexLoginStatus(login.output) : { kind: "unknown" };

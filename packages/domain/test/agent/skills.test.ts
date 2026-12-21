@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { claudeCommands, claudeSkills, CODEX_FIXED_COMMANDS, codexSkills, mergeSkillOverrides, parseSkillFrontmatter } from "../../src/index.ts";
+import {
+  type ClaudeSkill,
+  claudeCommands,
+  CODEX_FIXED_COMMANDS,
+  codexSkills,
+  discoverClaudeSkills,
+  enabledPluginInstalls,
+  hasSkillMention,
+  mergeClaudeSkillSettings,
+  offeredSkills,
+  parseSkillFrontmatter,
+  planClaudeSkillDispatch,
+  syncedBucket,
+  syncedPluginFolder,
+} from "../../src/index.ts";
 
 const skill = (fields: string) => `---\n${fields}\n---\n\n# Body\n`;
 
@@ -21,40 +35,155 @@ describe("skill frontmatter", () => {
 });
 
 describe("Claude's skills", () => {
-  it("lists the config folder's skills, then the project's", () => {
-    const skills = claudeSkills({
-      config: [{ folder: "tidy", text: skill("description: Tidy") }],
-      project: [{ folder: "brief", text: skill("name: brief\ndescription: Read the brief") }],
-      overrides: {},
-    });
+  it("lists the config folder's and the project's skills, by name", () => {
+    const skills = offeredSkills(
+      discoverClaudeSkills({
+        config: [{ folder: "tidy", text: skill("description: Tidy") }],
+        project: [{ folder: "brief", text: skill("name: brief\ndescription: Read the brief") }],
+        overrides: {},
+      }),
+    );
     expect(skills).toEqual([
-      { name: "tidy", description: "Tidy" },
       { name: "brief", description: "Read the brief" },
+      { name: "tidy", description: "Tidy" },
     ]);
   });
 
   it("lets the config folder win a name clash", () => {
-    const skills = claudeSkills({
-      config: [{ folder: "tidy", text: skill("description: From the config folder") }],
-      project: [{ folder: "tidy", text: skill("description: From the project") }],
-      overrides: {},
-    });
+    const skills = offeredSkills(
+      discoverClaudeSkills({
+        config: [{ folder: "tidy", text: skill("description: From the config folder") }],
+        project: [{ folder: "tidy", text: skill("description: From the project") }],
+        overrides: {},
+      }),
+    );
     expect(skills).toEqual([{ name: "tidy", description: "From the config folder" }]);
   });
 
-  it("leaves out skills switched off in Claude's settings, the person may not invoke, or with no frontmatter", () => {
-    const overrides = mergeSkillOverrides([{ skillOverrides: { tidy: "on", brief: "on" } }, { skillOverrides: { tidy: "off" } }, "not json"]);
+  it("leaves out skills switched off in Claude's settings or the person may not invoke, and keeps one with no frontmatter", () => {
+    const { overrides } = mergeClaudeSkillSettings([{ skillOverrides: { tidy: "on", brief: "on" } }, { skillOverrides: { tidy: "off" } }, "not json"]);
     expect(overrides).toEqual({ tidy: "off", brief: "on" });
-    const skills = claudeSkills({
-      config: [
-        { folder: "tidy", text: skill("description: Tidy") },
-        { folder: "hidden", text: skill("user-invocable: false") },
-        { folder: "plain", text: "no frontmatter" },
+    const skills = offeredSkills(
+      discoverClaudeSkills({
+        config: [
+          { folder: "tidy", text: skill("description: Tidy") },
+          { folder: "hidden", text: skill("user-invocable: false") },
+          { folder: "plain", text: "no frontmatter" },
+        ],
+        project: [{ folder: "brief", text: skill("description: Brief") }],
+        overrides,
+      }),
+    );
+    expect(skills.map((entry) => entry.name)).toEqual(["brief", "plain"]);
+  });
+});
+
+describe("Claude's skill discovery", () => {
+  const ORG = "e3929136-13bd-4148-a69e-de2138d31051";
+  const ACCOUNT = "0ff4fafb-a3ac-4314-83a3-eeb7ea8b5728";
+
+  it("names a local skill by its folder, a plugin's as <plugin>:<folder>, a synced one as anthropic-skills:<folder>", () => {
+    const skills = discoverClaudeSkills({
+      config: [{ folder: "tidy", text: skill("name: something-else\ndescription: Tidy"), path: "/c/tidy/SKILL.md" }],
+      project: [],
+      plugins: [
+        { files: [{ folder: "docx", text: skill("description: Word files") }], prefix: "anthropic-skills", synced: true },
+        { files: [{ folder: "figma use", text: skill("description: Figma") }], prefix: "figma" },
+        { files: [{ folder: "root", text: skill("name: dessn:board\ndescription: Boards") }], prefix: "dessn", single: true },
       ],
-      project: [{ folder: "brief", text: skill("description: Brief") }],
-      overrides,
+      overrides: {},
     });
-    expect(skills.map((entry) => entry.name)).toEqual(["brief"]);
+    expect(skills.map((entry) => entry.name)).toEqual(["anthropic-skills:docx", "dessn:board", "figma:figma-use", "tidy"]);
+    expect(skills.find((entry) => entry.name === "tidy")?.path).toBe("/c/tidy/SKILL.md");
+  });
+
+  it("refuses a local skill that claims the synced namespace, and lets the first root win a name", () => {
+    const skills = discoverClaudeSkills({
+      config: [{ folder: "anthropic-skills", text: skill("description: Squatter") }, { folder: "brief", text: skill("description: First") }],
+      project: [{ folder: "brief", text: skill("description: Second") }],
+      overrides: {},
+    });
+    expect(skills.map((entry) => [entry.name, entry.description])).toEqual([["brief", "First"]]);
+  });
+
+  it("marks skills the person alone may start, from the frontmatter or an override; plugin skills ignore overrides", () => {
+    const skills = discoverClaudeSkills({
+      config: [{ folder: "deploy", text: skill("disable-model-invocation: true") }, { folder: "tidy", text: skill("description: Tidy") }],
+      project: [],
+      plugins: [{ files: [{ folder: "use", text: skill("description: Use") }], prefix: "figma" }],
+      overrides: { tidy: "user-invocable-only", "figma:use": "off" },
+    });
+    expect(skills.map((entry) => [entry.name, entry.userInvocationOnly, entry.enabled])).toEqual([
+      ["deploy", true, true],
+      ["figma:use", false, true],
+      ["tidy", true, true],
+    ]);
+  });
+
+  it("merges the settings files: later entries win, a non-boolean plugin entry clears it, the project file cannot hide synced items", () => {
+    expect(
+      mergeClaudeSkillSettings(
+        [
+          { enabledPlugins: { "figma@official": true, "dessn@dessn": true }, skillOverrides: { tidy: "on" } },
+          { enabledPlugins: { "figma@official": false }, syncClaudeAiSkills: false },
+          { enabledPlugins: { "dessn@dessn": { version: "1" } }, skillOverrides: { tidy: "off" }, syncClaudeAiPlugins: false },
+        ],
+        1,
+      ),
+    ).toEqual({ overrides: { tidy: "off" }, enabledPlugins: { "figma@official": false }, syncedPluginsHidden: true, syncedSkillsHidden: false });
+  });
+
+  it("loads each enabled plugin's first applicable install that exists", () => {
+    const installed = {
+      plugins: {
+        "figma@official": [{ scope: "user", installPath: "/gone" }, { scope: "user", installPath: "/cache/figma" }],
+        "dessn@dessn": [{ scope: "user", installPath: "/cache/dessn" }],
+        "local@market": [{ scope: "project", installPath: "/cache/local", projectPath: "/other" }],
+      },
+    };
+    const installs = enabledPluginInstalls(installed, { "figma@official": true, "dessn@dessn": false, "local@market": true }, "/project", (path) => path !== "/gone");
+    expect(installs).toEqual([{ key: "figma@official", name: "figma", installPath: "/cache/figma" }]);
+  });
+
+  it("finds the synced bucket from the signed-in account, and a synced plugin's folder", () => {
+    expect(syncedBucket({ organizationUuid: ORG.toUpperCase(), accountUuid: ACCOUNT }, {})).toBe(`${ORG}_${ACCOUNT}`);
+    expect(syncedBucket(undefined, { CLAUDE_CODE_ORGANIZATION_UUID: ORG })).toBe(`${ORG}_unbound`);
+    expect(syncedBucket({ organizationUuid: "nope", accountUuid: ACCOUNT }, {})).toBeUndefined();
+    expect(syncedPluginFolder({ pluginId: "p", name: "Brand: kit. ", generation: 3 })).toBe("Brand_ kit~g3");
+    expect(syncedPluginFolder({ pluginId: "p", name: ".hidden" })).toBeUndefined();
+  });
+});
+
+describe("sending a skill to Claude", () => {
+  const found = (name: string, userInvocationOnly = false): ClaudeSkill => ({
+    name,
+    description: "",
+    path: `/s/${name}/SKILL.md`,
+    enabled: true,
+    userInvocable: true,
+    userInvocationOnly,
+  });
+  const skills = [found("tidy"), found("figma:use"), found("deploy", true)];
+
+  it("turns a skill that opens the prompt into its command block", () => {
+    expect(planClaudeSkillDispatch("$tidy the board", skills)).toEqual({ leadingText: "", commandText: "/tidy the board" });
+  });
+
+  it("leaves out a skill that is switched off or that the person may not invoke", () => {
+    expect(planClaudeSkillDispatch("$tidy and $deploy", [{ ...found("tidy"), enabled: false }, { ...found("deploy"), userInvocable: false }])).toBeUndefined();
+  });
+
+  it("puts the text before the last skill ahead of it, every mention as /name, and points Claude at an earlier user-only skill's file", () => {
+    expect(planClaudeSkillDispatch("first $deploy, then use $figma:use on it.", skills)).toEqual({
+      leadingText: "first /deploy [The user invoked this skill. Follow the instructions at: /s/deploy/SKILL.md], then use /figma:use on it.",
+      commandText: "/figma:use on it.",
+    });
+    expect(planClaudeSkillDispatch("please $tidy.", skills)).toEqual({ leadingText: "please /tidy.", commandText: "/tidy ." });
+  });
+
+  it("leaves money and unknown names alone", () => {
+    expect(hasSkillMention("it costs $20k")).toBe(false);
+    expect(planClaudeSkillDispatch("costs $20 and $unknown", skills)).toBeUndefined();
   });
 });
 

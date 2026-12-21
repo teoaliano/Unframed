@@ -10,8 +10,10 @@ import {
   claudeTurnPermissionMode,
   initialClaudeState,
   isCompactCommand,
+  hasSkillMention,
   mapClaudeMessage,
   modelMessage,
+  planClaudeSkillDispatch,
   UNFRAMED_TOOL_PREFIX,
   type ApprovalDecision,
   type ClaudeMapState,
@@ -21,6 +23,7 @@ import {
   type RuntimeMode,
 } from "@unframed/domain";
 import type { AdapterContext, ProviderAdapter, SessionStart, TitleInput, TurnInput } from "../adapter.ts";
+import { scanClaudeSkills } from "../claudeSkills.ts";
 import { MCP_SERVER_NAME } from "../mcp.ts";
 import { PermissionGate } from "../permissionGate.ts";
 import { errorText } from "../../log.ts";
@@ -75,6 +78,7 @@ interface ClaudeSession {
   readonly gate: PermissionGate;
   readonly projectDir: string;
   readonly attachmentsDir: string;
+  readonly env: Record<string, string>;
   state: ClaudeMapState;
   turnId: string | undefined;
   interactionMode: InteractionMode;
@@ -89,15 +93,18 @@ interface ClaudeSession {
 
 const IMAGE_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
 
-const messageContent = async (input: TurnInput): Promise<SDKUserMessage["message"]["content"]> => {
+const messageContent = async (input: TurnInput, env: Record<string, string>, projectDir: string): Promise<SDKUserMessage["message"]["content"]> => {
   if (input.command) return input.text.trim();
-  const blocks: Array<Record<string, unknown>> = [{ type: "text", text: modelMessage(input.preamble, input.text) }];
+  const dispatch = hasSkillMention(input.text) ? planClaudeSkillDispatch(input.text, await scanClaudeSkills(env, projectDir).catch(() => [])) : undefined;
+  const leading = modelMessage(input.preamble, dispatch ? dispatch.leadingText : input.text);
+  const blocks: Array<Record<string, unknown>> = leading === "" ? [] : [{ type: "text", text: leading }];
   for (const attachment of input.attachments) {
     if (attachment.kind !== "image" || !IMAGE_TYPES.has(attachment.type)) continue;
     const bytes = await readFile(attachment.path).catch(() => undefined);
     // An unreadable image keeps only its path line in the preamble.
     if (bytes) blocks.push({ type: "image", source: { type: "base64", media_type: attachment.type, data: bytes.toString("base64") } });
   }
+  if (dispatch !== undefined) blocks.push({ type: "text", text: dispatch.commandText });
   return blocks as unknown as SDKUserMessage["message"]["content"];
 };
 
@@ -266,6 +273,7 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
         gate,
         projectDir: input.projectDir,
         attachmentsDir: input.attachmentsDir,
+        env: input.environment.env,
         state: { ...initialClaudeState(), ...(stored.sessionId === undefined ? {} : { sessionId: stored.sessionId }), ...(stored.resumeSessionAt === undefined ? {} : { lastAssistantUuid: stored.resumeSessionAt }) },
         turnId: undefined,
         interactionMode: "default",
@@ -300,7 +308,7 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
         }
         emit(input.chatId, { type: "turn.started", turnId: input.turnId, payload: {} });
       }
-      const content = await messageContent(input);
+      const content = await messageContent(input, session.env, session.projectDir);
       const uuid = randomUUID();
       if (input.steer) session.unreadSteers.add(uuid);
       session.prompt.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid } as SDKUserMessage);

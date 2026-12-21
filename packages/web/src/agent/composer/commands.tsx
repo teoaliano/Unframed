@@ -23,11 +23,6 @@ const skillItems = (status: ProviderStatus | undefined, provider: AgentProvider,
     badge: providerName(provider),
   }));
 
-/**
- * What `/` offers at the start of the draft: the built-ins, the provider's own commands
- * (`/compact` only when it is the whole draft with no attachments) and its skills, ranked
- * by the query.
- */
 export const slashItems = (input: {
   readonly query: string;
   readonly status: ProviderStatus | undefined;
@@ -36,10 +31,12 @@ export const slashItems = (input: {
   readonly wholeDraft: boolean;
   /** Plan mode is on: `/plan` and `/default` are offered. */
   readonly planMode: boolean;
+  readonly atStart: boolean;
 }): CommandItem[] => {
+  const skillNames = new Set((input.status?.skills ?? []).map((skill) => skill.name.trim().toLowerCase()));
   const builtIns: CommandItem[] = BUILT_INS.filter((item) => input.planMode || item.name === "model").map((item) => ({ ...item, key: `builtin:${item.name}`, label: `/${item.name}` }));
   const commands: CommandItem[] = (input.status?.commands ?? [])
-    .filter((command) => command.name !== "compact" || input.wholeDraft)
+    .filter((command) => (command.name !== "compact" || input.wholeDraft) && !skillNames.has(command.name.trim().toLowerCase()))
     .map((command) => ({
       kind: "provider",
       name: command.name,
@@ -47,7 +44,8 @@ export const slashItems = (input: {
       key: `provider:${command.name}`,
       label: `/${command.name}`,
     }));
-  return searchSlashCommands(input.query, [...builtIns, ...commands, ...skillItems(input.status, input.provider, false)]);
+  const items = [...builtIns, ...commands, ...skillItems(input.status, input.provider, false)];
+  return searchSlashCommands(input.query, input.atStart ? items : items.filter((item) => item.kind === "skill" || item.key === "builtin:model"));
 };
 
 /** What `$` offers: the provider's skills alone. */
