@@ -152,6 +152,7 @@ export const artifactsLayer = Layer.effect(
       picturePort: (project, id) => run(instances.picturePort(project, id)),
       storageVersion: (project, id) => instances.storageVersion(project, id),
       storageChanges: (project, id) => instances.storageChanges(project, id),
+      shown: (project, id) => instances.shownScreens(project, id),
       revision: (project, id) =>
         run(
           Effect.flatMap(statusOf(project, id), (instance) => (instance === undefined ? Effect.succeed(undefined) : worktreeRevision(git, instance.worktree))),
@@ -186,6 +187,7 @@ export const artifactsLayer = Layer.effect(
     Effect.runForkWith(context)(Stream.runForEach(instances.everyChange, (instance) => Effect.sync(() => screens.instanceChanged(instance))));
     Effect.runForkWith(context)(Stream.runForEach(instances.touched, ({ project, id }) => Effect.sync(() => screens.touched(project, id))));
     Effect.runForkWith(context)(Stream.runForEach(instances.storageSettled, ({ project, id }) => Effect.sync(() => screens.storageSettled(project, id))));
+    Effect.runForkWith(context)(Stream.runForEach(instances.screenParked, ({ project, shape }) => Effect.sync(() => screens.parked(project, shape))));
     yield* rooms.afterOpen((project, room) => {
       screens.opened(project, room.read());
       void run(openProjects.register(project, "screen snapshots", Effect.sync(() => screens.forget(project))));
