@@ -117,20 +117,19 @@ test("the roll back confirmation lists the files one per line in a list that scr
           if (tops(range).size > 1) split.push(match[0]);
         }
       }
-      const lineStarts = (range: Range) => {
-        const starts = new Map<number, number>();
-        for (const rect of range.getClientRects()) {
-          if (rect.width === 0) continue;
-          const top = Math.round(rect.top);
-          starts.set(top, Math.min(starts.get(top) ?? Infinity, Math.round(rect.left)));
+      const lineStarts = (item: Element) => {
+        const boxes = (item.children.length === 0 ? [item] : [...item.children]).map((part) => part.getBoundingClientRect()).sort((a, b) => a.top - b.top || a.left - b.left);
+        const lines: Array<{ top: number; left: number }> = [];
+        for (const box of boxes) {
+          const line = lines.at(-1);
+          if (line !== undefined && box.top < line.top + box.height / 2) line.left = Math.min(line.left, box.left);
+          else lines.push({ top: box.top, left: box.left });
         }
-        return [...starts.entries()].sort(([a], [b]) => a - b).map(([, left]) => left);
+        return lines.map((line) => Math.round(line.left));
       };
       const items = [...element.querySelectorAll("li")].map((item) => {
-        const whole = document.createRange();
-        whole.selectNodeContents(item);
-        const starts = lineStarts(whole);
-        return { lines: tops(whole).size, left: Math.round(item.getBoundingClientRect().left), first: starts[0]!, later: starts.slice(1) };
+        const starts = lineStarts(item);
+        return { lines: starts.length, left: Math.round(item.getBoundingClientRect().left), first: starts[0]!, later: starts.slice(1) };
       });
       const indent = Math.round(parseFloat(getComputedStyle(element.querySelector("li")!).paddingInlineStart));
       const dialogBox = element.closest("[role=alertdialog]")!.getBoundingClientRect();
