@@ -102,12 +102,12 @@ export const useScreenEditor = ({ doc, engine, project, shapeId, screen, chatCli
           announcement: heard,
           chips: (elements) => elements.map((element) => screenChip(element, session().reports[element.elementId ?? ""] ?? {})),
           parameters: ({ title, railVisible }) => <ScreenParameters shapeId={shapeId} screen={screen} title={title} state={state} railVisible={railVisible} />,
-          badge: <BranchChip owner={doc} shapeId={shapeId} hitArea />,
+          badge: <BranchChip owner={doc} shapeId={shapeId} />,
           actions: (
             <span className="flex shrink-0 items-center gap-2">
-              <OpenInBrowser owner={doc} shapeId={shapeId} size="icon" hitArea />
-              <ResetScreen owner={doc} shapeId={shapeId} size="icon" hitArea />
-              <KeepScreenPage owner={doc} shapeId={shapeId} size="icon" hitArea />
+              <OpenInBrowser owner={doc} shapeId={shapeId} size="icon" />
+              <ResetScreen owner={doc} shapeId={shapeId} size="icon" />
+              <KeepScreenPage owner={doc} shapeId={shapeId} size="icon" />
             </span>
           ),
           stage: ({ overlay, onEdit, onEditReady }) => ({
