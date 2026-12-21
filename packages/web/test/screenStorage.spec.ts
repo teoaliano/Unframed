@@ -58,15 +58,34 @@ test("a sign-in a page writes as a property reaches the branch's other Screens, 
       .evaluate(() => {
         const storage = localStorage as Storage & Record<string, string>;
         storage.token = "property-token";
+        const { getItem, key } = storage;
         return {
           same: storage === window.localStorage && storage.getItem === storage.getItem,
           isStorage: storage instanceof Storage,
           keys: Object.keys(storage),
           read: Storage.prototype.getItem.call(storage, "token"),
           length: storage.length,
+          property: storage.token,
+          has: "token" in storage,
+          own: storage.hasOwnProperty("token") && Object.prototype.hasOwnProperty.call(storage, "token"),
+          json: JSON.stringify(storage),
+          spread: { ...storage },
+          takenOff: [getItem.call(storage, "token"), key.call(storage, 0)],
         };
       });
-    expect(behaves).toEqual({ same: true, isStorage: true, keys: ["token"], read: "property-token", length: 1 });
+    expect(behaves).toEqual({
+      same: true,
+      isStorage: true,
+      keys: ["token"],
+      read: "property-token",
+      length: 1,
+      property: "property-token",
+      has: true,
+      own: true,
+      json: '{"token":"property-token"}',
+      spread: { token: "property-token" },
+      takenOff: ["property-token", "token"],
+    });
 
     await clickShape(page, second.id);
     await expect(frameOf(second.id).locator("#token")).toHaveText("property-token", { timeout: 30_000 });
