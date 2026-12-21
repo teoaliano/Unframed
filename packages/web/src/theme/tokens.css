@@ -300,7 +300,7 @@
   --button-destructive-glass-inner-glow-hover: var(--button-destructive-glass-inner-glow);
   --button-destructive-glass-inner-glow-pressed: var(--button-destructive-glass-inner-glow);
   --button-destructive-glass-sheen-hover-opacity: var(--button-destructive-glass-sheen-opacity);
-  --button-destructive-glass-sheen-opacity: 60%;
+  --button-destructive-glass-sheen-opacity: 20%;
   --button-destructive-glass-sheen-pressed-opacity: var(--button-destructive-glass-sheen-opacity);
   --button-destructive-glass-specular-hover-opacity: var(--button-destructive-glass-specular-opacity);
   --button-destructive-glass-specular-opacity: 100%;
@@ -310,7 +310,7 @@
   --button-destructive-icon-pressed: var(--button-destructive-foreground-pressed);
   --button-destructive-shadow: color-mix(in srgb, var(--color-red-500) 30%, transparent);
   --button-destructive-shadow-hover: var(--button-destructive-shadow);
-  --button-destructive-surface: var(--color-red-400);
+  --button-destructive-surface: var(--color-red-700);
   --button-destructive-surface-hover: var(--button-destructive-surface);
   --button-destructive-surface-pressed: var(--button-destructive-surface);
   --button-focus-ring: var(--text-muted);
@@ -796,6 +796,14 @@
   --confirm-dialog-footer-surface: var(--surface-muted);
   --confirm-dialog-footer-surface-opacity: 72%;
   --confirm-dialog-foreground: var(--text-default);
+  --confirm-dialog-list-border: var(--border-default);
+  --confirm-dialog-list-foreground: var(--text-default);
+  --confirm-dialog-list-gap: calc(var(--spacing) * 1);
+  --confirm-dialog-list-item-indent: calc(var(--spacing) * 3);
+  --confirm-dialog-list-max-height: 168px;
+  --confirm-dialog-list-padding-x: calc(var(--spacing) * 3);
+  --confirm-dialog-list-padding-y: calc(var(--spacing) * 2);
+  --confirm-dialog-list-surface: var(--surface-muted);
   --confirm-dialog-surface: var(--surface-glass);
   --confirm-dialog-title: var(--text-default);
   --confirm-dialog-width: 380px;
@@ -1904,10 +1912,8 @@
   --button-destructive-outline-surface: color-mix(in srgb, var(--color-white) 4%, transparent);
   --button-destructive-border: color-mix(in srgb, var(--color-red-400) 70%, transparent);
   --button-destructive-glass-inner-glow: color-mix(in srgb, var(--color-white) 30%, transparent);
-  --button-destructive-glass-sheen-opacity: 30%;
   --button-destructive-glass-specular-opacity: 70%;
   --button-destructive-shadow: color-mix(in srgb, var(--color-red-500) 35%, transparent);
-  --button-destructive-surface: var(--color-red-500);
   --button-ghost-destructive-foreground: var(--color-neutral-400);
   --button-ghost-muted-foreground: var(--color-neutral-400);
   --button-ghost-foreground: var(--color-neutral-100);

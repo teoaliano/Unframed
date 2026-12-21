@@ -82,16 +82,21 @@ const keptSentence = (repositories: ReadonlyArray<CodeChange>): string => {
     : `Unframed leaves ${names} as they are, because they are separate git repositories.`;
 };
 
-export const rollBackSentence = (all: ReadonlyArray<CodeChange>): string => {
-  const files = rollableFiles(all);
+export const ROLL_BACK_LEAD = "Restore the code to how it was before this turn.";
+
+export interface RollBackSummary {
+  readonly lead: string;
+  readonly files: ReadonlyArray<string>;
+  readonly kept: string;
+}
+
+export const rollBackSummary = (all: ReadonlyArray<CodeChange>): RollBackSummary => {
+  const files = rollableFiles(all).map((file) => file.path);
   const repositories = all.filter((file) => file.repository === true);
   const kept = repositories.length === 0 ? "" : keptSentence(repositories);
-  if (files.length === 0) return repositories.length === 0 ? "The code already matches how it was before this turn." : kept;
-  const shown = files.slice(0, NAMED).map((file) => file.path);
-  const rest = files.length - shown.length;
-  const names = rest === 0 ? joined(shown) : `${shown.join(", ")} and ${rest} more ${rest === 1 ? "file" : "files"}`;
-  const restore = `Restore the code to how it was before this turn. This changes ${names}, and drops any later edit to ${files.length === 1 ? "it" : "them"}.`;
-  return kept === "" ? restore : `${restore} ${kept}`;
+  if (files.length === 0) return { lead: kept === "" ? "The code already matches how it was before this turn." : kept, files, kept: "" };
+  const which = files.length === 1 ? "this file and drops any later edit to it" : `these ${files.length} files and drops any later edit to them`;
+  return { lead: `${ROLL_BACK_LEAD} This changes ${which}:`, files, kept };
 };
 
 export const PATH_ELLIPSIS = "…/";

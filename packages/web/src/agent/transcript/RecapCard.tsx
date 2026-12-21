@@ -31,13 +31,12 @@ const useRecapRows = (editor: CanvasReader | null, activities: ReadonlyArray<Cha
       ),
     [editor, ids],
   );
-  // A shape deleted while the card is on screen keeps the label it had.
-  const seen = useRef(new Map<string, string>());
+  const labelsBeforeDeletion = useRef(new Map<string, string>());
   return useMemo(
     () =>
       recapRows(activities, files ?? [], JSON.parse(key) as RecapShape[]).map((row) => {
-        if (!row.deleted) seen.current.set(row.shapeId, row.label);
-        const label = row.deleted ? seen.current.get(row.shapeId) : undefined;
+        if (!row.deleted) labelsBeforeDeletion.current.set(row.shapeId, row.label);
+        const label = row.deleted ? labelsBeforeDeletion.current.get(row.shapeId) : undefined;
         return label === undefined ? row : { ...row, label };
       }),
     [activities, files, key],
@@ -121,8 +120,7 @@ export interface RecapCardProps {
   readonly turn: ChatTurn;
   readonly activities: ReadonlyArray<ChatActivity>;
   readonly running: boolean;
-  /** The newest card offers every change of the chat. */
-  readonly newest: boolean;
+  readonly offersAllChanges: boolean;
   readonly labelOf: (shapeId: string) => string;
   readonly onRevert: (turn: ChatTurn) => void;
   readonly onRollBack?: ((turn: ChatTurn, instance: string) => void) | undefined;
@@ -132,7 +130,7 @@ export interface RecapCardProps {
   readonly onOpenEditor?: ((shapeId: string) => void) | undefined;
 }
 
-export const RecapCard = memo(({ editor, turn, activities, running, newest, labelOf, onRevert, onRollBack, onDiff, onDiffAll, onLocate, onOpenEditor }: RecapCardProps) => {
+export const RecapCard = memo(({ editor, turn, activities, running, offersAllChanges, labelOf, onRevert, onRollBack, onDiff, onDiffAll, onLocate, onOpenEditor }: RecapCardProps) => {
   noteRender(`recap:${turn.turnId}`);
   const rows = useRecapRows(editor, activities, turn.files);
   const code = useMemo(() => codeCheckpointOf(activities, turn.turnId), [activities, turn.turnId]);
@@ -157,7 +155,7 @@ export const RecapCard = memo(({ editor, turn, activities, running, newest, labe
           <span className="font-medium text-(--recap-card-foreground)">{`${count} ${count === 1 ? "file" : "files"}`}</span>
           <span className="ml-auto pe-1 text-xs">{open ? "Hide" : "Show"}</span>
         </Disclosure>
-        {newest && changed && (
+        {offersAllChanges && changed && (
           <Button variant="ghost" size="xs" onClick={onDiffAll}>
             View all changes
           </Button>
