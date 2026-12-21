@@ -3,8 +3,11 @@ import { DatabaseSync } from "node:sqlite";
 import type { Locator, Page } from "@playwright/test";
 import { makeRepo, repoEngineEnv } from "../../engine/test/gitRepos.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
+import { engineChats } from "./agent.ts";
 import { openCanvas } from "./canvas.ts";
 import { expect, startHostedEngine } from "./fixtures.ts";
+
+const STARTING = new Set(["creating", "installing", "starting"]);
 
 export const withRepository = async (
   page: Page,
@@ -22,7 +25,7 @@ export const withRepository = async (
     await page.getByRole("menuitem", { name: "Add Repository…" }).click();
     await expect(page.locator("[data-canvas-project='my-app'] .tl-canvas")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("menu")).toHaveCount(0);
-    if (!whileStarting) await screensStarted(page);
+    if (!whileStarting) await screensStarted(page, engine, "my-app");
     await use(engine, "my-app", root);
   } finally {
     await engine.dispose();
@@ -66,7 +69,43 @@ export const putScreens = async (page: Page, engine: TestEngine, project: string
   }
 };
 
-export const screensStarted = (page: Page) => expect(page.getByTestId("screens-starting")).toHaveCount(0, { timeout: 30_000 });
+export const instancesSettled = async (engine: TestEngine, project: string) => {
+  const rpc = await engine.rpc();
+  try {
+    await expect
+      .poll(async () => ((await rpc.call("instances.list", { project })).instances as any[]).filter((instance) => STARTING.has(instance.state)).map((instance) => `${instance.branch}: ${instance.state}`), { timeout: 0 })
+      .toEqual([]);
+  } finally {
+    await rpc.close();
+  }
+};
+
+export const instancesLive = async (engine: TestEngine, project: string) => {
+  const rpc = await engine.rpc();
+  try {
+    await expect
+      .poll(async () => ((await rpc.call("instances.list", { project })).instances as any[]).every((instance) => instance.state === "live" || instance.state === "failed"), { timeout: 0 })
+      .toBe(true);
+    expect(((await rpc.call("instances.list", { project })).instances as any[]).map((instance) => instance.state)).not.toContain("failed");
+  } finally {
+    await rpc.close();
+  }
+};
+
+export const screensReady = (page: Page, project: string) => expect(page.locator(`[data-canvas-project="${project}"] .tl-container[data-screens-ready]`)).toHaveCount(1, { timeout: 0 });
+
+export const screensStarted = async (page: Page, engine: TestEngine, project: string) => {
+  await instancesSettled(engine, project);
+  await screensReady(page, project);
+};
+
+export const reopen = async (page: Page, project: string) => {
+  await page.reload();
+  await screensReady(page, project);
+};
+
+export const setupIdle = (engine: TestEngine, project: string) =>
+  expect.poll(async () => (await engineChats(engine, project)).filter((chat) => chat.title === "Setup").map((chat) => chat.status), { timeout: 0 }).not.toContain("running");
 
 export const zoomOn = async (page: Page, screen: Locator, level: RegExp, deltaY: number) => {
   for (let step = 0; step < 80; step++) {

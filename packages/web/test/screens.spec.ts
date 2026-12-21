@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { git, makeRepo, repoEngineEnv } from "../../engine/test/gitRepos.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas } from "./canvas.ts";
-import { firstScreenId, putScreens, putShapes, saveSetup, screenShapes, withRepository } from "./screenHarness.ts";
+import { firstScreenId, instancesLive, putScreens, putShapes, reopen, saveSetup, screenShapes, screensReady, setupIdle, withRepository } from "./screenHarness.ts";
 import { clickShape } from "./generation.ts";
 import { expect, startHostedEngine, test } from "./fixtures.ts";
 import { engineChat, engineChats, FIXTURES, openRail, promptBox, scriptFolder, tabs } from "./agent.ts";
@@ -50,12 +50,14 @@ test("the canvas waits behind one loading state while its Screens' dev servers s
       const screen = page.locator("[data-testid=screen]");
       const cover = page.getByTestId("screens-starting");
       await expect(cover.getByRole("status")).toHaveText("Installing dependencies…");
+      await expect(page.locator(".tl-container[data-screens-ready]")).toHaveCount(0);
       const watermark = page.getByTestId("tl-watermark-unlicensed");
       const box = (await watermark.boundingBox())!;
       expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest("[data-testid=tl-watermark-unlicensed]"), { x: box.x + box.width / 2, y: box.y + box.height / 2 })).toBe(true);
       await expect(screen.locator("[data-testid=screen-overlay]")).toHaveText("Installing dependencies…");
       await expect(screen.locator("[data-testid=screen-overlay]")).toHaveCount(0, { timeout: 30_000 });
       await expect(cover).toHaveCount(0);
+      await expect(page.locator(".tl-container[data-screens-ready]")).toHaveCount(1);
       await clickShape(page, await firstScreenId(engine, project));
       await expect(screen).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
     },
@@ -131,7 +133,7 @@ test("a Screen tags mocks and lists warnings from Setup, and says when its Insta
   await withRepository(page, {}, async (engine, project, root) => {
     const screen = page.locator("[data-testid=screen]");
     saveSetup(engine, project, { mocks: ["mock user", "fixtures"], warnings: ["Payments are stubbed."] });
-    await page.reload();
+    await reopen(page, project);
     await expect(page.locator("[data-label-kind=screen]")).toContainText("⚠ 1");
     await expect(screen.getByTestId("screen-warnings-badge")).toHaveCount(0);
     await clickShape(page, (await screenShapes(engine, project))[0].id);
@@ -159,7 +161,7 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
   await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: FIXTURES }, async (engine, project) => {
     const OAUTH = "OAuth only works on localhost:3000";
     saveSetup(engine, project, { mocks: ["mock user"], notes: ["Each Instance needs two free ports."], warnings: [] });
-    await page.reload();
+    await reopen(page, project);
     const label = page.locator("[data-label-kind=screen]");
     await expect(label).not.toContainText("⚠");
     const [first] = await screenShapes(engine, project);
@@ -172,13 +174,14 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
     await page.keyboard.press("Escape");
 
     saveSetup(engine, project, { mocks: ["mock user"], notes: ["Each Instance needs two free ports."], warnings: [OAUTH] });
-    await page.reload();
+    await reopen(page, project);
     await expect(label).toContainText("⚠ 1");
     await clickShape(page, first.id);
     await expect(notes).toHaveAttribute("aria-label", "1 Setup warning");
     await notes.click();
     const warning = page.getByTestId("setup-warning");
     await expect(warning.getByTestId("setup-note-warning")).toHaveText(OAUTH);
+    await setupIdle(engine, project);
     await warning.getByRole("button", { name: "Fix with agent" }).click();
     await expect.poll(async () => (await engineChats(engine, project)).filter((chat) => chat.title === "Setup").length, { timeout: 10_000 }).toBe(2);
     const { repository } = await (await engine.rpc()).call("repositories.read", { project });
@@ -189,7 +192,7 @@ test("Setup's notes sit quietly beside the mocks; a warning can be handed to a n
     await page.getByTestId("setup-warning").getByRole("button", { name: "Dismiss" }).click();
     await expect(notes).toHaveAttribute("aria-label", "From Setup");
     await expect(label).not.toContainText("⚠");
-    await page.reload();
+    await reopen(page, project);
     await expect(page.locator("[data-label-kind=screen]")).not.toContainText("⚠");
     await clickShape(page, first.id);
     await expect(page.getByTestId("screen-setup-notes")).toHaveAttribute("aria-label", "From Setup");
@@ -208,7 +211,7 @@ test("Fix with agent on a second warning while Setup is still working on the fir
   });
   await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
     saveSetup(engine, project, { warnings: [PORTS, KEYS] });
-    await page.reload();
+    await reopen(page, project);
     await clickShape(page, (await screenShapes(engine, project))[0].id);
     const notes = page.getByTestId("screen-setup-notes");
     await expect(notes).toHaveAttribute("aria-label", "2 Setup warnings");
@@ -216,6 +219,7 @@ test("Fix with agent on a second warning while Setup is still working on the fir
       if ((await page.getByTestId("setup-warning").count()) === 0) await notes.click();
       await page.getByTestId("setup-warning").filter({ hasText: warning }).getByRole("button", { name: "Fix with agent" }).click();
     };
+    await setupIdle(engine, project);
     await fix(PORTS);
     await expect.poll(async () => (await engineChats(engine, project)).filter((chat) => chat.title === "Setup").length, { timeout: 10_000 }).toBe(2);
     await fix(KEYS);
@@ -250,6 +254,8 @@ test("a Repository whose folder moved says so on its Screens, and Locate Reposit
     await expect(page.getByText(`Found the Repository at ${moved}.`)).toBeVisible();
     await expect(screen.locator("[data-testid=screen-overlay]")).toHaveCount(0);
     await expect(page.getByRole("menu")).toHaveCount(0);
+    await instancesLive(engine, "my-app");
+    await screensReady(page, "my-app");
     await clickShape(page, (await screenShapes(engine, "my-app"))[0].id);
     await expect(page.frameLocator("[data-screen-of] iframe[data-screen-frame]").getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "All projects" }).click();

@@ -13,7 +13,7 @@ test("a sign-in one Screen keeps in localStorage holds in the branch's other Scr
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/token?login", ...size } }, second, theirs]);
     await expect.poll(async () => (await rpc.call("instances.status", { project, id: other.id })).state, { timeout: 60_000 }).toBe("live");
     await rpc.close();
-    await screensStarted(page);
+    await screensStarted(page, engine, project);
     await page.keyboard.press("Shift+1");
     const frameOf = (id: string) => page.frameLocator(`[data-screen-of="${id}"] iframe[data-screen-frame]`);
 
@@ -47,7 +47,7 @@ test("a sign-in a page writes as a property reaches the branch's other Screens, 
     const size = { w: 640, h: 480 };
     const second = { ...first, id: "shape:second", index: "a2V", x: first.x + 720, props: { ...first.props, route: "/token", ...size } };
     await putShapes(engine, project, [{ ...first, props: { ...first.props, route: "/token", ...size } }, second]);
-    await screensStarted(page);
+    await screensStarted(page, engine, project);
     await page.keyboard.press("Shift+1");
     const frameOf = (id: string) => page.frameLocator(`[data-screen-of="${id}"] iframe[data-screen-frame]`);
 

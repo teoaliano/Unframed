@@ -48,6 +48,7 @@ export const ScreensStarting = () => {
   }, [label, graceOver]);
   const covering = !(done || label === undefined || !(shown || loaded));
   useContainerFlag(editor, "data-screens-starting", covering);
+  useContainerFlag(editor, "data-screens-ready", loaded && !covering);
   if (!covering) return null;
   return (
     <div className="pointer-events-auto absolute inset-0 z-[calc(var(--tl-layer-watermark)_-_1)] flex bg-(--screens-starting-surface)" data-testid="screens-starting">
