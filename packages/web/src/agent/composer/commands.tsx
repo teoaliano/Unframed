@@ -23,11 +23,6 @@ const skillItems = (status: ProviderStatus | undefined, provider: AgentProvider,
     badge: providerName(provider),
   }));
 
-/**
- * What `/` offers: at the start of the draft the built-ins, the provider's own commands
- * (`/compact` only when it is the whole draft with no attachments, none that shares a skill's
- * name) and its skills; inside a message only the skills and `/model`. Ranked by the query.
- */
 export const slashItems = (input: {
   readonly query: string;
   readonly status: ProviderStatus | undefined;
@@ -36,7 +31,6 @@ export const slashItems = (input: {
   readonly wholeDraft: boolean;
   /** Plan mode is on: `/plan` and `/default` are offered. */
   readonly planMode: boolean;
-  /** Only whitespace precedes the `/`. */
   readonly atStart: boolean;
 }): CommandItem[] => {
   const skillNames = new Set((input.status?.skills ?? []).map((skill) => skill.name.trim().toLowerCase()));

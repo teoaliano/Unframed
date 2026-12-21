@@ -135,7 +135,6 @@ export interface Trigger {
   readonly query: string;
   readonly from: number;
   readonly to: number;
-  /** Only whitespace precedes the trigger: a provider command may start here; elsewhere `/` offers skills and the model picker. */
   readonly atStart: boolean;
 }
 
