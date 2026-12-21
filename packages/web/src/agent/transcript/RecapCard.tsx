@@ -9,6 +9,7 @@ import { Tip } from "../../chrome/ui.tsx";
 import { KIND_ICONS } from "../composer/chips.tsx";
 import { Chevron, Disclosure } from "./WorkLog.tsx";
 import { noteRender } from "../../fps/renders.ts";
+import { textWidth, watchWidth } from "~/lib/measure";
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
@@ -46,39 +47,6 @@ const useRecapRows = (editor: CanvasReader | null, activities: ReadonlyArray<Cha
 const changeTag = (file: CodeChange): string => {
   const change = file.change === "added" ? "new" : file.change === "deleted" ? "deleted" : "";
   return file.repository === true ? (change === "" ? "repository" : `${change} repository`) : change;
-};
-
-const widths = new Map<string, number>();
-
-let context: CanvasRenderingContext2D | null | undefined;
-
-const textWidth = (font: string) => (text: string): number => {
-  const key = `${font}\n${text}`;
-  const known = widths.get(key);
-  if (known !== undefined) return known;
-  context ??= document.createElement("canvas").getContext("2d");
-  if (!context) return 0;
-  if (widths.size > 4000) widths.clear();
-  context.font = font;
-  const width = context.measureText(text).width;
-  widths.set(key, width);
-  return width;
-};
-
-const watched = new Map<Element, (width: number) => void>();
-
-let observer: ResizeObserver | undefined;
-
-const watchWidth = (element: Element, onWidth: (width: number) => void): (() => void) => {
-  observer ??= new ResizeObserver((entries) => {
-    for (const entry of entries) watched.get(entry.target)?.(entry.contentRect.width);
-  });
-  watched.set(element, onWidth);
-  observer.observe(element);
-  return () => {
-    watched.delete(element);
-    observer?.unobserve(element);
-  };
 };
 
 const CodePath = ({ path }: { readonly path: string }) => {
