@@ -136,7 +136,7 @@ export class Instances extends Context.Service<
     readonly changes: (project: string) => Stream.Stream<Instance, UnframedError>;
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly storageSettled: Stream.Stream<{ readonly project: string; readonly id: string }>;
-    readonly screenParked: Stream.Stream<{ readonly project: string; readonly id: string; readonly shape: string }>;
+    readonly screenParked: Stream.Stream<{ readonly project: string; readonly shape: string }>;
     readonly shownScreens: (project: string, id: string) => ReadonlySet<string>;
     readonly storageVersion: (project: string, id: string) => string | undefined;
     readonly storageChanges: (project: string, id: string) => number | undefined;
@@ -211,7 +211,7 @@ export const instancesLayer = Layer.effect(
     const events = yield* PubSub.unbounded<Instance>();
     const touches = yield* PubSub.unbounded<{ readonly project: string; readonly id: string }>();
     const settles = yield* PubSub.unbounded<{ readonly project: string; readonly id: string }>();
-    const parks = yield* PubSub.unbounded<{ readonly project: string; readonly id: string; readonly shape: string }>();
+    const parks = yield* PubSub.unbounded<{ readonly project: string; readonly shape: string }>();
     const pidDir = join(config.dataDir, "instance-pids");
     yield* Effect.promise(() => sweepLeftovers(pidDir));
 
@@ -565,7 +565,7 @@ export const instancesLayer = Layer.effect(
                     preferredPort: live.lastProxyPort,
                     states: live.tokens,
                     storage: live.storage,
-                    parked: (shape) => Effect.runSync(PubSub.publish(parks, { project: live.project, id: live.stored.id, shape })),
+                    parked: (shape) => Effect.runSync(PubSub.publish(parks, { project: live.project, shape })),
                     mocks: live.mocks,
                     frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
                     crossSite: await savedCrossSite(live.stored.worktree),
