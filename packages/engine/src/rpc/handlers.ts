@@ -61,6 +61,8 @@ const asUnframed = (error: unknown): UnframedError => (error instanceof Unframed
 const SCREEN_WAIT_MS = 3000;
 const SCREEN_WAIT_STEP_MS = 100;
 
+const isScreenOfInstance = (record: TLRecord | undefined, instance: string): boolean => isScreenShape(record) && record.props.instance === instance;
+
 export const rpcHandlersLayer = UnframedRpcs.toLayer(
   Effect.gen(function* () {
     const settings = yield* SettingsStore;
@@ -102,13 +104,11 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
     const featureOn = <A, E>(feature: Feature, run: () => Effect.Effect<A, E>) =>
       config.features.has(feature) ? run() : Effect.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES[feature]));
 
-    const isScreenOf = (project: string, instance: string, shape: string) => Effect.map(rooms.record(project, shape), (record) => isScreenShape(record) && record.props.instance === instance);
-
     const screenOfInstance = (project: string, instance: string, shape: string) =>
       Effect.gen(function* () {
         for (let waited = 0; ; waited += SCREEN_WAIT_STEP_MS) {
           const record = yield* rooms.record(project, shape);
-          if (isScreenShape(record) && record.props.instance === instance) return;
+          if (isScreenOfInstance(record, instance)) return;
           if (record !== undefined || waited >= SCREEN_WAIT_MS) return yield* unframedError("bad_request", NOT_A_SCREEN_OF_INSTANCE);
           yield* Effect.sleep(SCREEN_WAIT_STEP_MS);
         }
@@ -195,7 +195,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
           Effect.gen(function* () {
             yield* screenOfInstance(project, instance, shape);
             const port = yield* instances.screenPort(project, instance, shape, holdsState);
-            if (yield* isScreenOf(project, instance, shape)) return { port };
+            if (isScreenOfInstance(yield* rooms.record(project, shape), instance)) return { port };
             yield* instances.releaseScreen(project, instance, shape);
             return yield* unframedError("bad_request", NOT_A_SCREEN_OF_INSTANCE);
           }),
