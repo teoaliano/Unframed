@@ -46,7 +46,6 @@ test("Delete asks first, then the chat is gone and what it changed on the canvas
   const dialog = page.getByRole("alertdialog");
   await expect(dialog.getByText("Delete this chat?", { exact: true })).toBeVisible();
   await expect(dialog.getByText("The conversation is removed for good. What the agent changed on the canvas stays.", { exact: true })).toBeVisible();
-  // The kit's alert dialog, its action the destructive Button.
   await expect(dialog).toHaveAttribute("data-slot", "alert-dialog-popup");
   await inBothSchemes(page, async () => {
     expect(await styleOf(dialog.locator("[data-slot='alert-dialog-title']"), "font-size")).toBe("20px");
