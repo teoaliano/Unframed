@@ -102,7 +102,15 @@ const Table = ({ children, ...rest }: ComponentPropsWithoutRef<"table">) => {
   );
 };
 
+const markerDigits = (node: { properties?: Record<string, unknown>; children?: readonly { type: string; tagName?: string }[] } | undefined): number => {
+  const start = Number(node?.properties?.start ?? 1);
+  const items = node?.children?.filter((child) => child.type === "element" && child.tagName === "li").length ?? 0;
+  const widest = Math.max(Math.abs(start), Math.abs(start + Math.max(items, 1) - 1));
+  return Math.min(String(widest).length, 4);
+};
+
 const COMPONENTS: Components = {
+  ol: ({ node, ...props }) => <ol {...props} data-marker-digits={markerDigits(node)} />,
   pre: ({ node: _node, ...props }) => <CodeBlock {...props} />,
   table: ({ node: _node, ...props }) => <Table {...props} />,
   a: ({ node: _node, href, children, ...props }) =>
