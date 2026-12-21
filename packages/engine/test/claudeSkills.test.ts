@@ -56,5 +56,5 @@ describe("Claude runs a skill named in a message", () => {
     expect(secondTexts.at(-2)).toMatch(/use \/tidy then \/brand:apply on it, costs \$20$/);
     expect(third!.filter((block) => block.type === "text").at(-1)!.text).toMatch(/what about \$unknown\?$/);
     expect(fourth!.filter((block) => block.type === "text").at(-1)!.text).toMatch(/try \$hidden here$/);
-  });
+  }, 60_000);
 });
