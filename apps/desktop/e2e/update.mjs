@@ -194,7 +194,7 @@ async function main() {
     result.installed = await waitFor(`version ${TO} on disk`, () => installedVersion() === TO, 120000).then(() => true, () => false);
     result.versionOnDisk = installedVersion();
     result.relaunched = await waitFor('a relaunch', () => appPids().length > 0, 20000).then(() => true, () => false);
-    const relaunchLog = () => appLogSince(appLogOffset).split(`Unframed ${TO} starting`)[1] ?? '';
+    const relaunchLog = () => appLogSince(appLogOffset).split(`${TO} starting from`)[1] ?? '';
     result.engineStartedAfterRelaunch = await waitFor('the relaunched engine', () => /engine ready/.test(relaunchLog()), 30000).then(() => true, () => false);
     clearInterval(sampler);
     result.oneInstanceAtATime = mostInstances === 1;
