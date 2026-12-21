@@ -103,6 +103,33 @@ test("a reply renders as markdown: headings, a table to copy, a task list, a cod
   }
 });
 
+test("the text of a task item starts at the same edge as the text of the bulleted and numbered items beside it", async ({ page }) => {
+  const text = "- A bulleted item\n- [x] A done task\n- [ ] An open task\n- Another bulleted item\n\n1. A numbered item\n2. Another numbered item";
+  const agent = await startAgentEngine({ script: await scriptFolder({ tasks: { when: "^tasks", turns: [{ text }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "tasks please");
+    const reply = panel.locator("[data-role='assistant'] .chat-markdown");
+    await expect(reply.getByRole("checkbox")).toHaveCount(2);
+    const starts = await reply.evaluate((element) =>
+      [...element.querySelectorAll("li")].map((item) => {
+        const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT, (node) => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP));
+        const text = walker.nextNode() as Text;
+        const first = text.data.search(/\S/);
+        const range = document.createRange();
+        range.setStart(text, first);
+        range.setEnd(text, first + 1);
+        return { task: item.classList.contains("task-list-item"), left: range.getClientRects()[0]!.left };
+      }),
+    );
+    expect(starts.filter((start) => start.task)).toHaveLength(2);
+    for (const start of starts) expect(Math.abs(start.left - starts[0]!.left), JSON.stringify(starts)).toBeLessThanOrEqual(0.5);
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("HTML in a reply shows as text and never runs; the person's own **text** stays literal", async ({ page }) => {
   const agent = await startAgentEngine({
     script: await scriptFolder({
