@@ -1,10 +1,40 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Locator, Page } from "@playwright/test";
 import { CODE_CHANGED } from "@unframed/domain";
 import { createChat, engineChat, openChat, scriptFolder, sendThrough } from "./agent.ts";
 import { expect, test } from "./fixtures.ts";
 import { EDIT_SCRIPTS, screenShapes, withRepository } from "./screenHarness.ts";
+
+const filesChecked = async (dialog: Locator) => {
+  await expect(dialog.getByRole("heading")).toHaveText("Roll back the code?");
+  await expect(dialog.locator("ul[aria-busy]")).toHaveCount(0, { timeout: 30_000 });
+};
+
+const holdFirstAnswer = async (page: Page, tag: string) => {
+  let asked: string | undefined;
+  const held: Array<() => void> = [];
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (asked === undefined && frame._tag === "Request" && frame.tag === tag) asked = frame.id;
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (asked !== undefined && frame._tag === "Exit" && frame.requestId === asked) held.push(() => socket.send(message));
+      else socket.send(message);
+    });
+  });
+  return {
+    ready: () => held.length > 0,
+    release: () => {
+      for (const send of held.splice(0)) send();
+    },
+  };
+};
 
 test("a turn that edits a Screen's code lists the files on its recap card and rolls them back after a confirmation that names them", async ({ page }) => {
   const scripts = await scriptFolder(EDIT_SCRIPTS);
@@ -23,7 +53,7 @@ test("a turn that edits a Screen's code lists the files on its recap card and ro
     await expect(card.getByTestId("recap-code-row")).toHaveText(["src/pages/index.html", "src/pages/pricing.htmlnew"]);
     await card.getByRole("button", { name: "Roll back code" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog.getByRole("heading")).toHaveText("Roll back the code?");
+    await filesChecked(dialog);
     await expect(dialog).toContainText("Restore the code to how it was before this turn. This changes these 2 files and drops any later edit to them:");
     await expect(dialog.getByRole("list", { name: "Files to roll back" }).getByRole("listitem")).toHaveText(["src/pages/index.html", "src/pages/pricing.html"]);
     await dialog.getByRole("button", { name: "Roll back" }).click();
@@ -70,6 +100,7 @@ test("the roll back confirmation names a git repository added inside the Instanc
     const chat = await openChat(page, "Vendor");
     await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
     const dialog = page.getByRole("alertdialog");
+    await filesChecked(dialog);
     await expect(dialog.getByRole("list", { name: "Files to roll back" }).getByRole("listitem")).toHaveText(["src/pages/index.html", "src/pages/pricing.html"]);
     await expect(dialog).toContainText("Unframed leaves vendor/lib as it is, because it is a separate git repository.");
     await dialog.getByRole("button", { name: "Roll back" }).click();
@@ -102,6 +133,7 @@ test("the roll back confirmation lists the files one per line in a list that scr
     const chat = await openChat(page, "Deep");
     await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
     const dialog = page.getByRole("alertdialog");
+    await filesChecked(dialog);
     await expect(dialog).toContainText(`This changes these ${paths.length} files and drops any later edit to them:`);
     const list = dialog.getByRole("list", { name: "Files to roll back" });
     await expect(list.getByRole("listitem")).toHaveText([...paths].sort());
@@ -160,17 +192,7 @@ test("the roll back confirmation lists the files one per line in a list that scr
 });
 
 test("the roll back confirmation opens at once and shows the files are being checked until the Instance answers", async ({ page }) => {
-  let holding = true;
-  const held: Array<() => void> = [];
-  await page.routeWebSocket("**/ws", (socket) => {
-    const server = socket.connectToServer();
-    socket.onMessage((message) => {
-      const frame = JSON.parse(String(message));
-      if (holding && frame._tag === "Request" && frame.tag === "instances.checkpointChanges") held.push(() => server.send(message));
-      else server.send(message);
-    });
-    server.onMessage((message) => socket.send(message));
-  });
+  const answer = await holdFirstAnswer(page, "instances.checkpointChanges");
   const scripts = await scriptFolder(EDIT_SCRIPTS);
   await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
     const [screen] = await screenShapes(engine, project);
@@ -182,13 +204,13 @@ test("the roll back confirmation opens at once and shows the files are being che
     await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog.getByRole("heading")).toHaveText("Roll back the code?");
-    await expect.poll(() => held.length).toBe(1);
     const list = dialog.getByRole("list", { name: "Files to roll back" });
     await expect(list).toHaveAttribute("aria-busy", "true");
     await expect(list.getByRole("listitem")).toHaveText(["Checking which files this turn changed…"]);
     await expect(dialog.getByRole("button", { name: "Roll back" })).toBeDisabled();
-    holding = false;
-    for (const send of held.splice(0)) send();
+    await expect.poll(answer.ready, { timeout: 30_000 }).toBe(true);
+    await expect(list.getByRole("listitem")).toHaveText(["Checking which files this turn changed…"]);
+    answer.release();
     await expect(list.getByRole("listitem")).toHaveText(["src/pages/index.html", "src/pages/pricing.html"]);
     await expect(list).not.toHaveAttribute("aria-busy", "true");
     await expect(dialog.getByRole("button", { name: "Roll back" })).toBeEnabled();
@@ -196,17 +218,7 @@ test("the roll back confirmation opens at once and shows the files are being che
 });
 
 test("the roll back confirmation keeps its title in place when the file list arrives, and grows only downward", async ({ page }) => {
-  let holding = true;
-  const held: Array<() => void> = [];
-  await page.routeWebSocket("**/ws", (socket) => {
-    const server = socket.connectToServer();
-    socket.onMessage((message) => {
-      const frame = JSON.parse(String(message));
-      if (holding && frame._tag === "Request" && frame.tag === "instances.checkpointChanges") held.push(() => server.send(message));
-      else server.send(message);
-    });
-    server.onMessage((message) => socket.send(message));
-  });
+  const answer = await holdFirstAnswer(page, "instances.checkpointChanges");
   const paths = Array.from({ length: 11 }, (_, index) => `src/features/area-${index}/components/Panel.tsx`);
   const scripts = await scriptFolder({ ...EDIT_SCRIPTS, many: { when: "^Add the panels", turns: [{ text: "Added them.", files: Object.fromEntries(paths.map((path) => [path, "export {};\n"])) }] } });
   await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
@@ -220,16 +232,15 @@ test("the roll back confirmation keeps its title in place when the file list arr
     const dialog = page.getByRole("alertdialog");
     const list = dialog.getByRole("list", { name: "Files to roll back" });
     await expect(list.getByRole("listitem")).toHaveText(["Checking which files this turn changed…"]);
-    await expect.poll(() => held.length).toBe(1);
     const box = () => dialog.evaluate((element) => {
       const title = element.querySelector("h2")!.getBoundingClientRect();
       const popup = element.getBoundingClientRect();
       return { title: Math.round(title.top), top: Math.round(popup.top), bottom: Math.round(popup.bottom) };
     });
-    await expect.poll(async () => (await dialog.getAttribute("data-open")) !== null && !(await dialog.evaluate((element) => element.getAnimations().some((animation) => animation.playState === "running")))).toBe(true);
+    await expect.poll(async () => (await dialog.getAttribute("data-open")) !== null && !(await dialog.evaluate((element) => element.hasAttribute("data-starting-style") || element.getAnimations().some((animation) => animation.playState === "running")))).toBe(true);
     const checking = await box();
-    holding = false;
-    for (const send of held.splice(0)) send();
+    await expect.poll(answer.ready, { timeout: 30_000 }).toBe(true);
+    answer.release();
     await expect(list.getByRole("listitem")).toHaveCount(paths.length);
     const listed = await box();
     expect(listed.bottom - checking.bottom).toBeGreaterThan(40);
