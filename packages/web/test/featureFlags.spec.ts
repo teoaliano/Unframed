@@ -159,7 +159,7 @@ test("with repositories off, a quick zoom in leaves a Screen's picture level alo
     await page.waitForTimeout(500);
     const seen = await quickZoomIn(page, screen);
     expect(seen.levels).not.toEqual(["tiny"]);
-    expect(seen.quiet!).toBeGreaterThanOrEqual(64);
+    expect(seen.stopped).toBe(true);
   } finally {
     await off.dispose();
   }
