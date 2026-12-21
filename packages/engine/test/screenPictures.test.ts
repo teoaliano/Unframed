@@ -954,6 +954,49 @@ describe("a Screen pictured while its branch's shared storage changes", () => {
   });
 });
 
+describe("a branch whose shared storage keeps settling", () => {
+  it("draws its parked Screens again at most once a gap, and still once more with the storage the last settle left", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const parked = { typeName: "shape", type: "screen", id: "shape:parked", props: { instance: "instance-1", route: "/token", w: 1280, h: 800 } };
+    const pictures = { has: async () => false, keyFor: async () => undefined, remember: async () => undefined, putPicture: async () => "f".repeat(40), remembered: async () => new Set(), forgetRemembered: async () => undefined, sweep: async () => undefined } as unknown as PictureStore;
+    let version = 0;
+    let renders = 0;
+    const screens = new ScreenSnapshots({
+      renderer: async () => {
+        renders += 1;
+        return rasters;
+      },
+      rasterizer: undefined,
+      framer: undefined,
+      pictures,
+      read: async () => [parked] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      storageVersion: () => `v${version}`,
+      setPicture: async () => undefined,
+      revision: async () => "revision-1",
+      storageSettleGapMs: 4000,
+    });
+    screens.opened("project", [parked] as unknown as TLRecord[]);
+    await eventually(async () => renders, (count) => count >= 1, 5000);
+    version += 1;
+    screens.storageSettled("project", "instance-1");
+    await eventually(async () => renders, (count) => count >= 2, 5000);
+    const settledAt = Date.now();
+    for (let settle = 0; settle < 3; settle += 1) {
+      version += 1;
+      screens.storageSettled("project", "instance-1");
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+    expect(renders).toBe(2);
+    await eventually(async () => renders, (count) => count >= 3, 8000);
+    expect(Date.now() - settledAt).toBeGreaterThanOrEqual(3500);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(renders).toBe(3);
+    screens.forget("project");
+  });
+});
+
 describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () => {
   it("captures a page as HTML with its parts resolved and three rasters of the right widths", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, instance, screen } = await addRepository();

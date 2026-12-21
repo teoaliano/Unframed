@@ -21,6 +21,7 @@ const FRAME_SETTLE_MS = 300;
 const FRAME_CACHE_MS = 10_000;
 const LIVE_PICTURES_KEPT = 4;
 const RENDER_DRAW_WAIT_MS = 30_000;
+const STORAGE_SETTLE_GAP_MS = 30_000;
 const FRAME_PLACEHOLDER = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4+vQpAAViArCRv9DsAAAAAElFTkSuQmCC", "base64");
 const PICTURE_ORIGIN = "http://picture.invalid";
 const PICTURE_PAGE = `${PICTURE_ORIGIN}/page.html`;
@@ -206,11 +207,13 @@ interface ScreenSnapshotDeps {
   readonly appearance?: AppearanceSource | undefined;
   readonly lostChanged?: ((project: string, key: string, lost: PictureLost | undefined) => void) | undefined;
   readonly revertible?: ((project: string) => Promise<Iterable<string>>) | undefined;
+  readonly storageSettleGapMs?: number | undefined;
 }
 
 interface ProjectScreens {
   readonly timers: Map<string, ReturnType<typeof setTimeout>>;
   readonly attempted: Map<string, string>;
+  readonly settles: Map<string, { at: number; timer: ReturnType<typeof setTimeout> | undefined }>;
 }
 
 export class ScreenCaptureRefused extends Error {}
@@ -243,7 +246,7 @@ export class ScreenSnapshots {
 
   opened(project: string, records: ReadonlyArray<TLRecord>): void {
     if (!this.projects.has(project)) {
-      this.projects.set(project, { timers: new Map(), attempted: new Map() });
+      this.projects.set(project, { timers: new Map(), attempted: new Map(), settles: new Map() });
       void this.sweep(project, true);
     }
     this.consider(project, records);
@@ -257,6 +260,7 @@ export class ScreenSnapshots {
     const state = this.projects.get(project);
     if (state === undefined) return;
     for (const timer of state.timers.values()) clearTimeout(timer);
+    for (const settle of state.settles.values()) clearTimeout(settle.timer);
     this.projects.delete(project);
     this.liveKeys.delete(project);
     for (const of of this.latestRenders.keys()) if (of.startsWith(`${project}/`)) this.latestRenders.delete(of);
@@ -271,7 +275,20 @@ export class ScreenSnapshots {
   }
 
   storageSettled(project: string, id: string): void {
-    this.reconsider(project, id);
+    const state = this.projects.get(project);
+    if (state === undefined) return;
+    const settle = state.settles.get(id) ?? { at: -Infinity, timer: undefined };
+    state.settles.set(id, settle);
+    if (settle.timer !== undefined) return;
+    const run = () => {
+      settle.timer = undefined;
+      settle.at = Date.now();
+      this.reconsider(project, id);
+    };
+    const wait = settle.at + (this.deps.storageSettleGapMs ?? STORAGE_SETTLE_GAP_MS) - Date.now();
+    if (wait <= 0) return run();
+    settle.timer = setTimeout(run, wait);
+    settle.timer.unref();
   }
 
   touched(project: string, id: string): void {
