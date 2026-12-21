@@ -1,5 +1,5 @@
-import { activityLabel, agentShapeId, codeCheckpointOf, resetMoment, roomShapeId, rollBackSentence, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, formatWorkDuration, revertSkipLine, type Chat, type ChatMessage, type ChatTurn } from "@unframed/domain";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { activityLabel, agentShapeId, resetMoment, roomShapeId, rollableFiles, rollBackSentence, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, formatWorkDuration, revertSkipLine, type Chat, type ChatActivity, type ChatMessage, type ChatTurn } from "@unframed/domain";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Brain, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
 import type { TLShapeId } from "tldraw";
 import { useCanvasReader } from "../../canvas/reader.ts";
@@ -97,6 +97,30 @@ const OutsideNote = ({ activities, latestTurn }: { readonly activities: Chat["ac
   return <p className="m-0 text-xs text-(--transcript-notice-foreground)" data-testid="outside-note">{text}</p>;
 };
 
+const NO_ACTIVITIES: ReadonlyArray<ChatActivity> = [];
+
+const sameItems = <A,>(a: ReadonlyArray<A>, b: ReadonlyArray<A>) => a.length === b.length && a.every((item, index) => item === b[index]);
+
+const useTurnActivities = (activities: ReadonlyArray<ChatActivity> | undefined): ReadonlyMap<string, ReadonlyArray<ChatActivity>> => {
+  const previous = useRef<ReadonlyMap<string, ReadonlyArray<ChatActivity>>>(new Map());
+  return useMemo(() => {
+    const grouped = new Map<string, ChatActivity[]>();
+    for (const activity of activities ?? []) {
+      if (activity.turnId === null) continue;
+      const slice = grouped.get(activity.turnId);
+      if (slice === undefined) grouped.set(activity.turnId, [activity]);
+      else slice.push(activity);
+    }
+    const slices = new Map<string, ReadonlyArray<ChatActivity>>();
+    for (const [turnId, slice] of grouped) {
+      const before = previous.current.get(turnId);
+      slices.set(turnId, before !== undefined && sameItems(before, slice) ? before : slice);
+    }
+    previous.current = slices;
+    return slices;
+  }, [activities]);
+};
+
 export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }: TranscriptProps) => {
   const chat = useWatchedThread(client, chatId);
   const editor = useCanvasReader();
@@ -105,6 +129,36 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
   const [rollingBack, setRollingBack] = useState<{ readonly id: string; readonly turn: number; readonly files: ReadonlyArray<CodeChange> } | null>(null);
   const [rollBackOpen, setRollBackOpen] = useState(false);
   const running = chat?.latestTurn?.state === "running";
+  const turnActivities = useTurnActivities(chat?.activities);
+  const opened = useRef({ onLocate, onOpenEditor });
+  useLayoutEffect(() => {
+    opened.current = { onLocate, onOpenEditor };
+  });
+  const locate = useCallback((id: string) => opened.current.onLocate?.(id), []);
+  const openEditor = useCallback((id: string) => opened.current.onOpenEditor?.(id), []);
+  const labelOf = useCallback((id: string) => (editor && describeShape(editor, id)?.label) ?? agentShapeId(id), [editor]);
+  const revertTurn = useCallback(
+    (turn: ChatTurn) => {
+      client.setUi({ error: undefined });
+      void client.dispatch({ type: "thread.turn.revert", threadId: chatId, turnCount: turn.turnCount }).catch((error: unknown) => client.reportError(error));
+    },
+    [client, chatId],
+  );
+  const rollBackTo = useCallback(
+    (turn: ChatTurn, instance: string) => {
+      client.setUi({ error: undefined });
+      engine
+        .call("instances.checkpointChanges", { project: client.project, id: instance, chat: chatId, turn: turn.turnCount })
+        .then(({ files }) => {
+          setRollingBack({ id: instance, turn: turn.turnCount, files });
+          setRollBackOpen(true);
+        })
+        .catch((error: unknown) => client.reportError(error));
+    },
+    [client, chatId, engine],
+  );
+  const diffTurn = useCallback((turn: ChatTurn, shapeId?: string) => client.setUi({ diff: { threadId: chatId, turnCount: turn.turnCount, ...(shapeId ? { shapeId } : {}) } }), [client, chatId]);
+  const diffAll = useCallback(() => client.setUi({ diff: { threadId: chatId, turnCount: "all" } }), [client, chatId]);
 
   const seenRewinds = useRef<Set<string> | undefined>(undefined);
   useEffect(() => {
@@ -167,12 +221,16 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
   const onScroll = () => {
     const element = scroller.current;
     if (!element) return;
+    const fromEnd = element.scrollHeight - element.scrollTop - element.clientHeight;
     if (following.current && seenHeight.current !== 0 && element.clientHeight !== seenHeight.current) {
+      const resized = Math.abs(element.clientHeight - seenHeight.current);
       seenHeight.current = element.clientHeight;
-      element.scrollTop = element.scrollHeight;
-      return;
+      if (fromEnd <= resized + 40) {
+        element.scrollTop = element.scrollHeight;
+        return;
+      }
     }
-    following.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 40;
+    following.current = fromEnd <= 40;
     setPill(!following.current);
   };
 
@@ -187,42 +245,24 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
       {message.text === "" && !message.streaming ? <p className="m-0 text-sm text-(--assistant-message-empty)">(empty response)</p> : <ChatMarkdown text={message.text} />}
     </article>
   );
-  const labelOf = (id: string) => (editor && describeShape(editor, id)?.label) ?? agentShapeId(id);
   const newestChanged = Math.max(-1, ...chat.turns.filter((turn) => (turn.files?.length ?? 0) > 0).map((turn) => turn.turnCount));
-  const rollBackTo = (turn: ChatTurn, instance: string) => {
-    client.setUi({ error: undefined });
-    engine
-      .call("instances.checkpointChanges", { project: client.project, id: instance, chat: chat.id, turn: turn.turnCount })
-      .then(({ files }) => {
-        setRollingBack({ id: instance, turn: turn.turnCount, files });
-        setRollBackOpen(true);
-      })
-      .catch((error: unknown) => client.reportError(error));
-  };
-  const recap = (turn: ChatTurn) => {
-    const code = codeCheckpointOf(chat.activities, turn.turnId);
-    return (
-      <RecapCard
-        key={`recap:${turn.turnId}`}
-        editor={editor}
-        turn={turn}
-        activities={chat.activities.filter((activity) => activity.turnId === turn.turnId)}
-        running={running}
-        newest={turn.turnCount === newestChanged}
-        labelOf={labelOf}
-        onRevert={() => {
-          client.setUi({ error: undefined });
-          void client.dispatch({ type: "thread.turn.revert", threadId: chat.id, turnCount: turn.turnCount }).catch((error: unknown) => client.reportError(error));
-        }}
-        code={code}
-        onRollBack={code !== undefined && repositoriesOn ? () => rollBackTo(turn, code.instance) : undefined}
-        onDiff={(shapeId) => client.setUi({ diff: { threadId: chat.id, turnCount: turn.turnCount, ...(shapeId ? { shapeId } : {}) } })}
-        onDiffAll={() => client.setUi({ diff: { threadId: chat.id, turnCount: "all" } })}
-        onLocate={embedded ? undefined : onLocate}
-        onOpenEditor={onOpenEditor}
-      />
-    );
-  };
+  const recap = (turn: ChatTurn) => (
+    <RecapCard
+      key={`recap:${turn.turnId}`}
+      editor={editor}
+      turn={turn}
+      activities={turnActivities.get(turn.turnId) ?? NO_ACTIVITIES}
+      running={running}
+      newest={turn.turnCount === newestChanged}
+      labelOf={labelOf}
+      onRevert={revertTurn}
+      onRollBack={repositoriesOn ? rollBackTo : undefined}
+      onDiff={diffTurn}
+      onDiffAll={diffAll}
+      onLocate={embedded || onLocate === undefined ? undefined : locate}
+      onOpenEditor={onOpenEditor === undefined ? undefined : openEditor}
+    />
+  );
   const block = (item: TimelineBlock) => {
     if (item.kind === "work") return <WorkEntries key={item.id} entries={item.entries} />;
     if (item.kind === "retry") return <RetryLine key={item.activity.id} payload={item.activity.payload} />;
@@ -232,6 +272,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
     if (message.role === "reasoning") return <Reasoning key={message.id} message={message} />;
     return assistant(message);
   };
+  const nothingToRollBack = rollingBack !== null && rollableFiles(rollingBack.files).length === 0;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scroller} className={SCROLLER_CLASS} data-scrolls="true" data-testid="transcript" onScroll={onScroll}>
@@ -259,10 +300,10 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
         <ConfirmDialog
           open={rollBackOpen}
           onOpenChange={setRollBackOpen}
-          title={rollingBack !== null && rollingBack.files.length === 0 ? "Nothing to roll back" : "Roll back the code?"}
+          title={nothingToRollBack ? "Nothing to roll back" : "Roll back the code?"}
           description={rollBackSentence(rollingBack?.files ?? [])}
           actions={
-            rollingBack === null || rollingBack.files.length === 0
+            rollingBack === null || nothingToRollBack
               ? []
               : [
                   {

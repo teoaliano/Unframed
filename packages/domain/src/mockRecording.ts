@@ -8,6 +8,9 @@ export const RECORD_KEEP = 200;
 export const RECORD_TOTAL_CHARS = 16_000_000;
 export const MOCKS_LOG_BYTES = 256_000;
 export const MOCKS_RECORD_BYTES = 8_000_000;
+export const RECORD_STREAM_WAIT_MS = 10_000;
+export const RECORD_OTHER_ORIGINS_LISTED = 20;
+export const RECORD_OTHER_ORIGINS_COUNTED = 1000;
 
 export interface RecordSettings {
   readonly origins: ReadonlyArray<string>;
@@ -107,7 +110,7 @@ export const recordFileName = (value: unknown): string | { readonly error: strin
   return /^[A-Za-z0-9][A-Za-z0-9._-]*\.mock\.js$/.test(name) ? name : { error: "file is a .mock.js name in .unframed/mocks/, such as recorded.mock.js" };
 };
 
-export const recordConfig = (settings: RecordSettings) => ({ origins: settings.origins, skip: settings.file, cap: RECORD_BODY_CHARS });
+export const recordConfig = (settings: RecordSettings) => ({ origins: settings.origins, skip: settings.file, cap: RECORD_BODY_CHARS, wait: RECORD_STREAM_WAIT_MS });
 
 export const recordPrefix = (settings: RecordSettings): string => `window.__unframedRecord = ${JSON.stringify(recordConfig(settings))};\n`;
 
@@ -144,6 +147,23 @@ export const recordedExchanges = (value: unknown, where: { readonly pageOrigin: 
   }
   return { kept, otherOrigins: [...otherOrigins] };
 };
+
+export const otherOriginsAdded = (held: ReadonlyArray<string>, added: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const known = new Set(held);
+  const next = [...held];
+  for (const origin of added) {
+    if (next.length >= RECORD_OTHER_ORIGINS_COUNTED) break;
+    if (known.has(origin)) continue;
+    known.add(origin);
+    next.push(origin);
+  }
+  return next.length === held.length ? held : next;
+};
+
+export const otherOriginsListed = (held: ReadonlyArray<string>): { readonly otherOrigins: ReadonlyArray<string>; readonly otherOriginsMore: number } => ({
+  otherOrigins: held.slice(0, RECORD_OTHER_ORIGINS_LISTED),
+  otherOriginsMore: Math.max(0, held.length - RECORD_OTHER_ORIGINS_LISTED),
+});
 
 const sizeOf = (exchange: RecordedExchange): number => exchange.url.length + (exchange.body?.length ?? 0);
 
@@ -293,7 +313,7 @@ interface Group {
 const literal = (value: unknown): string => JSON.stringify(value);
 
 const SIZE_REASON = `the response is over the ${RECORDED_ANSWER_CHARS / 1000} KB a recorded response may be`;
-const STREAM_REASON = "the response is a stream of events, which a mock file does not replay";
+const STREAM_REASON = "the response is a stream that does not end, which a mock file does not replay";
 const FILE_REASON = "the mock file would be over the size a mock file may be";
 const LEFT_REASON: Record<NonNullable<RecordedExchange["left"]>, string> = {
   type: "the response is not text or JSON",
@@ -433,16 +453,37 @@ export const recordSaveNote = (file: string): string =>
 
 export const OTHER_ORIGINS_SHOWN = 3;
 
-export const otherOriginsNote = (origins: ReadonlyArray<string>, all: boolean): string => {
+const count = new Intl.NumberFormat("en-US");
+
+export const otherOriginsNote = (origins: ReadonlyArray<string>, more: number, all: boolean): string => {
+  const total = origins.length + more;
+  const capped = total >= RECORD_OTHER_ORIGINS_COUNTED;
   const shown = all ? origins : origins.slice(0, OTHER_ORIGINS_SHOWN);
-  const more = origins.length - shown.length;
-  return `Not recorded, from ${origins.length === 1 ? "another origin" : `${origins.length} other origins`}: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}. Ask the agent to record an origin you name.`;
+  const rest = total - shown.length;
+  const restLabel = capped ? `at least ${count.format(rest)} more` : `${count.format(rest)} more`;
+  const tail = rest === 0 ? "" : all ? ` and ${restLabel}, not listed` : ` and ${restLabel}`;
+  const from = total === 1 ? "another origin" : `${count.format(total)}${capped ? " or more" : ""} other origins`;
+  return `Not recorded, from ${from}: ${shown.join(", ")}${tail}. Ask the agent to record an origin you name.`;
 };
 
 export const NOTHING_RECORDED_YET = "Load or use the Screen to record responses.";
 
-export const recordSavedMessage = (result: { readonly file: string | null; readonly responses: number; readonly left: ReadonlyArray<LeftOut> }): { readonly title: string; readonly description?: string } => {
+export const KEPT_IN_SHOWN = 3;
+
+const listed = (items: ReadonlyArray<string>): string => {
+  if (items.length > KEPT_IN_SHOWN) return `${items.slice(0, KEPT_IN_SHOWN).join(", ")} and ${count.format(items.length - KEPT_IN_SHOWN)} more`;
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+};
+
+export const recordSavedMessage = (result: {
+  readonly file: string | null;
+  readonly responses: number;
+  readonly left: ReadonlyArray<LeftOut>;
+  readonly keptIn: ReadonlyArray<{ readonly branch: string }>;
+}): { readonly title: string; readonly description?: string } => {
   if (result.file === null) return { title: "Nothing was saved: no response could be kept." };
   const left = result.left.length === 0 ? undefined : `${result.left.length === 1 ? "1 response was" : `${result.left.length} responses were`} left out or cut to fit the size a mock file may be.`;
-  return { title: `Saved ${recordedResponsesLabel(result.responses)} to ${result.file}`, ...(left === undefined ? {} : { description: left }) };
+  const kept = result.keptIn.length === 0 ? undefined : `Kept your own ${result.file.split("/").at(-1)} in ${listed(result.keptIn.map((worktree) => worktree.branch))}.`;
+  const description = [left, kept].filter((line) => line !== undefined).join(" ");
+  return { title: `Saved ${recordedResponsesLabel(result.responses)} to ${result.file}`, ...(description === "" ? {} : { description }) };
 };

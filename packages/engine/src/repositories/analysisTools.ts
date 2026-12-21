@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Instance, MockRecordResult, ScreenMock, ScreenStep } from "@unframed/contracts";
+import type { SharedFiles } from "../instances/layer.ts";
 import {
   agentShapeId,
   ANALYSIS_TOOL_TEXT,
@@ -61,7 +62,7 @@ export interface AnalysisToolDeps {
   readonly mockLog: (project: string, id: string) => Promise<ReadonlyArray<MockLogEntry>>;
   readonly recordStart: (project: string, id: string, settings: RecordSettings) => Promise<Instance>;
   readonly recordStop: (project: string, id: string, save: boolean) => Promise<MockRecordResult>;
-  readonly shareSetupFiles: (project: string, from: string, files: ReadonlyArray<string>) => Promise<{ readonly copiedInto: ReadonlyArray<string> }>;
+  readonly shareSetupFiles: (project: string, from: string, files: ReadonlyArray<string>) => Promise<SharedFiles>;
   readonly projectFolder: (project: string) => Promise<string | undefined>;
   readonly patch: (project: string, id: string) => Promise<InstancePatch>;
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
@@ -225,7 +226,7 @@ export class AnalysisTools {
     await mkdir(dirname(join(instance.worktree, path)), { recursive: true });
     await writeFile(join(instance.worktree, path), args.content);
     const shared = await this.deps.shareSetupFiles(binding.project, instance.id, [path]);
-    return { value: { file: path, copiedInto: shared.copiedInto } };
+    return { value: { file: path, copiedInto: shared.copiedInto, keptIn: shared.keptIn } };
   }
 
   private async mocksRecord(binding: McpBinding, args: Record<string, unknown>): Promise<ToolAnswer> {

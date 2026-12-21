@@ -19,6 +19,26 @@ export const addLastUsedColumn = (db: DatabaseSync): void => {
   db.exec("ALTER TABLE instances ADD COLUMN last_used_at TEXT");
 };
 
+export const createInstanceCopiesTable = (db: DatabaseSync): void => {
+  db.exec(`
+    CREATE TABLE instance_copies (
+      instance TEXT NOT NULL,
+      path TEXT NOT NULL,
+      sha256 TEXT NOT NULL,
+      PRIMARY KEY (instance, path)
+    );
+  `);
+};
+
+export const readCopied = (db: DatabaseSync, instance: string, path: string): string | undefined => {
+  const row = db.prepare("SELECT sha256 FROM instance_copies WHERE instance = ? AND path = ?").get(instance, path);
+  return row === undefined ? undefined : String(row.sha256);
+};
+
+export const writeCopied = (db: DatabaseSync, instance: string, path: string, sha256: string): void => {
+  db.prepare("INSERT OR REPLACE INTO instance_copies (instance, path, sha256) VALUES (?, ?, ?)").run(instance, path, sha256);
+};
+
 export interface StoredInstance {
   readonly id: string;
   readonly branch: string;
