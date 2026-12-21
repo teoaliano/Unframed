@@ -13,7 +13,6 @@ export const resolvedColor = (page: Page, expression: string): Promise<string> =
 
 export const tokenColor = (page: Page, token: string): Promise<string> => resolvedColor(page, `var(${token})`);
 
-// Drawn through a canvas so a colour in any space reads as the sRGB it paints.
 export const tokenRgb = (page: Page, token: string): Promise<string> =>
   page.evaluate((name) => {
     const probe = document.createElement("span");
