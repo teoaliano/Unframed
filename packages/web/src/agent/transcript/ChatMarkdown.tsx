@@ -108,8 +108,8 @@ const NumberedList = ({ node: _node, ...props }: ComponentPropsWithoutRef<"ol"> 
     const element = list.current;
     if (element === null) return;
     const fit = () => {
-      const widest = `${Math.max(0, ...[...element.children].map((item) => Number.parseFloat(getComputedStyle(item, "::before").width) || 0))}px`;
-      if (element.style.getPropertyValue("--list-number-width") !== widest) element.style.setProperty("--list-number-width", widest);
+      const widest = Math.max(0, ...[...element.children].map((item) => Number.parseFloat(getComputedStyle(item, "::before").width) || 0));
+      element.style.setProperty("--list-number-width", `${widest}px`);
     };
     const observer = new ResizeObserver(fit);
     observer.observe(element);
