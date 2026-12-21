@@ -275,6 +275,28 @@ test("a selected Screen opens in the browser and changes viewport", async ({ pag
   });
 });
 
+test("every row of a Screen's Viewport menu keeps its name, size and check mark inside the row's content box", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    await clickShape(page, await firstScreenId(engine, project));
+    await page.getByTestId("screen-viewport").click();
+    const rows = page.getByRole("menuitemradio");
+    await expect(rows.first()).toBeVisible();
+    const spills = await rows.evaluateAll((items) =>
+      items.flatMap((item) => {
+        const style = getComputedStyle(item);
+        const box = item.getBoundingClientRect();
+        const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+        return [...item.querySelectorAll("*")].filter((child) => {
+          const inner = child.getBoundingClientRect();
+          return inner.width > 0 && (inner.left < left - 0.5 || inner.right > right + 0.5);
+        }).map((child) => `${item.textContent} ${child.tagName}.${child.getAttribute("class")}`);
+      }),
+    );
+    expect(spills).toEqual([]);
+  });
+});
+
 test("New branch and worktree makes a named branch from the Screen's branch, with a Screen beside it; Open another branch starts from a picked base", async ({ page }) => {
   await withRepository(page, {}, async (engine, project, root) => {
     git(root, "branch", "feature/login");

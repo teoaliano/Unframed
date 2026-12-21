@@ -77,6 +77,7 @@ describe("project database migrations", () => {
       { id: 8, name: "repository setup_chat" },
       { id: 9, name: "instances last_used_at" },
       { id: 10, name: "instance_copies" },
+      { id: 11, name: "copies of removed instances" },
       { id: 1_000_000, name: "test migration" },
     ]);
     expect(tables(path)).toEqual([
@@ -111,7 +112,7 @@ describe("project database migrations", () => {
     await (await second.rpc()).call("projects.create", { name: "Two" });
     await second.stop();
     expect(readLedger(path).rows).toEqual(ledger);
-    expect(readLedger(join(dataDir, "output", "two", "unframed.sqlite")).rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1_000_000]);
+    expect(readLedger(join(dataDir, "output", "two", "unframed.sqlite")).rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1_000_000]);
   });
 
   it("rolls a failing migration back whole and answers the failure", async () => {
@@ -124,7 +125,43 @@ describe("project database migrations", () => {
     await engine.stop();
     const path = join(engine.dataDir, "output", "broken", "unframed.sqlite");
     expect(tables(path)).not.toContain("probe");
-    expect(readLedger(path).rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(readLedger(path).rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  it("clears the copy records of Instances removed before removal forgot them, and keeps a live Instance's", async () => {
+    const dataDir = await makeTempDir();
+    const first = await startEngine({ dataDir });
+    await (await first.rpc()).call("projects.create", { name: "Board" });
+    await first.stop();
+    const path = join(dataDir, "output", "board", "unframed.sqlite");
+    const seeded = new DatabaseSync(path);
+    const insertInstance = seeded.prepare(
+      "INSERT INTO instances (id, branch, base_ref, base_commit, worktree, created_at, removed_at) VALUES (?, ?, 'main', 'abc', ?, '2026-01-01T00:00:00.000Z', ?)",
+    );
+    insertInstance.run("live", "live", "/tmp/live", null);
+    insertInstance.run("gone", "gone", "/tmp/gone", "2026-01-02T00:00:00.000Z");
+    const insertCopy = seeded.prepare("INSERT INTO instance_copies (instance, path, sha256) VALUES (?, ?, 'hash')");
+    for (const instance of ["live", "gone"]) {
+      insertCopy.run(instance, ".unframed/mocks/a.mock.js");
+      insertCopy.run(instance, ".env.local");
+    }
+    seeded.prepare("DELETE FROM unframed_migrations WHERE id = 11").run();
+    seeded.close();
+
+    const second = await startEngine({ dataDir, env: { UNFRAMED_TEST_CANVAS: "1" } });
+    await (await second.rpc()).call("testCanvas.read", { project: "board" });
+    await second.stop();
+
+    const reopened = new DatabaseSync(path);
+    try {
+      expect(reopened.prepare("SELECT instance, path FROM instance_copies ORDER BY instance, path").all().map((row) => ({ ...row }))).toEqual([
+        { instance: "live", path: ".env.local" },
+        { instance: "live", path: ".unframed/mocks/a.mock.js" },
+      ]);
+    } finally {
+      reopened.close();
+    }
+    expect(readLedger(path).rows.map((row) => row.id)).toContain(11);
   });
 });
 
