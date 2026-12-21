@@ -203,6 +203,41 @@ describe("an Instance's checkpoints", () => {
     expect(existsSync(join(worktree, "src", "added.ts"))).toBe(false);
   });
 
+  it("leaves a nested repository with no commit yet alone, names it, and still checkpoints the rest", { timeout: 120_000 }, async () => {
+    const agent = await startRepositoryAgent();
+    const { worktree } = agent.instance;
+    await setupSettled(agent);
+    const before = join(worktree, "vendor", "before");
+    await mkdir(before, { recursive: true });
+    git(before, "init", "-q");
+    await writeFile(join(before, "before.js"), "export {};\n");
+    await agent.script("edit", { when: "^edit", turns: [{ text: "Done.", files: { "src/added.ts": "export const y = 2;\n" } }] });
+    const chatId = await agent.createChat();
+    await agent.send(chatId, "edit the app", { selection: [agent.screen.id] });
+    await agent.settled(chatId, 1);
+    const watched = await agent.watch(chatId);
+    const chat = await watched.until((current) => codeChanged(current, 1) !== undefined, "the turn's code changes");
+    await watched.close();
+    expect(codeChanged(chat, 1)?.files).toEqual([{ path: "src/added.ts", change: "added" }]);
+
+    const after = join(worktree, "vendor", "after");
+    await mkdir(after, { recursive: true });
+    git(after, "init", "-q");
+    await writeFile(join(after, "after.js"), "export {};\n");
+    await writeFile(join(before, "before.js"), "export const changed = true;\n");
+
+    const call = { project: agent.project, id: agent.instance.id, chat: chatId, turn: 1 };
+    expect((await agent.rpc.call("instances.checkpointChanges", call)).files).toEqual([
+      { path: "src/added.ts", change: "added" },
+      { path: "vendor/after", change: "added", repository: true },
+    ]);
+    expect((await agent.rpc.call("instances.rollBack", call)).files).toEqual([{ path: "src/added.ts", change: "added" }]);
+    expect(existsSync(join(worktree, "src", "added.ts"))).toBe(false);
+    expect(await read(agent, "vendor/before/before.js")).toBe("export const changed = true;\n");
+    expect(await read(agent, "vendor/after/after.js")).toBe("export {};\n");
+    expect(existsSync(join(after, ".git"))).toBe(true);
+  });
+
   it("starts the store's index afresh when git cannot use it", { timeout: 120_000 }, async () => {
     const agent = await startRepositoryAgent();
     await setupSettled(agent);
