@@ -799,6 +799,7 @@
   --confirm-dialog-list-border: var(--border-default);
   --confirm-dialog-list-foreground: var(--text-default);
   --confirm-dialog-list-gap: calc(var(--spacing) * 1);
+  --confirm-dialog-list-item-indent: calc(var(--spacing) * 3);
   --confirm-dialog-list-max-height: 168px;
   --confirm-dialog-list-padding-x: calc(var(--spacing) * 3);
   --confirm-dialog-list-padding-y: calc(var(--spacing) * 2);

@@ -1350,6 +1350,7 @@ Components	confirm-dialog/foreground	COLOR	{text/default}
 Components	confirm-dialog/list/border	COLOR	{border/default}		
 Components	confirm-dialog/list/foreground	COLOR	{text/default}		
 Components	confirm-dialog/list/gap	FLOAT	{spacing/1}		
+Components	confirm-dialog/list/item-indent	FLOAT	{spacing/3}		
 Components	confirm-dialog/list/max-height	FLOAT	168		
 Components	confirm-dialog/list/padding-x	FLOAT	{spacing/3}		
 Components	confirm-dialog/list/padding-y	FLOAT	{spacing/2}		
