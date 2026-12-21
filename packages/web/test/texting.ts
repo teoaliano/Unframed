@@ -90,11 +90,21 @@ export const tray = (page: Page): Locator => composer(page).getByTestId("compose
 /** The Runs chip, when it is in the tray. */
 export const runsChip = (page: Page): Locator => tray(page).locator('[data-prop="runs"]');
 
+const trayLoaded = (page: Page) => expect(tray(page).getByTestId("model-chip")).toBeEnabled();
+
 /** Opens `+ add prop` and adds Runs, which opens its popup. */
 export const addRuns = async (page: Page): Promise<void> => {
+  await trayLoaded(page);
   await tray(page).getByRole("button", { name: "+ add prop" }).click();
   await page.getByRole("menu", { name: "Add prop" }).getByRole("menuitem", { name: "Runs 1" }).click();
   await expect(runsPopup(page)).toBeVisible();
+};
+
+const openRuns = async (page: Page): Promise<void> => {
+  if (await runsPopup(page).isVisible()) return;
+  await trayLoaded(page);
+  if ((await runsChip(page).count()) === 0) await addRuns(page);
+  else await runsChip(page).click();
 };
 
 export const runsPopup = (page: Page): Locator => page.getByRole("dialog", { name: "Runs" });
@@ -102,10 +112,7 @@ export const runsField = (page: Page): Locator => runsPopup(page).getByRole("tex
 
 /** Sets Runs to a count through its field, and closes its popup. */
 export const setRuns = async (page: Page, count: number): Promise<void> => {
-  if (!(await runsPopup(page).isVisible())) {
-    if ((await runsChip(page).count()) === 0) await addRuns(page);
-    else await runsChip(page).click();
-  }
+  await openRuns(page);
   await runsField(page).fill(String(count));
   await page.keyboard.press("Escape");
   await expect(runsPopup(page)).toHaveCount(0);
@@ -113,10 +120,7 @@ export const setRuns = async (page: Page, count: number): Promise<void> => {
 
 /** Chooses Free, optionally with View final prompt, and closes the popup. */
 export const setFree = async (page: Page, viewFinalPrompt = false): Promise<void> => {
-  if (!(await runsPopup(page).isVisible())) {
-    if ((await runsChip(page).count()) === 0) await addRuns(page);
-    else await runsChip(page).click();
-  }
+  await openRuns(page);
   await runsPopup(page).getByRole("button", { name: "Free" }).click();
   const box = runsPopup(page).getByRole("checkbox", { name: "View final prompt" });
   if ((await box.isChecked()) !== viewFinalPrompt) await box.click();
