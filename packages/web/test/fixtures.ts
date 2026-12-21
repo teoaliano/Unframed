@@ -1,4 +1,4 @@
-import { test as base, type Page, type WebSocket } from "@playwright/test";
+import { test as base, type Page, type TestInfo, type WebSocket } from "@playwright/test";
 import { seedSamplePrompts } from "../../engine/test/canvasRecords.ts";
 import { startEngine, type EngineOptions, type TestEngine } from "../../engine/test/engineProcess.ts";
 
@@ -24,7 +24,28 @@ export interface HostedEngineOptions extends EngineOptions {
   readonly samplePrompts?: boolean;
 }
 
-export const startHostedEngine = async ({ samplePrompts = true, ...options }: HostedEngineOptions = {}): Promise<TestEngine> => {
+export const STARTUP_BUDGET = 120_000;
+
+let startingUp: TestInfo | undefined;
+
+export const startUp = async <T>(start: () => Promise<T>): Promise<T> => {
+  const info = base.info();
+  const budget = info.timeout;
+  if (startingUp === info || budget === 0) return start();
+  startingUp = info;
+  const began = Date.now();
+  info.setTimeout(budget + STARTUP_BUDGET);
+  try {
+    return await start();
+  } finally {
+    startingUp = undefined;
+    info.setTimeout(budget + Date.now() - began);
+  }
+};
+
+export const startHostedEngine = (options: HostedEngineOptions = {}): Promise<TestEngine> => startUp(() => hostedEngine(options));
+
+const hostedEngine = async ({ samplePrompts = true, ...options }: HostedEngineOptions): Promise<TestEngine> => {
   const engine = await startEngine({
     clientDist: webDist(),
     preferences: ONBOARDING_DONE,

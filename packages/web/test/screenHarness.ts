@@ -5,7 +5,7 @@ import { makeRepo, repoEngineEnv } from "../../engine/test/gitRepos.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { engineChats } from "./agent.ts";
 import { openCanvas } from "./canvas.ts";
-import { expect, startHostedEngine } from "./fixtures.ts";
+import { expect, startHostedEngine, startUp } from "./fixtures.ts";
 
 const STARTING = new Set(["creating", "installing", "starting"]);
 
@@ -16,19 +16,23 @@ export const withRepository = async (
   prepare?: (root: string) => Promise<void>,
   { whileStarting = false }: { readonly whileStarting?: boolean } = {},
 ) => {
-  const root = await makeRepo("My App");
-  await prepare?.(root);
-  const engine = await startHostedEngine({ env: await repoEngineEnv({ UNFRAMED_TEST_PICK_FOLDER: root, ...env }) });
+  const started: { engine?: TestEngine } = {};
   try {
-    await openCanvas(page, engine, "default");
-    await page.getByRole("button", { name: "All projects" }).click();
-    await page.getByRole("menuitem", { name: "Add Repository…" }).click();
-    await expect(page.locator("[data-canvas-project='my-app'] .tl-canvas")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    if (!whileStarting) await screensStarted(page, engine, "my-app");
-    await use(engine, "my-app", root);
+    const root = await startUp(async () => {
+      const root = await makeRepo("My App");
+      await prepare?.(root);
+      const engine = (started.engine = await startHostedEngine({ env: await repoEngineEnv({ UNFRAMED_TEST_PICK_FOLDER: root, ...env }) }));
+      await openCanvas(page, engine, "default");
+      await page.getByRole("button", { name: "All projects" }).click();
+      await page.getByRole("menuitem", { name: "Add Repository…" }).click();
+      await expect(page.locator("[data-canvas-project='my-app'] .tl-canvas")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      if (!whileStarting) await screensStarted(page, engine, "my-app");
+      return root;
+    });
+    await use(started.engine!, "my-app", root);
   } finally {
-    await engine.dispose();
+    await started.engine?.dispose();
   }
 };
 
