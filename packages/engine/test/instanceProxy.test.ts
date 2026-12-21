@@ -262,7 +262,7 @@ describe("serving a live Instance through its proxy", () => {
 
   it("gives each Screen a port of its own on the Instance's proxy, the same one each time and again after a restart, serving the same pages keyed to their origin and closing on stop", async () => {
     const { rpc, project, id, proxy } = await liveInstance();
-    const portOf = (shape: string) => rpc.call("instances.screenPort", { project, instance: id, shape });
+    const portOf = (shape: string) => rpc.call("instances.screenPort", { project, instance: id, shape, holdsState: false });
     await putScreen(rpc, project, "shape:a", id, "a5");
     await putScreen(rpc, project, "shape:b", id, "a6");
     const [first, again, second] = await Promise.all([portOf("shape:a"), portOf("shape:a"), portOf("shape:b")]);

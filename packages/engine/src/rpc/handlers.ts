@@ -61,6 +61,8 @@ const asUnframed = (error: unknown): UnframedError => (error instanceof Unframed
 const SCREEN_WAIT_MS = 3000;
 const SCREEN_WAIT_STEP_MS = 100;
 
+const isScreenOfInstance = (record: TLRecord | undefined, instance: string): boolean => isScreenShape(record) && record.props.instance === instance;
+
 export const rpcHandlersLayer = UnframedRpcs.toLayer(
   Effect.gen(function* () {
     const settings = yield* SettingsStore;
@@ -106,7 +108,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       Effect.gen(function* () {
         for (let waited = 0; ; waited += SCREEN_WAIT_STEP_MS) {
           const record = yield* rooms.record(project, shape);
-          if (isScreenShape(record) && record.props.instance === instance) return;
+          if (isScreenOfInstance(record, instance)) return;
           if (record !== undefined || waited >= SCREEN_WAIT_MS) return yield* unframedError("bad_request", NOT_A_SCREEN_OF_INSTANCE);
           yield* Effect.sleep(SCREEN_WAIT_STEP_MS);
         }
@@ -188,8 +190,16 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
           if ("error" in checked) return Effect.fail(unframedError("bad_request", checked.error, { reason: "broken-state" }));
           return checked.state === undefined ? Effect.succeed({ token: null as string | null }) : Effect.map(instances.stateToken(project, instance, checked.state), (token): { token: string | null } => ({ token }));
         }),
-      "instances.screenPort": ({ project, instance, shape }) =>
-        featureOn("repositories", () => Effect.andThen(screenOfInstance(project, instance, shape), Effect.map(instances.screenPort(project, instance, shape), (port) => ({ port })))),
+      "instances.screenPort": ({ project, instance, shape, holdsState }) =>
+        featureOn("repositories", () =>
+          Effect.gen(function* () {
+            yield* screenOfInstance(project, instance, shape);
+            const port = yield* instances.screenPort(project, instance, shape, holdsState);
+            if (isScreenOfInstance(yield* rooms.record(project, shape), instance)) return { port };
+            yield* instances.releaseScreen(project, instance, shape);
+            return yield* unframedError("bad_request", NOT_A_SCREEN_OF_INSTANCE);
+          }),
+        ),
       "repositories.setup": ({ project, warning }) => featureOn("repositories", () => Effect.map(agents.openSetup(project, warning), (chatId) => ({ chatId }))),
       "repositories.dismissWarning": ({ project, warning }) => featureOn("repositories", () => Effect.map(repositories.dismissWarning(project, warning), (repository) => ({ repository }))),
       "repositories.confirmLogin": ({ project }) => featureOn("repositories", () => Effect.map(agents.confirmLogin(project), (waiting) => ({ waiting }))),
