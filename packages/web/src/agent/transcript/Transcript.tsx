@@ -1,4 +1,4 @@
-import { activityLabel, agentShapeId, resetMoment, roomShapeId, rollableFiles, rollBackSentence, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, type TimelineTurn, formatWorkDuration, revertSkipLine, type Chat, type ChatActivity, type ChatMessage, type ChatTurn } from "@unframed/domain";
+import { activityLabel, agentShapeId, resetMoment, roomShapeId, ROLL_BACK_LEAD, rollBackSummary, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, type TimelineTurn, formatWorkDuration, revertSkipLine, type Chat, type ChatActivity, type ChatMessage, type ChatTurn } from "@unframed/domain";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Brain, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
 import type { TLShapeId } from "tldraw";
@@ -6,10 +6,10 @@ import { useCanvasReader } from "../../canvas/reader.ts";
 import { Badge } from "~/components/ui/badge";
 import { Button, InlineButton } from "~/components/ui/button";
 import { describeShape } from "../composer/chips.tsx";
-import { ConfirmDialog } from "../ConfirmDialog.tsx";
+import { ConfirmDialog, type ConfirmAction, type ConfirmList } from "../ConfirmDialog.tsx";
 import { providerName } from "../providers.ts";
 import { BODY_CLASS, Chevron, Disclosure, IconSlot, ROW_CLASS, WorkEntries } from "./WorkLog.tsx";
-import { useWatchedThread, type ChatClient } from "../store.ts";
+import { messageOf, useWatchedThread, type ChatClient } from "../store.ts";
 import { ChatMarkdown } from "./ChatMarkdown.tsx";
 import { PlanCard } from "./PlanCard.tsx";
 import { RecapCard } from "./RecapCard.tsx";
@@ -121,13 +121,41 @@ const useTurnActivities = (activities: ReadonlyArray<ChatActivity> | undefined):
   }, [activities]);
 };
 
+interface RollingBack {
+  readonly id: string;
+  readonly turn: number;
+  readonly files: ReadonlyArray<CodeChange> | "checking" | { readonly failed: string };
+}
+
+const FILES_TO_ROLL_BACK = "Files to roll back";
+
+const rollBackDialogOf = (
+  rollingBack: RollingBack | null,
+  rollBack: () => void,
+): { title: string; description: string; list?: ConfirmList; note?: string; actions: ReadonlyArray<ConfirmAction> } => {
+  const action = (disabled: boolean): ConfirmAction[] => [{ label: "Roll back", destructive: true, disabled, onClick: rollBack }];
+  const files = rollingBack?.files ?? "checking";
+  if (files === "checking") return { title: "Roll back the code?", description: ROLL_BACK_LEAD, list: { label: FILES_TO_ROLL_BACK, pending: "Checking which files this turn changed…" }, actions: action(true) };
+  if ("failed" in files) return { title: "Could not check the code", description: "Unframed could not read what this turn changed, so nothing was rolled back.", note: files.failed, actions: [] };
+  const summary = rollBackSummary(files);
+  if (summary.files.length === 0) return { title: "Nothing to roll back", description: summary.lead, actions: [] };
+  return {
+    title: "Roll back the code?",
+    description: summary.lead,
+    list: { label: FILES_TO_ROLL_BACK, items: summary.files },
+    ...(summary.kept === "" ? {} : { note: summary.kept }),
+    actions: action(false),
+  };
+};
+
 export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }: TranscriptProps) => {
   const chat = useWatchedThread(client, chatId);
   const editor = useCanvasReader();
   const engine = useEngine();
   const repositoriesOn = useFeature("repositories");
-  const [rollingBack, setRollingBack] = useState<{ readonly id: string; readonly turn: number; readonly files: ReadonlyArray<CodeChange> } | null>(null);
+  const [rollingBack, setRollingBack] = useState<RollingBack | null>(null);
   const [rollBackOpen, setRollBackOpen] = useState(false);
+  const latestRollBackAsk = useRef(0);
   const running = chat?.latestTurn?.state === "running";
   const turnActivities = useTurnActivities(chat?.activities);
   const opened = useRef({ onLocate, onOpenEditor });
@@ -147,13 +175,18 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
   const rollBackTo = useCallback(
     (turn: ChatTurn, instance: string) => {
       client.setUi({ error: undefined });
-      engine
-        .call("instances.checkpointChanges", { project: client.project, id: instance, chat: chatId, turn: turn.turnCount })
-        .then(({ files }) => {
-          setRollingBack({ id: instance, turn: turn.turnCount, files });
-          setRollBackOpen(true);
-        })
-        .catch((error: unknown) => client.reportError(error));
+      const ask = ++latestRollBackAsk.current;
+      const target = { id: instance, turn: turn.turnCount };
+      setRollingBack({ ...target, files: "checking" });
+      setRollBackOpen(true);
+      engine.call("instances.checkpointChanges", { project: client.project, id: instance, chat: chatId, turn: turn.turnCount }).then(
+        ({ files }) => {
+          if (latestRollBackAsk.current === ask) setRollingBack({ ...target, files });
+        },
+        (error: unknown) => {
+          if (latestRollBackAsk.current === ask) setRollingBack({ ...target, files: { failed: messageOf(error) } });
+        },
+      );
     },
     [client, chatId, engine],
   );
@@ -253,7 +286,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
       turn={turn}
       activities={turnActivities.get(turn.turnId) ?? NO_ACTIVITIES}
       running={running}
-      newest={turn.turnCount === newestChanged}
+      offersAllChanges={turn.turnCount === newestChanged}
       labelOf={labelOf}
       onRevert={revertTurn}
       onRollBack={repositoriesOn ? rollBackTo : undefined}
@@ -286,7 +319,9 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
       ...said.map(block),
     ];
   };
-  const nothingToRollBack = rollingBack !== null && rollableFiles(rollingBack.files).length === 0;
+  const rollBackDialog = rollBackDialogOf(rollingBack, () => {
+    if (rollingBack !== null) void engine.call("instances.rollBack", { project: client.project, id: rollingBack.id, chat: chat.id, turn: rollingBack.turn }).catch((error: unknown) => client.reportError(error));
+  });
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scroller} className={SCROLLER_CLASS} data-scrolls="true" data-testid="transcript" onScroll={onScroll}>
@@ -297,24 +332,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
           </div>
         ))}
         <SetupCard project={client.project} chat={chat} />
-        <ConfirmDialog
-          open={rollBackOpen}
-          onOpenChange={setRollBackOpen}
-          title={nothingToRollBack ? "Nothing to roll back" : "Roll back the code?"}
-          description={rollBackSentence(rollingBack?.files ?? [])}
-          actions={
-            rollingBack === null || nothingToRollBack
-              ? []
-              : [
-                  {
-                    label: "Roll back",
-                    destructive: true,
-                    onClick: () =>
-                      void engine.call("instances.rollBack", { project: client.project, id: rollingBack.id, chat: chat.id, turn: rollingBack.turn }).catch((error: unknown) => client.reportError(error)),
-                  },
-                ]
-          }
-        />
+        <ConfirmDialog open={rollBackOpen} onOpenChange={setRollBackOpen} {...rollBackDialog} />
         <PlacedLine chat={chat} />
         <LimitLine chat={chat} />
         {running && !streaming && latest && (
