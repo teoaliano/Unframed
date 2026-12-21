@@ -198,14 +198,7 @@ function syncSharedStorage(win: any, config: { readonly path: string; readonly e
     touched.add(key);
     schedule();
   };
-  const bound = new Map<unknown, unknown>();
   const wrapped = new Proxy(store, {
-    get(target, key) {
-      const value = Reflect.get(target, key, target);
-      if (typeof value !== "function" || key === "constructor") return value;
-      if (!bound.has(value)) bound.set(value, value.bind(target));
-      return bound.get(value);
-    },
     set(target, key, value) {
       const done = Reflect.set(target, key, value, target);
       note(key);
