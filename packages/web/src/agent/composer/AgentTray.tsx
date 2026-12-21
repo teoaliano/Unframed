@@ -439,7 +439,7 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
     }
     if (trigger.char === "/") {
       const wholeDraft = text.trim() === `/${trigger.query}` && attachments.staged.length === 0;
-      const items = slashItems({ query: trigger.query, status, provider: selection.provider, wholeDraft, planMode });
+      const items = slashItems({ query: trigger.query, status, provider: selection.provider, wholeDraft, planMode, atStart: trigger.atStart });
       return {
         label: "Commands",
         trigger,

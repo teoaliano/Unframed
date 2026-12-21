@@ -135,7 +135,7 @@ export interface Trigger {
   readonly query: string;
   readonly from: number;
   readonly to: number;
-  /** The trigger opens the whole draft (a slash command must). */
+  /** Only whitespace precedes the trigger: a provider command may start here; elsewhere `/` offers skills and the model picker. */
   readonly atStart: boolean;
 }
 
@@ -148,8 +148,11 @@ const readTrigger = (editor: TiptapEditor): Trigger | undefined => {
   const char = match[2] as Trigger["char"];
   const query = match[3] ?? "";
   const start = from - query.length - 1;
-  const atStart = $from.index(0) === 0 && before.length === query.length + 1;
-  if (char === "/" && !atStart) return undefined;
+  if (char === "/") {
+    const after = /^\S*/.exec($from.parent.textBetween($from.parentOffset, $from.parent.content.size, undefined, "￼"))?.[0] ?? "";
+    if (/[/\\]/.test(`${query}${after}`)) return undefined;
+  }
+  const atStart = editor.state.doc.textBetween(0, start, "\n", "￼").trim() === "";
   return { char, query, from: start, to: from, atStart };
 };
 

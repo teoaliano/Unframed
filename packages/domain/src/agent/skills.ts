@@ -9,18 +9,15 @@ export interface OfferedCommand {
   readonly description: string;
 }
 
-/** Commands Claude always has, before the ones its initialization lists. */
 export const CLAUDE_FIXED_COMMANDS: ReadonlyArray<OfferedCommand> = [
   { name: "compact", description: "Summarise the conversation so far to free up context." },
 ];
 
-/** Codex's fixed commands. */
 export const CODEX_FIXED_COMMANDS: ReadonlyArray<OfferedCommand> = [
   { name: "compact", description: "Summarise the conversation so far to free up context." },
   { name: "feedback", description: "Send feedback about this conversation to the Codex team." },
 ];
 
-/** Claude's commands: the fixed ones, then each one its initialization listed that is not already there. */
 export const claudeCommands = (listed: ReadonlyArray<{ readonly name: string; readonly description?: string }>): OfferedCommand[] => {
   const commands = [...CLAUDE_FIXED_COMMANDS];
   for (const command of listed) {
@@ -34,8 +31,8 @@ export const claudeCommands = (listed: ReadonlyArray<{ readonly name: string; re
 export interface SkillFrontmatter {
   readonly name?: string;
   readonly description?: string;
-  /** `user-invocable: false` hides a skill from the person's command list. */
   readonly userInvocable?: boolean;
+  readonly userInvocationOnly?: boolean;
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
@@ -67,10 +64,6 @@ const unquote = (value: string): string => {
   return trimmed;
 };
 
-/**
- * A `SKILL.md`'s frontmatter: the flat `key: value` lines between the opening and closing
- * `---`. `undefined` when the file has none, since Claude does not load such a skill.
- */
 export const parseSkillFrontmatter = (text: string): SkillFrontmatter | undefined => {
   const match = FRONTMATTER.exec(text);
   if (!match) return undefined;
@@ -82,67 +75,253 @@ export const parseSkillFrontmatter = (text: string): SkillFrontmatter | undefine
       key = entry[1]!;
       fields.set(key, entry[2]!);
     } else if (key !== undefined && /^\s+\S/.test(line)) {
-      // A folded continuation line of the value above it.
       fields.set(key, `${fields.get(key) ?? ""} ${line.trim()}`.trim());
     }
   }
   const name = fields.has("name") ? unquote(fields.get("name")!) : undefined;
   const description = fields.has("description") ? unquote(fields.get("description")!).replace(/^[>|][-+]?\s*/, "") : undefined;
   const invocable = fields.has("user-invocable") ? yamlBoolean(fields.get("user-invocable")!) : undefined;
+  const modelInvocationOff = fields.has("disable-model-invocation") ? yamlBoolean(fields.get("disable-model-invocation")!) : undefined;
   return {
     ...(name ? { name } : {}),
     ...(description ? { description } : {}),
     ...(invocable === false ? { userInvocable: false } : {}),
+    ...(modelInvocationOff === true ? { userInvocationOnly: true } : {}),
   };
 };
 
+export const SCRIPT_PUNCTUATION = /(?=[　-〿＀-￯،؛؟۔])[\p{P}\p{S}]/u;
+
+const SKILL_TRAILING_PUNCTUATION = `*~.,;:!?…)]}"'’”»`;
+const SKILL_TRAILING_END = String.raw`\s|$|${SCRIPT_PUNCTUATION.source}`;
+const SKILL_TRAILING_BOUNDARY = String.raw`(?=${SKILL_TRAILING_END}|[${SKILL_TRAILING_PUNCTUATION.replace("]", "\\]")}]+(?=${SKILL_TRAILING_END}))`;
+const AMOUNT = String.raw`[0-9][0-9_]*(?:[kK]|[mMbBtT]n?|[eE][0-9]+)?`;
+const SKILL_MENTION_SOURCE = String.raw`((?:^|\s|${SCRIPT_PUNCTUATION.source})[*~]*)\p{Sc}(?!${AMOUNT}(?:-${AMOUNT})?(?![a-zA-Z0-9_-]|:[a-zA-Z0-9_-]))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)`;
+
+export const SKILL_MENTION_PATTERN = new RegExp(`${SKILL_MENTION_SOURCE}${SKILL_TRAILING_BOUNDARY}`, "gu");
+
+export const hasSkillMention = (text: string): boolean => !text.matchAll(SKILL_MENTION_PATTERN).next().done;
+
+const mentionable = (name: string): boolean => {
+  const [mention] = `$${name}`.matchAll(SKILL_MENTION_PATTERN);
+  return mention?.[2] === name;
+};
+
 export interface SkillFile {
-  /** The skill's folder name. */
   readonly folder: string;
-  /** The folder's `SKILL.md`. */
   readonly text: string;
+  readonly path?: string;
 }
 
+export interface SkillRoot {
+  readonly files: ReadonlyArray<SkillFile>;
+  readonly prefix?: string;
+  readonly synced?: boolean;
+  readonly single?: boolean;
+}
+
+export interface ClaudeSkill extends OfferedCommand {
+  readonly path: string;
+  readonly enabled: boolean;
+  readonly userInvocable: boolean;
+  readonly userInvocationOnly: boolean;
+}
+
+export type SkillOverride = "on" | "name-only" | "user-invocable-only" | "off";
+
 export interface ClaudeSkillSources {
-  /** `<config dir or ~/.claude>/skills/*`. */
   readonly config: ReadonlyArray<SkillFile>;
-  /** `<project folder>/.claude/skills/*`. */
   readonly project: ReadonlyArray<SkillFile>;
-  /** The merged `skillOverrides` from Claude's settings files: `off` turns a skill off. */
+  readonly plugins?: ReadonlyArray<SkillRoot>;
   readonly overrides: Readonly<Record<string, string>>;
 }
 
-/**
- * Claude's skills: the config folder's first, then the project's, a name the config folder
- * already has left out (the config folder wins a clash). A skill with no frontmatter, one
- * the person may not invoke, and one switched off in Claude's settings are left out.
- */
-export const claudeSkills = (sources: ClaudeSkillSources): OfferedCommand[] => {
-  const skills: OfferedCommand[] = [];
-  for (const file of [...sources.config, ...sources.project]) {
-    const frontmatter = parseSkillFrontmatter(file.text);
-    if (frontmatter === undefined || frontmatter.userInvocable === false) continue;
-    const name = frontmatter.name ?? file.folder;
-    if (skills.some((skill) => skill.name === name)) continue;
-    if (sources.overrides[name] === "off") continue;
-    skills.push({ name, description: frontmatter.description ?? "" });
-  }
-  return skills;
+export const SYNCED_SKILL_PREFIX = "anthropic-skills";
+
+const reservedName = (name: string | undefined): boolean => {
+  const lower = name?.toLowerCase();
+  return lower === SYNCED_SKILL_PREFIX || lower?.startsWith(`${SYNCED_SKILL_PREFIX}:`) === true;
 };
 
-/** `skillOverrides` from each settings file, later files winning. A file that is not an object is skipped. */
-export const mergeSkillOverrides = (settings: ReadonlyArray<unknown>): Record<string, string> => {
-  const merged: Record<string, string> = {};
-  for (const file of settings) {
-    if (typeof file !== "object" || file === null) continue;
-    const overrides = (file as { skillOverrides?: unknown }).skillOverrides;
-    if (typeof overrides !== "object" || overrides === null) continue;
-    for (const [name, value] of Object.entries(overrides)) if (typeof value === "string") merged[name] = value;
+export const discoverClaudeSkills = (sources: ClaudeSkillSources): ClaudeSkill[] => {
+  const roots: SkillRoot[] = [{ files: sources.config }, { files: sources.project }, ...(sources.plugins ?? [])];
+  const byName = new Map<string, ClaudeSkill>();
+  for (const root of roots) {
+    for (const file of [...root.files].sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0))) {
+      const frontmatter = parseSkillFrontmatter(file.text) ?? {};
+      const folder = file.folder.trim();
+      if (folder === "") continue;
+      let name = folder;
+      if (root.prefix === undefined) {
+        if (reservedName(folder) || reservedName(frontmatter.name)) continue;
+      } else {
+        const declared = root.single ? (frontmatter.name ?? "") : "";
+        const unprefixed = declared.startsWith(`${root.prefix}:`) ? declared.slice(root.prefix.length + 1) : declared;
+        name = `${root.prefix}:${root.synced ? folder : (unprefixed || folder).replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+        if (!mentionable(name)) continue;
+      }
+      if (byName.has(name)) continue;
+      const override = root.prefix === undefined ? sources.overrides[name] : root.synced ? (sources.overrides[name] ?? sources.overrides[folder]) : undefined;
+      byName.set(name, {
+        name,
+        description: frontmatter.description ?? "",
+        path: file.path ?? "",
+        enabled: override !== "off",
+        userInvocable: frontmatter.userInvocable !== false,
+        userInvocationOnly: frontmatter.userInvocationOnly === true || override === "user-invocable-only",
+      });
+    }
   }
-  return merged;
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 };
 
-/** Codex's `skills/list` answer as offered skills: every enabled one, each name once. */
+export const offeredSkills = (skills: ReadonlyArray<ClaudeSkill>): OfferedCommand[] => {
+  const seen = new Set<string>();
+  const offered: OfferedCommand[] = [];
+  for (const skill of skills) {
+    const key = skill.name.trim().toLowerCase().normalize("NFC");
+    if (!skill.enabled || !skill.userInvocable || seen.has(key)) continue;
+    seen.add(key);
+    offered.push({ name: skill.name, description: skill.description });
+  }
+  return offered;
+};
+
+export const claudeSkills = (sources: ClaudeSkillSources): OfferedCommand[] => offeredSkills(discoverClaudeSkills(sources));
+
+export interface ClaudeSkillSettings {
+  readonly overrides: Record<string, string>;
+  readonly enabledPlugins: Record<string, boolean>;
+  readonly syncedPluginsHidden: boolean;
+  readonly syncedSkillsHidden: boolean;
+}
+
+export const mergeClaudeSkillSettings = (files: ReadonlyArray<unknown>, projectSettingsIndex?: number): ClaudeSkillSettings => {
+  const overrides: Record<string, string> = {};
+  const enabledPlugins: Record<string, boolean> = {};
+  let syncedPluginsHidden = false;
+  let syncedSkillsHidden = false;
+  files.forEach((file, index) => {
+    if (typeof file !== "object" || file === null) return;
+    const record = file as { skillOverrides?: unknown; enabledPlugins?: unknown; syncClaudeAiPlugins?: unknown; syncClaudeAiSkills?: unknown };
+    if (typeof record.skillOverrides === "object" && record.skillOverrides !== null) {
+      for (const [name, value] of Object.entries(record.skillOverrides)) if (typeof value === "string") overrides[name] = value;
+    }
+    if (typeof record.enabledPlugins === "object" && record.enabledPlugins !== null) {
+      for (const [key, value] of Object.entries(record.enabledPlugins)) {
+        if (typeof value === "boolean") enabledPlugins[key] = value;
+        else delete enabledPlugins[key];
+      }
+    }
+    if (index === projectSettingsIndex) return;
+    if (record.syncClaudeAiPlugins === false) syncedPluginsHidden = true;
+    if (record.syncClaudeAiSkills === false) syncedSkillsHidden = true;
+  });
+  return { overrides, enabledPlugins, syncedPluginsHidden, syncedSkillsHidden };
+};
+
+export const mergeSkillOverrides = (settings: ReadonlyArray<unknown>): Record<string, string> => mergeClaudeSkillSettings(settings).overrides;
+
+export interface PluginInstall {
+  readonly key: string;
+  readonly name: string;
+  readonly installPath: string;
+}
+
+export const enabledPluginInstalls = (
+  installed: unknown,
+  enabledPlugins: Readonly<Record<string, boolean>>,
+  projectFolder: string | undefined,
+  exists: (path: string) => boolean,
+): PluginInstall[] => {
+  const plugins = (installed as { plugins?: unknown } | undefined)?.plugins;
+  if (typeof plugins !== "object" || plugins === null) return [];
+  const installs: PluginInstall[] = [];
+  for (const [key, entries] of Object.entries(plugins).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (enabledPlugins[key] !== true || !Array.isArray(entries)) continue;
+    const applicable = entries.filter((entry): entry is { scope: string; installPath: string; projectPath?: string } => {
+      const record = entry as { scope?: unknown; installPath?: unknown; projectPath?: unknown };
+      if (typeof record.installPath !== "string" || record.installPath === "") return false;
+      if (record.scope === "user" || record.scope === "managed") return true;
+      return (record.scope === "project" || record.scope === "local") && projectFolder !== undefined && record.projectPath === projectFolder;
+    });
+    const install = applicable.find((entry) => exists(entry.installPath));
+    if (!install) continue;
+    const name = key.split("@")[0] ?? "";
+    if (name !== "") installs.push({ key, name, installPath: install.installPath });
+  }
+  return installs;
+};
+
+export const syncedPluginDirectoryName = (name: string): string => name.replace(/[<>:"|?*\\/]/g, "_").replace(/[. ]+$/, "");
+
+const ACCOUNT_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export const syncedBucket = (account: unknown, env: Readonly<Record<string, string | undefined>>): string | undefined => {
+  const oauth = account as { organizationUuid?: unknown; accountUuid?: unknown } | undefined;
+  const organization = env.CLAUDE_CODE_ORGANIZATION_UUID ?? (typeof oauth?.organizationUuid === "string" ? oauth.organizationUuid : undefined);
+  const envAccount = env.CLAUDE_CODE_ACCOUNT_UUID;
+  const accountId =
+    oauth !== undefined && !env.CLAUDE_CODE_OAUTH_TOKEN
+      ? typeof oauth.accountUuid === "string"
+        ? oauth.accountUuid
+        : undefined
+      : envAccount && ACCOUNT_UUID.test(envAccount)
+        ? envAccount
+        : "unbound";
+  if (!organization || !accountId || !ACCOUNT_UUID.test(organization) || (accountId !== "unbound" && !ACCOUNT_UUID.test(accountId))) return undefined;
+  return `${organization.toLowerCase()}_${accountId.toLowerCase()}`;
+};
+
+export const syncedPluginFolder = (row: unknown): string | undefined => {
+  const record = row as { pluginId?: unknown; name?: unknown; generation?: unknown } | undefined;
+  if (typeof record?.pluginId !== "string" || typeof record.name !== "string") return undefined;
+  const folder = syncedPluginDirectoryName(record.name);
+  if (folder === "" || folder.startsWith(".")) return undefined;
+  const generation = record.generation;
+  return typeof generation === "number" && Number.isInteger(generation) && generation >= 2 ? `${folder}~g${generation}` : folder;
+};
+
+export interface ClaudeSkillTarget {
+  readonly path: string;
+  readonly userInvocationOnly: boolean;
+}
+
+export interface ClaudeSkillDispatch {
+  readonly leadingText: string | undefined;
+  readonly commandText: string;
+}
+
+export const planClaudeSkillDispatch = (prompt: string, skills: ReadonlyMap<string, ClaudeSkillTarget>): ClaudeSkillDispatch | undefined => {
+  const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
+    const name = match[2] ?? "";
+    const skill = skills.get(name);
+    if (!skill) return [];
+    const start = (match.index ?? 0) + (match[1]?.length ?? 0);
+    return [{ name, skill, start, end: (match.index ?? 0) + match[0].length }];
+  });
+  const last = mentions.at(-1);
+  if (!last) return undefined;
+  const annotated = new Set([last.name]);
+  let withSlashes = "";
+  let cursor = 0;
+  for (const mention of mentions) {
+    withSlashes += `${prompt.slice(cursor, mention.start)}/${mention.name}`;
+    if (mention.skill.userInvocationOnly && !annotated.has(mention.name)) {
+      withSlashes += ` [The user invoked this skill. Follow the instructions at: ${mention.skill.path}]`;
+      annotated.add(mention.name);
+    }
+    cursor = mention.end;
+  }
+  withSlashes = `${withSlashes}${prompt.slice(cursor)}`.trimEnd();
+  const trailing = prompt.slice(last.end);
+  const separator = trailing.length > 0 && !/^\s/.test(trailing) ? " " : "";
+  return {
+    leadingText: prompt.slice(0, last.start).trim().length > 0 ? withSlashes : undefined,
+    commandText: `/${last.name}${separator}${trailing}`.trimEnd(),
+  };
+};
+
 export const codexSkills = (answer: unknown): OfferedCommand[] => {
   const skills: OfferedCommand[] = [];
   const entries = (answer as { data?: unknown } | undefined)?.data;
