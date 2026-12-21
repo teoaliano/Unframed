@@ -140,21 +140,42 @@ const changeEntries = (git: Git, at: CheckpointPlace, args: ReadonlyArray<string
 
 const exists = (worktree: string, path: string) => lstat(join(worktree, path)).then(() => true, () => false);
 
+const UNCOMMITTED_REPOSITORY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+const uncommittedRepositories = (git: Git, at: CheckpointPlace, skipped: ReadonlyArray<string>, env: Record<string, string>) =>
+  Effect.gen(function* () {
+    const others = (yield* listing(git, at.worktree, ["ls-files", "--others", "--exclude-standard", "-z", ...scope(at, skipped)], env)).filter((path) => path.endsWith("/")).map((path) => path.slice(0, -1));
+    const held = (yield* listing(git, at.worktree, ["ls-files", "--stage", "-z"], env)).filter((entry) => entry.startsWith("160000 ")).map((entry) => entry.slice(entry.indexOf("\t") + 1));
+    const found: string[] = [];
+    for (const folder of [...new Set([...others, ...held])].sort()) {
+      if (!existsSync(join(at.worktree, folder, ".git"))) continue;
+      const head = yield* git(join(at.worktree, folder), ["rev-parse", "--verify", "--quiet", "HEAD"]);
+      if (gitStdout(head) === undefined) found.push(folder);
+    }
+    return found;
+  });
+
 const snapshotTree = (git: Git, at: CheckpointPlace, skipped: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     yield* ensureStore(git, at.store);
     const snapshot = withStoreIndex(at, (env) =>
       Effect.gen(function* () {
-        const added = yield* git(at.worktree, ["add", "-A", ...scope(at, skipped)], env);
+        const uncommitted = yield* uncommittedRepositories(git, at, skipped, env);
+        const left = [...skipped, ...uncommitted];
+        const added = yield* git(at.worktree, ["add", "-A", ...scope(at, left)], env);
         if (gitOutput(added) === undefined) return yield* gitFailure("Could not read the Instance's files", added);
         const held = new Set(yield* listing(git, at.worktree, ["ls-files", "-z"], env));
         const wanted = new Set([
-          ...(yield* listing(git, at.worktree, ["ls-files", "--cached", "-z", ...scope(at, skipped)])),
-          ...(yield* listing(git, at.worktree, ["ls-files", "--others", "--exclude-standard", "-z", ...scope(at, skipped)])).map((path) => path.replace(/\/$/, "")),
+          ...(yield* listing(git, at.worktree, ["ls-files", "--cached", "-z", ...scope(at, left)])),
+          ...(yield* listing(git, at.worktree, ["ls-files", "--others", "--exclude-standard", "-z", ...scope(at, left)])).map((path) => path.replace(/\/$/, "")),
         ]);
         yield* changeEntries(git, at, ["rm", "--cached", "-f", "--quiet", "--ignore-unmatch"], [...held].filter((path) => !wanted.has(path)), env);
         const missing = yield* Effect.promise(async () => (await Promise.all([...wanted].filter((path) => !held.has(path)).map(async (path) => ((await exists(at.worktree, path)) ? [path] : [])))).flat());
         yield* changeEntries(git, at, ["add", "-f"], missing, env);
+        for (const batch of batches(uncommitted)) {
+          const marked = yield* git(at.worktree, ["update-index", "--add", "--replace", ...batch.flatMap((path) => ["--cacheinfo", `160000,${UNCOMMITTED_REPOSITORY},${path}`])], env);
+          if (gitOutput(marked) === undefined) return yield* gitFailure("Could not record the Instance's files", marked);
+        }
         const written = yield* git(at.worktree, ["write-tree"], env);
         const tree = gitStdout(written)?.trim();
         if (!tree) return yield* gitFailure("Could not record the Instance's files", written);
