@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startAgentEngine } from "./agent.ts";
@@ -13,6 +13,7 @@ const logFile = (engine: TestEngine, name = "activity.jsonl") => join(engine.dat
 const eventsOf = async (engine: TestEngine, name?: string): Promise<Event[]> => {
   const text = await readFile(logFile(engine, name), "utf8").catch(() => "");
   return text
+    .slice(0, text.lastIndexOf("\n") + 1)
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => JSON.parse(line) as Event);
@@ -119,6 +120,13 @@ describe("the activity log", () => {
     const older = await eventsOf(engine, "activity.1.jsonl");
     expect(older.length).toBeGreaterThan(0);
     expect(older.some((event) => event.name === "Action 5-9")).toBe(false);
+  });
+
+  it("reads only the lines written whole, so a read in the middle of an append polls again", async () => {
+    const engine = await startEngine();
+    const whole = { at: new Date().toISOString(), source: "engine", kind: "ui.action", name: "Whole" };
+    await writeFile(logFile(engine, "half.jsonl"), `${JSON.stringify(whole)}\n{"at":"${whole.at}","source":"eng`);
+    expect(await eventsOf(engine, "half.jsonl")).toEqual([whole]);
   });
 
   it("follows an Instance: created, started with its command and port, listening, stopped with the reason, and the demand on it", async () => {
