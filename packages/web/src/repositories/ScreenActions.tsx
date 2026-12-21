@@ -40,6 +40,8 @@ import type { StoreOwner } from "../canvas/doc.ts";
 import { keepablePage, keepScreenPage, recordingOf, resetScreen, startRecording, stopRecording } from "./framePool.tsx";
 import { repositoryState, useRepositorySetup } from "./store.ts";
 
+const POPUP_OFFSET = 10;
+
 const updateScreen = (editor: Editor, shapeId: TLShapeId, patch: Partial<ScreenShapeProps>, mark: string) => {
   const shape = editor.getShape(shapeId);
   if (!shape) return;
@@ -128,7 +130,7 @@ const ViewportMenu = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <ChevronDown aria-hidden className="opacity-72" />
         </MenuTrigger>
       </Tip>
-      <MenuPopup align="start" className="min-w-44">
+      <MenuPopup align="start" sideOffset={POPUP_OFFSET} className="min-w-44">
         <MenuRadioGroup
           value={size}
           onValueChange={(value) => {
@@ -178,7 +180,7 @@ const MapFlow = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <Workflow aria-hidden />
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Map a Flow">
+      <PopoverPopup side="bottom" align="start" sideOffset={POPUP_OFFSET} padding="compact" className="w-80" aria-label="Map a Flow">
         <form
           className="flex flex-col gap-2"
           aria-label="Map a Flow"
@@ -267,7 +269,7 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <span className="min-w-27 text-start tabular-nums">{recordingLabel(recording)}</span>
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded state" finalFocus={() => recordingOf(project, shapeId) !== undefined}>
+      <PopoverPopup side="bottom" align="start" sideOffset={POPUP_OFFSET} padding="compact" className="w-80" aria-label="Save the recorded state" finalFocus={() => recordingOf(project, shapeId) !== undefined}>
         <form
           className="flex flex-col gap-2"
           aria-label="Save the recorded state"
@@ -370,7 +372,7 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <span className="min-w-27 text-start tabular-nums">{recordedResponsesLabel(recording.responses)}</span>
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="Save the recorded responses">
+      <PopoverPopup side="bottom" align="start" sideOffset={POPUP_OFFSET} padding="compact" className="w-80" aria-label="Save the recorded responses">
         <div className="flex max-h-[calc(var(--available-height)-(--spacing(4)))] flex-col gap-2 text-xs">
           <p className="m-0">{recordSaveNote(recording.file)}</p>
           {recording.otherOrigins.length > 0 && (
@@ -486,7 +488,7 @@ const SetupNotes = () => {
           {warnings.length > 0 && warnings.length}
         </PopoverTrigger>
       </Tip>
-      <PopoverPopup side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" aria-label="From Setup">
+      <PopoverPopup side="bottom" align="start" sideOffset={POPUP_OFFSET} padding="compact" className="w-80" aria-label="From Setup">
         <div className="flex flex-col gap-3 text-xs">
           {warnings.length > 0 && (
             <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Setup warnings">
@@ -521,7 +523,7 @@ export const ScreenActions = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const place: PlaceScreen = (instance, mark, carry) => void placeScreenBeside(editor, shapeId, instance, mark, carry);
   return (
     <>
-      <BranchChip owner={editor} shapeId={shapeId} place={place} />
+      <BranchChip owner={editor} shapeId={shapeId} place={place} popupOffset={POPUP_OFFSET} />
       <ViewportMenu shapeId={shapeId} />
       <OpenInBrowser owner={editor} shapeId={shapeId} />
       <ResetScreen owner={editor} shapeId={shapeId} />

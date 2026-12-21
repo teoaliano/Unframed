@@ -419,6 +419,68 @@ describe("running an Instance", () => {
     }
   });
 
+  const stoppedWhileStarting = async () => {
+    const signals = await mkdtemp(join(tmpdir(), "unframed-late-"));
+    const served = join(signals, "pid");
+    const reported = join(signals, "given");
+    const release = join(signals, "release");
+    const repository = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_REPORT_PORT: reported, FAKE_DEV_AWAIT: release, UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const { rpc, project, first } = repository;
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const daemon = Number(await eventually(() => readFile(served, "utf8").catch(() => ""), (text) => text !== ""));
+    const given = Number(await readFile(reported, "utf8"));
+    expect((await rpc.call("instances.stop", { project, id: first.id })).state).toBe("stopped");
+    await starting;
+    expect(isAlive(daemon)).toBe(true);
+    const listen = async () => {
+      await writeFile(release, "");
+      await eventually(() => answers(given), Boolean);
+    };
+    return { ...repository, daemon, given, listen };
+  };
+
+  it.skipIf(process.platform === "win32")("stops a daemon a stopped run left on its port when the Instance is removed", async () => {
+    const { rpc, project, first, daemon, listen } = await stoppedWhileStarting();
+    try {
+      await listen();
+      expect((await rpc.call("instances.remove", { project, id: first.id, force: true })).state).toBe("removed");
+      expect(goneOrZombie(daemon)).toBe(true);
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon a removed Instance's stopped run starts on its port later, at the next start of another Instance of its Repository", async () => {
+    const { rpc, project, first, daemon, given, listen } = await stoppedWhileStarting();
+    try {
+      const second = await settled(rpc, project, (await rpc.call("instances.create", { project })).id);
+      await rpc.call("instances.remove", { project, id: first.id, force: true });
+      expect(isAlive(daemon)).toBe(true);
+      await listen();
+      const live = await rpc.call("instances.start", { project, id: second.id });
+      expect(live).toMatchObject({ state: "live", error: null });
+      expect(goneOrZombie(daemon)).toBe(true);
+      expect(await answers(given)).toBe(false);
+      await rpc.call("instances.stop", { project, id: second.id });
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon a stopped run starts on its port later when the next engine starts", async () => {
+    const { engine, daemon, given, listen } = await stoppedWhileStarting();
+    try {
+      await engine.stop();
+      await listen();
+      const next = await startEngine({ dataDir: engine.dataDir, env: await repoEngineEnv() });
+      await next.rpc();
+      await eventually(() => answers(given), (answering) => !answering, 10_000);
+      expect(goneOrZombie(daemon)).toBe(true);
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
   it.skipIf(process.platform === "win32")("on a single-port Repository, stops a daemon another Instance's stopped run left on the fixed port before starting this one", async () => {
     const fixed = await freePort();
     const signals = await mkdtemp(join(tmpdir(), "unframed-stray-"));

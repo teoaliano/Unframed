@@ -81,7 +81,7 @@ import { MAX_MOCK_BYTES, mockFilesOf, type MockFiles, type Recording } from "./m
 import { readFrozen } from "../screens/frozenStates.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
-import { insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readCopied, readInstances, writeCopied, type StoredInstance } from "./tables.ts";
+import { forgetCopies, insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readCopied, readInstances, writeCopied, type StoredInstance } from "./tables.ts";
 import { sweepStaleIndexes } from "./instancePatch.ts";
 import { dropLegacyCheckpoints, removeCheckpointStore } from "./checkpoints.ts";
 import { instanceScheduler } from "./scheduler.ts";
@@ -416,9 +416,9 @@ export const instancesLayer = Layer.effect(
     const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
 
     const stopStraysOf = async (live: Live, single: boolean) => {
-      const owners = single ? [...lives.values()].filter((other) => other.project === live.project) : [live];
+      const owners = [...lives.values()].filter((other) => other.project === live.project && (single || other === live || isRemoved(other)));
       const runs = owners.flatMap((owner) => owner.stoppedRuns);
-      const strays = await stopStrays(runs, STOP_GRACE_MS, rootsOfOthers(live));
+      const strays = await stopStrays(pidDir, runs, STOP_GRACE_MS, rootsOfOthers(live));
       for (const owner of owners) owner.stoppedRuns = owner.stoppedRuns.filter((run) => !runs.includes(run) || strays.remembered.includes(run));
       for (const { app, port } of strays.stopped) {
         activity("instance.strayStopped", { project: live.project, instance: live.stored.id, app, port });
@@ -632,17 +632,25 @@ export const instancesLayer = Layer.effect(
         }
       });
 
-    const copyInto = async (from: string, to: string, files: ReadonlyArray<string>): Promise<ReadonlyArray<string>> => {
-      const copied: string[] = [];
+    const copyInto = async (from: string, to: string, files: ReadonlyArray<string>) => {
       for (const file of files) {
         const source = join(from, file);
         const target = join(to, file);
         if (!(await fileExists(source)) || existsSync(target)) continue;
         await mkdir(dirname(target), { recursive: true });
         await copyFile(source, target);
-        copied.push(file);
       }
-      return copied;
+    };
+
+    const placeSetupFile = async (db: DatabaseSync, stored: string, instance: { readonly id: string; readonly worktree: string }, file: string, keeps: (current: string | undefined, sha256: string) => boolean): Promise<"copied" | "kept" | "absent"> => {
+      const sha256 = await sha256Of(join(stored, file));
+      if (sha256 === undefined) return "absent";
+      const target = join(instance.worktree, file);
+      if (existsSync(target) && keeps(await sha256Of(target), sha256)) return "kept";
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(join(stored, file), target);
+      writeCopied(db, instance.id, file, sha256);
+      return "copied";
     };
 
     const prepareWorktree = (context: RepositoryContext, live: Live) =>
@@ -656,11 +664,7 @@ export const instancesLayer = Layer.effect(
         yield* Effect.tryPromise({
           try: async () => {
             await copyInto(root, live.stored.worktree, envFiles);
-            const copied = folder === undefined ? [] : await copyInto(join(folder, SETUP_FILES_FOLDER), live.stored.worktree, setupFiles);
-            for (const file of copied) {
-              const sha256 = await sha256Of(join(live.stored.worktree, file));
-              if (sha256 !== undefined) writeCopied(db, live.stored.id, file, sha256);
-            }
+            if (folder !== undefined) for (const file of setupFiles) await placeSetupFile(db, join(folder, SETUP_FILES_FOLDER), live.stored, file, () => true);
             await excludeFromGit(gitCommonDir, [...envFiles, ...setupFiles]);
           },
           catch: (error) => unframedError("internal", `Could not prepare the worktree: ${errorText(error)}`),
@@ -672,13 +676,6 @@ export const instancesLayer = Layer.effect(
         await mkdir(dirname(join(to, file)), { recursive: true });
         await copyFile(join(from, file), join(to, file));
       }
-    };
-
-    const replaceable = async (db: DatabaseSync, instance: string, worktree: string, file: string, sha256: string): Promise<boolean> => {
-      const path = join(worktree, file);
-      if (!existsSync(path)) return true;
-      const now = await sha256Of(path);
-      return now !== undefined && (now === sha256 || now === readCopied(db, instance, file));
     };
 
     const checkFiles = (live: Live, asked: ReadonlyArray<string>) =>
@@ -708,26 +705,20 @@ export const instancesLayer = Layer.effect(
         return yield* Effect.tryPromise({
           try: async (): Promise<SharedFiles> => {
             const stored = join(folder, SETUP_FILES_FOLDER);
+            const before = new Map<string, string | undefined>();
+            for (const file of files) before.set(file, await sha256Of(join(stored, file)));
             await copyOver(live.stored.worktree, stored, files);
-            const sources: Array<{ readonly file: string; readonly sha256: string }> = [];
-            for (const file of files) {
-              const sha256 = await sha256Of(join(stored, file));
-              if (sha256 !== undefined) sources.push({ file, sha256 });
-            }
             const copiedInto: string[] = [];
             const keptIn: KeptIn[] = [];
             for (const other of others) {
               const kept = [...other.tracked];
               let copied = false;
-              for (const { file, sha256 } of sources) {
+              for (const file of files) {
                 if (other.tracked.includes(file)) continue;
-                if (!(await replaceable(db, other.id, other.worktree, file, sha256))) {
-                  kept.push(file);
-                  continue;
-                }
-                await copyOver(stored, other.worktree, [file]);
-                writeCopied(db, other.id, file, sha256);
-                copied = true;
+                const last = readCopied(db, other.id, file) ?? before.get(file);
+                const placed = await placeSetupFile(db, stored, other, file, (current, sha256) => current === undefined || (current !== sha256 && current !== last));
+                if (placed === "kept") kept.push(file);
+                if (placed === "copied") copied = true;
               }
               if (copied) copiedInto.push(other.id);
               if (kept.length > 0) keptIn.push({ instance: other.id, branch: other.branch, files: kept });
@@ -911,6 +902,7 @@ export const instancesLayer = Layer.effect(
         }
         activity("instance.stop", { project: context.slug, instance: id, reason: "removed", from: live.state });
         yield* halt(live);
+        yield* Effect.promise(() => stopStraysOf(live, false));
         yield* removeCheckpointStore(checkpointStorePath(config.dataDir, context.slug, id));
         yield* dropLegacyCheckpoints(git, root, id);
         yield* git(root, ["worktree", "remove", "--force", "--force", worktree]);
@@ -918,7 +910,10 @@ export const instancesLayer = Layer.effect(
         yield* git(root, ["worktree", "prune"]);
         if (options.deleteBranch === true && branchExists) yield* git(root, ["branch", "-D", branch]);
         const removedAt = new Date().toISOString();
-        yield* writeDb(context.slug, (db) => markRemoved(db, id, removedAt));
+        yield* writeDb(context.slug, (db) => {
+          markRemoved(db, id, removedAt);
+          forgetCopies(db, id);
+        });
         live.stored = { ...live.stored, removedAt };
         live.storage.clear();
         live.screenPorts.clear();

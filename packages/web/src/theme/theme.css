@@ -337,17 +337,35 @@ code {
 }
 
 .chat-markdown ol {
-  --list-gutter: calc(var(--spacing) * 5);
-  padding-left: var(--list-gutter);
-  list-style-type: decimal;
+  --list-number-gutter: max(calc(var(--spacing) * 5), calc(var(--list-number-width, 0px) + var(--spacing) * 1));
+  padding-left: var(--list-number-gutter);
+  list-style-type: none;
+}
+
+.chat-markdown ol.contains-task-list {
+  padding-left: calc(var(--list-number-gutter) + var(--spacing) * 5);
 }
 
 .chat-markdown li::marker {
   color: var(--chat-markdown-marker);
 }
 
-.chat-markdown ol > li::marker {
+.chat-markdown ol > li {
+  position: relative;
+}
+
+.chat-markdown ol > li::before {
+  content: counter(list-item) ".";
+  position: absolute;
+  top: 0;
+  right: calc(100% + var(--spacing) * 1);
+  color: var(--chat-markdown-marker);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chat-markdown ol.contains-task-list > li::before {
+  right: calc(100% + var(--spacing) * 6);
 }
 
 .chat-markdown ul ul {
@@ -358,12 +376,12 @@ code {
   list-style-type: square;
 }
 
-.chat-markdown ol ol {
-  list-style-type: lower-alpha;
+.chat-markdown ol ol > li::before {
+  content: counter(list-item, lower-alpha) ".";
 }
 
-.chat-markdown ol ol ol {
-  list-style-type: lower-roman;
+.chat-markdown ol ol ol > li::before {
+  content: counter(list-item, lower-roman) ".";
 }
 
 .chat-markdown li + li {
@@ -371,12 +389,34 @@ code {
 }
 
 .chat-markdown li.task-list-item {
+  position: relative;
   list-style-type: none;
 }
 
 .chat-markdown li.task-list-item input[type="checkbox"] {
-  margin: 0 calc(var(--spacing) * 1.5) calc(var(--spacing) * 0.5) calc(-1 * var(--list-gutter));
-  vertical-align: middle;
+  appearance: none;
+  position: absolute;
+  top: calc(var(--spacing) * 1.5);
+  left: calc(var(--spacing) * -5);
+  width: calc(var(--spacing) * 3);
+  height: calc(var(--spacing) * 3);
+  margin: 0;
+  border: 1px solid var(--chat-markdown-task-checkbox-border);
+  border-radius: var(--radius-xs);
+  background: var(--chat-markdown-task-checkbox-surface);
+}
+
+.chat-markdown li.task-list-item input[type="checkbox"]:checked {
+  border-color: var(--chat-markdown-checked-task-checkbox-surface);
+  background: var(--chat-markdown-checked-task-checkbox-surface);
+}
+
+.chat-markdown li.task-list-item input[type="checkbox"]:checked::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--chat-markdown-checked-task-checkbox-check);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.252 12.7 10.2 18.63 18.748 5.37'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .chat-markdown img {

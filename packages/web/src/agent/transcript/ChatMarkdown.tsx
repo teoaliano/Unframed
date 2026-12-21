@@ -1,6 +1,6 @@
 import { Check, Copy, WrapText } from "lucide-react";
-import { memo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
-import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
+import { memo, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { Button } from "~/components/ui/button";
@@ -102,7 +102,24 @@ const Table = ({ children, ...rest }: ComponentPropsWithoutRef<"table">) => {
   );
 };
 
+const NumberedList = ({ node: _node, ...props }: ComponentPropsWithoutRef<"ol"> & ExtraProps) => {
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element === null) return;
+    const fit = () => {
+      const widest = Math.max(0, ...[...element.children].map((item) => Number.parseFloat(getComputedStyle(item, "::before").width) || 0));
+      element.style.setProperty("--list-number-width", `${widest}px`);
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return <ol ref={list} {...props} />;
+};
+
 const COMPONENTS: Components = {
+  ol: NumberedList,
   pre: ({ node: _node, ...props }) => <CodeBlock {...props} />,
   table: ({ node: _node, ...props }) => <Table {...props} />,
   a: ({ node: _node, href, children, ...props }) =>

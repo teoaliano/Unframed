@@ -50,6 +50,23 @@ test("a turn's tool calls fold into a group with the counted summary, rows carry
   }
 });
 
+test("a reply keeps its place on the page when its turn settles and the turn's work folds behind Worked for", async ({ page }) => {
+  const script = { when: "^fold", turns: [{ tasks: [{ title: "Look around", status: "completed" }], stream: { parts: ["First half, ", "second half."], gapMs: 1500 }, text: "First half, second half." }] };
+  const agent = await startAgentEngine({ script: await scriptFolder({ fold: script }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "fold please");
+    await expect(panel.locator("[data-role='assistant'][data-streaming]")).toContainText("First half,");
+    const streaming = await panel.locator("[data-role='assistant'][data-streaming] .chat-markdown").elementHandle();
+    await expect(panel.getByTestId("worked-for").getByRole("button")).toHaveText(/^Worked for/);
+    await expect(panel.locator("[data-role='assistant']")).toContainText("second half.");
+    expect(await streaming!.evaluate((element) => element.isConnected)).toBe(true);
+  } finally {
+    await agent.dispose();
+  }
+});
+
 test("a running call reads Running, a declined one Declined, and a stopped turn reads You stopped after", async ({ page }) => {
   const agent = await startAgentEngine({ script: FIXTURES });
   try {
