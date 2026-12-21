@@ -137,6 +137,8 @@ describe("UNFRAMED_FEATURES", () => {
     await expect(rpc.call("repositories.setupVerdict", { project: "app", accepted: true })).rejects.toMatchObject(REPOSITORIES_OFF);
     const states = rpc.subscribe("instances.subscribe", { project: "app" });
     await expect(states.next()).rejects.toMatchObject(REPOSITORIES_OFF);
+    const losses = rpc.subscribe("screens.pictureLostChanges", { project: "app" });
+    await expect(losses.next()).rejects.toMatchObject(REPOSITORIES_OFF);
     expect(await engine.nativeLog()).toEqual([]);
     expect((await rpc.call("projects.list")).projects).toEqual([]);
   });

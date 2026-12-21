@@ -1,10 +1,10 @@
 import { execFile, execFileSync, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import net from "node:net";
-import { join } from "node:path";
-import { instanceProcesses, parseProcessTable, portHolder, restartedBy, type ProcessRow, type Restarter } from "@unframed/domain";
+import { dirname, join } from "node:path";
+import { instanceProcesses, leftListening, parseProcessTable, portHolder, restartedBy, type ProcessRow, type RunEvidence } from "@unframed/domain";
 import { isAlive, killGroup, spawnReaper, type Reaper } from "../lifeline.ts";
 import { atLowPriority } from "../lowPriority.ts";
 
@@ -23,9 +23,31 @@ const MARK_VALUE = new RegExp(`(?:^|[\\s\\0])${RUN_MARK}=([0-9a-f]+)(?=[\\s\\0]|
 export interface Tracked {
   readonly child: ChildProcess;
   readonly mark: string;
+  readonly markFile: string | undefined;
+  readonly ports: ReadonlySet<number>;
   readonly exited: Promise<number | null>;
   readonly hasExited: () => boolean;
   readonly claim: () => void;
+  readonly holdsPort: (port: number) => void;
+}
+
+export interface StoppedRun {
+  readonly mark: string;
+  readonly ports: ReadonlyArray<number>;
+}
+
+interface Strays {
+  readonly stopped: ReadonlyArray<{ readonly app: string; readonly port: number }>;
+  readonly remembered: ReadonlyArray<StoppedRun>;
+}
+
+export type AfterStop = { readonly kind: "restarted"; readonly supervisor: string; readonly app: string } | { readonly kind: "left"; readonly app: string; readonly port: number };
+
+interface Recorded {
+  readonly pid: number;
+  readonly started?: string | undefined;
+  readonly mark?: string;
+  readonly ports?: ReadonlyArray<number>;
 }
 
 const startTimeOf = (pid: number): string | undefined => {
@@ -43,7 +65,11 @@ const output = (file: string, args: ReadonlyArray<string>): Promise<string> =>
     execFile(file, args, { maxBuffer: 64 * 1024 * 1024, timeout: LOOKUP_TIMEOUT_MS }, (error, stdout) => resolve(error === null || (error.code === 1 && error.killed !== true) ? stdout : ""));
   });
 
-export const processTable = (): Promise<string> => output("ps", ["-A", "-ww", "-o", "pid=,ppid=,pgid=,rss=,args="]);
+export const processTable = (): Promise<string> => output("ps", ["-A", "-ww", "-o", "pid=,ppid=,pgid=,rss=,tty=,args="]);
+
+const pidsIn = (text: string): number[] => text.split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
+
+const markFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9a-f]+$/.test(mark) ? join(pidDir, `${mark}.mark`) : undefined);
 
 const markIn = (text: string): string | undefined => [...text.matchAll(MARK_VALUE)].at(-1)?.[1];
 
@@ -75,6 +101,17 @@ const markedAmong = async (marks: ReadonlySet<string>, rows: ReadonlyArray<Proce
   return found;
 };
 
+const holdersOf = async (markFile: string | undefined): Promise<number[]> => (markFile === undefined ? [] : pidsIn(await output("lsof", ["-t", "--", markFile])));
+
+const markedBy = async (mark: string, markFile: string | undefined, rows: ReadonlyArray<ProcessRow>, pids?: ReadonlyArray<number>): Promise<Set<number>> => {
+  const [inEnvironment, holding] = await Promise.all([markedAmong(new Set([mark]), rows, pids), holdersOf(markFile)]);
+  return new Set([...inEnvironment.keys(), ...holding]);
+};
+
+const listenerPids = async (port: number): Promise<number[]> => pidsIn(await output("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]));
+
+const listenersOn = async (ports: Iterable<number>): Promise<Map<number, number[]>> => new Map(await Promise.all([...ports].map(async (port) => [port, await listenerPids(port)] as const)));
+
 const lineage = (rows: ReadonlyArray<ProcessRow>, pids: ReadonlyArray<number>): number[] => {
   const parents = new Map(rows.map((row) => [row.pid, row.ppid]));
   const seen = new Set<number>();
@@ -82,16 +119,33 @@ const lineage = (rows: ReadonlyArray<ProcessRow>, pids: ReadonlyArray<number>): 
   return [...seen];
 };
 
-const outsideGroup = async (root: number, mark: string, otherRoots: ReadonlyArray<number>, rootAlive = true): Promise<{ readonly rows: ProcessRow[]; readonly pids: Set<number> }> => {
+interface Scan {
+  readonly rows: ProcessRow[];
+  readonly listeners: Map<number, number[]>;
+  readonly evidence: RunEvidence;
+}
+
+const scan = async (mark: string, markFile: string | undefined, ports: ReadonlySet<number>, root: number | undefined, otherRoots: ReadonlyArray<number>): Promise<Scan> => {
   const rows = parseProcessTable(await processTable());
-  const marked = await markedAmong(new Set([mark]), rows);
-  const groups = new Map(rows.map((row) => [row.pid, row.pgid]));
-  const pids = new Set([...instanceProcesses(rows, rootAlive ? root : undefined, new Set(marked.keys()), otherRoots)].filter((pid) => pid !== process.pid && groups.get(pid) !== root));
-  return { rows, pids };
+  const [marked, listeners] = await Promise.all([markedBy(mark, markFile, rows), listenersOn(ports)]);
+  return { rows, listeners, evidence: { root, marked, listeners: [...listeners.values()].flat(), otherRoots } };
 };
 
-const signalAll = (pids: Iterable<number>, signal: NodeJS.Signals): void => {
-  for (const pid of pids) {
+const outsideGroup = (found: Scan, group: number): ProcessRow[] => {
+  const own = instanceProcesses(found.rows, found.evidence);
+  return found.rows.filter((row) => own.has(row.pid) && row.pid !== process.pid && row.pgid !== group);
+};
+
+const leftOn = (found: Scan): AfterStop | undefined => {
+  for (const [port, listeners] of found.listeners) {
+    const app = leftListening(found.rows, { ...found.evidence, listeners });
+    if (app !== undefined) return { kind: "left", app, port };
+  }
+  return undefined;
+};
+
+const signalAll = (rows: Iterable<ProcessRow>, signal: NodeJS.Signals): void => {
+  for (const { pid } of rows) {
     try {
       process.kill(pid, signal);
     } catch {
@@ -114,27 +168,49 @@ const signalGroup = (child: ChildProcess, signal: NodeJS.Signals): void => {
   child.kill(signal);
 };
 
+const markFileFor = (pidFile: string, mark: string): { readonly path: string | undefined; readonly fd: number | undefined } => {
+  const path = unix ? markFileOf(dirname(pidFile), mark) : undefined;
+  if (path === undefined) return { path, fd: undefined };
+  try {
+    mkdirSync(dirname(pidFile), { recursive: true });
+    writeFileSync(path, "");
+    return { path, fd: openSync(path, "r") };
+  } catch {
+    return { path: undefined, fd: undefined };
+  }
+};
+
 export const spawnTracked = (input: {
   readonly command: string;
   readonly cwd: string;
   readonly env: Record<string, string>;
   readonly pidFile: string;
+  readonly ports?: ReadonlyArray<number>;
   readonly onOutput: (chunk: string) => void;
 }): Tracked => {
   const mark = randomBytes(16).toString("hex");
-  const options = { cwd: input.cwd, env: { ...input.env, [RUN_MARK]: mark }, detached: unix, stdio: ["ignore", "pipe", "pipe"] } satisfies SpawnOptions;
+  const ports = new Set(input.ports ?? []);
+  const markFile = markFileFor(input.pidFile, mark);
+  const stdio: SpawnOptions["stdio"] = markFile.fd === undefined ? ["ignore", "pipe", "pipe"] : ["ignore", "pipe", "pipe", markFile.fd];
+  const options = { cwd: input.cwd, env: { ...input.env, [RUN_MARK]: mark }, detached: unix, stdio } satisfies SpawnOptions;
   const shell = atLowPriority("/bin/sh", ["-c", input.command]);
   const child = unix ? spawn(shell.file, shell.args, options) : spawn(input.command, { ...options, shell: true });
+  if (markFile.fd !== undefined) closeSync(markFile.fd);
   let reaper: Reaper | undefined;
   const pid = child.pid;
-  if (pid !== undefined) {
-    reaper = spawnReaper({ kill: [pid], graceMs: REAPER_GRACE_MS });
+  const started = pid === undefined ? undefined : startTimeOf(pid);
+  const record = () => {
+    if (pid === undefined) return;
     try {
-      mkdirSync(join(input.pidFile, ".."), { recursive: true });
-      writeFileSync(input.pidFile, JSON.stringify({ pid, started: startTimeOf(pid), mark }));
+      mkdirSync(dirname(input.pidFile), { recursive: true });
+      writeFileSync(input.pidFile, JSON.stringify({ pid, started, mark, ports: [...ports] } satisfies Recorded));
     } catch {
       rmSync(input.pidFile, { force: true });
     }
+  };
+  if (pid !== undefined) {
+    reaper = spawnReaper({ kill: [pid], graceMs: REAPER_GRACE_MS });
+    record();
   }
   child.stdout?.setEncoding("utf8").on("data", input.onOutput);
   child.stderr?.setEncoding("utf8").on("data", input.onOutput);
@@ -146,10 +222,11 @@ export const spawnTracked = (input: {
       if (done) return;
       done = true;
       if (unix && pid !== undefined) killGroup(pid);
-      const leftovers = claimed || !unix || pid === undefined ? Promise.resolve(new Set<number>()) : outsideGroup(pid, mark, [], false).then(({ pids }) => pids);
-      void leftovers.then((pids) => {
-        signalAll(pids, "SIGKILL");
+      const leftovers = claimed || !unix || pid === undefined ? Promise.resolve([]) : scan(mark, markFile.path, ports, undefined, []).then((found) => outsideGroup(found, pid));
+      void leftovers.then((rows) => {
+        signalAll(rows, "SIGKILL");
         rmSync(input.pidFile, { force: true });
+        if (!claimed) forgetMark(markFile.path);
         reaper?.dismiss();
         resolve(code);
       });
@@ -167,23 +244,42 @@ export const spawnTracked = (input: {
       finish();
     });
   });
-  return { child, mark, exited, hasExited: () => done, claim: () => (claimed = true) };
+  const holdsPort = (port: number) => {
+    if (ports.has(port)) return;
+    ports.add(port);
+    if (!done) record();
+  };
+  return { child, mark, markFile: markFile.path, ports, exited, hasExited: () => done, claim: () => (claimed = true), holdsPort };
 };
 
-const allGone = async (pids: ReadonlySet<number>, until: Promise<"late">): Promise<void> => {
+const forgetMark = (markFile: string | undefined): void => {
+  if (markFile !== undefined) rmSync(markFile, { force: true });
+};
+
+const allGone = async (rows: ReadonlyArray<ProcessRow>, until: Promise<"late">): Promise<void> => {
   let late = false;
   void until.then(() => (late = true));
-  while (!late && [...pids].some(isAlive)) await new Promise((resolve) => setTimeout(resolve, DAEMON_POLL_MS));
+  while (!late && rows.some((row) => isAlive(row.pid))) await new Promise((resolve) => setTimeout(resolve, DAEMON_POLL_MS));
 };
 
-export const stopTracked = async (tracked: Tracked, graceMs: number, otherRoots: ReadonlyArray<number> = []): Promise<Restarter | undefined> => {
+export const stopTracked = async (tracked: Tracked, graceMs: number, otherRoots: ReadonlyArray<number> = []): Promise<AfterStop | undefined> => {
+  try {
+    return await stopAndLook(tracked, graceMs, otherRoots);
+  } finally {
+    forgetMark(tracked.markFile);
+  }
+};
+
+const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<AfterStop | undefined> => {
   if (tracked.hasExited()) {
     await tracked.exited;
     return undefined;
   }
   tracked.claim();
   const root = tracked.child.pid;
-  const daemons = unix && root !== undefined ? (await outsideGroup(root, tracked.mark, otherRoots)).pids : new Set<number>();
+  const look = (alive: boolean) => scan(tracked.mark, tracked.markFile, tracked.ports, alive ? root : undefined, otherRoots);
+  const before = unix && root !== undefined ? await look(true) : undefined;
+  const daemons = before === undefined || root === undefined ? [] : outsideGroup(before, root);
   signalGroup(tracked.child, "SIGTERM");
   signalAll(daemons, "SIGTERM");
   let timer: NodeJS.Timeout | undefined;
@@ -193,37 +289,88 @@ export const stopTracked = async (tracked: Tracked, graceMs: number, otherRoots:
   if (outcome === "late") signalGroup(tracked.child, "SIGKILL");
   await tracked.exited;
   if (!unix || root === undefined) return undefined;
-  const leftovers = (await outsideGroup(root, tracked.mark, otherRoots, false)).pids;
-  if (daemons.size === 0 && leftovers.size === 0) return undefined;
-  signalAll(leftovers, "SIGKILL");
+  const after = await look(false);
+  const lingering = daemons.filter((row) => after.rows.some((each) => each.pid === row.pid && each.name === row.name));
+  const leftovers = outsideGroup(after, root);
+  const stopped = [...new Map([...lingering, ...leftovers].map((row) => [row.pid, row])).values()];
+  if (daemons.length === 0 && stopped.length === 0) return leftOn(after);
+  signalAll(stopped, "SIGKILL");
   await new Promise((resolve) => setTimeout(resolve, RESTART_SETTLE_MS));
-  const after = await outsideGroup(root, tracked.mark, otherRoots, false);
-  return restartedBy(after.rows, after.pids);
+  const settled = await look(false);
+  const restarter = restartedBy(
+    settled.rows,
+    [...daemons, ...stopped].filter((row) => row.ppid !== process.pid),
+    settled.evidence.marked,
+    new Set(before?.rows.map((row) => row.pid)),
+  );
+  return restarter === undefined ? leftOn(settled) : { kind: "restarted", ...restarter };
+};
+
+export const stopStrays = async (runs: ReadonlyArray<StoppedRun>, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<Strays> => {
+  if (!unix || runs.length === 0) return { stopped: [], remembered: [] };
+  const rows = parseProcessTable(await processTable());
+  const marked = await markedAmong(new Set(runs.map((run) => run.mark)), rows);
+  const pidsOf = (run: StoppedRun): number[] => [...marked].flatMap(([pid, mark]) => (mark === run.mark ? [pid] : []));
+  const strays = new Map<number, ProcessRow>();
+  const stopped: Array<{ readonly app: string; readonly port: number }> = [];
+  for (const run of runs) {
+    const ofRun = new Set(pidsOf(run));
+    if (ofRun.size === 0) continue;
+    for (const [port, listeners] of await listenersOn(run.ports)) {
+      const own = instanceProcesses(rows, { root: undefined, marked: ofRun, listeners, otherRoots });
+      for (const row of rows) if (own.has(row.pid) && row.pid !== process.pid) strays.set(row.pid, row);
+      const app = rows.find((row) => listeners.includes(row.pid) && own.has(row.pid))?.name;
+      if (app !== undefined) stopped.push({ app, port });
+    }
+  }
+  const doomed = [...strays.values()];
+  signalAll(doomed, "SIGTERM");
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), graceMs)));
+  await allGone(doomed, late);
+  clearTimeout(timer);
+  signalAll(doomed.filter((row) => isAlive(row.pid)), "SIGKILL");
+  return { stopped, remembered: runs.filter((run) => pidsOf(run).some((pid) => !strays.has(pid))) };
 };
 
 export const sweepLeftovers = async (pidDir: string): Promise<void> => {
   const names = await readdir(pidDir).catch(() => []);
-  const runs = await Promise.all(
-    names.map(async (name) => {
-      const path = join(pidDir, name);
-      try {
-        return JSON.parse(await readFile(path, "utf8")) as { pid: number; started?: string; mark?: string };
-      } catch {
-        return undefined;
-      } finally {
-        await rm(path, { force: true });
-      }
-    }),
-  );
-  const found = runs.flatMap((run) => (run !== undefined && validPid(run.pid) ? [run] : []));
-  if (found.length === 0) return;
-  const rows = parseProcessTable(await processTable());
-  const marked = await markedAmong(new Set(found.flatMap((run) => run.mark ?? [])), rows);
-  for (const { pid, started, mark } of found) {
-    const same = started !== undefined && isAlive(pid) && startTimeOf(pid) === started;
-    const own = instanceProcesses(rows, same ? pid : undefined, new Set([...marked].flatMap(([each, value]) => (value === mark ? [each] : []))));
-    if (same) killGroup(pid);
-    signalAll([...own].filter((each) => each !== process.pid), "SIGKILL");
+  try {
+    const runs = (
+      await Promise.all(
+        names
+          .filter((name) => name.endsWith(".json"))
+          .map(async (name) => {
+            try {
+              return JSON.parse(await readFile(join(pidDir, name), "utf8")) as Recorded;
+            } catch {
+              return undefined;
+            }
+          }),
+      )
+    ).flatMap((run) => (run !== undefined && validPid(run.pid) ? [run] : []));
+    if (runs.length === 0) return;
+    const rows = parseProcessTable(await processTable());
+    const marked = await markedAmong(new Set(runs.flatMap((run) => run.mark ?? [])), rows);
+    const found = await Promise.all(
+      runs.map(async (run) => ({
+        ...run,
+        holding: run.mark === undefined ? [] : await holdersOf(markFileOf(pidDir, run.mark)),
+        listeners: [...(await listenersOn(run.ports ?? [])).values()].flat(),
+      })),
+    );
+    for (const { pid, started, mark, holding, listeners } of found) {
+      const same = started !== undefined && isAlive(pid) && startTimeOf(pid) === started;
+      const own = instanceProcesses(rows, {
+        root: same ? pid : undefined,
+        marked: new Set([...[...marked].flatMap(([each, value]) => (value === mark ? [each] : [])), ...holding]),
+        listeners,
+      });
+      if (same) killGroup(pid);
+      signalAll(rows.filter((row) => own.has(row.pid) && row.pid !== process.pid), "SIGKILL");
+    }
+  } finally {
+    await Promise.all(names.map((name) => rm(join(pidDir, name), { force: true })));
   }
 };
 
@@ -265,15 +412,12 @@ export const listeningHost = async (port: number): Promise<string | undefined> =
 
 export const answers = async (port: number): Promise<boolean> => (await listeningHost(port)) !== undefined;
 
-const listenerPids = async (port: number): Promise<number[]> =>
-  (await output("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"])).split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
-
 export const heldByOther = async (port: number, tracked: Tracked, otherRoots: ReadonlyArray<number>): Promise<string | undefined> => {
   const root = tracked.child.pid;
   if (root === undefined) return undefined;
   const listeners = await listenerPids(port);
   if (listeners.length === 0) return undefined;
   const rows = parseProcessTable(await processTable());
-  const marked = await markedAmong(new Set([tracked.mark]), rows, lineage(rows, listeners));
-  return portHolder(rows, root, listeners, otherRoots, new Set(marked.keys()));
+  const marked = await markedBy(tracked.mark, tracked.markFile, rows, lineage(rows, listeners));
+  return portHolder(rows, root, listeners, otherRoots, marked);
 };

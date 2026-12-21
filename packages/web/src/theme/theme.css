@@ -410,6 +410,11 @@ code {
   padding-inline-end: calc(var(--spacing) * 2);
 }
 
+.chat-markdown :is(ul, ol, li) {
+  padding-inline-end: calc(var(--spacing) * 2);
+  margin-inline-end: calc(var(--spacing) * -2);
+}
+
 .chat-markdown :is(.chat-markdown-codeblock, .chat-markdown-table-container) {
   margin-inline-end: calc(var(--spacing) * -2);
 }

@@ -6,6 +6,12 @@ import {
   mockReloadSource,
   mockRuntimeSource,
   MOCKS_RECORD_BYTES,
+  otherOriginsAdded,
+  otherOriginsListed,
+  otherOriginsNote,
+  RECORD_OTHER_ORIGINS_COUNTED,
+  RECORD_OTHER_ORIGINS_LISTED,
+  recordSavedMessage,
   RECORD_BODY_CHARS,
   RECORD_KEEP,
   recordedExchanges,
@@ -260,8 +266,162 @@ describe("a recorded mock file", () => {
 
   it("lists a stream of events as left out", () => {
     const file = recordedMockFile([exchange("GET", "/api/a", {}), { method: "GET", url: "/api/events", status: 200, headers: { "content-type": "text/event-stream" }, body: null, left: "stream" }], { maxBytes: 512_000 });
-    expect(file.left).toEqual([{ method: "GET", url: "/api/events", reason: expect.stringContaining("stream of events") }]);
+    expect(file.left).toEqual([{ method: "GET", url: "/api/events", reason: expect.stringContaining("a stream that does not end") }]);
     expect(recordedExchanges([{ method: "GET", url: "/api/events", status: 200, headers: {}, left: "stream" }], { pageOrigin: PAGE, origins: [] }).kept).toEqual([{ method: "GET", url: "/api/events", status: 200, headers: {}, body: null, left: "stream" }]);
+  });
+});
+
+describe("the other origins a recording names", () => {
+  it("keeps each origin once, lists the first few and counts the rest, and stops growing at the number it counts", () => {
+    const origins = Array.from({ length: 30 }, (_, at) => `https://cdn${at}.example.com`);
+    const held = otherOriginsAdded(otherOriginsAdded([], origins.slice(0, 10)), [...origins.slice(5), origins[0]!]);
+    expect(held).toEqual(origins);
+    expect(otherOriginsAdded(held, origins.slice(0, 3))).toBe(held);
+    expect(otherOriginsListed(held)).toEqual({ otherOrigins: origins.slice(0, RECORD_OTHER_ORIGINS_LISTED), otherOriginsMore: 30 - RECORD_OTHER_ORIGINS_LISTED });
+    const many = Array.from({ length: RECORD_OTHER_ORIGINS_COUNTED + 50 }, (_, at) => `https://ad${at}.example.com`);
+    expect(otherOriginsAdded([], many)).toHaveLength(RECORD_OTHER_ORIGINS_COUNTED);
+  });
+
+  it("names the first three, then every listed one with a count of those left out of the list", () => {
+    const origins = Array.from({ length: RECORD_OTHER_ORIGINS_LISTED }, (_, at) => `https://cdn${at}.example.com`);
+    expect(otherOriginsNote(origins, 10, false)).toBe(`Not recorded, from 30 other origins: ${origins.slice(0, 3).join(", ")} and 27 more. Ask the agent to record an origin you name.`);
+    expect(otherOriginsNote(origins, 10, true)).toBe(`Not recorded, from 30 other origins: ${origins.join(", ")} and 10 more, not listed. Ask the agent to record an origin you name.`);
+    expect(otherOriginsNote(origins.slice(0, 2), 0, true)).toBe(`Not recorded, from 2 other origins: ${origins.slice(0, 2).join(", ")}. Ask the agent to record an origin you name.`);
+  });
+
+  it("says the count is a floor once the engine stops counting, with thousands separated", () => {
+    const origins = Array.from({ length: RECORD_OTHER_ORIGINS_LISTED }, (_, at) => `https://cdn${at}.example.com`);
+    const more = RECORD_OTHER_ORIGINS_COUNTED - RECORD_OTHER_ORIGINS_LISTED;
+    expect(otherOriginsNote(origins, more, false)).toBe(`Not recorded, from 1,000 or more other origins: ${origins.slice(0, 3).join(", ")} and at least 997 more. Ask the agent to record an origin you name.`);
+    expect(otherOriginsNote(origins, more, true)).toBe(`Not recorded, from 1,000 or more other origins: ${origins.join(", ")} and at least 980 more, not listed. Ask the agent to record an origin you name.`);
+    expect(otherOriginsNote(origins, more - 1, false)).toBe(`Not recorded, from 999 other origins: ${origins.slice(0, 3).join(", ")} and 996 more. Ask the agent to record an origin you name.`);
+  });
+});
+
+describe("the message after saving a recording", () => {
+  it("names each worktree that kept its own file", () => {
+    expect(recordSavedMessage({ file: ".unframed/mocks/recorded.mock.js", responses: 3, left: [], keptIn: [] })).toEqual({ title: "Saved 3 responses to .unframed/mocks/recorded.mock.js" });
+    expect(recordSavedMessage({ file: ".unframed/mocks/recorded.mock.js", responses: 1, left: [], keptIn: [{ branch: "hand-kept" }] })).toEqual({
+      title: "Saved 1 response to .unframed/mocks/recorded.mock.js",
+      description: "Kept your own recorded.mock.js in hand-kept.",
+    });
+    expect(recordSavedMessage({ file: ".unframed/mocks/recorded.mock.js", responses: 2, left: [{ method: "GET", url: "/a", reason: "size" }], keptIn: [{ branch: "a" }, { branch: "b" }, { branch: "c" }] }).description).toBe(
+      "1 response was left out or cut to fit the size a mock file may be. Kept your own recorded.mock.js in a, b and c.",
+    );
+    const many = Array.from({ length: 13 }, (_, at) => ({ branch: `feature/${at}` }));
+    expect(recordSavedMessage({ file: ".unframed/mocks/recorded.mock.js", responses: 2, left: [], keptIn: many }).description).toBe("Kept your own recorded.mock.js in feature/0, feature/1, feature/2 and 10 more.");
+  });
+});
+
+const recordingWindow = (answer: (url: string) => Response, record: Record<string, unknown>) => {
+  const posted: string[] = [];
+  let copies = 0;
+  const location = { origin: PAGE, href: `${PAGE}/`, search: "", pathname: "/", hash: "", host: "localhost:4100", protocol: "http:" };
+  const win: any = {
+    location,
+    document: { currentScript: null, readyState: "complete" },
+    console: { error: () => undefined },
+    setTimeout,
+    clearTimeout,
+    URL,
+    Response,
+    TextDecoder,
+    __unframedRecord: record,
+    fetch: async (url: string, init?: { body?: string }) => {
+      if (String(url) === "/__unframed/mocks/record") {
+        posted.push(init!.body!);
+        return new Response(null, { status: 204 });
+      }
+      const response = answer(String(url));
+      Object.defineProperty(response, "clone", {
+        value: () => {
+          copies++;
+          return Response.prototype.clone.call(response);
+        },
+      });
+      return response;
+    },
+  };
+  new Function("window", "console", mockRuntimeSource([]))(win, win.console);
+  return { win, sent: () => posted.flatMap((body) => JSON.parse(body)), copies: () => copies };
+};
+
+const endless = (chunk: string, canceled: { at?: number } = {}) =>
+  new ReadableStream({
+    pull: async (controller) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      controller.enqueue(new TextEncoder().encode(chunk));
+    },
+    cancel: () => {
+      canceled.at = Date.now();
+    },
+  });
+
+describe("the runtime while recording a stream", () => {
+  it("never reads the body of a stream of JSON lines", async () => {
+    const page = recordingWindow(() => new Response(endless('{"n":1}\n'), { headers: { "content-type": "application/x-ndjson" } }), recordConfig({ origins: [], file: "recorded.mock.js" }));
+    await page.win.fetch("/api/feed");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(page.sent()).toEqual([{ method: "GET", url: `${PAGE}/api/feed`, status: 200, headers: { "content-type": "application/x-ndjson" }, left: "stream" }]);
+    expect(page.copies()).toBe(0);
+  });
+
+  it("never copies an answer it will not record, so an endless body of another type is not held", async () => {
+    const page = recordingWindow(() => new Response(endless("audio"), { headers: { "content-type": "application/octet-stream" } }), recordConfig({ origins: [], file: "recorded.mock.js" }));
+    await page.win.fetch("/api/radio");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(page.sent()).toEqual([{ method: "GET", url: `${PAGE}/api/radio`, status: 200, headers: { "content-type": "application/octet-stream" }, left: "type" }]);
+    expect(page.copies()).toBe(0);
+  });
+
+  it("never copies an answer whose length is over the size a response may be captured at", async () => {
+    const page = recordingWindow(() => new Response("x".repeat(2000), { headers: { "content-type": "application/json", "content-length": "2000" } }), { origins: [], skip: "recorded.mock.js", cap: 1000, wait: 60_000 });
+    await page.win.fetch("/api/big");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(page.sent()).toEqual([{ method: "GET", url: `${PAGE}/api/big`, status: 200, headers: { "content-type": "application/json", "content-length": "2000" }, left: "size" }]);
+    expect(page.copies()).toBe(0);
+  });
+
+  it("stops reading a text answer with no length that stays open, and lists it as a stream, while the page keeps reading its own", async () => {
+    const page = recordingWindow(() => new Response(endless("log line\n"), { headers: { "content-type": "text/plain" } }), { origins: [], skip: "recorded.mock.js", cap: 1_000_000, wait: 100 });
+    const response: Response = await page.win.fetch("/api/logs");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(page.sent()).toEqual([{ method: "GET", url: `${PAGE}/api/logs`, status: 200, headers: { "content-type": "text/plain" }, left: "stream" }]);
+    const reader = response.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("log line");
+    await reader.cancel();
+  });
+
+  it("stops reading an open answer once it passes the size a response may be captured at", async () => {
+    const canceled: { at?: number } = {};
+    const page = recordingWindow(() => new Response(endless("x".repeat(400), canceled), { headers: { "content-type": "application/json" } }), { origins: [], skip: "recorded.mock.js", cap: 1000, wait: 60_000 });
+    const response: Response = await page.win.fetch("/api/big-feed");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(page.sent()).toEqual([{ method: "GET", url: `${PAGE}/api/big-feed`, status: 200, headers: { "content-type": "application/json" }, left: "size" }]);
+    await response.body!.cancel();
+    expect(canceled.at).toBeDefined();
+  });
+
+  it("keeps a chunked answer with no length that ends in time", async () => {
+    const page = recordingWindow(
+      () =>
+        new Response(
+          new ReadableStream({
+            start: (controller) => {
+              controller.enqueue(new TextEncoder().encode('{"items":'));
+              setTimeout(() => {
+                controller.enqueue(new TextEncoder().encode("[1,2]}"));
+                controller.close();
+              }, 20);
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+      { origins: [], skip: "recorded.mock.js", cap: 1000, wait: 1000 },
+    );
+    expect(await (await page.win.fetch("/api/items")).json()).toEqual({ items: [1, 2] });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(page.sent()).toEqual([{ method: "GET", url: `${PAGE}/api/items`, status: 200, headers: { "content-type": "application/json" }, body: '{"items":[1,2]}' }]);
   });
 });
 
@@ -295,13 +455,14 @@ describe("the runtime while recording", () => {
     await win.fetch("/logo.png");
     await new Promise((resolve) => setTimeout(resolve, 400));
     const sent = posted.flatMap((body) => JSON.parse(body));
-    expect(sent).toEqual([
+    expect(sent).toHaveLength(5);
+    expect(sent).toEqual(expect.arrayContaining([
       { method: "GET", url: `${PAGE}/api/items`, status: 200, headers: { "content-type": "application/json", "x-total-count": "1" }, body: JSON.stringify({ from: "/api/items" }) },
       { method: "GET", url: "https://api.example.com/v1/me", status: 200, headers: { "content-type": "application/json", "x-total-count": "1" }, body: JSON.stringify({ from: "https://api.example.com/v1/me" }) },
       { method: "GET", url: "https://other.example.com/x", other: true },
       { method: "GET", url: `${PAGE}/api/big`, status: 200, headers: { "content-type": "text/plain" }, left: "size" },
       { method: "GET", url: `${PAGE}/logo.png`, status: 200, headers: { "content-type": "image/png" }, left: "type" },
-    ]);
+    ]));
   });
 
   it("splits what it sends so no post is over the size the engine reads, and keeps every response", async () => {

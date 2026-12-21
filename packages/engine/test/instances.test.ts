@@ -4,6 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile 
 import net from "node:net";
 import { getPriority, tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Instance } from "@unframed/contracts";
 import { describe, expect, it } from "vitest";
 import { spawnTracked, stopTracked, sweepLeftovers } from "../src/instances/processes.ts";
@@ -392,17 +393,58 @@ describe("running an Instance", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("stops a daemon its run command launched while the Instance is still starting", async () => {
+  it.skipIf(process.platform === "win32")("leaves running a daemon its run command launched while the Instance is still starting, and stops it at the next start once it listens on the port that run had", async () => {
     const signals = await mkdtemp(join(tmpdir(), "unframed-starting-"));
     const served = join(signals, "pid");
-    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_AWAIT: join(signals, "never"), UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const reported = join(signals, "given");
+    const release = join(signals, "release");
+    const { rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_REPORT_PORT: reported, FAKE_DEV_AWAIT: release, UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
     const starting = rpc.call("instances.start", { project, id: first.id });
     const daemon = Number(await eventually(() => readFile(served, "utf8").catch(() => ""), (text) => text !== ""));
     try {
+      const given = Number(await readFile(reported, "utf8"));
       expect((await rpc.call("instances.status", { project, id: first.id })).state).toBe("starting");
       expect((await rpc.call("instances.stop", { project, id: first.id })).state).toBe("stopped");
       await starting;
-      await eventually(async () => isAlive(daemon), (alive) => !alive, 10_000);
+      expect(isAlive(daemon)).toBe(true);
+      await writeFile(release, "");
+      await eventually(() => answers(given), Boolean);
+      const live = await rpc.call("instances.start", { project, id: first.id });
+      expect(live).toMatchObject({ state: "live", error: null });
+      expect(goneOrZombie(daemon)).toBe(true);
+      expect((await info(live.upstreamPort!)).pid).not.toBe(daemon);
+      await rpc.call("instances.stop", { project, id: first.id });
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("on a single-port Repository, stops a daemon another Instance's stopped run left on the fixed port before starting this one", async () => {
+    const fixed = await freePort();
+    const signals = await mkdtemp(join(tmpdir(), "unframed-stray-"));
+    const served = join(signals, "pid");
+    const release = join(signals, "release");
+    const { engine, rpc, project, first } = await addRepository({ FAKE_DEV_DAEMON: "launch", FAKE_DEV_ORPHAN: "1", FAKE_DEV_SERVED_PID: served, FAKE_DEV_AWAIT: release, UNFRAMED_TEST_INSTANCE_START_TIMEOUT_MS: "20000" });
+    const db = new DatabaseSync(join(engine.dataDir, "output", project, "unframed.sqlite"));
+    try {
+      const setup = { setupCommand: "", runCommand: "npm run dev", packageManager: "npm", portMode: { mode: "single", port: fixed }, files: [], mocks: [], warnings: [] };
+      db.prepare("UPDATE repository SET setup = ? WHERE id = 1").run(JSON.stringify(setup));
+    } finally {
+      db.close();
+    }
+    const second = await settled(rpc, project, (await rpc.call("instances.create", { project })).id);
+    const starting = rpc.call("instances.start", { project, id: first.id });
+    const daemon = Number(await eventually(() => readFile(served, "utf8").catch(() => ""), (text) => text !== ""));
+    try {
+      expect((await rpc.call("instances.stop", { project, id: first.id })).state).toBe("stopped");
+      await starting;
+      await writeFile(release, "");
+      await eventually(() => answers(fixed), Boolean);
+      const live = await rpc.call("instances.start", { project, id: second.id });
+      expect(live).toMatchObject({ state: "live", upstreamPort: fixed, error: null });
+      expect(goneOrZombie(daemon)).toBe(true);
+      expect((await info(fixed)).cwd).toBe(await realpath(second.worktree));
+      await rpc.call("instances.stop", { project, id: second.id });
     } finally {
       if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
     }
@@ -426,7 +468,7 @@ poll();`;
       const live = await rpc.call("instances.start", { project, id: first.id });
       expect(live).toMatchObject({ state: "live", error: null });
       const stopped = await rpc.call("instances.stop", { project, id: first.id });
-      expect(stopped).toMatchObject({ state: "stopped", error: "Unframed stopped the dev server, but supervisor, a program that was already running, started node again, so it can still hold the port. Stop node from supervisor, then start the dev server again." });
+      expect(stopped).toMatchObject({ state: "stopped", error: "Unframed stopped the dev server, but supervisor started node again, so it can still hold the port. Unframed never stops supervisor itself, since other programs may use it. Stop node from supervisor, then start the dev server again." });
       expect(stopped.log).toContain("started node again");
       expect(isAlive(supervisor.pid!)).toBe(true);
       expect(await answers(otherPort)).toBe(true);
@@ -541,18 +583,40 @@ const goneOrZombie = (pid: number): boolean => {
   }
 };
 
+const listeningOn = (port: number): number[] => {
+  try {
+    return execFileSync("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" }).split(/\s+/).filter((pid) => /^\d+$/.test(pid)).map(Number);
+  } catch {
+    return [];
+  }
+};
+
+const serveThenRecord = (pidFile: string): string =>
+  `require("node:http").createServer((req, res) => res.end("ok")).listen(Number(process.env.PORT), "127.0.0.1", () => require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)));`;
+
+const handOff = (code: string): string => {
+  const launch = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(code)}], { detached: true, stdio: "ignore" }).unref();`;
+  return `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(launch)}], { detached: true, stdio: "ignore" }).unref();`;
+};
+
+const runTracked = (dir: string, command: string, port: number) =>
+  spawnTracked({ command, cwd: dir, env: { ...process.env, PORT: String(port) } as Record<string, string>, pidFile: join(dir, "pids", "run.json"), ports: [port], onOutput: () => undefined });
+
 describe("an Instance's processes", () => {
-  it.skipIf(process.platform === "win32")("has killed a daemon its run command left behind by the time a stop returns, when the command already exited on its own", async () => {
+  it.skipIf(process.platform === "win32")("has killed a daemon its run command left behind on the Instance's port by the time a stop returns, when the command already exited on its own", async () => {
     const dir = await mkdtemp(join(tmpdir(), "unframed-exited-"));
     const daemonPid = join(dir, "daemon");
+    const port = await freePort();
     const script = join(dir, "run.js");
     await writeFile(
       script,
-      `const child = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore" });
+      `const fs = require("node:fs");
+const child = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(serveThenRecord(daemonPid))}], { detached: true, stdio: "ignore" });
 child.unref();
-require("node:fs").writeFileSync(${JSON.stringify(daemonPid)}, String(child.pid));`,
+const wait = () => (fs.existsSync(${JSON.stringify(daemonPid)}) ? process.exit(0) : setTimeout(wait, 20));
+wait();`,
     );
-    const tracked = spawnTracked({ command: `"${process.execPath}" "${script}"`, cwd: dir, env: { ...process.env } as Record<string, string>, pidFile: join(dir, "pids", "run.json"), onOutput: () => undefined });
+    const tracked = runTracked(dir, `"${process.execPath}" "${script}"`, port);
     const daemon = Number(await eventually(() => readFile(daemonPid, "utf8").catch(() => ""), (text) => text !== ""));
     try {
       while (!tracked.hasExited()) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -563,23 +627,24 @@ require("node:fs").writeFileSync(${JSON.stringify(daemonPid)}, String(child.pid)
     }
   });
 
-  it.skipIf(process.platform === "win32")("stops a daemon its run command launches outside its group while stopping", async () => {
+  it.skipIf(process.platform === "win32")("stops a daemon its run command launches on the Instance's port outside its group while stopping", async () => {
     const dir = await mkdtemp(join(tmpdir(), "unframed-stopping-"));
     const daemonPid = join(dir, "daemon");
     const ready = join(dir, "ready");
+    const port = await freePort();
     const script = join(dir, "run.js");
     await writeFile(
       script,
       `const fs = require("node:fs");
 process.on("SIGTERM", () => {
-  const child = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore" });
-  fs.writeFileSync(${JSON.stringify(daemonPid)}, String(child.pid));
-  process.exit(0);
+  server.close();
+  require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(serveThenRecord(daemonPid))}], { detached: true, stdio: "ignore" });
+  const wait = () => (fs.existsSync(${JSON.stringify(daemonPid)}) ? process.exit(0) : setTimeout(wait, 20));
+  wait();
 });
-fs.writeFileSync(${JSON.stringify(ready)}, "1");
-setInterval(() => undefined, 1000);`,
+const server = require("node:http").createServer((req, res) => res.end("ok")).listen(Number(process.env.PORT), "127.0.0.1", () => fs.writeFileSync(${JSON.stringify(ready)}, "1"));`,
     );
-    const tracked = spawnTracked({ command: `"${process.execPath}" "${script}"`, cwd: dir, env: { ...process.env } as Record<string, string>, pidFile: join(dir, "pids", "run.json"), onOutput: () => undefined });
+    const tracked = runTracked(dir, `"${process.execPath}" "${script}"`, port);
     await eventually(() => readFile(ready, "utf8").catch(() => ""), (text) => text !== "");
     try {
       await stopTracked(tracked, 2_000);
@@ -587,6 +652,152 @@ setInterval(() => undefined, 1000);`,
     } finally {
       const daemon = Number(await readFile(daemonPid, "utf8").catch(() => "0"));
       if (daemon > 0 && isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("leaves running a daemon its run command started off the Instance's port, and the shell under it, since the person may use them too", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-shared-"));
+    const daemonPid = join(dir, "daemon");
+    const shellPid = join(dir, "shell");
+    const ready = join(dir, "ready");
+    const port = await freePort();
+    const daemonCode = `const shell = require("node:child_process").spawn("/bin/sh", ["-c", "sleep 60; true"], { env: { PATH: process.env.PATH }, stdio: "ignore" });
+require("node:fs").writeFileSync(${JSON.stringify(shellPid)}, String(shell.pid));
+require("node:fs").writeFileSync(${JSON.stringify(daemonPid)}, String(process.pid));
+setInterval(() => undefined, 1000);`;
+    const script = join(dir, "run.js");
+    await writeFile(
+      script,
+      `${handOff(daemonCode)}
+require("node:http").createServer((req, res) => res.end("ok")).listen(Number(process.env.PORT), "127.0.0.1", () => require("node:fs").writeFileSync(${JSON.stringify(ready)}, "1"));`,
+    );
+    const tracked = runTracked(dir, `"${process.execPath}" "${script}"`, port);
+    const pids: number[] = [];
+    try {
+      await eventually(() => readFile(ready, "utf8").catch(() => ""), (text) => text !== "");
+      pids.push(Number(await eventually(() => readFile(daemonPid, "utf8").catch(() => ""), (text) => text !== "")), Number(await readFile(shellPid, "utf8")));
+      expect(await stopTracked(tracked, 2_000)).toBeUndefined();
+      expect(await answers(port)).toBe(false);
+      expect(pids.map(goneOrZombie)).toEqual([false, false]);
+    } finally {
+      for (const pid of pids) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("stops a daemon its run command started on the Instance's port but never a process under it that does not carry the run's mark", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-unmarked-"));
+    const daemonPid = join(dir, "daemon");
+    const shellPid = join(dir, "shell");
+    const port = await freePort();
+    const daemonCode = `const shell = require("node:child_process").spawn("/bin/sh", ["-c", "sleep 60; true"], { env: { PATH: process.env.PATH }, stdio: "ignore" });
+require("node:fs").writeFileSync(${JSON.stringify(shellPid)}, String(shell.pid));
+${serveThenRecord(daemonPid)}`;
+    const script = join(dir, "run.js");
+    await writeFile(script, `${handOff(daemonCode)}\nsetInterval(() => undefined, 1000);`);
+    const tracked = runTracked(dir, `"${process.execPath}" "${script}"`, port);
+    const pids: number[] = [];
+    try {
+      pids.push(Number(await eventually(() => readFile(daemonPid, "utf8").catch(() => ""), (text) => text !== "")), Number(await readFile(shellPid, "utf8")));
+      await stopTracked(tracked, 2_000);
+      expect(pids.map(goneOrZombie)).toEqual([true, false]);
+    } finally {
+      for (const pid of pids) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("stops a server its run command starts on the Instance's port while stopping that carries the run's mark only as an open file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-markfile-"));
+    const daemonPid = join(dir, "daemon");
+    const ready = join(dir, "ready");
+    const port = await freePort();
+    await writeFile(join(dir, "server.js"), serveThenRecord(daemonPid));
+    const launch = `env -u UNFRAMED_INSTANCE_RUN /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "${process.execPath}" server.js </dev/null >/dev/null 2>&1`;
+    const tracked = runTracked(dir, `trap '( ${launch.replaceAll("'", "'\\''")} & ); while [ ! -s "${daemonPid}" ]; do sleep 0.05; done; exit 0' TERM; echo 1 > "${ready}"; while :; do sleep 1; done`, port);
+    let daemon: number | undefined;
+    try {
+      await eventually(() => readFile(ready, "utf8").catch(() => ""), (text) => text !== "");
+      await stopTracked(tracked, 5_000);
+      daemon = Number(await readFile(daemonPid, "utf8"));
+      expect(goneOrZombie(daemon)).toBe(true);
+      expect(await answers(port)).toBe(false);
+    } finally {
+      if (daemon !== undefined && isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("stops a system program its run command hands to the init process on the Instance's port, whose environment the system may hide", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-system-"));
+    const daemonPid = join(dir, "daemon");
+    const port = await freePort();
+    const serve = `use POSIX; use IO::Socket::INET; POSIX::setsid(); my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $ENV{PORT}, Listen => 5, ReuseAddr => 1) or die; open(my $f, ">", $ARGV[0]); print $f $$; close $f; while (my $c = $s->accept) { print $c "HTTP/1.0 200 OK\\r\\n\\r\\nok"; close $c }`;
+    await writeFile(join(dir, "serve.pl"), serve);
+    const tracked = runTracked(dir, `( /usr/bin/perl serve.pl "${daemonPid}" </dev/null >/dev/null 2>&1 & ); while :; do sleep 1; done`, port);
+    const daemon = Number(await eventually(() => readFile(daemonPid, "utf8").catch(() => ""), (text) => text !== ""));
+    try {
+      expect(await answers(port)).toBe(true);
+      await stopTracked(tracked, 2_000);
+      expect(goneOrZombie(daemon)).toBe(true);
+    } finally {
+      if (isAlive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("names the shell loop its run command started that starts the server again, and leaves that loop running", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-loop-"));
+    const loopPid = join(dir, "loop");
+    const port = await freePort();
+    await writeFile(join(dir, "server.js"), `require("node:http").createServer((req, res) => res.end("ok")).listen(Number(process.env.PORT), "127.0.0.1");`);
+    await writeFile(join(dir, "loop.sh"), `echo $$ > "${loopPid}"\nwhile :; do "${process.execPath}" "${join(dir, "server.js")}"; sleep 0.1; done\n`);
+    const tracked = runTracked(dir, `( /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec "/bin/bash", $ARGV[0]' loop.sh </dev/null >/dev/null 2>&1 & ); while :; do sleep 1; done`, port);
+    const loop = Number(await eventually(() => readFile(loopPid, "utf8").catch(() => ""), (text) => text.trim() !== ""));
+    try {
+      await eventually(() => answers(port), Boolean);
+      expect(await stopTracked(tracked, 2_000)).toEqual({ kind: "restarted", supervisor: "bash", app: "node" });
+      expect(goneOrZombie(loop)).toBe(false);
+    } finally {
+      if (isAlive(loop)) process.kill(loop, "SIGKILL");
+      for (const pid of listeningOn(port)) process.kill(pid, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("reports no restart after a stop that leaves running a worker the run's shell started beside the server", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-sibling-"));
+    const workerPid = join(dir, "worker");
+    const port = await freePort();
+    await writeFile(join(dir, "server.js"), `require("node:http").createServer((req, res) => res.end("ok")).listen(Number(process.env.PORT), "127.0.0.1");`);
+    await writeFile(join(dir, "worker.js"), `require("node:fs").writeFileSync(${JSON.stringify(workerPid)}, String(process.pid)); setInterval(() => undefined, 1000);`);
+    await writeFile(join(dir, "both.sh"), `"${process.execPath}" "${join(dir, "worker.js")}" &\n"${process.execPath}" "${join(dir, "server.js")}"\nwait\n`);
+    const tracked = runTracked(dir, `( /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec "/bin/bash", $ARGV[0]' both.sh </dev/null >/dev/null 2>&1 & ); while :; do sleep 1; done`, port);
+    const worker = Number(await eventually(() => readFile(workerPid, "utf8").catch(() => ""), (text) => text.trim() !== ""));
+    try {
+      await eventually(() => answers(port), Boolean);
+      expect(await stopTracked(tracked, 2_000)).toBeUndefined();
+      expect(await answers(port)).toBe(false);
+      expect(goneOrZombie(worker)).toBe(false);
+    } finally {
+      if (isAlive(worker)) process.kill(worker, "SIGKILL");
+      for (const pid of listeningOn(port)) process.kill(pid, "SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("leaves running a server its run command started in a terminal on the Instance's port, and names it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "unframed-terminal-"));
+    const port = await freePort();
+    const server = join(dir, "server.js");
+    await writeFile(server, `require("node:http").createServer((req, res) => res.end("ok")).listen(Number(process.env.PORT), "127.0.0.1");`);
+    const inTerminal =
+      process.platform === "darwin"
+        ? `script -q /dev/null "${process.execPath}" "${server}"`
+        : `python3 -c 'import pty, sys; pty.spawn(sys.argv[1:])' "${process.execPath}" "${server}"`;
+    const tracked = runTracked(dir, `( /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' ${inTerminal} </dev/null >/dev/null 2>&1 & ); while :; do sleep 1; done`, port);
+    let left: number[] = [];
+    try {
+      await eventually(() => answers(port), Boolean);
+      left = listeningOn(port);
+      expect(await stopTracked(tracked, 2_000)).toEqual({ kind: "left", app: "node", port });
+      expect(await answers(port)).toBe(true);
+    } finally {
+      for (const pid of left) if (isAlive(pid)) process.kill(pid, "SIGKILL");
     }
   });
 

@@ -375,10 +375,10 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           <p className="m-0">{recordSaveNote(recording.file)}</p>
           {recording.otherOrigins.length > 0 && (
             <p id={originsNote} className="m-0 min-h-0 overflow-y-auto text-(--selection-toolbar-hint)" data-testid="recording-other-origins">
-              {otherOriginsNote(recording.otherOrigins, allOrigins)}
+              {otherOriginsNote(recording.otherOrigins, recording.otherOriginsMore, allOrigins)}
             </p>
           )}
-          {recording.otherOrigins.length > OTHER_ORIGINS_SHOWN && (
+          {recording.otherOrigins.length + recording.otherOriginsMore > OTHER_ORIGINS_SHOWN && (
             <p className="m-0">
               <InlineButton aria-expanded={allOrigins} aria-controls={originsNote} onClick={() => setAllOrigins(!allOrigins)}>
                 {allOrigins ? "Show fewer" : "Show all"}

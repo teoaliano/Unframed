@@ -53,6 +53,7 @@ export const InstanceRecording = Schema.Struct({
   responses: Schema.Number,
   origins: Schema.Array(Schema.String),
   otherOrigins: Schema.Array(Schema.String),
+  otherOriginsMore: Schema.Number,
   file: Schema.String,
   full: Schema.Boolean,
 });
@@ -196,6 +197,13 @@ export const ScreensPictureLost = Rpc.make("screens.pictureLost", {
   error: UnframedError,
 });
 
+export const ScreensPictureLostChanges = Rpc.make("screens.pictureLostChanges", {
+  payload: Schema.Struct({ project: Schema.String }),
+  success: Schema.Struct({ key: Schema.String, lost: Schema.NullOr(PictureLost) }),
+  error: UnframedError,
+  stream: true,
+});
+
 export const DiffFile = Schema.Struct({ path: Schema.String, additions: Schema.Number, deletions: Schema.Number, binary: Schema.Boolean });
 export type DiffFile = typeof DiffFile.Type;
 
@@ -215,7 +223,7 @@ export type InstancePatch = typeof InstancePatch.Type;
 
 export const InstancesPatch = Rpc.make("instances.patch", { payload: InstanceRef, success: InstancePatch, error: UnframedError });
 
-export const CodeChange = Schema.Struct({ path: Schema.String, change: Schema.Literals(["added", "modified", "deleted"]) });
+export const CodeChange = Schema.Struct({ path: Schema.String, change: Schema.Literals(["added", "modified", "deleted"]), repository: Schema.optionalKey(Schema.Boolean) });
 export type CodeChange = typeof CodeChange.Type;
 
 const CheckpointRef = Schema.Struct({ project: Schema.String, id: Schema.String, chat: Schema.String, turn: Schema.Number });
@@ -224,6 +232,9 @@ export const InstancesCheckpointChanges = Rpc.make("instances.checkpointChanges"
 
 export const InstancesRollBack = Rpc.make("instances.rollBack", { payload: CheckpointRef, success: Schema.Struct({ files: Schema.Array(CodeChange) }), error: UnframedError });
 
+const KeptIn = Schema.Struct({ instance: Schema.String, branch: Schema.String, files: Schema.Array(Schema.String) });
+export type KeptIn = typeof KeptIn.Type;
+
 export const MockRecordResult = Schema.Struct({
   file: Schema.NullOr(Schema.String),
   responses: Schema.Number,
@@ -231,7 +242,9 @@ export const MockRecordResult = Schema.Struct({
   collections: Schema.Array(Schema.String),
   left: Schema.Array(Schema.Struct({ method: Schema.String, url: Schema.String, reason: Schema.String })),
   otherOrigins: Schema.Array(Schema.String),
+  otherOriginsMore: Schema.Number,
   copiedInto: Schema.Array(Schema.String),
+  keptIn: Schema.Array(KeptIn),
 });
 export type MockRecordResult = typeof MockRecordResult.Type;
 

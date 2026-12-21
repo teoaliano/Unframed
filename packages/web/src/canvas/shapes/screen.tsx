@@ -11,7 +11,7 @@ import { schedulePageBuild } from "../../repositories/pageBuilds.ts";
 import { ScreenPicture } from "../../repositories/ScreenPicture.tsx";
 import { forgetScreenFrame, useScreenSlot } from "../../repositories/framePool.tsx";
 import { repositoryState, useRepositorySetup } from "../../repositories/store.ts";
-import { dispatchTier, screenLevel, tierEntry } from "../../repositories/tiers.ts";
+import { dispatchTier, isUpright, screenLevel, tierEntry } from "../../repositories/tiers.ts";
 import { ScreenLostNote, ScreenNote, ScreenOverlay, useScreenBranch } from "../../repositories/ScreenView.tsx";
 import { artifactCardClass } from "./looks.ts";
 import { ShapeLabel } from "./ShapeLabel.tsx";
@@ -139,7 +139,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     editor.markHistoryStoppingPoint("keep this page");
     editor.store.put([{ ...current, props: next } as TLShape]);
   };
-  const upright = useCallback(() => editor.getShapePageTransform(shape.id).rotation() === 0, [editor, shape.id]);
+  const upright = useCallback(() => isUpright(editor, shape.id), [editor, shape.id]);
   const status = useScreenSlot(project, shape.id, {
     element,
     clip: () => {
@@ -196,7 +196,7 @@ const ScreenCard = ({ shape }: { readonly shape: ScreenShape }) => {
     >
       <ShapeLabel shapeId={shape.id} kind="screen" width={props.w} text={label.text} detail={label.detail} />
       <div ref={element} className="absolute inset-0 overflow-hidden" style={{ contain: "strict" }} data-screen-slot="">
-        {!revealed && level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} />}
+        {level !== undefined && <ScreenPicture project={project} shapeId={shape.id} props={props} branch={branch} size={size} hidden={revealed} />}
         {!revealed && showPage && key !== undefined && <PageCopy editor={editor} project={project} shapeId={shape.id} pictureKey={key} w={props.w} h={props.h} />}
         {repositories && !revealed && !tooBig && key !== undefined && level !== undefined && <ScreenLostNote project={project} shapeId={shape.id} pictureKey={key} />}
         <ScreenOverlay project={project} instance={props.instance} pictured={key !== undefined && level !== undefined} quiet={key !== undefined && level !== undefined && (tier === "picture" || tier === "snapshot")} />

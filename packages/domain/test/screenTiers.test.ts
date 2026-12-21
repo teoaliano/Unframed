@@ -3,7 +3,7 @@ import { emptyTiers, PREDICT_AHEAD_MS, PREDICT_WINDOW_MS, pictureLevel, predictZ
 
 const run = (events: ReadonlyArray<TierEvent>, from: TierState = emptyTiers()): TierState => events.reduce(reduceTiers, from);
 
-const screen = (id: string, over: Partial<ViewScreen> = {}): ViewScreen => ({ id, width: 100, dpr: 2, near: true, visible: true, distance: 0, pictured: true, ...over });
+const screen = (id: string, over: Partial<ViewScreen> = {}): ViewScreen => ({ id, width: 100, dpr: 2, near: true, visible: true, upright: true, distance: 0, pictured: true, ...over });
 
 const view = (...screens: ViewScreen[]): TierEvent => ({ type: "view", screens });
 
@@ -317,6 +317,30 @@ describe("reduceTiers", () => {
     let state = run([view(screen("s0", { visible: false })), { type: "edited", id: "s0", running: true }]);
     expect(tiers(state).s0).toBe("picture");
     state = reduceTiers(state, view(screen("s0")));
+    expect(tiers(state).s0).toBe("warming");
+  });
+
+  it("settles a Screen selected in a turned group as its picture, since no frame shows there, and warms it once the group is upright", () => {
+    let state = run([view(screen("s0", { upright: false })), { type: "activate", id: "s0" }]);
+    expect(tiers(state).s0).toBe("picture");
+    expect(state.active).toBe("s0");
+    state = reduceTiers(state, view(screen("s0")));
+    expect(tiers(state).s0).toBe("warming");
+  });
+
+  it("drops a warming Screen back to its picture when its group turns before it paints", () => {
+    const state = run([board(1), { type: "activate", id: "s0" }, view(screen("s0", { upright: false }))]);
+    expect(tiers(state).s0).toBe("picture");
+    expect(state.active).toBe("s0");
+  });
+
+  it("keeps a live Screen live when its group turns, so it shows again at once when the group is upright", () => {
+    const state = run([board(1), { type: "activate", id: "s0" }, { type: "ready", id: "s0" }, view(screen("s0", { upright: false }))]);
+    expect(tiers(state).s0).toBe("live");
+  });
+
+  it("keeps warming the editor tab's Screen when the canvas has it turned", () => {
+    const state = run([view(screen("s0", { upright: false })), { type: "hold", id: "s0" }, view(screen("s0", { upright: false }))]);
     expect(tiers(state).s0).toBe("warming");
   });
 

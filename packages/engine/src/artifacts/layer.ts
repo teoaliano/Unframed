@@ -41,6 +41,8 @@ import { Instances } from "../instances/layer.ts";
 import { LoginShell } from "../loginShell.ts";
 import { makeGit } from "../repositories/git.ts";
 import { worktreeRevision } from "../screens/worktreeRevision.ts";
+import { revertiblePictures } from "../agent/turnChanges.ts";
+import { ProjectDatabase } from "../projectDatabase.ts";
 import { chromeFrameRenderer, chromeScreenRasterizer, chromeScreenRenderer, ScreenCaptureRefused, ScreenSnapshots, stubFrameRenderer, stubScreenRasterizer, stubScreenRenderer, type FrameRenderer, type PageCopy, type ScreenRasterizer, type ScreenRenderer, type StoredCapture } from "../screens/screenSnapshots.ts";
 import { PictureStore } from "../screens/pictureStore.ts";
 import { isScreenShape } from "../screens/firstScreen.ts";
@@ -66,6 +68,7 @@ export class Artifacts extends Context.Service<
     readonly snapshots: (project: string) => Stream.Stream<ArtifactSnapshot, UnframedError>;
     readonly screenCapture: (project: string, shapeId: string, copy: PageCopy) => Effect.Effect<StoredCapture, UnframedError>;
     readonly pictureLost: (project: string, key: string) => Effect.Effect<{ lost: PictureLost | null }, UnframedError>;
+    readonly pictureLostChanges: (project: string) => Stream.Stream<{ readonly key: string; readonly lost: PictureLost | null }, UnframedError>;
     readonly fileChanges: (project: string) => Stream.Stream<ArtifactFileChange, UnframedError>;
     readonly timeline: (project: string, file: string) => Effect.Effect<MotionTimelineReading, UnframedError>;
     readonly componentPins: (project: string) => Stream.Stream<ComponentPinsItem, UnframedError>;
@@ -117,6 +120,7 @@ export const artifactsLayer = Layer.effect(
       publish: (project, snapshot) => void run(PubSub.publish(written, { project, snapshot })),
     });
     const instances = yield* Instances;
+    const database = yield* ProjectDatabase;
     const git = makeGit(yield* LoginShell);
     const statusOf = (project: string, id: string) => Effect.orElseSucceed(instances.status(project, id), () => undefined);
     const preferences = yield* PreferencesStore;
@@ -128,8 +132,15 @@ export const artifactsLayer = Layer.effect(
     const frameRenderer: FrameRenderer | undefined =
       config.testRenderer === "ok" ? stubFrameRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeFrameRenderer(headless, appearance);
     const pictures = new PictureStore((project) => media.folder(project));
+    const lostChanges = yield* PubSub.unbounded<{ readonly project: string; readonly key: string; readonly lost: PictureLost | null }>();
     const screens = new ScreenSnapshots({
       appearance,
+      lostChanged: (project, key, lost) => Effect.runSync(PubSub.publish(lostChanges, { project, key, lost: lost ?? null })),
+      revertible: async (project) => {
+        const keys = await run(database.peek(project, revertiblePictures));
+        if (keys === undefined) throw new Error("could not read the pictures a Revert can bring back");
+        return keys;
+      },
       renderer: screenRenderer,
       rasterizer: screenRasterizer,
       framer: frameRenderer,
@@ -362,6 +373,16 @@ export const artifactsLayer = Layer.effect(
           try: async () => ({ lost: (await pictures.lost(projectSlug(project), key)) ?? null }),
           catch: (error) => unframedError("internal", `Could not read what the picture lost: ${errorText(error)}`),
         }),
+      pictureLostChanges: (project) =>
+        Stream.unwrap(
+          Effect.map(PubSub.subscribe(lostChanges), (subscription) => {
+            const slug = projectSlug(project);
+            return Stream.fromSubscription(subscription).pipe(
+              Stream.filter((item) => item.project === slug),
+              Stream.map(({ key, lost }) => ({ key, lost })),
+            );
+          }),
+        ),
       fileChanges: (project) =>
         Stream.unwrap(
           Effect.map(PubSub.subscribe(fileChanges), (subscription) => {
