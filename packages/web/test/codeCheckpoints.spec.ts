@@ -75,3 +75,65 @@ test("the roll back confirmation names a git repository added inside the Instanc
     expect(await readFile(join(nested, "lib.js"), "utf8")).toBe("export {};\n");
   });
 });
+
+test("the recap card cuts a long path by whole folders behind an ellipsis that starts at the same x on every row", async ({ page }) => {
+  const long = "src/features/billing/SubscriptionCheckoutSummaryWithAnnualAndMonthlyTiersAndTrialPeriodAndCouponsAndTaxes.tsx";
+  const paths = [
+    long,
+    "src/features/billing/components/pricing/tiers/annual/Basic.tsx",
+    "src/features/billing/components/pricing/tiers/annual/Professional.tsx",
+    "src/features/billing/components/pricing/tiers/monthly/Enterprise.tsx",
+    "src/features/billing/components/pricing/tiers/monthly/Team.tsx",
+    "src/features/billing/components/checkout/summary/LineItems.tsx",
+    "src/features/billing/components/checkout/summary/Totals.tsx",
+    "src/features/billing/hooks/useSubscriptionWithTrialPeriod.ts",
+    "src/features/onboarding/steps/workspace/InviteTeammates.tsx",
+    "src/features/onboarding/steps/workspace/NameWorkspace.tsx",
+    "src/features/onboarding/steps/profile/UploadAvatarWithCropping.tsx",
+    "src/lib/formatting/currency/locales/formatCurrencyForLocale.ts",
+    "src/App.tsx",
+    "README.md",
+  ];
+  const scripts = await scriptFolder({ ...EDIT_SCRIPTS, tiers: { when: "^Add the pricing tiers", turns: [{ text: "Added the tiers.", files: Object.fromEntries(paths.map((path) => [path, "export {};\n"])) }] } });
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
+    const [screen] = await screenShapes(engine, project);
+    const chatId = await createChat(engine, { title: "Tiers" }, project);
+    await sendThrough(engine, chatId, "Add the pricing tiers", [screen.id], project);
+    await expect.poll(async () => (await engineChat(engine, chatId, project)).activities.some((activity) => activity.kind === CODE_CHANGED), { timeout: 30_000 }).toBe(true);
+
+    const chat = await openChat(page, "Tiers");
+    const rows = chat.getByTestId("recap-card").getByTestId("recap-code-row");
+    await expect(rows).toHaveCount(paths.length);
+    const shown = await rows.evaluateAll((items) =>
+      items.map((row) => {
+        const path = row.querySelector<HTMLElement>("[title]")!;
+        const part = (id: string) => row.querySelector<HTMLElement>(`[data-testid=${id}]`);
+        const ellipsis = part("recap-code-ellipsis");
+        const parts = ["recap-code-folder", "recap-code-name"].map(part).filter((element) => element !== null);
+        return {
+          title: path.title,
+          hidden: part("recap-code-hidden")?.textContent ?? "",
+          visible: `${ellipsis?.textContent ?? ""}${parts.map((element) => element.textContent).join("")}`,
+          ellipsisAt: ellipsis === null ? undefined : ellipsis.getBoundingClientRect().left - path.getBoundingClientRect().left,
+          clipped: parts.some((element) => element.scrollWidth > element.clientWidth),
+          overflows: [ellipsis, ...parts].some((element) => element !== null && element.getBoundingClientRect().right > path.getBoundingClientRect().right + 0.5),
+        };
+      }),
+    );
+    expect(shown.map((row) => row.title)).toEqual([...paths].sort());
+    const cut = shown.filter((row) => row.ellipsisAt !== undefined);
+    expect(cut.length).toBeGreaterThan(1);
+    expect(shown.some((row) => row.ellipsisAt === undefined && row.title.includes("/"))).toBe(true);
+    for (const row of shown) {
+      expect(row.clipped).toBe(row.title === long);
+      expect(row.overflows).toBe(false);
+      if (row.ellipsisAt === undefined) expect(row.visible).toBe(row.title);
+      else {
+        expect(row.ellipsisAt).toBe(0);
+        expect(row.hidden.endsWith("/")).toBe(true);
+        expect(`${row.hidden}${row.visible.slice("…/".length)}`).toBe(row.title);
+        expect(row.visible.startsWith("…/")).toBe(true);
+      }
+    }
+  });
+});
