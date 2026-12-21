@@ -332,7 +332,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
           </div>
         ))}
         <SetupCard project={client.project} chat={chat} />
-        <ConfirmDialog open={rollBackOpen} onOpenChange={setRollBackOpen} {...rollBackDialog} />
+        <ConfirmDialog open={rollBackOpen} onOpenChange={setRollBackOpen} pinnedTop {...rollBackDialog} />
         <PlacedLine chat={chat} />
         <LimitLine chat={chat} />
         {running && !streaming && latest && (

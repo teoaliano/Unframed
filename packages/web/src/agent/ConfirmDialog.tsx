@@ -64,6 +64,7 @@ export const ConfirmDialog = ({
   list,
   note,
   actions,
+  pinnedTop = false,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -72,9 +73,10 @@ export const ConfirmDialog = ({
   readonly list?: ConfirmList;
   readonly note?: string;
   readonly actions: ReadonlyArray<ConfirmAction>;
+  readonly pinnedTop?: boolean;
 }) => (
   <AlertDialog open={open} onOpenChange={onOpenChange}>
-    <AlertDialogPopup className="max-w-(--confirm-dialog-width)">
+    <AlertDialogPopup className="max-w-(--confirm-dialog-width)" viewportClassName={pinnedTop ? "grid-rows-[minmax(0,var(--confirm-dialog-pinned-top))_auto_1fr]" : undefined}>
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         {list === undefined && note === undefined ? (

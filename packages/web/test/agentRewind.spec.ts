@@ -42,6 +42,10 @@ const editFrom = async (page: Page, index: number, choice: "Revert canvas change
   await expect(dialog.getByText("Edit from here?", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Rewind chat to before this message. Your prompt and attachments return to the composer.", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("button")).toHaveText(["Cancel", "Revert canvas changes too", "Revert and keep changes"]);
+  await expect.poll(() => dialog.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return Math.abs(box.top - (window.innerHeight - box.bottom)) <= 1;
+  })).toBe(true);
   await dialog.getByRole("button", { name: choice }).click();
 };
 
