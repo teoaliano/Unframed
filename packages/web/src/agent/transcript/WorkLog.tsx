@@ -5,7 +5,6 @@ import { Collapsible, CollapsibleTrigger } from "~/components/ui/collapsible";
 
 const TIMELINE_ROW_CLASS =
   "group/timeline-row relative flex min-h-6 w-full min-w-0 select-none items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-sm leading-6 transition-colors duration-150";
-const TOGGLE_CLASS = "cursor-pointer hover:bg-(--work-log-row-surface-hover)/(--work-log-row-surface-hover-opacity) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--work-log-ring-focus)/(--work-log-ring-focus-opacity)";
 const TIMELINE_TOGGLE_ROW_CLASS =
   "group/timeline-row relative flex min-h-6 w-full min-w-0 select-none items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-sm leading-6 transition-colors duration-150 cursor-pointer hover:bg-(--work-log-row-surface-hover)/(--work-log-row-surface-hover-opacity) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--work-log-ring-focus)/(--work-log-ring-focus-opacity)";
 
