@@ -371,12 +371,17 @@ code {
 }
 
 .chat-markdown li.task-list-item {
+  position: relative;
   list-style-type: none;
 }
 
 .chat-markdown li.task-list-item input[type="checkbox"] {
-  margin: 0 calc(var(--spacing) * 1.5) calc(var(--spacing) * 0.5) calc(-1 * var(--list-gutter));
-  vertical-align: middle;
+  position: absolute;
+  top: calc(var(--spacing) * 1.5);
+  left: calc(-1 * var(--list-gutter));
+  width: calc(var(--spacing) * 3);
+  height: calc(var(--spacing) * 3);
+  margin: 0;
 }
 
 .chat-markdown img {
