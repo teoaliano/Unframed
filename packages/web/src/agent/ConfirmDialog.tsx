@@ -40,12 +40,12 @@ const LIST_CLASS =
 
 const ConfirmDialogList = ({ list }: { readonly list: ConfirmList }) =>
   "pending" in list ? (
-    <div role="list" aria-label={list.label} aria-busy="true" className={LIST_CLASS}>
-      <span className="flex items-center gap-1.5 text-(--confirm-dialog-description)">
+    <ul aria-label={list.label} aria-busy="true" className={LIST_CLASS}>
+      <li className="flex items-center gap-1.5 text-(--confirm-dialog-description)">
         <Spinner size="xs" aria-hidden role={undefined} />
         {list.pending}
-      </span>
-    </div>
+      </li>
+    </ul>
   ) : (
     <ul aria-label={list.label} tabIndex={0} className={LIST_CLASS}>
       {list.items.map((item) => (

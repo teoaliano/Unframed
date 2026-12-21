@@ -169,7 +169,7 @@ test("the roll back confirmation opens at once and shows the files are being che
     await expect.poll(() => held.length).toBe(1);
     const list = dialog.getByRole("list", { name: "Files to roll back" });
     await expect(list).toHaveAttribute("aria-busy", "true");
-    await expect(list).toContainText("Checking which files this turn changed…");
+    await expect(list.getByRole("listitem")).toHaveText(["Checking which files this turn changed…"]);
     await expect(dialog.getByRole("button", { name: "Roll back" })).toBeDisabled();
     holding = false;
     for (const send of held.splice(0)) send();
