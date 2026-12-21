@@ -94,6 +94,27 @@ export const rollBackSentence = (all: ReadonlyArray<CodeChange>): string => {
   return kept === "" ? restore : `${restore} ${kept}`;
 };
 
+export const PATH_ELLIPSIS = "…/";
+
+export interface PathCut {
+  readonly hidden: string;
+  readonly folder: string;
+  readonly name: string;
+}
+
+export const cutPath = (path: string, width: number, measure: (text: string) => number): PathCut => {
+  const folder = path.slice(0, path.lastIndexOf("/") + 1);
+  const name = path.slice(folder.length);
+  if (folder === "" || measure(path) <= width) return { hidden: "", folder, name };
+  const room = width - measure(PATH_ELLIPSIS) - measure(name);
+  const segments = folder.slice(0, -1).split("/").map((segment) => `${segment}/`);
+  for (let kept = segments.length - 1; kept > 0; kept--) {
+    const shown = segments.slice(-kept).join("");
+    if (measure(shown) <= room) return { hidden: segments.slice(0, -kept).join(""), folder: shown, name };
+  }
+  return { hidden: folder, folder: "", name };
+};
+
 export interface CodeCheckpoint {
   readonly instance: string;
   readonly files: ReadonlyArray<CodeChange>;

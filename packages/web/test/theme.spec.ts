@@ -110,3 +110,26 @@ test("a kit button's keyboard focus ring is the neutral muted colour of the them
     expect(ring.shadow).not.toContain(await resolvedColor(page, "var(--border-focus)"));
   }
 });
+
+test("a kit button's keyboard focus ring shows at once instead of easing in, while its hover shadow still eases", async ({ page, engine }) => {
+  await openCanvas(page, engine);
+  await page.keyboard.press("Tab");
+  const focused = await page.evaluate(() => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>("button.glass-button:not(:disabled)")].find((candidate) => candidate !== document.activeElement)!;
+    const resting = getComputedStyle(button).transitionProperty;
+    button.focus();
+    const style = getComputedStyle(button);
+    return {
+      focused: button.matches(":focus-visible"),
+      resting,
+      transition: style.transitionProperty,
+      shadow: style.boxShadow,
+      easing: button.getAnimations().some((animation) => animation instanceof CSSTransition && animation.transitionProperty === "box-shadow"),
+    };
+  });
+  expect(focused.focused).toBe(true);
+  expect(focused.shadow).toContain(await resolvedColor(page, "var(--text-muted)"));
+  expect(focused.easing).toBe(false);
+  expect(focused.transition).not.toContain("box-shadow");
+  expect(focused.resting).toContain("box-shadow");
+});
