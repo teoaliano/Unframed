@@ -177,14 +177,16 @@ const numbers = (list: Locator) =>
         text: range.getClientRects()[0]!.left,
         checkbox: item.querySelector(":scope > input")?.getBoundingClientRect().left,
         column: element.closest(".chat-markdown")!.getBoundingClientRect().left,
+        edge: element.getBoundingClientRect().left,
       };
     }),
   );
 
 const expectOneNumberColumn = (boxes: Awaited<ReturnType<typeof numbers>>) => {
   for (const box of boxes) {
-    expect(box.content, JSON.stringify(boxes)).toContain("counter(list-item)");
+    expect(box.content, JSON.stringify(boxes)).toContain("counter(list-item");
     expect(box.left, JSON.stringify(boxes)).toBeGreaterThanOrEqual(box.column - 0.5);
+    expect(box.left, JSON.stringify(boxes)).toBeGreaterThanOrEqual(box.edge - 0.5);
     expect(box.text - box.right, JSON.stringify(boxes)).toBeGreaterThanOrEqual(2);
     expect(Math.abs(box.right - boxes[0]!.right), JSON.stringify(boxes)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(box.text - boxes[0]!.text), JSON.stringify(boxes)).toBeLessThanOrEqual(0.5);
@@ -202,6 +204,43 @@ test("a numbered reply that runs past nine steps keeps every number, two digits 
     const lists = panel.locator("[data-role='assistant'] .chat-markdown ol");
     await expect(lists).toHaveCount(2);
     for (const list of await lists.all()) expectOneNumberColumn(await numbers(list));
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("a numbered reply whose numbers run to five digits or more keeps every number inside the reply's text column", async ({ page }) => {
+  const steps = (from: number) => Array.from({ length: 3 }, (_, at) => `${from + at}. Step ${from + at}`).join("\n");
+  const agent = await startAgentEngine({ script: await scriptFolder({ steps: { when: "^steps", turns: [{ text: `${steps(12345)}\n\nThen:\n\n${steps(123456789)}` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "steps please");
+    const lists = panel.locator("[data-role='assistant'] .chat-markdown ol");
+    await expect(lists).toHaveCount(2);
+    for (const list of await lists.all()) expectOneNumberColumn(await numbers(list));
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("a lettered sub-list and a Roman-numeral sub-sub-list keep their widest letters inside their own gutter", async ({ page }) => {
+  const letters = Array.from({ length: 13 }, (_, at) => `   ${at + 1}. Sub-step ${at + 1}`);
+  const numerals = Array.from({ length: 8 }, (_, at) => `       ${at + 1}. Detail ${at + 1}`);
+  const text = ["1. Step one", ...letters, ...numerals, "2. Step two"].join("\n");
+  const agent = await startAgentEngine({ script: await scriptFolder({ nested: { when: "^nested", turns: [{ text }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "nested please");
+    const reply = panel.locator("[data-role='assistant'] .chat-markdown");
+    await expect(reply.locator("ol ol ol > li")).toHaveCount(8);
+    const lettered = await numbers(reply.locator("ol ol").first());
+    const roman = await numbers(reply.locator("ol ol ol"));
+    expect(lettered.map((box) => box.content)).toContain('counter(list-item, lower-alpha) "."');
+    expect(roman.map((box) => box.content)).toContain('counter(list-item, lower-roman) "."');
+    expectOneNumberColumn(lettered);
+    expectOneNumberColumn(roman);
   } finally {
     await agent.dispose();
   }

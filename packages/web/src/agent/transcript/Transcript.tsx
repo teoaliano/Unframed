@@ -1,4 +1,4 @@
-import { activityLabel, agentShapeId, resetMoment, roomShapeId, rollableFiles, rollBackSentence, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, formatWorkDuration, revertSkipLine, type Chat, type ChatActivity, type ChatMessage, type ChatTurn } from "@unframed/domain";
+import { activityLabel, agentShapeId, resetMoment, roomShapeId, rollableFiles, rollBackSentence, SETUP_PLACED, shapeLabel, buildTimeline, type TimelineBlock, type TimelineTurn, formatWorkDuration, revertSkipLine, type Chat, type ChatActivity, type ChatMessage, type ChatTurn } from "@unframed/domain";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Brain, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
 import type { TLShapeId } from "tldraw";
@@ -272,30 +272,30 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
     if (message.role === "reasoning") return <Reasoning key={message.id} message={message} />;
     return assistant(message);
   };
+  const settledBlocks = (turn: TimelineTurn) => {
+    const users = turn.blocks.filter((item) => item.kind === "message" && item.message.role === "user");
+    const folded = turn.blocks.filter((item) => item.kind === "work" || (item.kind === "message" && item.message.role === "reasoning"));
+    const said = turn.blocks.filter((item) => (item.kind === "message" && item.message.role === "assistant") || item.kind === "retry" || item.kind === "plan");
+    return [
+      ...users.map(block),
+      folded.length > 0 && turn.turn && (
+        <WorkedFor key="worked-for" turn={turn.turn}>
+          {folded.map(block)}
+        </WorkedFor>
+      ),
+      ...said.map(block),
+    ];
+  };
   const nothingToRollBack = rollingBack !== null && rollableFiles(rollingBack.files).length === 0;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scroller} className={SCROLLER_CLASS} data-scrolls="true" data-testid="transcript" onScroll={onScroll}>
-        {timeline.map((turn) => {
-          if (!turn.settled)
-            return (
-              <div key={turn.key} className="flex flex-col gap-2.5">
-                {turn.blocks.map(block)}
-                {turn.turn && recap(turn.turn)}
-              </div>
-            );
-          const users = turn.blocks.filter((item) => item.kind === "message" && item.message.role === "user");
-          const folded = turn.blocks.filter((item) => item.kind === "work" || (item.kind === "message" && item.message.role === "reasoning"));
-          const said = turn.blocks.filter((item) => (item.kind === "message" && item.message.role === "assistant") || item.kind === "retry" || item.kind === "plan");
-          return (
-            <div key={turn.key} className="flex flex-col gap-2.5">
-              {users.map(block)}
-              {folded.length > 0 && turn.turn && <WorkedFor turn={turn.turn}>{folded.map(block)}</WorkedFor>}
-              {said.map(block)}
-              {turn.turn && recap(turn.turn)}
-            </div>
-          );
-        })}
+        {timeline.map((turn) => (
+          <div key={turn.key} className="flex flex-col gap-2.5">
+            {turn.settled ? settledBlocks(turn) : turn.blocks.map(block)}
+            {turn.turn && recap(turn.turn)}
+          </div>
+        ))}
         <SetupCard project={client.project} chat={chat} />
         <ConfirmDialog
           open={rollBackOpen}
