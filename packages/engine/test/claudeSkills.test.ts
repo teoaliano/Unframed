@@ -17,9 +17,9 @@ const sentContent = async (log: string): Promise<Block[][]> =>
     .map((line) => (JSON.parse(line) as { content: Block[] | string }).content)
     .filter((content): content is Block[] => Array.isArray(content) && !(content[0]?.text ?? "").startsWith(TITLE_REQUEST));
 
-const skillFolder = async (root: string, path: string, description: string) => {
+const skillFolder = async (root: string, path: string, description: string, extra = "") => {
   await mkdir(join(root, path), { recursive: true });
-  await writeFile(join(root, path, "SKILL.md"), `---\ndescription: ${description}\n---\n\nBody\n`);
+  await writeFile(join(root, path, "SKILL.md"), `---\ndescription: ${description}\n${extra}---\n\nBody\n`);
 };
 
 describe("Claude runs a skill named in a message", () => {
@@ -27,6 +27,7 @@ describe("Claude runs a skill named in a message", () => {
     const dir = await makeTempDir("unframed-claude-");
     const config = join(dir, "claude-config");
     await skillFolder(config, "skills/tidy", "Tidy the board");
+    await skillFolder(config, "skills/hidden", "Only the model runs this", "user-invocable: false\n");
     const plugin = join(config, "plugins/cache/market/brand/1.0.0");
     await skillFolder(plugin, "skills/apply", "Apply the brand");
     await writeFile(join(config, "plugins/installed_plugins.json"), JSON.stringify({ plugins: { "brand@market": [{ scope: "user", installPath: plugin }] } }));
@@ -45,12 +46,15 @@ describe("Claude runs a skill named in a message", () => {
     await agent.settled(chatId, 2);
     await agent.send(chatId, "what about $unknown?");
     await agent.settled(chatId, 3);
+    await agent.send(chatId, "try $hidden here");
+    await agent.settled(chatId, 4);
 
-    const [first, second, third] = await sentContent(messages);
+    const [first, second, third, fourth] = await sentContent(messages);
     expect(first!.filter((block) => block.type === "text").at(-1)!.text).toBe("/tidy the board");
     const secondTexts = second!.filter((block) => block.type === "text").map((block) => block.text);
     expect(secondTexts.at(-1)).toBe("/brand:apply on it, costs $20");
     expect(secondTexts.at(-2)).toMatch(/use \/tidy then \/brand:apply on it, costs \$20$/);
     expect(third!.filter((block) => block.type === "text").at(-1)!.text).toMatch(/what about \$unknown\?$/);
+    expect(fourth!.filter((block) => block.type === "text").at(-1)!.text).toMatch(/try \$hidden here$/);
   });
 });

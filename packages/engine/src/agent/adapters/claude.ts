@@ -96,7 +96,7 @@ const IMAGE_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp
 const skillDispatch = async (text: string, env: Record<string, string>, projectDir: string) => {
   if (!hasSkillMention(text)) return undefined;
   const skills = await scanClaudeSkills(env, projectDir).catch(() => []);
-  const targets = new Map(skills.filter((skill) => skill.enabled).map((skill) => [skill.name, skill] as const));
+  const targets = new Map(skills.filter((skill) => skill.enabled && skill.userInvocable).map((skill) => [skill.name, skill] as const));
   return planClaudeSkillDispatch(text, targets);
 };
 
