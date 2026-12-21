@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
 import { checkSavedState, framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
@@ -88,10 +89,13 @@ export const stubScreenRenderer: ScreenRenderer = async (job) => {
   };
 };
 
-export const stubScreenRasterizer: ScreenRasterizer = async (job) => {
-  await sleep(50 + Math.min(400, Math.floor(job.html.length / 100)));
-  return stubRasters({ html: pictureKey(job.html, job.w, job.h), w: job.w, h: job.h });
-};
+export const stubScreenRasterizer =
+  (hold: string | undefined): ScreenRasterizer =>
+  async (job) => {
+    while (hold !== undefined && existsSync(hold)) await sleep(20);
+    await sleep(50 + Math.min(400, Math.floor(job.html.length / 100)));
+    return stubRasters({ html: pictureKey(job.html, job.w, job.h), w: job.w, h: job.h });
+  };
 
 export const stubFrameRenderer: FrameRenderer = async (job) => {
   await sleep(20);
@@ -559,7 +563,7 @@ export class ScreenSnapshots {
     const lost = shape.props.picture !== undefined && !(await this.deps.pictures.stored(project, shape.props.picture));
     if (live !== undefined && live.signature === signature && (live.key === shape.props.picture || (lost && (await this.deps.pictures.stored(project, live.key))))) return keepPicture(live.key);
     const known = await this.deps.pictures.keyFor(project, signature);
-    if (known !== undefined && (await this.deps.pictures.has(project, known))) return keepPicture(known);
+    if (known !== undefined && (await this.deps.pictures.reuse(project, known))) return keepPicture(known);
     const renderer = this.deps.renderer;
     if (renderer === undefined || (!lost && state.attempted.get(shapeId) === signature)) return;
     const instance = await this.deps.instance(project, shape.props.instance);
