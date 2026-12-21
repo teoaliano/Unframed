@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatActivity } from "../src/index.ts";
-import { checkpointMessage, checkpointRef, codeCheckpointOf, cutPath, PATH_ELLIPSIS, CODE_CHANGED, CODE_ROLLED_BACK, checkpointStorePath, emptyFoldersOf, instanceCheckpointRefs, keptCheckpointRefs, parseRawDiff, rollableFiles, rollBackSentence, skippedOf, type Chat } from "../src/index.ts";
+import { checkpointMessage, checkpointRef, codeCheckpointOf, cutPath, PATH_ELLIPSIS, CODE_CHANGED, CODE_ROLLED_BACK, checkpointStorePath, emptyFoldersOf, instanceCheckpointRefs, keptCheckpointRefs, parseRawDiff, rollableFiles, rollBackSummary, skippedOf, type Chat } from "../src/index.ts";
 
 const activity = (kind: string, turnId: string, payload: unknown): ChatActivity => ({ id: `${kind}:${turnId}`, tone: "info", kind, summary: kind, payload, turnId, sequence: 1, createdAt: "2026-12-16T00:00:00.000Z" });
 
@@ -48,27 +48,37 @@ describe("an Instance's checkpoints", () => {
     expect(rollableFiles(parseRawDiff(raw)).map((file) => file.path)).toEqual(["link", "old.txt", "src/a b.ts", "src/b.ts"]);
   });
 
-  it("names the files a roll back changes, up to six, then counts the rest", () => {
-    expect(rollBackSentence([])).toBe("The code already matches how it was before this turn.");
-    expect(rollBackSentence([{ path: "a.ts", change: "modified" }])).toBe("Restore the code to how it was before this turn. This changes a.ts, and drops any later edit to it.");
-    expect(rollBackSentence([{ path: "a.ts", change: "modified" }, { path: "b.ts", change: "added" }])).toContain("This changes a.ts and b.ts, and drops any later edit to them.");
+  it("leads into the full list of files a roll back changes, one per line", () => {
+    expect(rollBackSummary([])).toEqual({ lead: "The code already matches how it was before this turn.", files: [], kept: "" });
+    expect(rollBackSummary([{ path: "a.ts", change: "modified" }])).toEqual({
+      lead: "Restore the code to how it was before this turn. This changes this file and drops any later edit to it:",
+      files: ["a.ts"],
+      kept: "",
+    });
     const many = Array.from({ length: 8 }, (_, index) => ({ path: `f${index}.ts`, change: "modified" as const }));
-    expect(rollBackSentence(many)).toContain("This changes f0.ts, f1.ts, f2.ts, f3.ts, f4.ts, f5.ts and 2 more files,");
-    expect(rollBackSentence(many.slice(0, 7))).toContain("f5.ts and 1 more file,");
+    expect(rollBackSummary(many)).toEqual({
+      lead: "Restore the code to how it was before this turn. This changes these 8 files and drops any later edit to them:",
+      files: many.map((file) => file.path),
+      kept: "",
+    });
   });
 
   it("names the nested repositories a roll back leaves alone", () => {
     const lib = { path: "vendor/lib", change: "added" as const, repository: true };
-    expect(rollBackSentence([lib])).toBe("Unframed leaves vendor/lib as it is, because it is a separate git repository.");
-    expect(rollBackSentence([{ path: "a.ts", change: "modified" }, lib])).toBe(
-      "Restore the code to how it was before this turn. This changes a.ts, and drops any later edit to it. Unframed leaves vendor/lib as it is, because it is a separate git repository.",
-    );
-    expect(rollBackSentence([lib, { ...lib, path: "vendor/two" }])).toBe("Unframed leaves vendor/lib and vendor/two as they are, because they are separate git repositories.");
+    expect(rollBackSummary([lib])).toEqual({ lead: "Unframed leaves vendor/lib as it is, because it is a separate git repository.", files: [], kept: "" });
+    expect(rollBackSummary([{ path: "a.ts", change: "modified" }, lib])).toEqual({
+      lead: "Restore the code to how it was before this turn. This changes this file and drops any later edit to it:",
+      files: ["a.ts"],
+      kept: "Unframed leaves vendor/lib as it is, because it is a separate git repository.",
+    });
+    expect(rollBackSummary([lib, { ...lib, path: "vendor/two" }]).lead).toBe("Unframed leaves vendor/lib and vendor/two as they are, because they are separate git repositories.");
     const unwrapped = [{ path: "vendor/lib", change: "deleted" as const, repository: true }, { path: "vendor/lib/lib.js", change: "added" as const }, { path: "vendor/library.js", change: "added" as const }];
     expect(rollableFiles(unwrapped)).toEqual([{ path: "vendor/library.js", change: "added" }]);
-    expect(rollBackSentence(unwrapped)).toBe(
-      "Restore the code to how it was before this turn. This changes vendor/library.js, and drops any later edit to it. Unframed leaves vendor/lib as it is, because it is a separate git repository.",
-    );
+    expect(rollBackSummary(unwrapped)).toEqual({
+      lead: "Restore the code to how it was before this turn. This changes this file and drops any later edit to it:",
+      files: ["vendor/library.js"],
+      kept: "Unframed leaves vendor/lib as it is, because it is a separate git repository.",
+    });
   });
 
   it("reads a turn's code changes and whether they were rolled back from its activities", () => {

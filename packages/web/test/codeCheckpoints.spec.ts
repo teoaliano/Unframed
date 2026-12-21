@@ -24,7 +24,8 @@ test("a turn that edits a Screen's code lists the files on its recap card and ro
     await card.getByRole("button", { name: "Roll back code" }).click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog.getByRole("heading")).toHaveText("Roll back the code?");
-    await expect(dialog).toContainText("This changes src/pages/index.html and src/pages/pricing.html, and drops any later edit to them.");
+    await expect(dialog).toContainText("Restore the code to how it was before this turn. This changes these 2 files and drops any later edit to them:");
+    await expect(dialog.getByRole("list", { name: "Files to roll back" }).getByRole("listitem")).toHaveText(["src/pages/index.html", "src/pages/pricing.html"]);
     await dialog.getByRole("button", { name: "Roll back" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(card.getByTestId("recap-rolled-back")).toHaveText("Code rolled back");
@@ -69,14 +70,15 @@ test("the roll back confirmation names a git repository added inside the Instanc
     const chat = await openChat(page, "Vendor");
     await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(dialog).toContainText("This changes src/pages/index.html and src/pages/pricing.html, and drops any later edit to them. Unframed leaves vendor/lib as it is, because it is a separate git repository.");
+    await expect(dialog.getByRole("list", { name: "Files to roll back" }).getByRole("listitem")).toHaveText(["src/pages/index.html", "src/pages/pricing.html"]);
+    await expect(dialog).toContainText("Unframed leaves vendor/lib as it is, because it is a separate git repository.");
     await dialog.getByRole("button", { name: "Roll back" }).click();
     await expect(chat.getByTestId("recap-rolled-back")).toHaveText("Code rolled back");
     expect(await readFile(join(nested, "lib.js"), "utf8")).toBe("export {};\n");
   });
 });
 
-test("the roll back confirmation wraps a long path only after a slash, so no folder or file name splits across lines, not even at a hyphen", async ({ page }) => {
+test("the roll back confirmation lists the files one per line in a list that scrolls, and wraps a long path only after a slash, not even at a hyphen, under a hanging indent", async ({ page }) => {
   const paths = [
     "src/features/billing/components/checkout/summary/LineItems.tsx",
     "packages/northwind-industries-holdings/apps/customer-portal/src/routes/settings/email-preferences/page.tsx",
@@ -84,6 +86,11 @@ test("the roll back confirmation wraps a long path only after a slash, so no fol
     "src/features/billing/components/pricing/tiers/monthly/Enterprise.tsx",
     "src/features/billing-and-invoicing/payment-method-picker/saved-cards/expired-card-banner.tsx",
     "src/lib/formatting/currency/locales/formatCurrencyForLocale.ts",
+    "src/features/onboarding/steps/workspace/InviteTeammates.tsx",
+    "src/features/onboarding/steps/workspace/NameWorkspace.tsx",
+    "src/features/onboarding/steps/profile/UploadAvatarWithCropping.tsx",
+    "src/App.tsx",
+    "README.md",
   ];
   const scripts = await scriptFolder({ ...EDIT_SCRIPTS, deep: { when: "^Add the deep files", turns: [{ text: "Added them.", files: Object.fromEntries(paths.map((path) => [path, "export {};\n"])) }] } });
   await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
@@ -94,12 +101,12 @@ test("the roll back confirmation wraps a long path only after a slash, so no fol
 
     const chat = await openChat(page, "Deep");
     await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
-    const description = page.getByRole("alertdialog").locator("[data-slot=alert-dialog-description]");
-    for (const path of paths) await expect(description).toContainText(path);
-    const wrapped = await description.evaluate((element) => {
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(`This changes these ${paths.length} files and drops any later edit to them:`);
+    const list = dialog.getByRole("list", { name: "Files to roll back" });
+    await expect(list.getByRole("listitem")).toHaveText([...paths].sort());
+    const shown = await list.evaluate((element) => {
       const tops = (range: Range) => new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
-      const whole = document.createRange();
-      whole.selectNodeContents(element);
       const split: string[] = [];
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -110,11 +117,111 @@ test("the roll back confirmation wraps a long path only after a slash, so no fol
           if (tops(range).size > 1) split.push(match[0]);
         }
       }
-      return { lines: tops(whole).size, split, overflows: element.scrollWidth > element.clientWidth };
+      const lineStarts = (item: Element) => {
+        const boxes = (item.children.length === 0 ? [item] : [...item.children]).map((part) => part.getBoundingClientRect()).sort((a, b) => a.top - b.top || a.left - b.left);
+        const lines: Array<{ top: number; left: number }> = [];
+        for (const box of boxes) {
+          const line = lines.at(-1);
+          if (line !== undefined && box.top < line.top + box.height / 2) line.left = Math.min(line.left, box.left);
+          else lines.push({ top: box.top, left: box.left });
+        }
+        return lines.map((line) => Math.round(line.left));
+      };
+      const items = [...element.querySelectorAll("li")].map((item) => {
+        const starts = lineStarts(item);
+        return { lines: starts.length, left: Math.round(item.getBoundingClientRect().left), first: starts[0]!, later: starts.slice(1) };
+      });
+      const indent = Math.round(parseFloat(getComputedStyle(element.querySelector("li")!).paddingInlineStart));
+      const dialogBox = element.closest("[role=alertdialog]")!.getBoundingClientRect();
+      return {
+        split,
+        wrapped: items.filter((item) => item.lines > 1).length,
+        lefts: new Set(items.map((item) => item.left)).size,
+        firstLines: new Set(items.map((item) => item.first)).size,
+        indent,
+        laterOffsets: [...new Set(items.flatMap((item) => item.later.map((left) => left - item.first)))],
+        scrolls: element.scrollHeight > element.clientHeight && getComputedStyle(element).overflowY === "auto",
+        overflows: element.scrollWidth > element.clientWidth,
+        focusable: element.tabIndex === 0,
+        fits: dialogBox.bottom <= window.innerHeight && dialogBox.top >= 0,
+      };
     });
-    expect(wrapped.lines).toBeGreaterThan(3);
-    expect(wrapped.split).toEqual([]);
-    expect(wrapped.overflows).toBe(false);
+    expect(shown.split).toEqual([]);
+    expect(shown.wrapped).toBeGreaterThan(0);
+    expect(shown.lefts).toBe(1);
+    expect(shown.firstLines).toBe(1);
+    expect(shown.indent).toBeGreaterThan(0);
+    expect(shown.laterOffsets).toEqual([shown.indent]);
+    expect(shown.scrolls).toBe(true);
+    expect(shown.overflows).toBe(false);
+    expect(shown.focusable).toBe(true);
+    expect(shown.fits).toBe(true);
+  });
+});
+
+test("the roll back confirmation opens at once and shows the files are being checked until the Instance answers", async ({ page }) => {
+  let holding = true;
+  const held: Array<() => void> = [];
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (holding && frame._tag === "Request" && frame.tag === "instances.checkpointChanges") held.push(() => server.send(message));
+      else server.send(message);
+    });
+    server.onMessage((message) => socket.send(message));
+  });
+  const scripts = await scriptFolder(EDIT_SCRIPTS);
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
+    const [screen] = await screenShapes(engine, project);
+    const chatId = await createChat(engine, { title: "Heading" }, project);
+    await sendThrough(engine, chatId, "Change the heading", [screen.id], project);
+    await expect.poll(async () => (await engineChat(engine, chatId, project)).activities.some((activity) => activity.kind === CODE_CHANGED), { timeout: 30_000 }).toBe(true);
+
+    const chat = await openChat(page, "Heading");
+    await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("heading")).toHaveText("Roll back the code?");
+    await expect.poll(() => held.length).toBe(1);
+    const list = dialog.getByRole("list", { name: "Files to roll back" });
+    await expect(list).toHaveAttribute("aria-busy", "true");
+    await expect(list.getByRole("listitem")).toHaveText(["Checking which files this turn changed…"]);
+    await expect(dialog.getByRole("button", { name: "Roll back" })).toBeDisabled();
+    holding = false;
+    for (const send of held.splice(0)) send();
+    await expect(list.getByRole("listitem")).toHaveText(["src/pages/index.html", "src/pages/pricing.html"]);
+    await expect(list).not.toHaveAttribute("aria-busy", "true");
+    await expect(dialog.getByRole("button", { name: "Roll back" })).toBeEnabled();
+  });
+});
+
+test("the roll back confirmation shows why it cannot check the code, inside the dialog, and offers no roll back", async ({ page }) => {
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame._tag === "Request" && frame.tag === "instances.checkpointChanges") server.send(JSON.stringify({ ...frame, payload: { ...frame.payload, id: "missing-instance" } }));
+      else server.send(message);
+    });
+    server.onMessage((message) => socket.send(message));
+  });
+  const scripts = await scriptFolder(EDIT_SCRIPTS);
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
+    const [screen] = await screenShapes(engine, project);
+    const chatId = await createChat(engine, { title: "Heading" }, project);
+    await sendThrough(engine, chatId, "Change the heading", [screen.id], project);
+    await expect.poll(async () => (await engineChat(engine, chatId, project)).activities.some((activity) => activity.kind === CODE_CHANGED), { timeout: 30_000 }).toBe(true);
+
+    const chat = await openChat(page, "Heading");
+    await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("heading")).toHaveText("Could not check the code");
+    await expect(dialog).toContainText("Unframed could not read what this turn changed, so nothing was rolled back.");
+    await expect(dialog).toContainText("That worktree does not exist.");
+    await expect(dialog.getByRole("button", { name: "Roll back" })).toHaveCount(0);
+    await expect(dialog.getByRole("list")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toHaveCount(0);
   });
 });
 
