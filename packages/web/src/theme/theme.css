@@ -338,8 +338,7 @@ code {
 
 .chat-markdown ol {
   --list-number-gutter: calc(var(--spacing) * 5);
-  --list-gutter: var(--list-number-gutter);
-  padding-left: var(--list-gutter);
+  padding-left: var(--list-number-gutter);
   list-style-type: none;
 }
 
@@ -356,7 +355,7 @@ code {
 }
 
 .chat-markdown ol.contains-task-list {
-  --list-gutter: calc(var(--list-number-gutter) + var(--spacing) * 5);
+  padding-left: calc(var(--list-number-gutter) + var(--spacing) * 5);
 }
 
 .chat-markdown li::marker {
