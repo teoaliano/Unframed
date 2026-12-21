@@ -5,6 +5,7 @@ import { openCanvas } from "./canvas.ts";
 import { putRecords } from "./media.ts";
 import { artifactColumn, expect, FIXTURES, openNewChat, say, scriptFolder, startAgentEngine } from "./agent.ts";
 import { test } from "./fixtures.ts";
+import { expectToken, inBothSchemes, styleOf, tokenColor } from "./kit.ts";
 
 // Copy code and Copy as Markdown write the system clipboard: this runs in the clipboard project (playwright.config.ts).
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
@@ -125,6 +126,107 @@ test("the text of a task item starts at the same edge as the text of the bullete
     );
     expect(starts.filter((start) => start.task)).toHaveLength(2);
     for (const start of starts) expect(Math.abs(start.left - starts[0]!.left), JSON.stringify(starts)).toBeLessThanOrEqual(0.5);
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("a task checkbox paints its box and its check mark with the reply's own task checkbox colours, in light and in dark", async ({ page }) => {
+  const agent = await startAgentEngine({ script: await scriptFolder({ tasks: { when: "^tasks", turns: [{ text: "- [x] A done task\n- [ ] An open task" }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "tasks please");
+    const reply = panel.locator("[data-role='assistant'] .chat-markdown");
+    const [done, open] = [reply.getByRole("checkbox").first(), reply.getByRole("checkbox").nth(1)];
+    await expect(done).toBeChecked();
+    await expect(open).not.toBeChecked();
+    await inBothSchemes(page, async () => {
+      for (const box of [done, open]) {
+        expect(await styleOf(box, "appearance")).toBe("none");
+        expect(await box.evaluate((element) => [element.getBoundingClientRect().width, element.getBoundingClientRect().height])).toEqual([12, 12]);
+      }
+      await expectToken(open, "border-top-color", "--chat-markdown-task-checkbox-border");
+      await expectToken(open, "background-color", "--chat-markdown-task-checkbox-surface");
+      await expectToken(done, "border-top-color", "--chat-markdown-checked-task-checkbox-surface");
+      await expectToken(done, "background-color", "--chat-markdown-checked-task-checkbox-surface");
+      const mark = (box: Locator) => box.evaluate((element) => ({ content: getComputedStyle(element, "::before").content, color: getComputedStyle(element, "::before").backgroundColor }));
+      expect((await mark(open)).content).toBe("none");
+      expect((await mark(done)).content).not.toBe("none");
+      expect((await mark(done)).color).toBe(await tokenColor(page, "--chat-markdown-checked-task-checkbox-check"));
+    });
+  } finally {
+    await agent.dispose();
+  }
+});
+
+const numbers = (list: Locator) =>
+  list.evaluate((element) =>
+    [...element.children].map((item) => {
+      const marker = getComputedStyle(item, "::before");
+      const left = item.getBoundingClientRect().left + Number.parseFloat(marker.left);
+      const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT, (node) => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP));
+      const text = walker.nextNode() as Text;
+      const range = document.createRange();
+      range.setStart(text, text.data.search(/\S/));
+      range.setEnd(text, text.data.search(/\S/) + 1);
+      return {
+        content: marker.content,
+        left,
+        right: left + Number.parseFloat(marker.width),
+        text: range.getClientRects()[0]!.left,
+        checkbox: item.querySelector(":scope > input")?.getBoundingClientRect().left,
+        column: element.closest(".chat-markdown")!.getBoundingClientRect().left,
+      };
+    }),
+  );
+
+const expectOneNumberColumn = (boxes: Awaited<ReturnType<typeof numbers>>) => {
+  for (const box of boxes) {
+    expect(box.content, JSON.stringify(boxes)).toContain("counter(list-item)");
+    expect(box.left, JSON.stringify(boxes)).toBeGreaterThanOrEqual(box.column - 0.5);
+    expect(box.text - box.right, JSON.stringify(boxes)).toBeGreaterThanOrEqual(2);
+    expect(Math.abs(box.right - boxes[0]!.right), JSON.stringify(boxes)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(box.text - boxes[0]!.text), JSON.stringify(boxes)).toBeLessThanOrEqual(0.5);
+  }
+};
+
+test("a numbered reply that runs past nine steps keeps every number, two digits or three, inside the reply's text column", async ({ page }) => {
+  const twelve = Array.from({ length: 12 }, (_, at) => `${at + 1}. Step ${at + 1}`).join("\n");
+  const late = ["98. Step 98", "99. Step 99", "100. Step 100"].join("\n");
+  const agent = await startAgentEngine({ script: await scriptFolder({ steps: { when: "^steps", turns: [{ text: `${twelve}\n\nThen:\n\n${late}` }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "steps please");
+    const lists = panel.locator("[data-role='assistant'] .chat-markdown ol");
+    await expect(lists).toHaveCount(2);
+    for (const list of await lists.all()) expectOneNumberColumn(await numbers(list));
+  } finally {
+    await agent.dispose();
+  }
+});
+
+test("a numbered plan written as tasks shows each step number before its checkbox, and plain steps in the same list line up with them", async ({ page }) => {
+  const text = "1. [x] A done step\n2. [ ] An open step\n3. A plain step\n\n- [ ] A bulleted task\n- A bulleted item";
+  const agent = await startAgentEngine({ script: await scriptFolder({ plan: { when: "^plan", turns: [{ text }] } }) });
+  try {
+    await openCanvas(page, agent);
+    const panel = await openNewChat(page);
+    await say(panel, "plan please");
+    const reply = panel.locator("[data-role='assistant'] .chat-markdown");
+    await expect(reply.getByRole("checkbox")).toHaveCount(3);
+    const steps = await numbers(reply.locator("ol"));
+    expect(steps).toHaveLength(3);
+    expectOneNumberColumn(steps);
+    for (const step of steps.slice(0, 2)) {
+      expect(step.checkbox! - step.right, JSON.stringify(steps)).toBeGreaterThanOrEqual(2);
+      expect(step.text - step.checkbox!, JSON.stringify(steps)).toBeGreaterThan(12);
+    }
+    expect(steps[2]!.checkbox).toBeUndefined();
+    const bulleted = reply.locator("ul > li.task-list-item");
+    expect(await styleOf(bulleted, "list-style-type")).toBe("none");
+    expect(await bulleted.evaluate((element) => getComputedStyle(element, "::before").content)).toBe("none");
   } finally {
     await agent.dispose();
   }
