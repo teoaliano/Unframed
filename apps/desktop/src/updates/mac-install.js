@@ -1,7 +1,7 @@
 const fs = process.versions.electron ? require('original-fs') : require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 
 const STAGE_PREFIX = '.unframed-update-';
 const RELAUNCH_FLAG = '--unframed-relaunch-after=';
@@ -41,7 +41,24 @@ const execRun = (cmd, args) =>
     }),
   );
 
-function createMacInstaller({ appPath, run = execRun, log }) {
+const HANDOFF_SCRIPT = `
+pid=$1 app=$2 next=$3 previous=$4 opener=$5
+tries=0
+while kill -0 "$pid" 2>/dev/null && [ "$tries" -lt 300 ]; do
+  tries=$((tries + 1))
+  sleep 0.1
+done
+if ! kill -0 "$pid" 2>/dev/null && mv "$app/Contents" "$previous"; then
+  mv "$next/Contents" "$app/Contents" || mv "$previous" "$app/Contents"
+fi
+exec "$opener" "$app"
+`;
+
+const spawnDetached = (args) => {
+  spawn('/bin/sh', ['-c', HANDOFF_SCRIPT, 'unframed-update', ...args], { detached: true, stdio: 'ignore' }).unref();
+};
+
+function createMacInstaller({ appPath, run = execRun, handOff = spawnDetached, opener = 'open', log }) {
   const parent = path.dirname(appPath);
 
   async function canInstall() {
@@ -74,7 +91,7 @@ function createMacInstaller({ appPath, run = execRun, log }) {
     return stdout.trim();
   }
 
-  async function install({ zipPath, version }) {
+  async function install({ zipPath, version, pid = process.pid }) {
     const requirement = await designatedRequirement();
     const stage = await fsp.mkdtemp(path.join(parent, STAGE_PREFIX));
     try {
@@ -84,16 +101,8 @@ function createMacInstaller({ appPath, run = execRun, log }) {
       await run('codesign', ['--verify', '--deep', '--strict', '-R', `=${requirement}`, next]);
       const found = await bundleVersion(next);
       if (found !== version) throw new Error(`The update archive holds version ${found}, expected ${version}.`);
-      const current = path.join(appPath, 'Contents');
-      const previous = path.join(stage, 'previous-Contents');
-      await fsp.rename(current, previous);
-      try {
-        await fsp.rename(path.join(next, 'Contents'), current);
-      } catch (err) {
-        await fsp.rename(previous, current);
-        throw err;
-      }
-      log.info(`installed ${version} at ${appPath}`);
+      handOff([String(pid), appPath, next, path.join(stage, 'previous-Contents'), opener]);
+      log.info(`${version} staged, it replaces ${appPath} and relaunches once this process exits`);
     } catch (err) {
       await fsp.rm(stage, { recursive: true, force: true });
       throw err;
@@ -114,11 +123,7 @@ function createMacInstaller({ appPath, run = execRun, log }) {
     }
   }
 
-  async function relaunch(pid = process.pid) {
-    await run('open', ['-n', appPath, '--args', `${RELAUNCH_FLAG}${pid}`]);
-  }
-
-  return { canInstall, install, cleanup, relaunch };
+  return { canInstall, install, cleanup };
 }
 
 module.exports = { createMacInstaller, relaunchedAfter, waitForExit };

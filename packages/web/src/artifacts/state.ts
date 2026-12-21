@@ -2,6 +2,7 @@ import { farOffscreen, isArtifactKind, liveArtifacts, LIVE_SELECTED_LIMIT, PIN_L
 import type { RenderStatus } from "@unframed/contracts";
 import { atom, computed, react, type Atom, type Computed, type Editor, type TLShapeId, type TLStore } from "tldraw";
 import { isDeviceClient } from "../deviceMode.ts";
+import { hasDevicePreviews } from "../native/previews.ts";
 import type { StoreOwner } from "../canvas/doc.ts";
 
 export const previewPort: Atom<number | undefined> = atom("preview port", undefined);
@@ -104,7 +105,7 @@ export const artifactsOf = (owner: StoreOwner): CanvasArtifacts => {
 };
 
 export const isLive = (editor: Editor, id: TLShapeId): boolean => {
-  if (isDeviceClient()) return false;
+  if (isDeviceClient() && !hasDevicePreviews()) return false;
   const state = artifactsOf(editor);
   if (!state.live.get().has(id)) return false;
   if (state.tuning.get() === id) return true;
@@ -199,13 +200,16 @@ export const toggleTuning = (editor: Editor, id: TLShapeId): void => {
   tuning.set(tuning.get() === id ? undefined : id);
 };
 
-export const installTuningWatch = (editor: Editor): (() => void) => {
+export const installTuningWatch = (editor: Editor, follows: () => boolean = () => false): (() => void) => {
   const { tuning } = artifactsOf(editor);
   const stop = react("tuning follows the selection", () => {
     const id = tuning.get();
     if (id === undefined) return;
     const selected = editor.getSelectedShapeIds();
-    if (selected.length !== 1 || selected[0] !== id || !(hasFile(editor, id) || editor.getShape(id)?.type === "screen")) tuning.set(undefined);
+    if (selected.length === 1 && selected[0] === id && (hasFile(editor, id) || editor.getShape(id)?.type === "screen")) return;
+    const next = selected.length === 1 ? selected[0]! : undefined;
+    const kind = next === undefined ? undefined : editor.getShape(next)?.type;
+    tuning.set(follows() && next !== undefined && (kind === "page" || kind === "motion") && hasFile(editor, next) ? next : undefined);
   });
   return () => {
     stop();

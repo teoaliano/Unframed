@@ -4,6 +4,7 @@
  * its adapter and sidecar, lands nothing, and fails its call instead of reporting events.
  */
 import { randomUUID } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import { join } from "node:path";
 import {
   resultMetaOf,
@@ -184,7 +185,7 @@ export const makeTextRuns = (deps: TextRunDeps) => {
         if (typeof sidecar === "string") of = { sidecar, action: request.of.action };
       }
       if (into !== undefined) return yield* nodeText(request, into, { folder, project, current, provider, model, startedAt, runId, batchId, of });
-      const pageId = records.find((record) => record.typeName === "page")?.id ?? "page:page";
+      const pageId = pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, [...request.sources, request.of?.shapeId]);
       const [at] = placeResults(request.anchor, [PLACEHOLDER_BOX], deps.obstacles(records, request));
       const topIndex = records
         .filter((record) => isShape(record) && (record as unknown as { parentId: string }).parentId === pageId)

@@ -1,8 +1,10 @@
-import { MessagesSquare, Package, Palette, type LucideIcon } from "lucide-react";
+import { Files, MessagesSquare, Package, Palette, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useEditor } from "tldraw";
 import { TooltipProvider } from "~/components/ui/tooltip";
+import { PagesPanel } from "../canvasPages/PagesPanel.tsx";
+import { useOpenablePageGuard } from "../canvasPages/pages.ts";
 import { useEngine } from "../context.ts";
 import { DrawerGrip, useDrawerWidth } from "./drawerGrip.tsx";
 import { useSidebarWidth } from "./sidebarWidth.ts";
@@ -13,6 +15,7 @@ import { Tip } from "./ui.tsx";
 export const SIDEBAR_WIDTH_VAR = "--sidebar-panel-width";
 
 const SECTIONS: ReadonlyArray<{ readonly id: SidebarSection; readonly label: string; readonly Icon: LucideIcon }> = [
+  { id: "pages", label: "Pages", Icon: Files },
   { id: "agent", label: "Agent", Icon: MessagesSquare },
   { id: "library", label: "Library", Icon: Package },
   { id: "kit", label: "Design system", Icon: Palette },
@@ -41,6 +44,7 @@ export const Sidebar = () => {
   const editor = useEditor();
   const engine = useEngine();
   const section = useSidebarSection();
+  useOpenablePageGuard(editor);
   const { agentPanel: AgentPanel, libraryPanel: LibraryPanel, kitPanel: KitPanel, agentActivity = 0 } = useSlots();
   const [width, saveWidth] = useSidebarWidth(engine);
   useDrawerWidth(SIDEBAR_WIDTH_VAR, width);
@@ -73,7 +77,7 @@ export const Sidebar = () => {
       element.removeEventListener("keyup", mark);
     };
   }, [editor]);
-  const Panel = shown === "agent" ? AgentPanel : shown === "library" ? LibraryPanel : shown === "kit" ? KitPanel : undefined;
+  const Panel = shown === "pages" ? PagesPanel : shown === "agent" ? AgentPanel : shown === "library" ? LibraryPanel : shown === "kit" ? KitPanel : undefined;
   const label = SECTIONS.find((each) => each.id === shown)?.label;
   // Beside tldraw's container, not in it, like the chat: its own panels would sit on top.
   const host = editor.getContainer().parentElement;

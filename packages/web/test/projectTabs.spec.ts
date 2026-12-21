@@ -65,6 +65,42 @@ test("Cmd+W closes the active tab onto its neighbour, and Cmd+Shift+T reopens it
   await expect(active(page)).toHaveText("beta");
 });
 
+test("the close button of a background tab, shown on hover, closes that tab and leaves the active one on screen", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await openInTab(page, engine, "beta");
+  await page.getByRole("tab", { name: "default", exact: true }).hover();
+  await page.getByRole("button", { name: "Close default" }).click();
+  await expect(tabs(page)).toHaveText(["beta"]);
+  await expect(active(page)).toHaveText("beta");
+});
+
+test("the tabs share the strip evenly and shrink together to 96 px, then the strip scrolls sideways with every tab still reachable", async ({ page, engine }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCanvas(page, engine, "default");
+  for (const name of ["beta", "a-much-longer-project-name", "gamma"]) await openInTab(page, engine, name);
+  const widths = () => page.locator("[data-slot=project-tab-group]").evaluateAll((groups) => groups.map((group) => Math.round(group.getBoundingClientRect().width)));
+  await expect.poll(widths).toEqual([160, 160, 160, 160]);
+  for (const name of ["red", "green", "blue", "cyan", "teal", "plum"]) await openInTab(page, engine, name);
+  const list = page.locator("[data-slot=project-tabs-list]");
+  const shared = (await widths())[0]!;
+  expect(await widths()).toEqual(Array(10).fill(shared));
+  expect(shared).toBeGreaterThan(96);
+  expect(shared).toBeLessThan(160);
+  expect(await list.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(false);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await expect.poll(widths).toEqual(Array(10).fill(96));
+  const overflow = () => list.evaluate((element) => ({ scrolls: element.scrollWidth > element.clientWidth, left: element.scrollLeft, start: element.hasAttribute("data-overflow-start"), end: element.hasAttribute("data-overflow-end") }));
+  await expect.poll(overflow).toEqual(expect.objectContaining({ scrolls: true, start: true, end: false }));
+  await list.hover();
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(overflow).toEqual({ scrolls: true, left: 0, start: false, end: true });
+  await page.getByRole("tab", { name: "default", exact: true }).click();
+  await expect(active(page)).toHaveText("default");
+  await page.getByRole("tab", { name: "plum", exact: true }).evaluate((element) => element.scrollIntoView());
+  await page.getByRole("tab", { name: "plum", exact: true }).click();
+  await expect(active(page)).toHaveText("plum");
+});
+
 test("closing the last tab shows the start state, and the window stays open; Open project opens the list", async ({ page, engine }) => {
   await openCanvas(page, engine, "default");
   await page.getByRole("button", { name: "Close default" }).click();

@@ -36,7 +36,7 @@ test("the settings controls only the Mac can run are absent on a device, and pre
     await expect(mac.getByTestId("outside-connection").getByRole("button", { name: "Revoke" })).toBeVisible();
 
     const onDevice = await openSettings(device.page);
-    await expect(onDevice.getByRole("tab", { name: "iPad" })).toHaveCount(0);
+    await expect(onDevice.getByRole("tab", { name: "iPad", exact: true })).toHaveCount(0);
     await showSection(onDevice, "General");
     await expect(onDevice.getByRole("heading", { name: "Output folder" })).toBeVisible();
     await expect(onDevice.getByRole("button", { name: /^Browse/ })).toHaveCount(0);

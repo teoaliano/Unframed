@@ -59,7 +59,7 @@ describe("Screens", () => {
     expect(screen).toMatchObject({ type: "screen", x: 0, y: 0, props: { instance: instance.id, route: "/", w: 1280, h: 800, title: instance.branch } });
   });
 
-  it("pictures a Screen through its Instance's proxy once the Instance is live, and pictures it again when the route changes", async () => {
+  it("pictures a Screen through its Instance's proxy, on a port of its own for pictures, once the Instance is live, and pictures it again when the route changes", async () => {
     const { engine, rpc, project, instance } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
     const [screen] = await screensOf(rpc, project);
     await becomes(rpc, project, instance.id, "stopped");
@@ -68,7 +68,9 @@ describe("Screens", () => {
 
     const first = await pictureOf(rpc, project, screen.id);
     const copyOf = (key: string) => readFile(pictureFile(engine, project, `${key}.html`), "utf8");
-    expect(await copyOf(first)).toContain(`<p>http://127.0.0.1:${live.proxyPort}/</p><p>null</p>`);
+    const pictures = Number(/<p>http:\/\/127\.0\.0\.1:(\d+)\/<\/p><p>null<\/p>/.exec(await copyOf(first))?.[1]);
+    expect(pictures).toBeGreaterThan(0);
+    expect(pictures).not.toBe(live.proxyPort);
     const served = await engine.request(`/api/pictures/${project}/${first}.w384.png`);
     expect(served.status).toBe(200);
     expect(served.headers["content-type"]).toBe("image/png");
@@ -76,7 +78,7 @@ describe("Screens", () => {
     const placed = (await screensOf(rpc, project)).find((record) => record.id === screen.id);
     await rpc.call("testCanvas.apply", { project, change: { put: [{ ...placed, props: { ...placed.props, route: "/settings", dials: { accent: "#ff0000" } } }], remove: [] }, origin: { kind: "server", id: "test" } });
     const second = await pictureOf(rpc, project, screen.id, first);
-    expect(await copyOf(second)).toContain(`<p>http://127.0.0.1:${live.proxyPort}/settings</p><p>{&quot;accent&quot;:&quot;#ff0000&quot;}</p>`);
+    expect(await copyOf(second)).toContain(`<p>http://127.0.0.1:${pictures}/settings</p><p>{&quot;accent&quot;:&quot;#ff0000&quot;}</p>`);
     expect((await engine.request(`/api/pictures/${project}/${second}.png`)).status).toBe(200);
     expect(pictured(await readFile(pictureFile(engine, project, `${second}.png`)))).toMatchObject({ html: second, w: 1280, h: 800 });
   });

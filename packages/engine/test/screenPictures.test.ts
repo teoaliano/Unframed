@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Instance } from "@unframed/contracts";
-import { FRAME_PART_TYPE, framePartUrl, screenSignature } from "@unframed/domain";
+import { FRAME_PART_TYPE, framePartUrl, screenSignature, STORAGE_PATH } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { stubSnapshotPng } from "../src/artifacts/snapshots.ts";
 import { PICTURE_FOLDER, pictureKey, PictureStore } from "../src/screens/pictureStore.ts";
@@ -16,7 +16,7 @@ import { decodePng } from "../src/screens/pngScale.ts";
 import { ScreenSnapshots } from "../src/screens/screenSnapshots.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
 import { makeRepo, repoEngineEnv } from "./gitRepos.ts";
-import { startEngine, type TestEngine } from "./harness.ts";
+import { rawRequest, startEngine, type TestEngine } from "./harness.ts";
 import type { TestRpcClient } from "./rpcClient.ts";
 
 const POLICY = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; sandbox";
@@ -198,7 +198,9 @@ describe("Screen pictures", () => {
     const live = await goLive(rpc, project, instance);
     const first = await pictureOf(rpc, project, screen.id);
     expect(first).toMatch(KEY);
-    expect(await readFile(join(store(engine, project), `${first}.html`), "utf8")).toContain(`<p>http://127.0.0.1:${live.proxyPort}/</p>`);
+    const drawnAt = await readFile(join(store(engine, project), `${first}.html`), "utf8");
+    expect(drawnAt).toMatch(/<p>http:\/\/127\.0\.0\.1:\d+\/<\/p>/);
+    expect(drawnAt).not.toContain(`127.0.0.1:${live.proxyPort}/`);
     await new Promise((resolve) => setTimeout(resolve, 2500));
     const counted = captures(engine);
     expect(counted).toBeGreaterThanOrEqual(1);
@@ -639,6 +641,39 @@ describe("Screens queued for a picture", () => {
     }
   });
 
+  it("draws a Screen with no state through the picture port, and a Screen frozen to a restore route through the main proxy port, as the canvas holds it", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "unframed-pictures-"));
+    const pictures = new PictureStore(async () => folder);
+    const rasters = { png: stubSnapshotPng({ variant: "full" }), w384: stubSnapshotPng({ variant: "w384" }), w128: stubSnapshotPng({ variant: "w128" }) };
+    const parked = { typeName: "shape", type: "screen", id: "shape:parked", props: { instance: "instance-1", route: "/parked", w: 1280, h: 800 } };
+    const frozen = { ...parked, id: "shape:frozen", props: { ...parked.props, route: `/frozen?__unframed_restore=s_${"0".repeat(32)}` } };
+    const drawn = new Map<string, string>();
+    const set: string[] = [];
+    const screens = new ScreenSnapshots({
+      renderer: async (job) => {
+        drawn.set(job.url.includes("/frozen") ? frozen.id : parked.id, job.url);
+        return { ...rasters, snapshot: { html: `<!doctype html><html><head></head><body><p>${job.url}</p></body></html>`, w: 1280, h: 800, parts: [] } };
+      },
+      rasterizer: async () => rasters,
+      framer: undefined,
+      pictures,
+      read: async () => [parked, frozen] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 4101 }) as Instance,
+      stateToken: async () => "token",
+      picturePort: async () => 4102,
+      setPicture: async (_project, shape) => void set.push(shape),
+      revision: async () => "revision-1",
+    });
+    try {
+      screens.opened("project", [parked, frozen] as unknown as TLRecord[]);
+      await eventually(async () => set, (shapes) => shapes.includes(parked.id) && shapes.includes(frozen.id), 10_000);
+      expect(drawn.get(parked.id)).toContain("127.0.0.1:4102/parked");
+      expect(drawn.get(frozen.id)).toContain("127.0.0.1:4101/frozen");
+    } finally {
+      screens.forget("project");
+    }
+  });
+
   it.each([
     ["gave the Screen a picture it already knew", false],
     ["found the Screen already showing the picture it knew", true],
@@ -911,6 +946,126 @@ describe("a Screen whose saved state fails the checks", () => {
   });
 });
 
+describe("a Screen pictured while its branch's shared storage changes", () => {
+  it("keeps no picture drawn while the storage changed under it, and draws the Screen again with the storage that settled", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const parked = { typeName: "shape", type: "screen", id: "shape:parked", props: { instance: "instance-1", route: "/token", w: 1280, h: 800 } };
+    const remembered: string[] = [];
+    const pictures = { has: async () => false, keyFor: async () => undefined, remember: async (_project: string, signature: string) => void remembered.push(signature), putPicture: async () => "f".repeat(40), remembered: async () => new Set(), forgetRemembered: async () => undefined, sweep: async () => undefined } as unknown as PictureStore;
+    let version: string | undefined;
+    let renders = 0;
+    const set: string[] = [];
+    const screens = new ScreenSnapshots({
+      renderer: async () => {
+        renders += 1;
+        if (renders === 1) version = "run:1";
+        return rasters;
+      },
+      rasterizer: undefined,
+      framer: undefined,
+      pictures,
+      read: async () => [parked] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      storageVersion: () => version,
+      setPicture: async (_project, shape) => void set.push(shape),
+      revision: async () => "revision-1",
+    });
+    screens.opened("project", [parked] as unknown as TLRecord[]);
+    await eventually(async () => renders, (count) => count >= 1, 5000);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(set).toEqual([]);
+    expect(remembered).toEqual([]);
+    screens.storageSettled("project", "instance-1");
+    await eventually(async () => set.length, (count) => count >= 1, 5000);
+    expect(renders).toBe(2);
+    expect(remembered).toHaveLength(1);
+    expect(remembered[0]).toContain("run:1");
+    screens.forget("project");
+  });
+
+  it("keeps no picture drawn while the storage changed and came back to what it held, since the page may have loaded in between", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const parked = { typeName: "shape", type: "screen", id: "shape:parked", props: { instance: "instance-1", route: "/token", w: 1280, h: 800 } };
+    const remembered: string[] = [];
+    const pictures = { has: async () => false, keyFor: async () => undefined, remember: async (_project: string, signature: string) => void remembered.push(signature), putPicture: async () => "f".repeat(40), remembered: async () => new Set(), forgetRemembered: async () => undefined, sweep: async () => undefined } as unknown as PictureStore;
+    let changes = 0;
+    let renders = 0;
+    const set: string[] = [];
+    const screens = new ScreenSnapshots({
+      renderer: async () => {
+        renders += 1;
+        if (renders === 1) changes += 2;
+        return rasters;
+      },
+      rasterizer: undefined,
+      framer: undefined,
+      pictures,
+      read: async () => [parked] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      storageVersion: () => "signed-in",
+      storageChanges: () => changes,
+      setPicture: async (_project, shape) => void set.push(shape),
+      revision: async () => "revision-1",
+    });
+    screens.opened("project", [parked] as unknown as TLRecord[]);
+    await eventually(async () => renders, (count) => count >= 1, 5000);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(set).toEqual([]);
+    expect(remembered).toEqual([]);
+    screens.storageSettled("project", "instance-1");
+    await eventually(async () => set.length, (count) => count >= 1, 5000);
+    expect(renders).toBe(2);
+    expect(remembered).toHaveLength(1);
+    expect(remembered[0]).toContain("signed-in");
+    screens.forget("project");
+  });
+});
+
+describe("a branch whose shared storage keeps settling", () => {
+  it("draws its parked Screens again at most once a gap, and still once more with the storage the last settle left", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const parked = { typeName: "shape", type: "screen", id: "shape:parked", props: { instance: "instance-1", route: "/token", w: 1280, h: 800 } };
+    const pictures = { has: async () => false, keyFor: async () => undefined, remember: async () => undefined, putPicture: async () => "f".repeat(40), remembered: async () => new Set(), forgetRemembered: async () => undefined, sweep: async () => undefined } as unknown as PictureStore;
+    let version = 0;
+    let renders = 0;
+    const screens = new ScreenSnapshots({
+      renderer: async () => {
+        renders += 1;
+        return rasters;
+      },
+      rasterizer: undefined,
+      framer: undefined,
+      pictures,
+      read: async () => [parked] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      storageVersion: () => `v${version}`,
+      setPicture: async () => undefined,
+      revision: async () => "revision-1",
+      storageSettleGapMs: 4000,
+    });
+    screens.opened("project", [parked] as unknown as TLRecord[]);
+    await eventually(async () => renders, (count) => count >= 1, 5000);
+    version += 1;
+    screens.storageSettled("project", "instance-1");
+    await eventually(async () => renders, (count) => count >= 2, 5000);
+    const settledAt = Date.now();
+    for (let settle = 0; settle < 3; settle += 1) {
+      version += 1;
+      screens.storageSettled("project", "instance-1");
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+    expect(renders).toBe(2);
+    await eventually(async () => renders, (count) => count >= 3, 8000);
+    expect(Date.now() - settledAt).toBeGreaterThanOrEqual(3500);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(renders).toBe(3);
+    screens.forget("project");
+  });
+});
+
 describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () => {
   it("captures a page as HTML with its parts resolved and three rasters of the right widths", { timeout: 120_000 }, async () => {
     const { engine, rpc, project, instance, screen } = await addRepository();
@@ -942,6 +1097,38 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     await put(rpc, project, [plain]);
     const key = await pictureOf(rpc, project, plain.id);
     expect(await readFile(join(store(engine, project), `${key}.html`), "utf8")).not.toContain("session=seeded");
+  });
+
+  it("draws a Screen with no saved state signed in with its branch's shared localStorage and draws it again once a sign-out settles, keeps a Screen with a saved state on its own, and sends nothing a picture's page writes back to the branch", { timeout: 180_000 }, async () => {
+    const { engine, rpc, project, instance, screen } = await addRepository();
+    await put(rpc, project, [{ ...screen, props: { ...screen.props, route: "/token?login" } }]);
+    await goLive(rpc, project, instance);
+    await pictureOf(rpc, project, screen.id);
+    const { port } = await rpc.call("instances.screenPort", { project, instance: instance.id, shape: screen.id, holdsState: false });
+    const at = { host: `127.0.0.1:${port}`, "sec-fetch-site": "same-origin" };
+    const bridge = async () => (await rawRequest(port, "/__unframed/bridge.js", { headers: at })).text;
+    expect(await bridge()).not.toContain("signed-in-token");
+
+    const body = JSON.stringify({ client: "canvas", seq: 0, set: [["token", "shared-token"]], remove: [] });
+    expect((await rawRequest(port, STORAGE_PATH, { method: "POST", body, headers: { ...at, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" } })).status).toBe(204);
+    const parked = { ...screen, id: "shape:parked", x: 2000, props: { ...screen.props, route: "/token" } };
+    const held = { ...screen, id: "shape:held", x: 4000, props: { ...screen.props, route: "/token", state: "signed out", seed: { local: { theme: "dark" } } } };
+    await put(rpc, project, [parked, held]);
+    const signedIn = await pictureOf(rpc, project, parked.id);
+    expect(await readFile(join(store(engine, project), `${signedIn}.html`), "utf8")).toContain("shared-token");
+    const heldKey = await pictureOf(rpc, project, held.id);
+    const heldHtml = await readFile(join(store(engine, project), `${heldKey}.html`), "utf8");
+    expect(heldHtml).toContain("signed out");
+    expect(heldHtml).not.toContain("shared-token");
+    expect(await bridge()).toContain('[["token","shared-token"]]');
+
+    const signOut = JSON.stringify({ client: "canvas", seq: 1, set: [], remove: ["token"] });
+    expect((await rawRequest(port, STORAGE_PATH, { method: "POST", body: signOut, headers: { ...at, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" } })).status).toBe(204);
+    const signedOut = await pictureOf(rpc, project, parked.id, signedIn);
+    const parkedHtml = await readFile(join(store(engine, project), `${signedOut}.html`), "utf8");
+    expect(parkedHtml).toContain("signed out");
+    expect(parkedHtml).not.toContain("shared-token");
+    expect((await screenOf(rpc, project, held.id)).props.picture).toBe(heldKey);
   });
 
   it("captures a new picture with a new key when a change in the worktree changes the page", { timeout: 120_000 }, async () => {

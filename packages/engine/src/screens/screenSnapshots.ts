@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { Instance, ScreenCapturePart } from "@unframed/contracts";
-import { checkSavedState, framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
+import { checkSavedState, framePart, type FramePart, lostOf, lostSomething, partExtension, type PictureLost, RecentMap, type ScreenAppearance, pictureContentType, pictureFileName, resolvePictureParts, screenHoldsState, screenSignature, screenUrl, STEP_TIMEOUT_MS, stateRoute } from "@unframed/domain";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Page } from "puppeteer-core";
 import { type HeadlessChrome, pageShot } from "../artifacts/headlessChrome.ts";
@@ -22,6 +22,7 @@ const FRAME_SETTLE_MS = 300;
 const FRAME_CACHE_MS = 10_000;
 const LIVE_PICTURES_KEPT = 4;
 const RENDER_DRAW_WAIT_MS = 30_000;
+const STORAGE_SETTLE_GAP_MS = 30_000;
 const FRAME_PLACEHOLDER = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4+vQpAAViArCRv9DsAAAAAElFTkSuQmCC", "base64");
 const PICTURE_ORIGIN = "http://picture.invalid";
 const PICTURE_PAGE = `${PICTURE_ORIGIN}/page.html`;
@@ -109,6 +110,8 @@ const rastersOf = async (page: Page): Promise<PictureRasters> => {
 };
 
 const fitSize = (sent: number, own: number): number => (sent > 0 && sent < own ? sent : own);
+
+const stateOf = (shape: ScreenShape) => ({ route: shape.props.route, steps: Array.isArray(shape.props.steps) ? shape.props.steps : [], mocks: Array.isArray(shape.props.mocks) ? shape.props.mocks : [], seed: shape.props.seed });
 
 const isPageCopy = (value: unknown): value is PageCopy => {
   const copy = value as { html?: unknown; w?: unknown; h?: unknown; parts?: unknown } | null;
@@ -200,16 +203,21 @@ interface ScreenSnapshotDeps {
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
   readonly instance: (project: string, id: string) => Promise<Instance | undefined>;
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
+  readonly picturePort?: ((project: string, id: string) => Promise<number | undefined>) | undefined;
+  readonly storageVersion?: ((project: string, id: string) => string | undefined) | undefined;
+  readonly storageChanges?: ((project: string, id: string) => number | undefined) | undefined;
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
   readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
   readonly lostChanged?: ((project: string, key: string, lost: PictureLost | undefined) => void) | undefined;
   readonly revertible?: ((project: string) => Promise<Iterable<string>>) | undefined;
+  readonly storageSettleGapMs?: number | undefined;
 }
 
 interface ProjectScreens {
   readonly timers: Map<string, ReturnType<typeof setTimeout>>;
   readonly attempted: Map<string, string>;
+  readonly settles: Map<string, { at: number; timer: ReturnType<typeof setTimeout> | undefined }>;
 }
 
 export class ScreenCaptureRefused extends Error {}
@@ -242,7 +250,7 @@ export class ScreenSnapshots {
 
   opened(project: string, records: ReadonlyArray<TLRecord>): void {
     if (!this.projects.has(project)) {
-      this.projects.set(project, { timers: new Map(), attempted: new Map() });
+      this.projects.set(project, { timers: new Map(), attempted: new Map(), settles: new Map() });
       void this.sweep(project, true);
     }
     this.consider(project, records);
@@ -256,6 +264,7 @@ export class ScreenSnapshots {
     const state = this.projects.get(project);
     if (state === undefined) return;
     for (const timer of state.timers.values()) clearTimeout(timer);
+    for (const settle of state.settles.values()) clearTimeout(settle.timer);
     this.projects.delete(project);
     this.liveKeys.delete(project);
     for (const of of this.latestRenders.keys()) if (of.startsWith(`${project}/`)) this.latestRenders.delete(of);
@@ -267,6 +276,23 @@ export class ScreenSnapshots {
     const was = this.liveStates.get(key) ?? false;
     this.liveStates.set(key, live);
     if (live && !was) this.reconsider(instance.repository, instance.id);
+  }
+
+  storageSettled(project: string, id: string): void {
+    const state = this.projects.get(project);
+    if (state === undefined) return;
+    const settle = state.settles.get(id) ?? { at: -Infinity, timer: undefined };
+    state.settles.set(id, settle);
+    if (settle.timer !== undefined) return;
+    const run = () => {
+      settle.timer = undefined;
+      settle.at = Date.now();
+      this.reconsider(project, id);
+    };
+    const wait = settle.at + (this.deps.storageSettleGapMs ?? STORAGE_SETTLE_GAP_MS) - Date.now();
+    if (wait <= 0) return run();
+    settle.timer = setTimeout(run, wait);
+    settle.timer.unref();
   }
 
   touched(project: string, id: string): void {
@@ -440,18 +466,21 @@ export class ScreenSnapshots {
   }
 
   private signatureOf(project: string, shape: ScreenShape, appearance: ScreenAppearance | undefined, revision = this.revisionOf(project, shape.props.instance)): string {
+    const state = stateOf(shape);
     return screenSignature({
+      ...state,
       instance: shape.props.instance,
       revision,
-      route: shape.props.route,
-      steps: Array.isArray(shape.props.steps) ? shape.props.steps : [],
-      mocks: Array.isArray(shape.props.mocks) ? shape.props.mocks : [],
-      seed: shape.props.seed,
       w: shape.props.w,
       h: shape.props.h,
       dials: shape.props.dials ?? null,
       appearance,
+      storage: screenHoldsState(state) ? undefined : this.deps.storageVersion?.(project, shape.props.instance),
     });
+  }
+
+  private storageChangesOf(project: string, shape: ScreenShape): number | undefined {
+    return screenHoldsState(stateOf(shape)) ? undefined : this.deps.storageChanges?.(project, shape.props.instance);
   }
 
   private async storeCopy(project: string, copy: PageCopy): Promise<{ readonly html: string; readonly lost: PictureLost }> {
@@ -555,6 +584,7 @@ export class ScreenSnapshots {
     const appearance = await this.appearance();
     const revision = this.revisionOf(project, shape.props.instance);
     const signature = this.signatureOf(project, shape, appearance, revision);
+    const storageChanges = this.storageChangesOf(project, shape);
     const keepPicture = async (key: string) => {
       this.claimRender(of);
       if (shape.props.picture !== key) await this.deps.setPicture(project, shapeId, key);
@@ -573,8 +603,9 @@ export class ScreenSnapshots {
     if ("error" in checked) return;
     const payload = checked.state;
     const token = payload === undefined ? undefined : await this.deps.stateToken(project, instance.id, payload);
+    const port = screenHoldsState({ ...payload, route: shape.props.route }) ? instance.proxyPort : ((await this.deps.picturePort?.(project, instance.id)) ?? instance.proxyPort);
     const captured = await renderer({
-      url: screenUrl(instance.proxyPort, token === undefined ? shape.props.route : stateRoute(shape.props.route, token)),
+      url: screenUrl(port, token === undefined ? shape.props.route : stateRoute(shape.props.route, token)),
       w: Math.round(shape.props.w),
       h: Math.round(shape.props.h),
       dials: shape.props.dials,
@@ -582,6 +613,11 @@ export class ScreenSnapshots {
     });
     if (captured === undefined) activity("screen.picture", { project, shape: shapeId, ok: false, route: shape.props.route, reason: "the renderer drew nothing" });
     if (captured === undefined || this.projects.get(project) !== state) return;
+    if (this.signatureOf(project, shape, appearance, revision) !== signature) return;
+    if (this.storageChangesOf(project, shape) !== storageChanges) {
+      if (state.attempted.get(shapeId) === signature) state.attempted.delete(shapeId);
+      return;
+    }
     const stored = await this.storeRender(project, shapeId, shape, captured);
     const rendering = this.claimRender(of);
     void stored()

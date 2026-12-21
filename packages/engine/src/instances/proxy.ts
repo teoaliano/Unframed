@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
@@ -36,6 +36,7 @@ import {
   STORAGE_EVENTS_PATH,
   STORAGE_PATH,
   storageEventText,
+  storageResetText,
   storageSeedSource,
   storageSyncSource,
   storageWriteOf,
@@ -94,12 +95,24 @@ const ownPath = (path: string): boolean => path.startsWith("/__unframed/");
 
 interface ScreenSession {
   holdsState: boolean;
+  readonly writes: boolean;
+}
+
+interface OpenedPort {
+  readonly port: number;
+  readonly servers: ReadonlyArray<http.Server>;
+}
+
+interface OpenScreen {
+  readonly session: ScreenSession;
+  readonly opening: Promise<OpenedPort>;
 }
 
 export interface InstanceProxy {
   readonly port: number;
-  readonly screenPort: (screen: string, preferred: number | undefined) => Promise<number>;
+  readonly screenPort: (screen: string, preferred: number | undefined, holdsState: boolean) => Promise<number>;
   readonly releaseScreen: (screen: string) => Promise<void>;
+  readonly picturePort: () => Promise<number>;
   readonly close: () => Promise<void>;
 }
 
@@ -206,9 +219,9 @@ export const startInstanceProxy = async (input: {
   let crossSite: ReadonlySet<string> = new Set(input.crossSite.names);
 
   const storageWrite = (req: http.IncomingMessage, res: http.ServerResponse, storage: SharedStorage) => {
-    const writing = readBody(req, STORAGE_BODY_LIMIT).then((text) => {
+    const writing = readBody(req, STORAGE_BODY_LIMIT).then(async (text) => {
       const write = storageWriteOf(parsedJson(text));
-      if (write !== undefined) storage.write(write);
+      if (write !== undefined) await storage.receive(write);
       res.writeHead(write === undefined ? 400 : 204);
       res.end();
     });
@@ -219,13 +232,14 @@ export const startInstanceProxy = async (input: {
     const client = new URLSearchParams((req.url ?? "").split("?")[1] ?? "").get("client") ?? "";
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
     res.write(": shared\n\n");
-    const stop = storage.subscribe(client, (write) => res.write(storageEventText(write)));
-    res.on("close", stop);
-  };
-
-  const carriesState = (asked: string): boolean => {
-    const { path, token } = takeStateParam(asked);
-    return token !== undefined || takeUnframedParams(path).restore !== undefined;
+    let closed = false;
+    const subscribed = storage.subscribe(client, (event) => {
+      if (!closed) res.write(event.kind === "reset" ? storageResetText(event.entries) : storageEventText(event.write));
+    });
+    res.on("close", () => {
+      closed = true;
+      void subscribed.then((unsubscribe) => unsubscribe());
+    });
   };
 
   const onRequest = (screen: ScreenSession | undefined) => (req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -238,27 +252,22 @@ export const startInstanceProxy = async (input: {
     }
     const asked = req.url ?? "/";
     const pathname = asked.split("?")[0]!;
-    const shares = sharesStorage(req.headers["sec-fetch-site"]);
-    if (screen !== undefined && req.headers["sec-fetch-mode"] === "navigate") screen.holdsState = (shares && screen.holdsState) || carriesState(asked);
-    const storage = screen !== undefined && !screen.holdsState && shares ? input.storage : undefined;
+    const storage = screen !== undefined && !screen.holdsState && sharesStorage(req.headers["sec-fetch-site"]) ? input.storage : undefined;
+    const writes = storage !== undefined && screen?.writes === true ? storage : undefined;
     if (pathname === BRIDGE_PATH) {
       const restore = new URLSearchParams(asked.slice(BRIDGE_PATH.length + 1)).get("restore");
       void Promise.all([
         restore === null || input.frozen === undefined ? undefined : input.frozen(restore).catch(() => undefined),
         input.mocks?.runtime().catch(() => "") ?? "",
-        storage?.settled().then(() => {
-          const client = randomUUID();
-          storage.reserve(client);
-          return { client, entries: storage.snapshot() };
-        }),
+        storage?.settled().then(() => ({ client: writes?.reserve(), entries: storage.snapshot() })),
       ]).then(([frozen, mocks, shared]) =>
-        sendScript(res, [shared === undefined ? "" : storageSeedSource(shared.entries), stateReader, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge, shared === undefined ? "" : storageSyncSource(shared.client)].join("")),
+        sendScript(res, [shared === undefined ? "" : storageSeedSource(shared.entries), stateReader, frozen === undefined ? "" : restorePrefix(frozen), mocks, bridge, shared?.client === undefined ? "" : storageSyncSource(shared.client)].join("")),
       );
       return;
     }
     if (pathname === STORAGE_PATH || pathname === STORAGE_EVENTS_PATH) {
-      if (storage !== undefined && pathname === STORAGE_PATH && req.method === "POST") storageWrite(req, res, storage);
-      else if (storage !== undefined && pathname === STORAGE_EVENTS_PATH && req.method === "GET") storageEvents(req, res, storage);
+      if (writes !== undefined && pathname === STORAGE_PATH && req.method === "POST") storageWrite(req, res, writes);
+      else if (writes !== undefined && pathname === STORAGE_EVENTS_PATH && req.method === "GET") storageEvents(req, res, writes);
       else {
         res.writeHead(404);
         res.end();
@@ -415,39 +424,61 @@ export const startInstanceProxy = async (input: {
   };
 
   const { port, servers } = await listenBothLoopbacks(make(undefined), input.preferredPort ?? 0);
-  const screenPorts = new Map<string, Promise<{ readonly port: number; readonly servers: ReadonlyArray<http.Server> }>>();
+  const screens = new Map<string, OpenScreen>();
   let closing = false;
 
-  const screenPort = (screen: string, preferred: number | undefined): Promise<number> => {
-    const known = screenPorts.get(screen);
-    if (known !== undefined) return known.then((opened) => opened.port);
-    const opening = listenBothLoopbacks(make({ holdsState: false }), preferred ?? 0).then((opened) => {
-      if (closing || screenPorts.get(screen) !== opening) {
+  const screenPort = (screen: string, preferred: number | undefined, holdsState: boolean): Promise<number> => {
+    const known = screens.get(screen);
+    if (known !== undefined) {
+      known.session.holdsState = holdsState;
+      return known.opening.then((opened) => opened.port);
+    }
+    const session: ScreenSession = { holdsState, writes: true };
+    const opening: Promise<OpenedPort> = listenBothLoopbacks(make(session), preferred ?? 0).then((opened) => {
+      if (closing || screens.get(screen)?.opening !== opening) {
         void shut(opened.servers);
         throw new Error("the proxy closed");
       }
       return opened;
     });
-    screenPorts.set(screen, opening);
+    screens.set(screen, { session, opening });
     opening.catch(() => {
-      if (screenPorts.get(screen) === opening) screenPorts.delete(screen);
+      if (screens.get(screen)?.opening === opening) screens.delete(screen);
     });
     return opening.then((opened) => opened.port);
   };
 
   const releaseScreen = async (screen: string) => {
-    const opening = screenPorts.get(screen);
-    if (opening === undefined) return;
-    screenPorts.delete(screen);
-    const opened = await opening.catch(() => undefined);
+    const known = screens.get(screen);
+    if (known === undefined) return;
+    screens.delete(screen);
+    const opened = await known.opening.catch(() => undefined);
     if (opened !== undefined) await shut(opened.servers);
+  };
+
+  let pictures: Promise<OpenedPort> | undefined;
+
+  const picturePort = (): Promise<number> => {
+    if (pictures === undefined) {
+      const opening = listenBothLoopbacks(make({ holdsState: false, writes: false }), 0).then((opened) => {
+        if (!closing) return opened;
+        void shut(opened.servers);
+        throw new Error("the proxy closed");
+      });
+      pictures = opening;
+      opening.catch(() => {
+        if (pictures === opening) pictures = undefined;
+      });
+    }
+    return pictures.then((opened) => opened.port);
   };
 
   const close = async () => {
     closing = true;
-    const opened = await Promise.allSettled(screenPorts.values());
+    const openings = [...screens.values()].map((each) => each.opening);
+    const opened = await Promise.allSettled(pictures === undefined ? openings : [...openings, pictures]);
     await shut([...servers, ...opened.flatMap((each) => (each.status === "fulfilled" ? each.value.servers : []))]);
   };
 
-  return { port, screenPort, releaseScreen, close };
+  return { port, screenPort, releaseScreen, picturePort, close };
 };

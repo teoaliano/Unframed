@@ -51,7 +51,7 @@ test("the iPad section is absent when the tldraw key does not cover this Mac", a
     await openApp(page, engine);
     const dialog = await openSettings(page);
     await expect(dialog.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Connections" })).toBeVisible();
-    await expect(dialog.getByRole("tab", { name: "iPad" })).toHaveCount(0);
+    await expect(dialog.getByRole("tab", { name: "iPad", exact: true })).toHaveCount(0);
     await expect(page.getByTestId("ipad-section")).toHaveCount(0);
   } finally {
     await engine.dispose();
