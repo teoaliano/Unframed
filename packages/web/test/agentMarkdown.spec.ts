@@ -181,6 +181,16 @@ const numbers = (list: Locator) =>
     }),
   );
 
+const expectOneNumberColumn = (boxes: Awaited<ReturnType<typeof numbers>>) => {
+  for (const box of boxes) {
+    expect(box.content, JSON.stringify(boxes)).toContain("counter(list-item)");
+    expect(box.left, JSON.stringify(boxes)).toBeGreaterThanOrEqual(box.column - 0.5);
+    expect(box.text - box.right, JSON.stringify(boxes)).toBeGreaterThanOrEqual(2);
+    expect(Math.abs(box.right - boxes[0]!.right), JSON.stringify(boxes)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(box.text - boxes[0]!.text), JSON.stringify(boxes)).toBeLessThanOrEqual(0.5);
+  }
+};
+
 test("a numbered reply that runs past nine steps keeps every number, two digits or three, inside the reply's text column", async ({ page }) => {
   const twelve = Array.from({ length: 12 }, (_, at) => `${at + 1}. Step ${at + 1}`).join("\n");
   const late = ["98. Step 98", "99. Step 99", "100. Step 100"].join("\n");
@@ -191,16 +201,7 @@ test("a numbered reply that runs past nine steps keeps every number, two digits 
     await say(panel, "steps please");
     const lists = panel.locator("[data-role='assistant'] .chat-markdown ol");
     await expect(lists).toHaveCount(2);
-    for (const list of await lists.all()) {
-      const boxes = await numbers(list);
-      for (const box of boxes) {
-        expect(box.content, JSON.stringify(box)).toContain("counter(list-item)");
-        expect(box.left, JSON.stringify(box)).toBeGreaterThanOrEqual(box.column - 0.5);
-        expect(box.text - box.right, JSON.stringify(box)).toBeGreaterThanOrEqual(2);
-        expect(Math.abs(box.right - boxes[0]!.right)).toBeLessThanOrEqual(0.5);
-        expect(Math.abs(box.text - boxes[0]!.text)).toBeLessThanOrEqual(0.5);
-      }
-    }
+    for (const list of await lists.all()) expectOneNumberColumn(await numbers(list));
   } finally {
     await agent.dispose();
   }
@@ -217,12 +218,7 @@ test("a numbered plan written as tasks shows each step number before its checkbo
     await expect(reply.getByRole("checkbox")).toHaveCount(3);
     const steps = await numbers(reply.locator("ol"));
     expect(steps).toHaveLength(3);
-    for (const step of steps) {
-      expect(step.content, JSON.stringify(steps)).toContain("counter(list-item)");
-      expect(step.left, JSON.stringify(steps)).toBeGreaterThanOrEqual(step.column - 0.5);
-      expect(Math.abs(step.right - steps[0]!.right), JSON.stringify(steps)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(step.text - steps[0]!.text), JSON.stringify(steps)).toBeLessThanOrEqual(0.5);
-    }
+    expectOneNumberColumn(steps);
     for (const step of steps.slice(0, 2)) {
       expect(step.checkbox! - step.right, JSON.stringify(steps)).toBeGreaterThanOrEqual(2);
       expect(step.text - step.checkbox!, JSON.stringify(steps)).toBeGreaterThan(12);
