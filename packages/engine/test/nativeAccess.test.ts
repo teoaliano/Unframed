@@ -243,7 +243,7 @@ describe("the native wire format", () => {
     socket.send(JSON.stringify({ _tag: "Request", id: "7", tag: "projects.list", payload: null, headers: [] }));
     socket.send(JSON.stringify({ _tag: "Ping" }));
     await waitFor(async () => frames.length >= 2);
-    expect(frames).toContainEqual({ _tag: "Exit", requestId: "7", exit: { _tag: "Success", value: { projects: expect.any(Array) } } });
+    expect(frames).toContainEqual({ _tag: "Exit", requestId: "7", exit: { _tag: "Success", value: { projects: expect.any(Array), kinds: expect.any(Object) } } });
     expect(frames).toContainEqual({ _tag: "Pong" });
     socket.close();
   });
