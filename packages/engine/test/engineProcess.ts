@@ -235,6 +235,8 @@ export const makeTempDir = async (prefix = "unframed-test-"): Promise<string> =>
   return dir;
 };
 
+const START_WAIT_MS = 90_000;
+
 const until = <T>(check: () => T | undefined, describe: () => string, timeoutMs: number, exited?: Promise<Exited>): Promise<T> =>
   new Promise((resolvePromise, reject) => {
     const started = Date.now();
@@ -417,9 +419,9 @@ export const startEngine = async (options: EngineOptions = {}): Promise<TestEngi
 
   if (options.waitForReady !== false) {
     try {
-      await waitForOutput("  output:   ");
+      await waitForOutput("  output:   ", START_WAIT_MS);
       if (ipc) {
-        const ready = (await waitForMessage((message) => message.type === "ready")) as ReadyMessage;
+        const ready = (await waitForMessage((message) => message.type === "ready", START_WAIT_MS)) as ReadyMessage;
         port = ready.port;
         previewPort = ready.previewPort;
       } else {

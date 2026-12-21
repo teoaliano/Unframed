@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { Instance } from "@unframed/contracts";
-import { FRAME_PART_TYPE, framePartUrl, screenSignature, STORAGE_PATH } from "@unframed/domain";
+import { FRAME_PART_TYPE, framePartUrl, screenSignature, STORAGE_EVENTS_PATH, STORAGE_PATH } from "@unframed/domain";
 import { describe, expect, it } from "vitest";
 import { stubSnapshotPng } from "../src/artifacts/snapshots.ts";
 import { PICTURE_FOLDER, pictureKey, PictureStore } from "../src/screens/pictureStore.ts";
@@ -1063,6 +1063,39 @@ describe("a branch whose shared storage keeps settling", () => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(renders).toBe(3);
     screens.forget("project");
+  });
+});
+
+describe("a Screen with a page open on its own port when its branch's shared storage settles", () => {
+  it("is not drawn again while the page stays open, and is drawn once the page closes, while the branch's parked Screens are drawn at once", { timeout: 120_000 }, async () => {
+    const { engine, rpc, project, instance, screen } = await addRepository({ UNFRAMED_TEST_RENDERER: "ok" });
+    const parked = { ...screen, id: "shape:parked", x: 2000, props: { ...screen.props, route: "/token" } };
+    const shown = { ...screen, id: "shape:shown", x: 4000, props: { ...screen.props, route: "/token?shown" } };
+    await put(rpc, project, [parked, shown]);
+    await goLive(rpc, project, instance);
+    await pictureOf(rpc, project, parked.id);
+    const shownKey = await pictureOf(rpc, project, shown.id);
+    const drawsOf = (id: string) => engine.stdout().split("\n").filter((line) => line.endsWith(`: captured a picture of ${id}`)).length;
+    const { port } = await rpc.call("instances.screenPort", { project, instance: instance.id, shape: shown.id, holdsState: false });
+    const at = { host: `127.0.0.1:${port}`, "sec-fetch-site": "same-origin" };
+    const page = await new Promise<http.ClientRequest>((resolve, reject) => {
+      const request = http.get({ host: "127.0.0.1", port, path: `${STORAGE_EVENTS_PATH}?client=shown-page`, headers: at }, (res) => {
+        res.resume();
+        resolve(request);
+      });
+      request.on("error", reject);
+    });
+    const [parkedBefore, shownBefore] = [drawsOf(parked.id), drawsOf(shown.id)];
+
+    const body = JSON.stringify({ client: "shown-page", seq: 0, set: [["token", "shared-token"]], remove: [] });
+    expect((await rawRequest(port, STORAGE_PATH, { method: "POST", body, headers: { ...at, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" } })).status).toBe(204);
+    await eventually(async () => drawsOf(parked.id), (count) => count > parkedBefore);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(drawsOf(shown.id)).toBe(shownBefore);
+    expect((await screenOf(rpc, project, shown.id)).props.picture).toBe(shownKey);
+
+    page.destroy();
+    await eventually(async () => drawsOf(shown.id), (count) => count > shownBefore);
   });
 });
 

@@ -206,6 +206,7 @@ interface ScreenSnapshotDeps {
   readonly picturePort?: ((project: string, id: string) => Promise<number | undefined>) | undefined;
   readonly storageVersion?: ((project: string, id: string) => string | undefined) | undefined;
   readonly storageChanges?: ((project: string, id: string) => number | undefined) | undefined;
+  readonly shown?: ((project: string, id: string) => ReadonlySet<string>) | undefined;
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
   readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
@@ -218,6 +219,7 @@ interface ProjectScreens {
   readonly timers: Map<string, ReturnType<typeof setTimeout>>;
   readonly attempted: Map<string, string>;
   readonly settles: Map<string, { at: number; timer: ReturnType<typeof setTimeout> | undefined }>;
+  readonly skipped: Set<string>;
 }
 
 export class ScreenCaptureRefused extends Error {}
@@ -250,7 +252,7 @@ export class ScreenSnapshots {
 
   opened(project: string, records: ReadonlyArray<TLRecord>): void {
     if (!this.projects.has(project)) {
-      this.projects.set(project, { timers: new Map(), attempted: new Map(), settles: new Map() });
+      this.projects.set(project, { timers: new Map(), attempted: new Map(), settles: new Map(), skipped: new Set() });
       void this.sweep(project, true);
     }
     this.consider(project, records);
@@ -287,12 +289,23 @@ export class ScreenSnapshots {
     const run = () => {
       settle.timer = undefined;
       settle.at = Date.now();
-      this.reconsider(project, id);
+      const shown = this.deps.shown?.(project, id) ?? new Set<string>();
+      for (const shape of shown) state.skipped.add(shape);
+      this.reconsider(project, id, (record) => !shown.has(record.id));
     };
     const wait = settle.at + (this.deps.storageSettleGapMs ?? STORAGE_SETTLE_GAP_MS) - Date.now();
     if (wait <= 0) return run();
     settle.timer = setTimeout(run, wait);
     settle.timer.unref();
+  }
+
+  parked(project: string, shapeId: string): void {
+    const state = this.projects.get(project);
+    if (state === undefined || !state.skipped.delete(shapeId)) return;
+    void this.deps.read(project).then(
+      (records) => this.consider(project, records.filter((record) => record.id === shapeId)),
+      () => undefined,
+    );
   }
 
   touched(project: string, id: string): void {
@@ -529,10 +542,10 @@ export class ScreenSnapshots {
     return png;
   }
 
-  private reconsider(project: string, id: string): void {
+  private reconsider(project: string, id: string, keep: (record: ScreenShape) => boolean = () => true): void {
     if (!this.projects.has(project)) return;
     void this.deps.read(project).then(
-      (records) => this.consider(project, records.filter((record) => isScreenShape(record) && record.props.instance === id)),
+      (records) => this.consider(project, records.filter((record) => isScreenShape(record) && record.props.instance === id && keep(record))),
       () => undefined,
     );
   }

@@ -96,6 +96,8 @@ const ownPath = (path: string): boolean => path.startsWith("/__unframed/");
 interface ScreenSession {
   holdsState: boolean;
   readonly writes: boolean;
+  readonly screen?: string;
+  pages: number;
 }
 
 interface OpenedPort {
@@ -113,6 +115,7 @@ export interface InstanceProxy {
   readonly screenPort: (screen: string, preferred: number | undefined, holdsState: boolean) => Promise<number>;
   readonly releaseScreen: (screen: string) => Promise<void>;
   readonly picturePort: () => Promise<number>;
+  readonly shown: () => ReadonlySet<string>;
   readonly close: () => Promise<void>;
 }
 
@@ -197,6 +200,7 @@ export const startInstanceProxy = async (input: {
   readonly frozen?: ((id: string) => Promise<FrozenState | undefined>) | undefined;
   readonly crossSite: CrossSiteStore;
   readonly storage?: SharedStorage | undefined;
+  readonly parked?: ((screen: string) => void) | undefined;
 }): Promise<InstanceProxy> => {
   const upstreamPort = input.upstreamPort;
   const bridge = screenBridgeSource();
@@ -228,8 +232,9 @@ export const startInstanceProxy = async (input: {
     storage.track(writing);
   };
 
-  const storageEvents = (req: http.IncomingMessage, res: http.ServerResponse, storage: SharedStorage) => {
+  const storageEvents = (req: http.IncomingMessage, res: http.ServerResponse, storage: SharedStorage, screen: ScreenSession) => {
     const client = new URLSearchParams((req.url ?? "").split("?")[1] ?? "").get("client") ?? "";
+    screen.pages += 1;
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
     res.write(": shared\n\n");
     let closed = false;
@@ -239,6 +244,8 @@ export const startInstanceProxy = async (input: {
     res.on("close", () => {
       closed = true;
       void subscribed.then((unsubscribe) => unsubscribe());
+      screen.pages -= 1;
+      if (screen.pages === 0 && screen.screen !== undefined) input.parked?.(screen.screen);
     });
   };
 
@@ -267,7 +274,7 @@ export const startInstanceProxy = async (input: {
     }
     if (pathname === STORAGE_PATH || pathname === STORAGE_EVENTS_PATH) {
       if (writes !== undefined && pathname === STORAGE_PATH && req.method === "POST") storageWrite(req, res, writes);
-      else if (writes !== undefined && pathname === STORAGE_EVENTS_PATH && req.method === "GET") storageEvents(req, res, writes);
+      else if (writes !== undefined && screen !== undefined && pathname === STORAGE_EVENTS_PATH && req.method === "GET") storageEvents(req, res, writes, screen);
       else {
         res.writeHead(404);
         res.end();
@@ -433,7 +440,7 @@ export const startInstanceProxy = async (input: {
       known.session.holdsState = holdsState;
       return known.opening.then((opened) => opened.port);
     }
-    const session: ScreenSession = { holdsState, writes: true };
+    const session: ScreenSession = { holdsState, writes: true, screen, pages: 0 };
     const opening: Promise<OpenedPort> = listenBothLoopbacks(make(session), preferred ?? 0).then((opened) => {
       if (closing || screens.get(screen)?.opening !== opening) {
         void shut(opened.servers);
@@ -460,7 +467,7 @@ export const startInstanceProxy = async (input: {
 
   const picturePort = (): Promise<number> => {
     if (pictures === undefined) {
-      const opening = listenBothLoopbacks(make({ holdsState: false, writes: false }), 0).then((opened) => {
+      const opening = listenBothLoopbacks(make({ holdsState: false, writes: false, pages: 0 }), 0).then((opened) => {
         if (!closing) return opened;
         void shut(opened.servers);
         throw new Error("the proxy closed");
@@ -480,5 +487,7 @@ export const startInstanceProxy = async (input: {
     await shut([...servers, ...opened.flatMap((each) => (each.status === "fulfilled" ? each.value.servers : []))]);
   };
 
-  return { port, screenPort, releaseScreen, picturePort, close };
+  const shown = () => new Set([...screens].filter(([, open]) => open.session.pages > 0).map(([screen]) => screen));
+
+  return { port, screenPort, releaseScreen, picturePort, shown, close };
 };
