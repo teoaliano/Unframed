@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatActivity } from "../src/index.ts";
-import { checkpointMessage, checkpointRef, codeCheckpointOf, CODE_CHANGED, CODE_ROLLED_BACK, checkpointStorePath, emptyFoldersOf, instanceCheckpointRefs, keptCheckpointRefs, parseRawDiff, rollableFiles, rollBackSentence, skippedOf, type Chat } from "../src/index.ts";
+import { checkpointMessage, checkpointRef, codeCheckpointOf, cutPath, PATH_ELLIPSIS, CODE_CHANGED, CODE_ROLLED_BACK, checkpointStorePath, emptyFoldersOf, instanceCheckpointRefs, keptCheckpointRefs, parseRawDiff, rollableFiles, rollBackSentence, skippedOf, type Chat } from "../src/index.ts";
 
 const activity = (kind: string, turnId: string, payload: unknown): ChatActivity => ({ id: `${kind}:${turnId}`, tone: "info", kind, summary: kind, payload, turnId, sequence: 1, createdAt: "2026-12-16T00:00:00.000Z" });
 
@@ -90,5 +90,15 @@ describe("an Instance's checkpoints", () => {
       chat("c2", ["u1"], [activity(CODE_CHANGED, "u1", { instance: "i1" })], "2026-12-17T00:00:00.000Z"),
     ]);
     expect(kept).toEqual([checkpointRef("i1", "c1", 1), checkpointRef("i2", "c1", 3)]);
+  });
+
+  it("cuts a path that does not fit by whole folders from its start, keeping the file name", () => {
+    const measure = (text: string) => text.length;
+    const path = "src/components/pricing/Tier.tsx";
+    expect(cutPath(path, path.length, measure)).toEqual({ hidden: "", folder: "src/components/pricing/", name: "Tier.tsx" });
+    expect(cutPath(path, path.length - 1, measure)).toEqual({ hidden: "src/", folder: "components/pricing/", name: "Tier.tsx" });
+    expect(cutPath(path, PATH_ELLIPSIS.length + "pricing/Tier.tsx".length, measure)).toEqual({ hidden: "src/components/", folder: "pricing/", name: "Tier.tsx" });
+    expect(cutPath(path, 4, measure)).toEqual({ hidden: "src/components/pricing/", folder: "", name: "Tier.tsx" });
+    expect(cutPath("README.md", 2, measure)).toEqual({ hidden: "", folder: "", name: "README.md" });
   });
 });

@@ -1,7 +1,8 @@
-import { codeCheckpointOf, recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
+import { codeCheckpointOf, cutPath, PATH_ELLIPSIS, recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
 import type { CodeChange } from "@unframed/contracts";
+import type { PathCut } from "@unframed/domain";
 import { Crosshair, ExternalLink, FileCode, FileDiff, Shapes, Undo2 } from "lucide-react";
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useValue, type TLShapeId } from "tldraw";
 import type { CanvasReader } from "../../canvas/reader.ts";
 import { Button } from "~/components/ui/button";
@@ -48,6 +49,80 @@ const changeTag = (file: CodeChange): string => {
   return file.repository === true ? (change === "" ? "repository" : `${change} repository`) : change;
 };
 
+const widths = new Map<string, number>();
+
+let context: CanvasRenderingContext2D | null | undefined;
+
+const textWidth = (font: string) => (text: string): number => {
+  const key = `${font}\n${text}`;
+  const known = widths.get(key);
+  if (known !== undefined) return known;
+  context ??= document.createElement("canvas").getContext("2d");
+  if (!context) return 0;
+  if (widths.size > 4000) widths.clear();
+  context.font = font;
+  const width = context.measureText(text).width;
+  widths.set(key, width);
+  return width;
+};
+
+const watched = new Map<Element, (width: number) => void>();
+
+let observer: ResizeObserver | undefined;
+
+const watchWidth = (element: Element, onWidth: (width: number) => void): (() => void) => {
+  observer ??= new ResizeObserver((entries) => {
+    for (const entry of entries) watched.get(entry.target)?.(entry.contentRect.width);
+  });
+  watched.set(element, onWidth);
+  observer.observe(element);
+  return () => {
+    watched.delete(element);
+    observer?.unobserve(element);
+  };
+};
+
+const samePathCut = (a: PathCut, b: PathCut) => a.hidden === b.hidden && a.folder === b.folder && a.name === b.name;
+
+const CodePath = ({ path }: { readonly path: string }) => {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState<PathCut>(() => cutPath(path, Infinity, () => 0));
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const style = getComputedStyle(element);
+    const measure = textWidth(`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`);
+    const fit = (width: number) => setCut((previous) => {
+      const next = cutPath(path, width, measure);
+      return samePathCut(previous, next) ? previous : next;
+    });
+    fit(element.getBoundingClientRect().width);
+    return watchWidth(element, fit);
+  }, [path]);
+  return (
+    <span ref={ref} className="flex min-w-0" title={path}>
+      {cut.hidden !== "" && (
+        <span aria-hidden className="shrink-0" data-testid="recap-code-ellipsis">
+          {PATH_ELLIPSIS}
+        </span>
+      )}
+      {cut.hidden !== "" && (
+        <span className="sr-only" data-testid="recap-code-hidden">
+          {cut.hidden}
+        </span>
+      )}
+      {cut.folder !== "" && (
+        <span className="min-w-0 truncate" data-testid="recap-code-folder">
+          {cut.folder}
+        </span>
+      )}
+      <span className="max-w-full shrink-0 truncate" data-testid="recap-code-name">
+        {cut.name}
+      </span>
+    </span>
+  );
+};
+
 interface CodeRowsProps {
   readonly files: ReadonlyArray<CodeChange>;
   readonly rest: number;
@@ -61,14 +136,7 @@ const CodeRows = memo(
           <span className="inline-flex w-4 text-(--recap-card-muted)">
             <FileCode aria-hidden className="size-3.5" />
           </span>
-          <span className="flex min-w-0" title={file.path}>
-            {file.path.includes("/") && (
-              <span dir="rtl" className="min-w-0 truncate">
-                <bdi dir="ltr">{file.path.slice(0, file.path.lastIndexOf("/") + 1)}</bdi>
-              </span>
-            )}
-            <span className="max-w-full shrink-0 truncate">{file.path.slice(file.path.lastIndexOf("/") + 1)}</span>
-          </span>
+          <CodePath path={file.path} />
           {(file.change !== "modified" || file.repository === true) && <span className="text-xs text-(--recap-card-muted)">{changeTag(file)}</span>}
         </li>
       ))}
