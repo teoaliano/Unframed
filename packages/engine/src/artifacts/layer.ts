@@ -128,7 +128,7 @@ export const artifactsLayer = Layer.effect(
     const screenRenderer: ScreenRenderer | undefined =
       config.testRenderer === "ok" ? stubScreenRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRenderer(headless, appearance);
     const screenRasterizer: ScreenRasterizer | undefined =
-      config.testRenderer === "ok" ? stubScreenRasterizer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRasterizer(headless, appearance);
+      config.testRenderer === "ok" ? stubScreenRasterizer(config.testRasterHold) : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeScreenRasterizer(headless, appearance);
     const frameRenderer: FrameRenderer | undefined =
       config.testRenderer === "ok" ? stubFrameRenderer : config.testRenderer === "fail" || config.testRenderer === "no-chrome" ? undefined : chromeFrameRenderer(headless, appearance);
     const pictures = new PictureStore((project) => media.folder(project));
