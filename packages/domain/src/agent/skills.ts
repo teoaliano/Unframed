@@ -276,17 +276,13 @@ export const syncedPluginFolder = (row: unknown): string | undefined => {
   return typeof generation === "number" && Number.isInteger(generation) && generation >= 2 ? `${folder}~g${generation}` : folder;
 };
 
-export interface ClaudeSkillTarget {
-  readonly path: string;
-  readonly userInvocationOnly: boolean;
-}
-
 export interface ClaudeSkillDispatch {
-  readonly leadingText: string | undefined;
+  readonly leadingText: string;
   readonly commandText: string;
 }
 
-export const planClaudeSkillDispatch = (prompt: string, skills: ReadonlyMap<string, ClaudeSkillTarget>): ClaudeSkillDispatch | undefined => {
+export const planClaudeSkillDispatch = (prompt: string, discovered: ReadonlyArray<ClaudeSkill>): ClaudeSkillDispatch | undefined => {
+  const skills = new Map(discovered.filter((skill) => skill.enabled && skill.userInvocable).map((skill) => [skill.name, skill] as const));
   const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
     const name = match[2] ?? "";
     const skill = skills.get(name);
@@ -311,7 +307,7 @@ export const planClaudeSkillDispatch = (prompt: string, skills: ReadonlyMap<stri
   const trailing = prompt.slice(last.end);
   const separator = trailing.length > 0 && !/^\s/.test(trailing) ? " " : "";
   return {
-    leadingText: prompt.slice(0, last.start).trim().length > 0 ? withSlashes : undefined,
+    leadingText: prompt.slice(0, last.start).trim().length > 0 ? withSlashes : "",
     commandText: `/${last.name}${separator}${trailing}`.trimEnd(),
   };
 };

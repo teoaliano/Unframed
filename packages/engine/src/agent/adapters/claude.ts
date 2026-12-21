@@ -93,17 +93,10 @@ interface ClaudeSession {
 
 const IMAGE_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
 
-const skillDispatch = async (text: string, env: Record<string, string>, projectDir: string) => {
-  if (!hasSkillMention(text)) return undefined;
-  const skills = await scanClaudeSkills(env, projectDir).catch(() => []);
-  const targets = new Map(skills.filter((skill) => skill.enabled && skill.userInvocable).map((skill) => [skill.name, skill] as const));
-  return planClaudeSkillDispatch(text, targets);
-};
-
 const messageContent = async (input: TurnInput, env: Record<string, string>, projectDir: string): Promise<SDKUserMessage["message"]["content"]> => {
   if (input.command) return input.text.trim();
-  const dispatch = await skillDispatch(input.text, env, projectDir);
-  const leading = dispatch === undefined ? modelMessage(input.preamble, input.text) : modelMessage(input.preamble, dispatch.leadingText ?? "");
+  const dispatch = hasSkillMention(input.text) ? planClaudeSkillDispatch(input.text, await scanClaudeSkills(env, projectDir).catch(() => [])) : undefined;
+  const leading = modelMessage(input.preamble, dispatch ? dispatch.leadingText : input.text);
   const blocks: Array<Record<string, unknown>> = leading === "" ? [] : [{ type: "text", text: leading }];
   for (const attachment of input.attachments) {
     if (attachment.kind !== "image" || !IMAGE_TYPES.has(attachment.type)) continue;

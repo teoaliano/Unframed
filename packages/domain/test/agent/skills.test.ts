@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  type ClaudeSkill,
   claudeCommands,
   CODEX_FIXED_COMMANDS,
   codexSkills,
@@ -154,14 +155,22 @@ describe("Claude's skill discovery", () => {
 });
 
 describe("sending a skill to Claude", () => {
-  const skills = new Map([
-    ["tidy", { path: "/s/tidy/SKILL.md", userInvocationOnly: false }],
-    ["figma:use", { path: "/s/figma/SKILL.md", userInvocationOnly: false }],
-    ["deploy", { path: "/s/deploy/SKILL.md", userInvocationOnly: true }],
-  ]);
+  const found = (name: string, userInvocationOnly = false): ClaudeSkill => ({
+    name,
+    description: "",
+    path: `/s/${name}/SKILL.md`,
+    enabled: true,
+    userInvocable: true,
+    userInvocationOnly,
+  });
+  const skills = [found("tidy"), found("figma:use"), found("deploy", true)];
 
   it("turns a skill that opens the prompt into its command block", () => {
-    expect(planClaudeSkillDispatch("$tidy the board", skills)).toEqual({ leadingText: undefined, commandText: "/tidy the board" });
+    expect(planClaudeSkillDispatch("$tidy the board", skills)).toEqual({ leadingText: "", commandText: "/tidy the board" });
+  });
+
+  it("leaves out a skill that is switched off or that the person may not invoke", () => {
+    expect(planClaudeSkillDispatch("$tidy and $deploy", [{ ...found("tidy"), enabled: false }, { ...found("deploy"), userInvocable: false }])).toBeUndefined();
   });
 
   it("puts the text before the last skill ahead of it, every mention as /name, and points Claude at an earlier user-only skill's file", () => {
