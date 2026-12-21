@@ -407,9 +407,9 @@ export const instancesLayer = Layer.effect(
     const rootsOfOthers = (live: Live): number[] => [...lives.values()].flatMap((other) => (other === live ? [] : (other.process?.child.pid ?? [])));
 
     const stopStraysOf = async (live: Live, single: boolean) => {
-      const owners = single ? [...lives.values()].filter((other) => other.project === live.project) : [live];
+      const owners = [...lives.values()].filter((other) => other.project === live.project && (single || other === live || isRemoved(other)));
       const runs = owners.flatMap((owner) => owner.stoppedRuns);
-      const strays = await stopStrays(runs, STOP_GRACE_MS, rootsOfOthers(live));
+      const strays = await stopStrays(pidDir, runs, STOP_GRACE_MS, rootsOfOthers(live));
       for (const owner of owners) owner.stoppedRuns = owner.stoppedRuns.filter((run) => !runs.includes(run) || strays.remembered.includes(run));
       for (const { app, port } of strays.stopped) {
         activity("instance.strayStopped", { project: live.project, instance: live.stored.id, app, port });
@@ -893,6 +893,7 @@ export const instancesLayer = Layer.effect(
         }
         activity("instance.stop", { project: context.slug, instance: id, reason: "removed", from: live.state });
         yield* halt(live);
+        yield* Effect.promise(() => stopStraysOf(live, false));
         yield* removeCheckpointStore(checkpointStorePath(config.dataDir, context.slug, id));
         yield* dropLegacyCheckpoints(git, root, id);
         yield* git(root, ["worktree", "remove", "--force", "--force", worktree]);
