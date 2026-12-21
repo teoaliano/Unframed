@@ -8,7 +8,7 @@ import { applyMigrations, MIGRATIONS, type Migration } from "../src/projectDatab
 import { makeTempDir, startEngine } from "./harness.ts";
 
 const readLedger = (path: string) => {
-  const db = new DatabaseSync(path, { readOnly: false });
+  const db = new DatabaseSync(path);
   let ledger;
   try {
     const journal = db.prepare("PRAGMA journal_mode").get() as { journal_mode: string };
@@ -219,8 +219,8 @@ const breakingChanges = (migrations: ReadonlyArray<Migration>): string[] => {
   try {
     const ordered = [...migrations].sort((a, b) => a.id - b.id);
     let before = schemaOf(db);
-    for (const [index, migration] of ordered.entries()) {
-      applyMigrations(db, ordered.slice(0, index + 1));
+    for (const migration of ordered) {
+      applyMigrations(db, [migration]);
       const after = schemaOf(db);
       for (const [table, columns] of before) {
         const now = after.get(table);
