@@ -40,12 +40,11 @@ const readSkillFolder = async (root: string): Promise<SkillFile[]> => {
   return files;
 };
 
-const readPrefixedRoot = async (directory: string, prefix: string, synced = false): Promise<SkillRoot> => {
+const readPrefixedRoot = async (directory: string, prefix: string): Promise<SkillRoot> => {
   const path = join(directory, "SKILL.md");
   const text = await readFile(path, "utf8").catch(() => undefined);
-  const flags = synced ? { synced } : {};
-  if (text !== undefined) return { files: [{ folder: basename(directory), text, path }], prefix, single: true, ...flags };
-  return { files: await readSkillFolder(directory), prefix, ...flags };
+  if (text !== undefined) return { files: [{ folder: basename(directory), text, path }], prefix, single: true };
+  return { files: await readSkillFolder(directory), prefix };
 };
 
 const inside = (directory: string, candidate: string): boolean => {
