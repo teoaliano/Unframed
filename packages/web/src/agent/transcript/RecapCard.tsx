@@ -116,7 +116,7 @@ const CodePath = ({ path }: { readonly path: string }) => {
           {cut.folder}
         </span>
       )}
-      <span className="max-w-full shrink-0 truncate" data-testid="recap-code-name">
+      <span className={cut.folder === "" ? "min-w-0 truncate" : "max-w-full shrink-0 truncate"} data-testid="recap-code-name">
         {cut.name}
       </span>
     </span>

@@ -77,7 +77,9 @@ test("the roll back confirmation names a git repository added inside the Instanc
 });
 
 test("the recap card cuts a long path by whole folders behind an ellipsis that starts at the same x on every row", async ({ page }) => {
+  const long = "src/features/billing/SubscriptionCheckoutSummaryWithAnnualAndMonthlyTiersAndTrialPeriodAndCouponsAndTaxes.tsx";
   const paths = [
+    long,
     "src/features/billing/components/pricing/tiers/annual/Basic.tsx",
     "src/features/billing/components/pricing/tiers/annual/Professional.tsx",
     "src/features/billing/components/pricing/tiers/monthly/Enterprise.tsx",
@@ -114,6 +116,7 @@ test("the recap card cuts a long path by whole folders behind an ellipsis that s
           visible: `${ellipsis?.textContent ?? ""}${parts.map((element) => element.textContent).join("")}`,
           ellipsisAt: ellipsis === null ? undefined : ellipsis.getBoundingClientRect().left - path.getBoundingClientRect().left,
           clipped: parts.some((element) => element.scrollWidth > element.clientWidth),
+          overflows: [ellipsis, ...parts].some((element) => element !== null && element.getBoundingClientRect().right > path.getBoundingClientRect().right + 0.5),
         };
       }),
     );
@@ -122,7 +125,8 @@ test("the recap card cuts a long path by whole folders behind an ellipsis that s
     expect(cut.length).toBeGreaterThan(1);
     expect(shown.some((row) => row.ellipsisAt === undefined && row.title.includes("/"))).toBe(true);
     for (const row of shown) {
-      expect(row.clipped).toBe(false);
+      expect(row.clipped).toBe(row.title === long);
+      expect(row.overflows).toBe(false);
       if (row.ellipsisAt === undefined) expect(row.visible).toBe(row.title);
       else {
         expect(row.ellipsisAt).toBe(0);
