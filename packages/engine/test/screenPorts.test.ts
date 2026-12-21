@@ -294,7 +294,7 @@ describe("localStorage shared among a branch's Screens", () => {
 });
 
 describe("the version of the localStorage a branch's Screens share", () => {
-  it("names what the storage holds, so a change that comes back to an earlier state, or only touches a key and removes it, leaves the version where it was", async () => {
+  it("names what the storage holds, so a change that comes back to an earlier state, or only touches a key and removes it, leaves the version where it was, while another storage holding the same keeps a version of its own", async () => {
     const storage = new SharedStorage();
     let seq = 0;
     const send = (set: Array<[string, string]>, remove: string[] = []) => storage.receive({ client: "screen", seq: seq++, set, remove });
@@ -312,7 +312,8 @@ describe("the version of the localStorage a branch's Screens share", () => {
     expect(storage.version()).toBe(signedIn);
     const other = new SharedStorage();
     await other.receive({ client: "other", seq: 0, set: [["theme", "dark"], ["token", "t-1"]], remove: [] });
-    expect(other.version()).toBe(signedIn);
+    expect(other.version()).toBeDefined();
+    expect(other.version()).not.toBe(signedIn);
     storage.clear();
     expect(storage.version()).toBeUndefined();
   });

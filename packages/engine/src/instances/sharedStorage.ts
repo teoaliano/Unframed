@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { isEmptyWrite, SHARED_STORAGE_LIMIT, StorageSnapshot, writeChars, type ClientStorageWrite, type StorageEntries, type StorageWrite } from "@unframed/domain";
 
 const RESERVATION_MS = 60_000;
@@ -30,12 +30,13 @@ interface Order {
   done: (() => void) | undefined;
 }
 
-const digestOf = (entries: StorageEntries): string =>
-  createHash("sha256")
+const digestOf = (key: Buffer, entries: StorageEntries): string =>
+  createHmac("sha256", key)
     .update(JSON.stringify([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))))
     .digest("hex");
 
 export class SharedStorage {
+  private readonly key = randomBytes(32);
   private digest: string | undefined;
   private readonly changed: () => void;
   private entries = new StorageSnapshot();
@@ -52,7 +53,7 @@ export class SharedStorage {
 
   version(): string | undefined {
     if (this.entries.isEmpty()) return undefined;
-    this.digest ??= digestOf(this.entries.entries());
+    this.digest ??= digestOf(this.key, this.entries.entries());
     return this.digest;
   }
 
