@@ -16,23 +16,24 @@ export const withRepository = async (
   prepare?: (root: string) => Promise<void>,
   { whileStarting = false }: { readonly whileStarting?: boolean } = {},
 ) => {
-  const started: { engine?: TestEngine } = {};
+  const repository = await startUp(async () => {
+    const root = await makeRepo("My App");
+    await prepare?.(root);
+    return { root, engineEnv: await repoEngineEnv({ UNFRAMED_TEST_PICK_FOLDER: root, ...env }) };
+  });
+  const engine = await startHostedEngine({ env: repository.engineEnv });
   try {
-    const root = await startUp(async () => {
-      const root = await makeRepo("My App");
-      await prepare?.(root);
-      const engine = (started.engine = await startHostedEngine({ env: await repoEngineEnv({ UNFRAMED_TEST_PICK_FOLDER: root, ...env }) }));
+    await startUp(async () => {
       await openCanvas(page, engine, "default");
       await page.getByRole("button", { name: "All projects" }).click();
       await page.getByRole("menuitem", { name: "Add Repository…" }).click();
       await expect(page.locator("[data-canvas-project='my-app'] .tl-canvas")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole("menu")).toHaveCount(0);
       if (!whileStarting) await screensStarted(page, engine, "my-app");
-      return root;
     });
-    await use(started.engine!, "my-app", root);
+    await use(engine, "my-app", repository.root);
   } finally {
-    await started.engine?.dispose();
+    await engine.dispose();
   }
 };
 
