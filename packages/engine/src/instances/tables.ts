@@ -30,6 +30,10 @@ export const createInstanceCopiesTable = (db: DatabaseSync): void => {
   `);
 };
 
+export const forgetRemovedCopies = (db: DatabaseSync): void => {
+  db.exec("DELETE FROM instance_copies WHERE instance IN (SELECT id FROM instances WHERE removed_at IS NOT NULL)");
+};
+
 export const readCopied = (db: DatabaseSync, instance: string, path: string): string | undefined => {
   const row = db.prepare("SELECT sha256 FROM instance_copies WHERE instance = ? AND path = ?").get(instance, path);
   return row === undefined ? undefined : String(row.sha256);

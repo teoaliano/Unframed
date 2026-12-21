@@ -244,7 +244,7 @@ const RemovePanel = ({ instance, close }: { readonly instance: Instance; readonl
   );
 };
 
-export const BranchChip = ({ owner, shapeId, place, hitArea = false, popupOffset }: { readonly owner: StoreOwner; readonly shapeId: string; readonly place?: PlaceScreen | undefined; readonly hitArea?: boolean; readonly popupOffset?: number }) => {
+export const BranchChip = ({ owner, shapeId, place, popupOffset }: { readonly owner: StoreOwner; readonly shapeId: string; readonly place?: PlaceScreen | undefined; readonly popupOffset?: number }) => {
   const chip = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<Panel | undefined>(undefined);
   const instance = useScreenInstance(owner, shapeId);
@@ -259,7 +259,7 @@ export const BranchChip = ({ owner, shapeId, place, hitArea = false, popupOffset
     <>
       <Menu>
         <Tip label={text.label}>
-          <MenuTrigger render={<Button ref={chip} variant="outline" size="sm" hitArea={hitArea} aria-label={text.label} data-testid="screen-branch" />}>
+          <MenuTrigger render={<Button ref={chip} variant="outline" size="sm" hitArea aria-label={text.label} data-testid="screen-branch" />}>
             <GitBranch aria-hidden />
             <span className="max-w-40 truncate">{text.name}</span>
             {text.count !== undefined && (

@@ -49,7 +49,7 @@ const updateScreen = (editor: Editor, shapeId: TLShapeId, patch: Partial<ScreenS
   editor.store.put([{ ...shape, props: { ...shape.props, ...patch } } as TLShape]);
 };
 
-export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
+export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
   const project = useCanvasProject();
   const url = useValue(
     "screen url",
@@ -62,31 +62,31 @@ export const OpenInBrowser = ({ owner, shapeId, size = "icon-sm", hitArea = fals
   );
   return (
     <Tip label="Open in browser">
-      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label="Open in browser" disabled={url === undefined} onClick={() => url !== undefined && window.open(url, "_blank", "noopener,noreferrer")}>
+      <Button variant="ghost" size={size} hitArea className="shrink-0" aria-label="Open in browser" disabled={url === undefined} onClick={() => url !== undefined && window.open(url, "_blank", "noopener,noreferrer")}>
         <ExternalLink aria-hidden />
       </Button>
     </Tip>
   );
 };
 
-export const ResetScreen = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
+export const ResetScreen = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
   const project = useCanvasProject();
   const instance = useScreenInstance(owner, shapeId);
   return (
     <Tip label="Reset">
-      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label="Reset" disabled={instance?.state !== "live"} onClick={() => resetScreen(project, shapeId)}>
+      <Button variant="ghost" size={size} hitArea className="shrink-0" aria-label="Reset" disabled={instance?.state !== "live"} onClick={() => resetScreen(project, shapeId)}>
         <RotateCcw aria-hidden />
       </Button>
     </Tip>
   );
 };
 
-export const KeepScreenPage = ({ owner, shapeId, size = "icon-sm", hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon"; readonly hitArea?: boolean }) => {
+export const KeepScreenPage = ({ owner, shapeId, size = "icon-sm" }: { readonly owner: StoreOwner; readonly shapeId: string; readonly size?: "icon-sm" | "icon" }) => {
   const project = useCanvasProject();
   const keepable = useValue("screen keepable page", () => keepablePage(project, shapeId, screenPropsOf(owner, shapeId)) !== undefined, [project, owner, shapeId]);
   return (
     <Tip label={KEEP_SCREEN_PAGE}>
-      <Button variant="ghost" size={size} hitArea={hitArea} className="shrink-0" aria-label={KEEP_SCREEN_PAGE} disabled={!keepable} onClick={() => keepScreenPage(project, shapeId)}>
+      <Button variant="ghost" size={size} hitArea className="shrink-0" aria-label={KEEP_SCREEN_PAGE} disabled={!keepable} onClick={() => keepScreenPage(project, shapeId)}>
         <Lock aria-hidden />
       </Button>
     </Tip>
@@ -101,6 +101,7 @@ const KeepView = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       <Button
         variant="ghost"
         size="icon-sm"
+        hitArea
         aria-label="Duplicate"
         disabled={instance === undefined || instance.state === "removed"}
         onClick={() => instance !== undefined && placeScreenBeside(editor, shapeId, instance, "keep this view", "view")}
@@ -124,7 +125,7 @@ const ViewportMenu = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   return (
     <Menu>
       <Tip label="Change viewport">
-        <MenuTrigger render={<Button variant="outline" size="sm" aria-label={`Viewport ${size}`} data-testid="screen-viewport" />}>
+        <MenuTrigger render={<Button variant="outline" size="sm" hitArea aria-label={`Viewport ${size}`} data-testid="screen-viewport" />}>
           <MonitorSmartphone aria-hidden />
           <span className="tabular-nums">{size}</span>
           <ChevronDown aria-hidden className="opacity-72" />
@@ -143,7 +144,7 @@ const ViewportMenu = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
               <span className="flex w-full items-center gap-3">
                 {choice.name}
                 <span className="ms-auto tabular-nums opacity-72">{`${choice.w}×${choice.h}`}</span>
-                <MenuRadioItemIndicator keepMounted className="data-unchecked:invisible" />
+                <MenuRadioItemIndicator keepMounted className="me-0.5 data-unchecked:invisible" />
               </span>
             </MenuRadioItem>
           ))}
@@ -176,7 +177,7 @@ const MapFlow = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tip label="Map a Flow">
-        <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Map a Flow" />}>
+        <PopoverTrigger render={<Button variant="ghost" size="icon-sm" hitArea aria-label="Map a Flow" />}>
           <Workflow aria-hidden />
         </PopoverTrigger>
       </Tip>
@@ -233,6 +234,7 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           ref={control}
           variant="ghost"
           size="icon-sm"
+          hitArea
           aria-label="Record steps"
           disabled={instance?.state !== "live"}
           onClick={() => {
@@ -264,7 +266,7 @@ const RecordSteps = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tip label="Stop recording">
-        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label="Stop recording" data-testid="screen-recording" data-listening={recording.listening ? "true" : "false"} />}>
+        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" hitArea aria-label="Stop recording" data-testid="screen-recording" data-listening={recording.listening ? "true" : "false"} />}>
           <Square aria-hidden />
           <span className="min-w-27 text-start tabular-nums">{recordingLabel(recording)}</span>
         </PopoverTrigger>
@@ -339,6 +341,7 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
           ref={control}
           variant="ghost"
           size="icon-sm"
+          hitArea
           aria-label={RECORD_RESPONSES}
           disabled={instance?.state !== "live" || busy}
           onClick={() => {
@@ -367,7 +370,7 @@ const RecordResponses = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       }}
     >
       <Tip label={STOP_RECORDING_RESPONSES}>
-        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" aria-label={STOP_RECORDING_RESPONSES} data-testid="screen-recording-responses" />}>
+        <PopoverTrigger render={<Button ref={control} variant="destructive-outline" size="sm" hitArea aria-label={STOP_RECORDING_RESPONSES} data-testid="screen-recording-responses" />}>
           <Square aria-hidden />
           <span className="min-w-27 text-start tabular-nums">{recordedResponsesLabel(recording.responses)}</span>
         </PopoverTrigger>
@@ -424,7 +427,7 @@ const ShowStates = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   };
   return (
     <Tip label="Show states">
-      <Button variant="ghost" size="icon-sm" aria-label="Show states" disabled={busy} onClick={show}>
+      <Button variant="ghost" size="icon-sm" hitArea aria-label="Show states" disabled={busy} onClick={show}>
         <LayoutGrid aria-hidden />
       </Button>
     </Tip>
@@ -481,7 +484,7 @@ const SetupNotes = () => {
     <Popover>
       <Tip label={label}>
         <PopoverTrigger
-          render={warnings.length === 0 ? <Button variant="ghost" size="icon-sm" aria-label={label} /> : <Button variant="warning-outline" size="sm" aria-label={label} />}
+          render={warnings.length === 0 ? <Button variant="ghost" size="icon-sm" hitArea aria-label={label} /> : <Button variant="warning-outline" size="sm" hitArea aria-label={label} />}
           data-testid="screen-setup-notes"
         >
           {warnings.length === 0 ? <Info aria-hidden /> : <TriangleAlert aria-hidden />}
@@ -522,7 +525,7 @@ export const ScreenActions = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
   const editor = useEditor();
   const place: PlaceScreen = (instance, mark, carry) => void placeScreenBeside(editor, shapeId, instance, mark, carry);
   return (
-    <>
+    <div className="contents [&_[data-slot=button-hit-area]]:min-w-8.5">
       <BranchChip owner={editor} shapeId={shapeId} place={place} popupOffset={POPUP_OFFSET} />
       <ViewportMenu shapeId={shapeId} />
       <OpenInBrowser owner={editor} shapeId={shapeId} />
@@ -534,6 +537,6 @@ export const ScreenActions = ({ shapeId }: { readonly shapeId: TLShapeId }) => {
       <RecordResponses shapeId={shapeId} />
       <MapFlow shapeId={shapeId} />
       <ShowStates shapeId={shapeId} />
-    </>
+    </div>
   );
 };
