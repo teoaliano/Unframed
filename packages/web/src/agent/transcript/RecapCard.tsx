@@ -81,8 +81,6 @@ const watchWidth = (element: Element, onWidth: (width: number) => void): (() => 
   };
 };
 
-const samePathCut = (a: PathCut, b: PathCut) => a.hidden === b.hidden && a.folder === b.folder && a.name === b.name;
-
 const CodePath = ({ path }: { readonly path: string }) => {
   const ref = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState<PathCut>(() => cutPath(path, Infinity, () => 0));
@@ -93,7 +91,7 @@ const CodePath = ({ path }: { readonly path: string }) => {
     const measure = textWidth(`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`);
     const fit = (width: number) => setCut((previous) => {
       const next = cutPath(path, width, measure);
-      return samePathCut(previous, next) ? previous : next;
+      return previous.hidden === next.hidden && previous.folder === next.folder && previous.name === next.name ? previous : next;
     });
     fit(element.getBoundingClientRect().width);
     return watchWidth(element, fit);
