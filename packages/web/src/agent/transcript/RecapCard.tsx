@@ -1,6 +1,5 @@
-import { codeCheckpointOf, cutPath, PATH_ELLIPSIS, recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
+import { codeCheckpointOf, cutPath, PATH_ELLIPSIS, recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type PathCut, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
 import type { CodeChange } from "@unframed/contracts";
-import type { PathCut } from "@unframed/domain";
 import { Crosshair, ExternalLink, FileCode, FileDiff, Shapes, Undo2 } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useValue, type TLShapeId } from "tldraw";
