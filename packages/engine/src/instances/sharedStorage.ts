@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isEmptyWrite, SHARED_STORAGE_LIMIT, StorageSnapshot, writeChars, type ClientStorageWrite, type StorageEntries, type StorageWrite } from "@unframed/domain";
 
 const RESERVATION_MS = 60_000;
@@ -30,9 +30,13 @@ interface Order {
   done: (() => void) | undefined;
 }
 
+const digestOf = (entries: StorageEntries): string =>
+  createHash("sha256")
+    .update(JSON.stringify([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))))
+    .digest("hex");
+
 export class SharedStorage {
-  private readonly epoch = randomUUID();
-  private changes = 0;
+  private digest: string | undefined;
   private readonly changed: () => void;
   private entries = new StorageSnapshot();
   private readonly listeners = new Map<string, Set<(event: SharedStorageEvent) => void>>();
@@ -47,7 +51,9 @@ export class SharedStorage {
   }
 
   version(): string | undefined {
-    return this.entries.isEmpty() ? undefined : `${this.epoch}:${this.changes}`;
+    if (this.entries.isEmpty()) return undefined;
+    this.digest ??= digestOf(this.entries.entries());
+    return this.digest;
   }
 
   snapshot(): StorageEntries {
@@ -115,7 +121,7 @@ export class SharedStorage {
     const applied = this.entries.apply(write);
     this.supersede(write);
     if (isEmptyWrite(applied)) return;
-    this.changes += 1;
+    this.digest = undefined;
     this.changed();
     const chars = writeChars(applied);
     for (const [client, reservation] of this.reserved) {
@@ -189,7 +195,7 @@ export class SharedStorage {
 
   clear(): void {
     this.entries = new StorageSnapshot();
-    this.changes += 1;
+    this.digest = undefined;
     for (const client of [...this.reserved.keys()]) this.unreserve(client);
     for (const order of this.orders.values()) {
       clearTimeout(order.timer);

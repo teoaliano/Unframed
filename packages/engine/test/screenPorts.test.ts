@@ -3,7 +3,7 @@ import net from "node:net";
 import type { Instance } from "@unframed/contracts";
 import { SHARED_STORAGE_LIMIT, stateRoute, STORAGE_EVENTS_PATH, STORAGE_PATH } from "@unframed/domain";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ORDER_WAIT_MS, RESERVATION_CHARS, RESERVATION_WRITES, RESERVATIONS } from "../src/instances/sharedStorage.ts";
+import { ORDER_WAIT_MS, RESERVATION_CHARS, RESERVATION_WRITES, RESERVATIONS, SharedStorage } from "../src/instances/sharedStorage.ts";
 import { makeRepo, putScreen, repoEngineEnv, screenShapesOf } from "./gitRepos.ts";
 import { rawRequest, startEngine } from "./harness.ts";
 import type { TestRpcClient } from "./rpcClient.ts";
@@ -290,6 +290,31 @@ describe("localStorage shared among a branch's Screens", () => {
     expect((await write(held, { client: "held", seq: 0, set: [["held", "1"]], remove: [] })).status).toBe(404);
     expect(await bridgeOf(one)).toContain('[["token","t-6"]]');
     expect((await write(one, { client: "one", seq: 1, set: [["more", "1"]], remove: [] })).status).toBe(204);
+  });
+});
+
+describe("the version of the localStorage a branch's Screens share", () => {
+  it("names what the storage holds, so a change that comes back to an earlier state, or only touches a key and removes it, leaves the version where it was", async () => {
+    const storage = new SharedStorage();
+    let seq = 0;
+    const send = (set: Array<[string, string]>, remove: string[] = []) => storage.receive({ client: "screen", seq: seq++, set, remove });
+    expect(storage.version()).toBeUndefined();
+    await send([["token", "t-1"], ["theme", "dark"]]);
+    const signedIn = storage.version();
+    expect(signedIn).toBeDefined();
+    await send([], ["token"]);
+    expect(storage.version()).not.toBe(signedIn);
+    await send([["token", "t-1"]]);
+    expect(storage.version()).toBe(signedIn);
+    await send([["lock", "1"]]);
+    expect(storage.version()).not.toBe(signedIn);
+    await send([], ["lock"]);
+    expect(storage.version()).toBe(signedIn);
+    const other = new SharedStorage();
+    await other.receive({ client: "other", seq: 0, set: [["theme", "dark"], ["token", "t-1"]], remove: [] });
+    expect(other.version()).toBe(signedIn);
+    storage.clear();
+    expect(storage.version()).toBeUndefined();
   });
 });
 
