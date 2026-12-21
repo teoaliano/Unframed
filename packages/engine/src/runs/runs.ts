@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -275,7 +276,7 @@ export const runsLayer = Layer.effect(
           if (typeof sidecar === "string") of = { sidecar, action: request.of.action };
         }
 
-        const pageId = records.find((record) => record.typeName === "page")?.id ?? "page:page";
+        const pageId = pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, [...request.sources, request.of?.shapeId]);
         let versionIds: string[] = [];
         const height = placeholderHeight(request.params);
         const positions = placeResults(

@@ -3,7 +3,7 @@ import { UnframedError, UnframedRpcs, unframedError, type ResultRecipe } from "@
 import { checkSavedState, connectionSetup, NOT_A_SCREEN_OF_INSTANCE, RECORDED_MOCK_FILE, recordOrigins } from "@unframed/domain";
 import { AgentConnections } from "../agentConnections/layer.ts";
 import { SelectionHub } from "../selection/liveSelection.ts";
-import { projectSlug } from "@unframed/domain";
+import { applyParametersInstruction, artifactTitle, projectSlug } from "@unframed/domain";
 import type { SelectionApply } from "@unframed/contracts";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -50,7 +50,9 @@ import { legacyImportMethods } from "../legacy/methods.ts";
 import { ProjectDatabase } from "../projectDatabase.ts";
 import { projectActivityStream } from "../projectActivity.ts";
 import { IpadAccess } from "../ipad/layer.ts";
-import { CLIENT_HEADER } from "../ipad/deviceSockets.ts";
+import { NativeAccess } from "../nativeApp/layer.ts";
+import { commitListeners, nativeItemsStream } from "../nativeApp/items.ts";
+import { CLIENT_HEADER, DEVICE_ID_HEADER } from "../ipad/deviceSockets.ts";
 
 const clientOf = (headers: Readonly<Record<string, string>>): "mac" | "device" => (headers[CLIENT_HEADER] === "device" ? "device" : "mac");
 import { NodeRuns } from "../nodes/nodeRuns.ts";
@@ -94,6 +96,14 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
     const connections = yield* AgentConnections;
     const selectionHub = yield* SelectionHub;
     const ipad = yield* IpadAccess;
+    const nativeAccess = yield* NativeAccess;
+    const commits = commitListeners();
+    yield* rooms.afterCommit((project) => commits.emit(project));
+    const signedFor = (deviceId: string | undefined) => (path: string) => {
+      if (deviceId === undefined) return path;
+      const token = nativeAccess.signPath(deviceId, path);
+      return token === undefined ? path : `${path}?t=${encodeURIComponent(token)}`;
+    };
     const nodeRuns = yield* NodeRuns;
     const legacy = legacyImportMethods(yield* ProjectDatabase, projects);
     const context = yield* Effect.context<SettingsStore | Projects | Native>();
@@ -115,7 +125,69 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       });
 
     return guardHandlers({
-      "server.health": (_payload, { headers }) => Effect.map(settings.view, (view) => ({ ...view, ok: true as const, client: clientOf(headers), features: featureList(config.features) })),
+      "server.health": (_payload, { headers }) =>
+        Effect.flatMap(nativeAccess.hello, (hello) =>
+          Effect.map(settings.view, (view) => ({
+            ...view,
+            ok: true as const,
+            client: clientOf(headers),
+            features: featureList(config.features),
+            apiLevel: hello.apiLevel,
+            machine: hello.machine,
+            kind: hello.kind,
+            desktop: !config.noDesktop,
+          })),
+        ),
+      "native.status": () => featureOn("native-app", () => nativeAccess.status),
+      "native.pairStart": () => featureOn("native-app", () => nativeAccess.pairStart),
+      "native.devices": () => featureOn("native-app", () => Effect.map(nativeAccess.devices, (devices) => ({ devices }))),
+      "native.revoke": ({ id }) => featureOn("native-app", () => Effect.as(nativeAccess.revoke(id), {})),
+      "native.items": ({ project }, { headers }) => {
+        if (!config.features.has("native-app")) return Stream.fail(unframedError("unavailable", FEATURE_OFF_MESSAGES["native-app"]));
+        const deviceId = headers[DEVICE_ID_HEADER];
+        const sign = signedFor(deviceId);
+        return nativeItemsStream(
+          {
+            read: (name) => rooms.read(name) as Effect.Effect<ReadonlyArray<never>, UnframedError>,
+            changeLog: (name, clock) => rooms.changeLog(name, clock),
+            shell: (name) => agents.subscribeShell(name, undefined),
+            onCommit: commits.add,
+            fileUrl: (name, file) => sign(`/api/file/${encodeURIComponent(name)}/${encodeURIComponent(file)}`),
+            previewUrl: (name, file) => (deviceId === undefined ? null : nativeAccess.previewUrl(deviceId, name, file)),
+            snapshots: (name) => artifacts.snapshots(name),
+            ...(deviceId === undefined ? {} : { refreshMs: Math.max(1000, Math.floor(config.signedUrlTtlMs / 2)) }),
+          },
+          project,
+        );
+      },
+      "native.previewBase": ({ project }, { headers }) =>
+        featureOn("native-app", () => {
+          const deviceId = headers[DEVICE_ID_HEADER];
+          return Effect.succeed({ base: deviceId === undefined ? null : (nativeAccess.previewBase(deviceId, project) ?? ipad.previewBase(deviceId, project)) });
+        }),
+      "native.setDials": ({ project, shapeId, values }) =>
+        featureOn("native-app", () =>
+          Effect.flatMap(rooms.read(project), (records) => {
+            const record = records.find((candidate) => candidate.id === shapeId);
+            if (record === undefined || record.typeName !== "shape" || (record.type !== "page" && record.type !== "motion")) {
+              return Effect.fail(unframedError("not_found", "That page or motion is not on the board any more."));
+            }
+            const next = { ...record, props: { ...(record.props as unknown as Record<string, unknown>), dials: values } } as unknown as TLRecord;
+            return Effect.as(rooms.apply(project, { put: [next], remove: [] }, { kind: "server", id: "native-dials" }), {});
+          }),
+        ),
+      "native.applyDialsText": ({ project, shapeId, name }) =>
+        featureOn("native-app", () =>
+          Effect.flatMap(rooms.read(project), (records) => {
+            const record = records.find((candidate) => candidate.id === shapeId);
+            if (record === undefined || record.typeName !== "shape" || (record.type !== "page" && record.type !== "motion")) {
+              return Effect.fail(unframedError("not_found", "That page or motion is not on the board any more."));
+            }
+            const props = record.props as unknown as Record<string, unknown>;
+            const dials = typeof props.dials === "object" && props.dials !== null ? (props.dials as Record<string, unknown>) : {};
+            return Effect.succeed({ text: applyParametersInstruction({ name: name || "Parameters", kind: record.type, title: artifactTitle(props), values: dials }) });
+          }),
+        ),
       "ipad.status": () => ipad.status,
       "ipad.setAvailability": ({ available }) => Effect.as(ipad.setAvailability(available), {}),
       "ipad.pairStart": () => ipad.pairStart,
@@ -124,7 +196,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "ipad.exportProfile": () => Effect.flatMap(ipad.exportProfile, (path) => Effect.as(native.reveal(config.ipadDir, [path]), { path })),
       "settings.get": () => settings.view,
       "settings.update": (patch) =>
-        Effect.tap(Effect.tap(lifecycle.updateSettings(patch), () => ipad.apply), () =>
+        Effect.tap(Effect.tap(Effect.tap(lifecycle.updateSettings(patch), () => ipad.apply), () => nativeAccess.apply), () =>
           Effect.andThen(clearStoredModels(preferences, patch), () =>
             Effect.all([
               patch.claudePath !== undefined || patch.claudeConfigDir !== undefined ? detection.forget("claude") : Effect.void,
@@ -418,6 +490,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "artifact.sourceTree": ({ project, file }) => artifacts.sourceTree(project, file),
       "artifact.prepareEdit": ({ project, shapeId }) => featureOn("element-editing", () => artifacts.prepareEdit(project, shapeId)),
       "artifact.edit": ({ project, shapeId, baseFile, edits }) => featureOn("element-editing", () => artifacts.edit(project, shapeId, baseFile, [...edits])),
+      "artifact.applyDials": ({ project, shapeId, baseFile, values }) => artifacts.applyDials(project, shapeId, baseFile, values),
       "artifact.images": ({ project, originalNames }) => artifacts.images(project, originalNames !== false),
       "legacyImport.status": ({ project }) => legacy.status(project),
       "legacyImport.report": ({ project }) => legacy.report(project),

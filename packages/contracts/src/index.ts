@@ -22,3 +22,5 @@ export * from "./vercel.ts";
 export * from "./ipad.ts";
 export * from "./repositories.ts";
 export * from "./activity.ts";
+export * from "./native.ts";
+export * from "./nativePanel.ts";

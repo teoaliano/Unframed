@@ -2,30 +2,21 @@ import type { IpadDevice, IpadStatus } from "@unframed/contracts";
 import { availability, deviceAddress, licenseHosts } from "@unframed/domain";
 import { CircleAlert, QrCode, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import QRCode from "qrcode";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { useEngine } from "../context.ts";
+import { PairDialog } from "./PairDialog.tsx";
 import { tldrawLicenseKey } from "../license.ts";
-import { showNotice } from "../toasts.tsx";
 import { lastUsedText } from "./fields.tsx";
 
 const COPIED_MS = 1200;
-const POLL_MS = 1000;
-
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const takenPortWarning = (port: number): string => `Port ${port} is in use by another app. Choose another port and save.`;
-
-const countdownText = (expiresAt: string, now: number): string => {
-  const left = Math.max(0, Math.round((Date.parse(expiresAt) - now) / 1000));
-  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
-};
 
 const SETUP_STEPS: ReadonlyArray<string> = [
   "Trust the certificate: export the profile, AirDrop it to the iPad, install it in Settings > General > VPN & Device Management, then turn on full trust in Settings > General > About > Certificate Trust Settings.",
@@ -55,98 +46,6 @@ const Address = ({ address }: { readonly address: string }) => {
         {copied ? "Copied" : "Copy"}
       </Button>
     </div>
-  );
-};
-
-const PairDialog = ({ open, onClose, onPaired }: { readonly open: boolean; readonly onClose: () => void; readonly onPaired: () => void }) => {
-  const engine = useEngine();
-  const [started, setStarted] = useState<{ code: string; url: string; expiresAt: string } | undefined>(undefined);
-  const [image, setImage] = useState<string | undefined>(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!open) {
-      setStarted(undefined);
-      setImage(undefined);
-      setError(undefined);
-      return;
-    }
-    let live = true;
-    engine.call("ipad.pairStart").then(
-      (answer) => {
-        if (!live) return;
-        setStarted(answer);
-        void QRCode.toDataURL(answer.url, { margin: 1, width: 220 }).then((data) => live && setImage(data));
-      },
-      (failure: unknown) => live && setError(messageOf(failure)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [open, engine]);
-
-  useEffect(() => {
-    if (!open || started === undefined) return;
-    const known = new Set<string>();
-    let first = true;
-    const tick = () => {
-      setNow(Date.now());
-      void engine.call("ipad.devices").then(({ devices }) => {
-        if (first) {
-          for (const device of devices) known.add(device.id);
-          first = false;
-          return;
-        }
-        const paired = devices.find((device) => !known.has(device.id));
-        if (paired === undefined) return;
-        showNotice(`${paired.name} is paired.`, "info");
-        onPaired();
-        onClose();
-      }, () => undefined);
-    };
-    const timer = setInterval(tick, POLL_MS);
-    tick();
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, started, engine]);
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogPopup className="max-w-(--ipad-pair-dialog-width)" data-testid="ipad-pair-dialog">
-        <DialogHeader>
-          <DialogTitle>Pair an iPad</DialogTitle>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="flex flex-col items-center gap-4">
-            {error !== undefined && (
-              <Alert variant="error">
-                <CircleAlert />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            {started === undefined && error === undefined && <Spinner />}
-            {started !== undefined && (
-              <>
-                <p className="m-0 text-center text-sm text-(--ipad-pair-dialog-description)">Scan this on the iPad, or open the address and type the code.</p>
-                {image !== undefined && <img src={image} alt="Pairing code" width={220} height={220} className="rounded-lg border border-(--ipad-pair-dialog-qr-border)" data-testid="ipad-qr" />}
-                <p className="m-0 font-mono text-3xl tracking-[0.3em] text-(--ipad-pair-dialog-code-foreground)" data-testid="ipad-code">
-                  {started.code}
-                </p>
-                <p className="m-0 text-xs text-(--ipad-pair-dialog-description)" data-testid="ipad-countdown">
-                  {countdownText(started.expiresAt, now)}
-                </p>
-              </>
-            )}
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            Close
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 };
 
@@ -311,7 +210,15 @@ export const IpadAccess = ({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <PairDialog open={pairing} onClose={() => setPairing(false)} onPaired={refresh} />
+      <PairDialog
+        open={pairing}
+        title="Pair an iPad"
+        testId="ipad"
+        start={() => engine.call("ipad.pairStart").then((answer) => ({ code: answer.code, qr: answer.url, expiresAt: answer.expiresAt, hint: "Scan this on the iPad, or open the address and type the code." }))}
+        devices={() => engine.call("ipad.devices").then(({ devices: list }) => list)}
+        onClose={() => setPairing(false)}
+        onPaired={refresh}
+      />
     </section>
   );
 };

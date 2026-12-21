@@ -15,7 +15,7 @@ This codebase replaced an older Unframed (a React Flow canvas with output nodes)
 
 ## How work happens here
 
-1. **Four test seams, no others**: the engine seam (`packages/engine/test`, Vitest against a real engine), the domain seam (`packages/domain/test`, Vitest on pure logic), the browser seam (`packages/web/test`, Playwright against the running app), and the shell seam for the desktop app in `apps/desktop` (`npm test` there: `node --test` against fakes of Electron and electron-updater, plus `e2e/update.mjs`, a real signed update on a Mac). Every behaviour is tested through one of them.
+1. **Five test seams, no others**: the engine seam (`packages/engine/test`, Vitest against a real engine), the domain seam (`packages/domain/test`, Vitest on pure logic), the browser seam (`packages/web/test`, Playwright against the running app), the shell seam for the desktop app in `apps/desktop` (`npm test` there: `node --test` against fakes of Electron and electron-updater, plus `e2e/update.mjs`, a real signed update on a Mac), and the native seam for the iPhone and iPad app in `apps/ios` (`swift test` there, against a real engine that `scripts/testEngine.ts` starts). Every behaviour is tested through one of them.
 2. **Changes land by pull request, never a direct push to `main`**, not even one-liners. The desktop shell ships builds from tags on `main`.
 3. **Unreleased work lives on `dev` or behind a feature flag.** Work that should not reach users yet goes by pull request into the `dev` branch, which merges into `main` by pull request once it is ready, and takes `main` back in regularly. Nothing is tagged from `dev`. Work that lands on `main` before it should ship goes behind a feature flag.
 
@@ -47,7 +47,7 @@ To debug a bug the person reports from the dev app, read its activity log first:
 
 ## Design tokens: Figma and code are 1:1
 
-The Figma file ["🦾 Unframed"](https://www.figma.com/design/l9CgefA4wpNw44NmRCdegj/%F0%9F%A6%BE-Unframed) (file key `l9CgefA4wpNw44NmRCdegj`) is the source of the design. Its variables live in `packages/web/src/theme/variables.tsv`, and `pnpm --filter @unframed/web tokens` writes `src/theme/tokens.css` from it. `pnpm typecheck` fails when code and Figma drift.
+The Figma file ["🦾 Unframed"](https://www.figma.com/design/l9CgefA4wpNw44NmRCdegj/%F0%9F%A6%BE-Unframed) (file key `l9CgefA4wpNw44NmRCdegj`) is the source of the design. Its variables live in `packages/web/src/theme/variables.tsv`, and `pnpm --filter @unframed/web tokens` writes `src/theme/tokens.css` from it. `node scripts/iosTokens.ts` writes the iPhone and iPad app's theme colours and accent colour from the same file. The app uses native iOS controls tinted with them. `pnpm typecheck` fails when code and Figma drift.
 
 1. **Four collections.** Primitives (the Tailwind palette), Tokens (scales named as Tailwind names them: `spacing/2` is `p-2`, `size/4_5` is `size-4.5`, `radius/md` is `rounded-md`), Theme (cross-component meaning: `surface/background`, `text/muted`) and Components (one group per component: `menu/item/surface-highlighted` is `--menu-item-surface-highlighted`).
 2. **A component paints only with its own tokens.** It never reads a Theme token or a palette colour directly; its tokens alias them. A new component or part gets new tokens in Figma first.

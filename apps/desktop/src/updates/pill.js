@@ -1,5 +1,7 @@
 const DOWNLOAD_URL = 'unframed-update://download';
 const INSTALL_URL = 'unframed-update://install';
+const CHECK_URL = 'unframed-update://check';
+const UPDATE_STATE_EVENT = 'unframed:update-state';
 
 function view(state) {
   const v = state.availableVersion;
@@ -76,6 +78,9 @@ const PILL_SCRIPT = `(() => {
   return true;
 })()`;
 
-const paintScript = (state) => `${PILL_SCRIPT};window.__unframedUpdate(${JSON.stringify(view(state))});`;
+const stateScript = (state) =>
+  `window.dispatchEvent(new CustomEvent(${JSON.stringify(UPDATE_STATE_EVENT)}, { detail: ${JSON.stringify(state)} }));`;
 
-module.exports = { view, paintScript, DOWNLOAD_URL, INSTALL_URL };
+const paintScript = (state) => `${stateScript(state)}${PILL_SCRIPT};window.__unframedUpdate(${JSON.stringify(view(state))});`;
+
+module.exports = { view, stateScript, paintScript, DOWNLOAD_URL, INSTALL_URL, CHECK_URL, UPDATE_STATE_EVENT };

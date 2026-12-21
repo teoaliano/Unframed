@@ -70,9 +70,9 @@ test("on empty canvas the menu offers the add items, then tldraw's own groups; n
   const { shortcut } = await platformOf(page);
   const { headings, items } = await rightClick(page, await emptyCanvasPoint(page));
   expect(headings).toEqual(["Inputs", "Artifacts"]);
-  expect(items.slice(0, 8)).toEqual(["Prompt", "Image", "Video", "Audio", "Group", "Node", "Page", "Motion"]);
+  expect(items.slice(0, 9)).toEqual(["Prompt", "Text box", "Image", "Video", "Audio", "Group", "Node", "Page", "Motion"]);
   // tldraw's groups follow, without its cut, copy, paste, group and ungroup.
-  expect(items.slice(8)).toContain(`Select all ${shortcut("A")}`);
+  expect(items.slice(9)).toContain(`Select all ${shortcut("A")}`);
   expect(items.filter(editRow)).toEqual(["Group"]);
   expect((await menu(page).boundingBox())!.width).toBe(188);
   await closeMenu(page);
@@ -98,7 +98,7 @@ test("a right-clicked prompt is selected alone and offers its reference and the 
   // A selection always gets the Library section, whose Add to library the canvas registers.
   expect(headings).toEqual(["Reference", "Edit", "Library"]);
   const edits = [`Cut ${shortcut("X")}`, `Copy ${shortcut("C")}`, `Group ${shortcut("G")}`];
-  expect(items.slice(0, 7)).toEqual(["Copy @100", "Copy link", "Rename F2", ...edits, expect.not.stringMatching(/^(Paste|Ungroup)/)]);
+  expect(items.slice(0, 8)).toEqual(["Copy @100", "Copy link", "Rename F2", "Convert to text box", ...edits, expect.not.stringMatching(/^(Paste|Ungroup)/)]);
   // Each edit item once: tldraw's own cut, copy and group are gone.
   expect(items.filter(editRow)).toEqual(edits);
   await closeMenu(page);
@@ -220,6 +220,28 @@ test("the menu has the kit's label and disabled looks, at 188 px, and its rows h
     expect(await row.evaluate((element) => getComputedStyle(element, "::after").backgroundColor)).toBe(await tokenColor(page, "--tldraw-muted-2"));
     await closeMenu(page);
   });
+});
+
+test("every heading and row label starts at the same left edge", async ({ page, engine }) => {
+  await withEmptyClipboard(page);
+  await openCanvas(page, engine);
+  await rightClick(page, await emptyCanvasPoint(page));
+  const lefts = await menu(page).evaluate((root) => {
+    const textLeft = (element: Element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: (node) => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+      const text = walker.nextNode();
+      if (!text) return undefined;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return Math.round(range.getBoundingClientRect().left);
+    };
+    const elements = [...root.querySelectorAll("[data-testid='context-menu-heading'], [role='menuitem'] .tlui-button__label")];
+    return elements.map((element) => ({ text: element.textContent ?? "", left: textLeft(element) }));
+  });
+  expect(lefts.length).toBeGreaterThan(5);
+  const first = lefts[0]!.left;
+  expect(lefts.filter((entry) => entry.left !== first)).toEqual([]);
+  await closeMenu(page);
 });
 
 test.describe("in a browser set to Italian", () => {

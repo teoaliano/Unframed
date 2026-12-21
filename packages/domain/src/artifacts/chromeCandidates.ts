@@ -1,8 +1,11 @@
 /**
  * Where a Chromium browser may be on this machine (spec 09), in the order they are tried:
- * `UNFRAMED_CHROME_PATH`, the installed browsers of the platform, then the headless shells
- * puppeteer and HyperFrames cache, newest version first. The first that exists wins; the
- * engine checks existence, this only lists.
+ * `UNFRAMED_CHROME_PATH`, the installed browsers of the platform, on Linux the headless shell
+ * T3 Code installs, then the headless shells puppeteer and HyperFrames cache, newest version
+ * first. The first that exists wins; the engine checks existence, this only lists.
+ *
+ * T3's shell comes before the caches on Linux because `t3 browser setup` gives it an AppArmor
+ * profile, so it keeps its sandbox where Ubuntu 23.10+ blocks the cached shells' sandbox.
  */
 
 export interface ChromeSearch {
@@ -75,10 +78,18 @@ export const chromeCandidates = (search: ChromeSearch): string[] => {
     for (const name of LINUX_NAMES) for (const dir of LINUX_DIRS) candidates.push(`${dir}/${name}`);
   }
 
+  const newestFirst = (dir: string) => [...search.versionsIn(dir)].sort(byVersionDescending);
+  if (search.platform === "linux") {
+    const t3 = join(search.home, ".t3", "tools", "chrome-headless-shell");
+    for (const platform of newestFirst(t3)) {
+      for (const version of newestFirst(join(t3, platform))) candidates.push(join(t3, platform, version, "chrome-headless-shell"));
+    }
+  }
+
   const folders = SHELL_FOLDERS[search.platform] ?? SHELL_FOLDERS.linux!;
   const binary = windows ? "chrome-headless-shell.exe" : "chrome-headless-shell";
   for (const cache of [join(search.home, ".cache", "puppeteer", "chrome-headless-shell"), join(search.home, ".cache", "hyperframes", "chrome", "chrome-headless-shell")]) {
-    for (const version of [...search.versionsIn(cache)].sort(byVersionDescending)) {
+    for (const version of newestFirst(cache)) {
       for (const folder of folders) candidates.push(join(cache, version, folder, binary));
     }
   }

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { makeRepo, repoEngineEnv } from "./gitRepos.ts";
 import { makeTempDir, startEngine } from "./harness.ts";
 import { screenShape } from "./canvasRecords.ts";
+import { fakeTailscale } from "./nativeClient.ts";
 
 const listTools = (token: string) => ({
   method: "POST",
@@ -34,7 +35,7 @@ describe("UNFRAMED_FEATURES", () => {
   it.each([
     [undefined, []],
     ["element-editing,teleport", ["element-editing"]],
-    ["all", ["nodes", "element-editing", "repositories", "activity-log"]],
+    ["all", ["nodes", "element-editing", "repositories", "activity-log", "native-app"]],
   ])("with UNFRAMED_FEATURES=%j, server.health reports %j", async (value, features) => {
     const engine = await startEngine({ env: { UNFRAMED_FEATURES: value } });
     expect((await (await engine.rpc()).call("server.health")).features).toEqual(features);
@@ -182,5 +183,23 @@ describe("UNFRAMED_FEATURES", () => {
     const chats = rpc.subscribe("orchestration.subscribeShell", { projectId: "shop" });
     const shell = await chats.next();
     expect(shell.kind === "snapshot" ? shell.chats.map((chat) => chat.title) : undefined).toEqual(["Setup"]);
+  });
+
+  it("with native-app off, refuses every native call and never serves the device ports", async () => {
+    const tailscale = await fakeTailscale();
+    const engine = await startEngine({ dotenv: "NATIVE_ACCESS=on\n", env: { UNFRAMED_FEATURES: "nodes", UNFRAMED_TAILSCALE: tailscale.path } });
+    const rpc = await engine.rpc();
+    const off = { code: "unavailable", message: "The iPhone and iPad app is not available in this build." };
+    await expect(rpc.call("native.status")).rejects.toMatchObject(off);
+    await expect(rpc.call("native.pairStart")).rejects.toMatchObject(off);
+    await expect(rpc.call("native.devices")).rejects.toMatchObject(off);
+    await expect(rpc.call("native.revoke", { id: "x" })).rejects.toMatchObject(off);
+    await expect(rpc.call("native.setDials", { project: "p", shapeId: "shape:x", values: {} })).rejects.toMatchObject(off);
+    await expect(rpc.call("native.previewBase", { project: "p" })).rejects.toMatchObject(off);
+    const items = rpc.subscribe("native.items", { project: "p" });
+    await expect(items.ended()).resolves.toBeUndefined();
+    expect(items.values).toEqual([]);
+    expect((await tailscale.calls()).filter((args) => args[0] === "serve")).toEqual([]);
+    expect((await rpc.call("server.health")).features).not.toContain("native-app");
   });
 });

@@ -1,3 +1,4 @@
+import { socketBase } from "../native/device.ts";
 import { UnframedError, UnframedRpcs, unframedError } from "@unframed/contracts";
 import { connectionFailure, reconnectDelay } from "@unframed/domain";
 import * as Cause from "effect/Cause";
@@ -49,8 +50,7 @@ export interface EngineConnection {
   close(): void;
 }
 
-export const engineSocketUrl = (location: Location): string =>
-  `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+export const engineSocketUrl = (location: Location): string => `${socketBase(location)}/ws`;
 
 /** Every failure the web handles is an `UnframedError`; a closed socket becomes one here. */
 const asUnframedError = (error: unknown): unknown => {

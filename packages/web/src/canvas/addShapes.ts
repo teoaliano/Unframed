@@ -1,10 +1,11 @@
-import type { AddAction } from "@unframed/domain";
+import { TEXT_BOX_SIZE, type AddAction } from "@unframed/domain";
 import { createShapeId, startEditingShapeWithRichText, type Editor, type TLShapeId, type VecLike } from "tldraw";
 
-export type AddKind = "prompt" | "image" | "video" | "audio" | "group" | "node" | "page" | "motion";
+export type AddKind = "prompt" | "text-box" | "image" | "video" | "audio" | "group" | "node" | "page" | "motion";
 
 const SHAPE_TYPE: Record<AddKind, "text" | "image" | "video" | "audio" | "frame" | "node" | "page" | "motion"> = {
   prompt: "text",
+  "text-box": "text",
   image: "image",
   video: "video",
   audio: "audio",
@@ -15,6 +16,12 @@ const SHAPE_TYPE: Record<AddKind, "text" | "image" | "video" | "audio" | "frame"
 };
 
 export const kindOfAddAction = (action: AddAction): AddKind => action.slice("add-".length) as AddKind;
+
+const extra = (kind: AddKind) => {
+  if (kind === "node") return { meta: { unframed: { fresh: true } } };
+  if (kind === "text-box") return { props: { w: TEXT_BOX_SIZE.w }, meta: { box: { h: TEXT_BOX_SIZE.h } } };
+  return {};
+};
 
 /** Where a new shape goes: centred on a page point, or with its top-left corner at one. */
 export type Placement = { readonly centre: VecLike } | { readonly at: VecLike };
@@ -29,7 +36,7 @@ export const addShape = (editor: Editor, kind: AddKind, placement: Placement): T
   const point = "at" in placement ? placement.at : placement.centre;
   editor.markHistoryStoppingPoint(`add ${kind}`);
   editor.run(() => {
-    editor.createShape({ id, type, x: point.x, y: point.y, ...(kind === "node" ? { meta: { unframed: { fresh: true } } } : {}) });
+    editor.createShape({ id, type, x: point.x, y: point.y, ...extra(kind) });
     const bounds = "centre" in placement ? editor.getShapePageBounds(id) : undefined;
     if (bounds) {
       const shape = editor.getShape(id)!;
@@ -38,7 +45,7 @@ export const addShape = (editor: Editor, kind: AddKind, placement: Placement): T
     editor.setCurrentTool("select");
     editor.select(id);
   });
-  if (kind === "prompt") startEditingShapeWithRichText(editor, id);
+  if (kind === "prompt" || kind === "text-box") startEditingShapeWithRichText(editor, id);
   return id;
 };
 

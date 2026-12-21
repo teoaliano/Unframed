@@ -48,3 +48,5 @@ export const DATABASE_FILE = "unframed.sqlite";
 export const ipadDirPath = (dataDir: string): string => join(dataDir, "ipad");
 
 export const ipadDevicesFilePath = (dataDir: string): string => join(dataDir, "ipad-devices.json");
+
+export const nativeDevicesFilePath = (dataDir: string): string => join(dataDir, "native-devices.json");

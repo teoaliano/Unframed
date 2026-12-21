@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import {
   commentsView,
   COMMENT_WRITE_DESCRIPTION,
@@ -15,7 +16,6 @@ import { shapeBoxes } from "../runs/shapeBounds.ts";
 import type { McpBinding, McpTool, ToolAnswer } from "./mcp.ts";
 import type { TurnChanges } from "./turnChanges.ts";
 
-const PAGE_ID = "page:page";
 
 export interface CommentToolDeps {
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
@@ -60,7 +60,7 @@ export class CommentTools {
       records: records as unknown as CommentRecordLike[],
       boxOf: boxLookup(records),
       author: this.deps.author(binding.project, binding.chatId),
-      pageId: records.find((record) => record.typeName === "page")?.id ?? PAGE_ID,
+      pageId: pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, []),
       now: Date.now(),
       newId: () => randomUUID().replace(/-/g, "").slice(0, 16),
     });
