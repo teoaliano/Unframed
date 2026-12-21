@@ -31,6 +31,9 @@ interface Order {
 }
 
 export class SharedStorage {
+  private readonly epoch = randomUUID();
+  private changes = 0;
+  private readonly changed: () => void;
   private entries = new StorageSnapshot();
   private readonly listeners = new Map<string, Set<(event: SharedStorageEvent) => void>>();
   private readonly writing = new Set<Promise<unknown>>();
@@ -38,6 +41,14 @@ export class SharedStorage {
   private readonly orders = new Map<string, Order>();
   private heldWrites = 0;
   private heldChars = 0;
+
+  constructor(changed: () => void = () => undefined) {
+    this.changed = changed;
+  }
+
+  version(): string | undefined {
+    return this.entries.isEmpty() ? undefined : `${this.epoch}:${this.changes}`;
+  }
 
   snapshot(): StorageEntries {
     return this.entries.entries();
@@ -104,6 +115,8 @@ export class SharedStorage {
     const applied = this.entries.apply(write);
     this.supersede(write);
     if (isEmptyWrite(applied)) return;
+    this.changes += 1;
+    this.changed();
     const chars = writeChars(applied);
     for (const [client, reservation] of this.reserved) {
       if (client === write.client) continue;
@@ -176,6 +189,7 @@ export class SharedStorage {
 
   clear(): void {
     this.entries = new StorageSnapshot();
+    this.changes += 1;
     for (const client of [...this.reserved.keys()]) this.unreserve(client);
     for (const order of this.orders.values()) {
       clearTimeout(order.timer);

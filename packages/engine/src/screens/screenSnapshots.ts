@@ -197,6 +197,7 @@ interface ScreenSnapshotDeps {
   readonly instance: (project: string, id: string) => Promise<Instance | undefined>;
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
   readonly picturePort?: ((project: string, id: string) => Promise<number | undefined>) | undefined;
+  readonly storageVersion?: ((project: string, id: string) => string | undefined) | undefined;
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
   readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
@@ -264,6 +265,10 @@ export class ScreenSnapshots {
     const was = this.liveStates.get(key) ?? false;
     this.liveStates.set(key, live);
     if (live && !was) this.reconsider(instance.repository, instance.id);
+  }
+
+  storageSettled(project: string, id: string): void {
+    this.reconsider(project, id);
   }
 
   touched(project: string, id: string): void {
@@ -437,17 +442,16 @@ export class ScreenSnapshots {
   }
 
   private signatureOf(project: string, shape: ScreenShape, appearance: ScreenAppearance | undefined, revision = this.revisionOf(project, shape.props.instance)): string {
+    const state = { route: shape.props.route, steps: Array.isArray(shape.props.steps) ? shape.props.steps : [], mocks: Array.isArray(shape.props.mocks) ? shape.props.mocks : [], seed: shape.props.seed };
     return screenSignature({
+      ...state,
       instance: shape.props.instance,
       revision,
-      route: shape.props.route,
-      steps: Array.isArray(shape.props.steps) ? shape.props.steps : [],
-      mocks: Array.isArray(shape.props.mocks) ? shape.props.mocks : [],
-      seed: shape.props.seed,
       w: shape.props.w,
       h: shape.props.h,
       dials: shape.props.dials ?? null,
       appearance,
+      storage: screenHoldsState(state) ? undefined : this.deps.storageVersion?.(project, shape.props.instance),
     });
   }
 

@@ -910,7 +910,7 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     expect(await readFile(join(store(engine, project), `${key}.html`), "utf8")).not.toContain("session=seeded");
   });
 
-  it("draws a Screen with no saved state signed in with its branch's shared localStorage, keeps a Screen with a saved state on its own, and sends nothing a picture's page writes back to the branch", { timeout: 180_000 }, async () => {
+  it("draws a Screen with no saved state signed in with its branch's shared localStorage and draws it again once a sign-out settles, keeps a Screen with a saved state on its own, and sends nothing a picture's page writes back to the branch", { timeout: 180_000 }, async () => {
     const { engine, rpc, project, instance, screen } = await addRepository();
     await put(rpc, project, [{ ...screen, props: { ...screen.props, route: "/token?login" } }]);
     await goLive(rpc, project, instance);
@@ -925,11 +925,21 @@ describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () =
     const parked = { ...screen, id: "shape:parked", x: 2000, props: { ...screen.props, route: "/token" } };
     const held = { ...screen, id: "shape:held", x: 4000, props: { ...screen.props, route: "/token", state: "signed out", seed: { local: { theme: "dark" } } } };
     await put(rpc, project, [parked, held]);
-    expect(await readFile(join(store(engine, project), `${await pictureOf(rpc, project, parked.id)}.html`), "utf8")).toContain("shared-token");
-    const heldHtml = await readFile(join(store(engine, project), `${await pictureOf(rpc, project, held.id)}.html`), "utf8");
+    const signedIn = await pictureOf(rpc, project, parked.id);
+    expect(await readFile(join(store(engine, project), `${signedIn}.html`), "utf8")).toContain("shared-token");
+    const heldKey = await pictureOf(rpc, project, held.id);
+    const heldHtml = await readFile(join(store(engine, project), `${heldKey}.html`), "utf8");
     expect(heldHtml).toContain("signed out");
     expect(heldHtml).not.toContain("shared-token");
     expect(await bridge()).toContain('[["token","shared-token"]]');
+
+    const signOut = JSON.stringify({ client: "canvas", seq: 1, set: [], remove: ["token"] });
+    expect((await rawRequest(port, STORAGE_PATH, { method: "POST", body: signOut, headers: { ...at, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" } })).status).toBe(204);
+    const signedOut = await pictureOf(rpc, project, parked.id, signedIn);
+    const parkedHtml = await readFile(join(store(engine, project), `${signedOut}.html`), "utf8");
+    expect(parkedHtml).toContain("signed out");
+    expect(parkedHtml).not.toContain("shared-token");
+    expect((await screenOf(rpc, project, held.id)).props.picture).toBe(heldKey);
   });
 
   it("captures a new picture with a new key when a change in the worktree changes the page", { timeout: 120_000 }, async () => {

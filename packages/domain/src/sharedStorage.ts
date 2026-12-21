@@ -53,6 +53,10 @@ export class StorageSnapshot {
     return [...this.values];
   }
 
+  isEmpty(): boolean {
+    return this.values.size === 0;
+  }
+
   apply(write: StorageWrite, limit: number = SHARED_STORAGE_LIMIT): StorageWrite {
     const before = new Map<string, string | undefined>();
     const touch = (key: string) => {
