@@ -150,7 +150,7 @@ const uncommittedRepositories = (git: Git, at: CheckpointPlace, skipped: Readonl
     for (const folder of [...new Set([...others, ...held])].sort()) {
       if (!existsSync(join(at.worktree, folder, ".git"))) continue;
       const head = yield* git(join(at.worktree, folder), ["rev-parse", "--verify", "--quiet", "HEAD"]);
-      if (gitStdout(head) === undefined) found.push(folder);
+      if (head.kind === "exited" && head.code === 1) found.push(folder);
     }
     return found;
   });
