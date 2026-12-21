@@ -184,13 +184,19 @@ async function main() {
     }, 300000, 1000);
 
     result.clickedRestart = clickedRestart;
+    let mostInstances = 0;
+    const sampler = setInterval(() => {
+      mostInstances = Math.max(mostInstances, shQuiet('lsappinfo', ['list']).split(`bundle path="${appPath}"`).length - 1);
+    }, 100);
 
     await waitFor('the app to exit', () => appPids().length === 0 || installedVersion() === TO, 60000).catch(() => {});
     result.installed = await waitFor(`version ${TO} on disk`, () => installedVersion() === TO, 120000).then(() => true, () => false);
     result.versionOnDisk = installedVersion();
     result.relaunched = await waitFor('a relaunch', () => appPids().length > 0, 20000).then(() => true, () => false);
-    const relaunchLog = () => appLogSince(appLogOffset).split(`Unframed ${TO} starting`)[1] ?? '';
+    const relaunchLog = () => appLogSince(appLogOffset).split(`${TO} starting from`)[1] ?? '';
     result.engineStartedAfterRelaunch = await waitFor('the relaunched engine', () => /engine ready/.test(relaunchLog()), 30000).then(() => true, () => false);
+    clearInterval(sampler);
+    result.oneInstanceAtATime = mostInstances === 1;
     await sleep(5000);
     result.engineStillUpAfterRelaunch = result.engineStartedAfterRelaunch && !/engine stopped unexpectedly|engine exited/i.test(relaunchLog());
     const leftovers = () => fs.readdirSync(path.dirname(appPath)).filter((n) => n.startsWith('.unframed-update-'));
@@ -215,7 +221,7 @@ async function main() {
     fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
   }
-  process.exitCode = result.installed && result.engineStillUpAfterRelaunch && result.stagingRemoved ? 0 : 1;
+  process.exitCode = result.installed && result.engineStillUpAfterRelaunch && result.stagingRemoved && result.oneInstanceAtATime ? 0 : 1;
 }
 
 main().catch((err) => {
