@@ -72,7 +72,6 @@ function serveFeed(dir) {
 const installedVersion = () =>
   shQuiet('defaults', ['read', path.join(appPath, 'Contents/Info.plist'), 'CFBundleShortVersionString']).trim();
 
-const registeredInstances = () => shQuiet('lsappinfo', ['list']).split(`bundle path="${appPath}"`).length - 1;
 const appPids = () =>
   shQuiet('pgrep', ['-f', `${appPath}/Contents/MacOS/Unframed`])
     .split('\n')
@@ -187,7 +186,7 @@ async function main() {
     result.clickedRestart = clickedRestart;
     let mostInstances = 0;
     const sampler = setInterval(() => {
-      mostInstances = Math.max(mostInstances, registeredInstances());
+      mostInstances = Math.max(mostInstances, shQuiet('lsappinfo', ['list']).split(`bundle path="${appPath}"`).length - 1);
     }, 100);
 
     await waitFor('the app to exit', () => appPids().length === 0 || installedVersion() === TO, 60000).catch(() => {});
