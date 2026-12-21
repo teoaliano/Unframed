@@ -145,7 +145,7 @@ export const discoverClaudeSkills = (sources: ClaudeSkillSources): ClaudeSkill[]
   const roots: SkillRoot[] = [{ files: sources.config }, { files: sources.project }, ...(sources.plugins ?? [])];
   const byName = new Map<string, ClaudeSkill>();
   for (const root of roots) {
-    for (const file of [...root.files].sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0))) {
+    for (const file of root.files) {
       const frontmatter = parseSkillFrontmatter(file.text) ?? {};
       const folder = file.folder.trim();
       if (folder === "") continue;
