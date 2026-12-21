@@ -1,4 +1,4 @@
-import { recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type CodeCheckpoint, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
+import { codeCheckpointOf, recapRows, revertSkipLine, roomShapeId, shapeKind, type ChatActivity, type ChatTurn, type RecapRow, type RecapShape, generationRecapLine, generationSpendOf } from "@unframed/domain";
 import type { CodeChange } from "@unframed/contracts";
 import { Crosshair, ExternalLink, FileCode, FileDiff, Shapes, Undo2 } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
@@ -8,10 +8,10 @@ import { Button } from "~/components/ui/button";
 import { Tip } from "../../chrome/ui.tsx";
 import { KIND_ICONS } from "../composer/chips.tsx";
 import { Chevron, Disclosure } from "./WorkLog.tsx";
+import { noteRender } from "../../fps/renders.ts";
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
-/** The turn's rows, re-read as the canvas changes, so a deleted shape strikes through at once. */
 const useRecapRows = (editor: CanvasReader | null, activities: ReadonlyArray<ChatActivity>, files: ChatTurn["files"]): RecapRow[] => {
   const ids = useMemo(() => recapRows(activities, files ?? [], []).map((row) => row.shapeId), [activities, files]);
   const key = useValue(
@@ -43,6 +43,11 @@ const useRecapRows = (editor: CanvasReader | null, activities: ReadonlyArray<Cha
   );
 };
 
+const changeTag = (file: CodeChange): string => {
+  const change = file.change === "added" ? "new" : file.change === "deleted" ? "deleted" : "";
+  return file.repository === true ? (change === "" ? "repository" : `${change} repository`) : change;
+};
+
 interface CodeRowsProps {
   readonly files: ReadonlyArray<CodeChange>;
   readonly rest: number;
@@ -64,7 +69,7 @@ const CodeRows = memo(
             )}
             <span className="max-w-full shrink-0 truncate">{file.path.slice(file.path.lastIndexOf("/") + 1)}</span>
           </span>
-          {file.change !== "modified" && <span className="text-xs text-(--recap-card-muted)">{file.change === "added" ? "new" : "deleted"}</span>}
+          {(file.change !== "modified" || file.repository === true) && <span className="text-xs text-(--recap-card-muted)">{changeTag(file)}</span>}
         </li>
       ))}
       {rest > 0 && (
@@ -75,35 +80,33 @@ const CodeRows = memo(
       )}
     </>
   ),
-  (before, after) => before.rest === after.rest && before.files.length === after.files.length && before.files.every((file, index) => file.path === after.files[index]!.path && file.change === after.files[index]!.change),
+  (before, after) => before.rest === after.rest && before.files.length === after.files.length && before.files.every((file, index) => file.path === after.files[index]!.path && file.change === after.files[index]!.change && file.repository === after.files[index]!.repository),
 );
 
 export interface RecapCardProps {
   readonly editor: CanvasReader | null;
   readonly turn: ChatTurn;
   readonly activities: ReadonlyArray<ChatActivity>;
-  /** The chat is running a turn: nothing can be reverted until it ends. */
   readonly running: boolean;
   /** The newest card offers every change of the chat. */
   readonly newest: boolean;
   readonly labelOf: (shapeId: string) => string;
-  readonly onRevert: () => void;
-  readonly code?: CodeCheckpoint | undefined;
-  readonly onRollBack?: (() => void) | undefined;
-  readonly onDiff: (shapeId?: string) => void;
+  readonly onRevert: (turn: ChatTurn) => void;
+  readonly onRollBack?: ((turn: ChatTurn, instance: string) => void) | undefined;
+  readonly onDiff: (turn: ChatTurn, shapeId?: string) => void;
   readonly onDiffAll: () => void;
   readonly onLocate?: ((shapeId: string) => void) | undefined;
   readonly onOpenEditor?: ((shapeId: string) => void) | undefined;
 }
 
-/** What a turn read or changed, with Open, Locate and View diff per row, and Revert this turn. */
-export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, onRevert, code, onRollBack, onDiff, onDiffAll, onLocate, onOpenEditor }: RecapCardProps) => {
+export const RecapCard = memo(({ editor, turn, activities, running, newest, labelOf, onRevert, onRollBack, onDiff, onDiffAll, onLocate, onOpenEditor }: RecapCardProps) => {
+  noteRender(`recap:${turn.turnId}`);
   const rows = useRecapRows(editor, activities, turn.files);
+  const code = useMemo(() => codeCheckpointOf(activities, turn.turnId), [activities, turn.turnId]);
   const [open, setOpen] = useState(true);
   if (rows.length === 0 && code === undefined) return null;
   const count = rows.length + (code?.count ?? 0);
   const rest = code === undefined ? 0 : code.count - code.files.length;
-  // What the turn's paid generations cost, counted from their activities (spec 14, "Cost shown").
   const spendLine = generationRecapLine(generationSpendOf(activities, turn.turnId));
   const changed = (turn.files?.length ?? 0) > 0;
   const reverted = turn.reverted;
@@ -148,7 +151,7 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
                 ) : (
                   <span className="inline-flex items-center gap-0.5">
                     {row.rewritten && (
-                      <Button variant="ghost" size="xs" onClick={() => onDiff(row.shapeId)}>
+                      <Button variant="ghost" size="xs" onClick={() => onDiff(turn, row.shapeId)}>
                         <FileDiff aria-hidden />
                         View diff
                       </Button>
@@ -184,7 +187,7 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
                 </span>
               ) : (
                 !running && (
-                  <Button variant="outline" size="xs" disabled={turn.revertRequestedAt !== undefined} onClick={onRevert}>
+                  <Button variant="outline" size="xs" disabled={turn.revertRequestedAt !== undefined} onClick={() => onRevert(turn)}>
                     {code === undefined ? <Undo2 aria-hidden /> : <Shapes aria-hidden />}
                     {code === undefined ? "Revert this turn" : "Revert canvas changes"}
                   </Button>
@@ -198,7 +201,7 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
                 </span>
               ) : (
                 onRollBack && (
-                  <Button variant="outline" size="xs" onClick={onRollBack}>
+                  <Button variant="outline" size="xs" onClick={() => onRollBack(turn, code.instance)}>
                     <FileCode aria-hidden />
                     Roll back code
                   </Button>
@@ -214,4 +217,4 @@ export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, 
       )}
     </section>
   );
-};
+});

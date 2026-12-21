@@ -57,6 +57,7 @@ import {
   unknownBase,
   unsavedWork,
   worktreePath,
+  checkpointStorePath,
   type PrestartQueue,
 } from "@unframed/domain";
 import * as Context from "effect/Context";
@@ -82,7 +83,7 @@ import { isScreenShape } from "../screens/firstScreen.ts";
 import { savedCrossSite, startInstanceProxy, type InstanceProxy } from "./proxy.ts";
 import { forgetCopies, insertInstance, lastUsedInstance, markInstalled, markRemoved, markUsed, readCopied, readInstances, writeCopied, type StoredInstance } from "./tables.ts";
 import { sweepStaleIndexes } from "./instancePatch.ts";
-import { pruneCheckpoints } from "./checkpoints.ts";
+import { dropLegacyCheckpoints, removeCheckpointStore } from "./checkpoints.ts";
 import { instanceScheduler } from "./scheduler.ts";
 
 const LOG_TAIL_CHARS = 16_000;
@@ -883,7 +884,8 @@ export const instancesLayer = Layer.effect(
         }
         activity("instance.stop", { project: context.slug, instance: id, reason: "removed", from: live.state });
         yield* halt(live);
-        yield* pruneCheckpoints(git, root, id);
+        yield* removeCheckpointStore(checkpointStorePath(config.dataDir, context.slug, id));
+        yield* dropLegacyCheckpoints(git, root, id);
         yield* git(root, ["worktree", "remove", "--force", "--force", worktree]);
         yield* Effect.promise(() => rm(worktree, { recursive: true, force: true }));
         yield* git(root, ["worktree", "prune"]);

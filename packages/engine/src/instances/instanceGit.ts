@@ -33,7 +33,7 @@ import { ProjectDatabase } from "../projectDatabase.ts";
 import { changedPaths, gitFailure, gitOutput, gitStdout, makeGit } from "../repositories/git.ts";
 import { Repositories } from "../repositories/layer.ts";
 import { Instances } from "./layer.ts";
-import { changesSince, rollBack as rollBackTo } from "./checkpoints.ts";
+import { changesSince, checkpointPlace, rollBack as rollBackTo } from "./checkpoints.ts";
 import { instancePatch, mergeBaseOf, resolveInstanceTarget, stagedDiff, type InstancePatch, type InstanceTarget } from "./instancePatch.ts";
 
 export class InstanceGit extends Context.Service<
@@ -216,14 +216,14 @@ export const instanceGitLayer = Layer.effect(
     const checkpointChanges = (project: string, id: string, chat: string, turn: number) =>
       Effect.gen(function* () {
         const at = yield* target(project, id);
-        const { files } = yield* changesSince(git, at, checkpointRef(id, chat, turn));
+        const { files } = yield* changesSince(git, checkpointPlace(config.dataDir, id, at), checkpointRef(id, chat, turn));
         return { files };
       });
 
     const rollBack = (project: string, id: string, chat: string, turn: number) =>
       Effect.gen(function* () {
         const at = yield* target(project, id);
-        const files = yield* rollBackTo(git, at, checkpointRef(id, chat, turn));
+        const files = yield* rollBackTo(git, checkpointPlace(config.dataDir, id, at), checkpointRef(id, chat, turn));
         const turnId = (yield* Effect.promise(() => agents.runtime.chat(at.slug, chat)))?.turns.find((known) => known.turnCount === turn)?.turnId ?? null;
         agents.runtime.appendActivity(at.slug, chat, {
           id: `${CODE_ROLLED_BACK}:${randomUUID()}`,
