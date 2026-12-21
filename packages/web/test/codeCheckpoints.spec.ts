@@ -195,6 +195,49 @@ test("the roll back confirmation opens at once and shows the files are being che
   });
 });
 
+test("the roll back confirmation keeps its title in place when the file list arrives, and grows only downward", async ({ page }) => {
+  let holding = true;
+  const held: Array<() => void> = [];
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (holding && frame._tag === "Request" && frame.tag === "instances.checkpointChanges") held.push(() => server.send(message));
+      else server.send(message);
+    });
+    server.onMessage((message) => socket.send(message));
+  });
+  const paths = Array.from({ length: 11 }, (_, index) => `src/features/area-${index}/components/Panel.tsx`);
+  const scripts = await scriptFolder({ ...EDIT_SCRIPTS, many: { when: "^Add the panels", turns: [{ text: "Added them.", files: Object.fromEntries(paths.map((path) => [path, "export {};\n"])) }] } });
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
+    const [screen] = await screenShapes(engine, project);
+    const chatId = await createChat(engine, { title: "Panels" }, project);
+    await sendThrough(engine, chatId, "Add the panels", [screen.id], project);
+    await expect.poll(async () => (await engineChat(engine, chatId, project)).activities.some((activity) => activity.kind === CODE_CHANGED), { timeout: 30_000 }).toBe(true);
+
+    const chat = await openChat(page, "Panels");
+    await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
+    const dialog = page.getByRole("alertdialog");
+    const list = dialog.getByRole("list", { name: "Files to roll back" });
+    await expect(list.getByRole("listitem")).toHaveText(["Checking which files this turn changed…"]);
+    await expect.poll(() => held.length).toBe(1);
+    const box = () => dialog.evaluate((element) => {
+      const title = element.querySelector("h2")!.getBoundingClientRect();
+      const popup = element.getBoundingClientRect();
+      return { title: Math.round(title.top), top: Math.round(popup.top), bottom: Math.round(popup.bottom) };
+    });
+    await expect.poll(async () => (await dialog.getAttribute("data-open")) !== null && !(await dialog.evaluate((element) => element.getAnimations().some((animation) => animation.playState === "running")))).toBe(true);
+    const checking = await box();
+    holding = false;
+    for (const send of held.splice(0)) send();
+    await expect(list.getByRole("listitem")).toHaveCount(paths.length);
+    const listed = await box();
+    expect(listed.bottom - checking.bottom).toBeGreaterThan(40);
+    expect(listed.title).toBe(checking.title);
+    expect(listed.top).toBe(checking.top);
+  });
+});
+
 test("the roll back confirmation shows why it cannot check the code, inside the dialog, and offers no roll back", async ({ page }) => {
   await page.routeWebSocket("**/ws", (socket) => {
     const server = socket.connectToServer();

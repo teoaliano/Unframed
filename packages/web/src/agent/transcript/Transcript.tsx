@@ -8,7 +8,7 @@ import { Button, InlineButton } from "~/components/ui/button";
 import { describeShape } from "../composer/chips.tsx";
 import { ConfirmDialog, type ConfirmAction, type ConfirmList } from "../ConfirmDialog.tsx";
 import { providerName } from "../providers.ts";
-import { BODY_CLASS, Chevron, Disclosure, IconSlot, ROW_CLASS, WorkEntries } from "./WorkLog.tsx";
+import { Chevron, Disclosure, IconSlot, OPENED_ROW_DETAIL_CLASS, WorkEntries } from "./WorkLog.tsx";
 import { messageOf, useWatchedThread, type ChatClient } from "../store.ts";
 import { ChatMarkdown } from "./ChatMarkdown.tsx";
 import { PlanCard } from "./PlanCard.tsx";
@@ -23,7 +23,7 @@ export const EMPTY_CHAT = "Ask about what is on the canvas, or say what should c
 
 const SCROLLER_CLASS = "flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-3.5 pt-3.5 pb-2.5 text-sm leading-6";
 
-const REASONING_BODY_CLASS = `${BODY_CLASS} max-h-96 overflow-auto text-sm whitespace-pre-wrap text-(--work-log-reasoning-body) select-text`;
+const REASONING_BODY_CLASS = `${OPENED_ROW_DETAIL_CLASS} max-h-96 overflow-auto text-sm whitespace-pre-wrap text-(--work-log-reasoning-body) select-text`;
 
 const COLLAPSE_CHARACTERS = 600;
 const COLLAPSE_LINES = 8;
@@ -332,7 +332,7 @@ export const Transcript = ({ client, chatId, embedded, onLocate, onOpenEditor }:
           </div>
         ))}
         <SetupCard project={client.project} chat={chat} />
-        <ConfirmDialog open={rollBackOpen} onOpenChange={setRollBackOpen} {...rollBackDialog} />
+        <ConfirmDialog open={rollBackOpen} onOpenChange={setRollBackOpen} pinnedTop {...rollBackDialog} />
         <PlacedLine chat={chat} />
         <LimitLine chat={chat} />
         {running && !streaming && latest && (
