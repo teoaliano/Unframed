@@ -58,7 +58,6 @@ test("Edit from here rewinds the chat and puts the message back; only Revert can
   expect(await title(agent)).toBe("Intro (blue)");
   const [summary] = await engineChats(agent);
 
-  // Revert canvas changes too: the chat forgets the second message, its change is taken back, the text comes back.
   await editFrom(page, 1, "Revert canvas changes too");
   await expect(panel.locator("[data-role='user']")).toHaveCount(1);
   await expect(panel.locator("[data-role='assistant']")).toHaveText([/Red now\./]);
@@ -71,7 +70,6 @@ test("Edit from here rewinds the chat and puts the message back; only Revert can
   await expect(panel.locator("[data-role='assistant']")).toHaveCount(2);
   await expect.poll(() => title(agent)).toBe("Intro (blue)");
 
-  // Revert and keep changes: the chat rewinds, the canvas stays as it is, and the message joins what is being typed.
   await promptBox(panel).pressSequentially("half a thought");
   await editFrom(page, 1, "Revert and keep changes");
   await expect(panel.locator("[data-role='user']")).toHaveCount(1);
@@ -79,7 +77,6 @@ test("Edit from here rewinds the chat and puts the message back; only Revert can
   await expect.poll(() => userTexts(agent, summary!.id)).toEqual(["retitle it red"]);
   expect(await title(agent)).toBe("Intro (blue)");
 
-  // A shape the person changed since is left alone, and the rail says so.
   await putRecords(agent, artifactColumn([{ id: "shape:m1", kind: "motion", title: "Hand-made" }]));
   await editFrom(page, 0, "Revert canvas changes too");
   await expect(panel.getByRole("alert")).toHaveText("Nothing to revert: everything this turn changed has changed since.");
