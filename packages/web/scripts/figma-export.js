@@ -16,7 +16,7 @@ const value = (x) => {
 const lines = ["collection\tname\ttype\tlight\tdark\tcode"];
 for (const name of order) {
   const c = collections.find((k) => k.name === name);
-  const vars = variables.filter((v) => v.variableCollectionId === c.id).sort((a, b) => a.name.localeCompare(b.name));
+  const vars = variables.filter((v) => v.variableCollectionId === c.id).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const v of vars) {
     const values = c.modes.map((m) => value(v.valuesByMode[m.modeId]));
     const dark = values.length > 1 && values[1] !== values[0] ? values[1] : "";
