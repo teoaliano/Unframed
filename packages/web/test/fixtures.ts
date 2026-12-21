@@ -24,7 +24,7 @@ export interface HostedEngineOptions extends EngineOptions {
   readonly samplePrompts?: boolean;
 }
 
-export const STARTUP_BUDGET = 120_000;
+const STARTUP_BUDGET = 120_000;
 
 export const startUp = async <T>(start: () => Promise<T>): Promise<T> => {
   const info = base.info();
