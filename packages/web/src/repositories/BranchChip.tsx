@@ -244,7 +244,7 @@ const RemovePanel = ({ instance, close }: { readonly instance: Instance; readonl
   );
 };
 
-export const BranchChip = ({ owner, shapeId, place, hitArea = false }: { readonly owner: StoreOwner; readonly shapeId: string; readonly place?: PlaceScreen | undefined; readonly hitArea?: boolean }) => {
+export const BranchChip = ({ owner, shapeId, place, hitArea = false, popupOffset }: { readonly owner: StoreOwner; readonly shapeId: string; readonly place?: PlaceScreen | undefined; readonly hitArea?: boolean; readonly popupOffset?: number }) => {
   const chip = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<Panel | undefined>(undefined);
   const instance = useScreenInstance(owner, shapeId);
@@ -270,7 +270,7 @@ export const BranchChip = ({ owner, shapeId, place, hitArea = false }: { readonl
             <ChevronDown aria-hidden className="opacity-72" />
           </MenuTrigger>
         </Tip>
-        <MenuPopup align="start" className="min-w-64">
+        <MenuPopup align="start" sideOffset={popupOffset} className="min-w-64">
           {place !== undefined && (
             <>
               <MenuItem disabled={gone} onClick={anotherView}>
@@ -297,7 +297,7 @@ export const BranchChip = ({ owner, shapeId, place, hitArea = false }: { readonl
         </MenuPopup>
       </Menu>
       <Popover open={panel !== undefined} onOpenChange={(open) => !open && close()}>
-        <PopoverPopup anchor={chip} side="bottom" align="start" sideOffset={6} padding="compact" className="w-80" data-testid="screen-branch-panel">
+        <PopoverPopup anchor={chip} side="bottom" align="start" sideOffset={popupOffset ?? 6} padding="compact" className="w-80" data-testid="screen-branch-panel">
           {(panel === "fork" || panel === "pick") && place !== undefined && <BranchPanel key={panel} instance={instance} base={panel} close={close} place={place} />}
           {panel === "changes" && instance !== undefined && <ChangesPanel instance={instance} />}
           {panel === "remove" && instance !== undefined && <RemovePanel instance={instance} close={close} />}
