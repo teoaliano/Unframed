@@ -1,18 +1,24 @@
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { applyMigrations, MIGRATIONS, type Migration } from "../src/projectDatabase.ts";
 import { makeTempDir, startEngine } from "./harness.ts";
 
 const readLedger = (path: string) => {
   const db = new DatabaseSync(path);
+  let ledger;
   try {
     const journal = db.prepare("PRAGMA journal_mode").get() as { journal_mode: string };
     const rows = db.prepare("SELECT id, name, applied_at FROM unframed_migrations ORDER BY id").all();
-    return { journal: journal.journal_mode, rows };
+    ledger = { journal: journal.journal_mode, rows };
   } finally {
     db.close();
   }
+  expect([existsSync(`${path}-wal`), existsSync(`${path}-shm`)]).toEqual([false, false]);
+  return ledger;
 };
 
 describe("project database", () => {
@@ -190,5 +196,75 @@ describe("open-project registry", () => {
     expect(Date.now() - started).toBeLessThan(2000);
     expect(await readdir(folder)).toEqual(["unframed.sqlite"]);
     expect(engine.stderr()).toBe("");
+  });
+});
+
+type Columns = ReadonlyMap<string, { readonly optional: boolean }>;
+
+const schemaOf = (db: DatabaseSync): ReadonlyMap<string, Columns> =>
+  new Map(
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .all()
+      .map((row) => {
+        const table = String(row.name);
+        const columns = db.prepare(`SELECT name, "notnull" AS required, dflt_value AS fallback FROM pragma_table_info(?)`).all(table);
+        return [table, new Map(columns.map((column) => [String(column.name), { optional: column.required === 0 || column.fallback !== null }]))];
+      }),
+  );
+
+const breakingChanges = (migrations: ReadonlyArray<Migration>): string[] => {
+  const db = new DatabaseSync(":memory:");
+  const found: string[] = [];
+  try {
+    const ordered = [...migrations].sort((a, b) => a.id - b.id);
+    let before = schemaOf(db);
+    for (const migration of ordered) {
+      applyMigrations(db, [migration]);
+      const after = schemaOf(db);
+      for (const [table, columns] of before) {
+        const now = after.get(table);
+        if (now === undefined) {
+          found.push(`${migration.name} removes the table ${table}`);
+          continue;
+        }
+        for (const column of columns.keys()) if (!now.has(column)) found.push(`${migration.name} removes the column ${table}.${column}`);
+        for (const [column, { optional }] of now) if (!columns.has(column) && !optional) found.push(`${migration.name} adds the required column ${table}.${column}`);
+      }
+      before = after;
+    }
+  } finally {
+    db.close();
+  }
+  return found;
+};
+
+describe("project database migration rules", () => {
+  it("no migration renames or drops a table or a column, and every column added to an existing table is optional, so every later version still reads a saved row", () => {
+    expect(breakingChanges(MIGRATIONS)).toEqual([]);
+  });
+
+  it("the rule check catches a renamed table, a dropped column and a required column", () => {
+    const first: Migration = { id: 1, name: "first", up: (db) => db.exec("CREATE TABLE a (id INTEGER PRIMARY KEY, label TEXT, kept TEXT); CREATE TABLE b (id INTEGER PRIMARY KEY)") };
+    expect(
+      breakingChanges([
+        first,
+        { id: 2, name: "rename", up: (db) => db.exec("ALTER TABLE b RENAME TO c") },
+        { id: 3, name: "drop", up: (db) => db.exec("ALTER TABLE a DROP COLUMN label") },
+        { id: 4, name: "optional", up: (db) => db.exec("ALTER TABLE a ADD COLUMN note TEXT; ALTER TABLE a ADD COLUMN size INTEGER NOT NULL DEFAULT 0") },
+        { id: 5, name: "required", up: (db) => db.exec("CREATE TABLE a2 (id INTEGER PRIMARY KEY, kept TEXT, note TEXT, size INTEGER NOT NULL DEFAULT 0, owner TEXT NOT NULL); DROP TABLE a; ALTER TABLE a2 RENAME TO a") },
+      ]),
+    ).toEqual(["rename removes the table b", "drop removes the column a.label", "required adds the required column a.owner"]);
+  });
+
+  it("only ProjectDatabase and the legacy import it runs open a SQLite file", async () => {
+    const source = fileURLToPath(new URL("../src", import.meta.url));
+    const files = (await readdir(source, { recursive: true })).filter((name) => name.endsWith(".ts"));
+    const opening: string[] = [];
+    for (const name of files) {
+      const text = await readFile(join(source, name), "utf8");
+      if (/^import (?!type\b)[^;]*from "node:sqlite"/m.test(text) || /require\(["']node:sqlite["']\)/.test(text)) opening.push(relative(source, join(source, name)));
+    }
+    expect(opening.sort()).toEqual(["legacy/importer.ts", "projectDatabase.ts"]);
   });
 });

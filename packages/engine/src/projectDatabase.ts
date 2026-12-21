@@ -75,7 +75,7 @@ export const applyMigrations = (db: DatabaseSync, migrations: ReadonlyArray<Migr
 };
 
 export interface ProjectDb {
-  readonly project: string;
+  readonly slug: string;
   readonly path: string;
   readonly db: DatabaseSync;
 }
@@ -83,10 +83,10 @@ export interface ProjectDb {
 export class ProjectDatabase extends Context.Service<
   ProjectDatabase,
   {
-    readonly open: (project: string) => Effect.Effect<ProjectDb, UnframedError>;
-    readonly importState: (project: string) => Effect.Effect<ImportState>;
-    readonly retryImport: (project: string) => Effect.Effect<void>;
-    readonly peek: <A>(project: string, read: (db: DatabaseSync) => A) => Effect.Effect<A | undefined>;
+    readonly open: (slug: string) => Effect.Effect<ProjectDb, UnframedError>;
+    readonly importState: (slug: string) => Effect.Effect<ImportState>;
+    readonly retryImport: (slug: string) => Effect.Effect<void>;
+    readonly peek: <A>(slug: string, read: (db: DatabaseSync) => A) => Effect.Effect<A | undefined>;
   }
 >()("unframed/engine/ProjectDatabase") {}
 
@@ -106,16 +106,16 @@ export const projectDatabaseLayer = Layer.effect(
       outputDir: () => Effect.runPromise(settings.outputDir),
       defaults: () => Effect.runPromise(Effect.map(settings.read, legacyDefaults)),
     });
-    const folderOf = (project: string) => Effect.map(settings.outputDir, (outputDir) => join(outputDir, project));
+    const folderOf = (slug: string) => Effect.map(settings.outputDir, (outputDir) => join(outputDir, slug));
 
-    const open = (project: string) =>
+    const open = (slug: string) =>
       Effect.gen(function* () {
-        const folder = yield* folderOf(project);
+        const folder = yield* folderOf(slug);
         const path = join(folder, DATABASE_FILE);
         const cached = handlesByPath.get(path);
         if (cached) return cached;
         yield* Effect.tryPromise({
-          try: () => importer.ensure(folder, project),
+          try: () => importer.ensure(folder, slug),
           catch: (error) =>
             error instanceof ImportFailed
               ? unframedError("internal", error.message, { reason: "legacy_import" })
@@ -135,14 +135,14 @@ export const projectDatabaseLayer = Layer.effect(
               db.close();
               throw error;
             }
-            return { project, path, db } satisfies ProjectDb;
+            return { slug, path, db } satisfies ProjectDb;
           },
           catch: (error) => unframedError("internal", `Could not open the project database: ${errorText(error)}`),
         });
         if (handlesByPath.get(path) === handle) return handle;
         handlesByPath.set(path, handle);
         yield* openProjects.register(
-          project,
+          slug,
           "project database",
           Effect.sync(() => {
             if (handlesByPath.get(path) === handle) handlesByPath.delete(path);
@@ -152,8 +152,8 @@ export const projectDatabaseLayer = Layer.effect(
         return handle;
       });
 
-    const peek = <A>(project: string, read: (db: DatabaseSync) => A) =>
-      Effect.map(folderOf(project), (folder) => {
+    const peek = <A>(slug: string, read: (db: DatabaseSync) => A) =>
+      Effect.map(folderOf(slug), (folder) => {
         const path = join(folder, DATABASE_FILE);
         const cached = handlesByPath.get(path);
         if (cached) return read(cached.db);
@@ -173,8 +173,8 @@ export const projectDatabaseLayer = Layer.effect(
     return ProjectDatabase.of({
       open,
       peek,
-      importState: (project) => Effect.map(folderOf(project), (folder) => importer.state(folder)),
-      retryImport: (project) => Effect.map(folderOf(project), (folder) => importer.forgetFailure(folder)),
+      importState: (slug) => Effect.map(folderOf(slug), (folder) => importer.state(folder)),
+      retryImport: (slug) => Effect.map(folderOf(slug), (folder) => importer.forgetFailure(folder)),
     });
   }),
 );
