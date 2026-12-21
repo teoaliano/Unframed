@@ -8,8 +8,7 @@ import { ChatMarkdown } from "./ChatMarkdown.tsx";
 
 const COPIED_MS = 2000;
 
-/** What is copied and downloaded: the plan as written, ending in one newline. */
-const exported = (plan: string) => `${plan.trimEnd()}\n`;
+const planAsWritten = (plan: string) => `${plan.trimEnd()}\n`;
 
 const download = (name: string, contents: string) => {
   const url = URL.createObjectURL(new Blob([contents], { type: "text/markdown;charset=utf-8" }));
@@ -20,16 +19,12 @@ const download = (name: string, contents: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 };
 
-/**
- * A proposed plan (t3code's card): the "Plan" badge and its title, the plan as markdown
- * (a long one previewed until expanded), and its actions.
- */
 export const PlanCard = ({ plan }: { readonly plan: string }) => {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const collapses = planCollapses(plan);
   const copy = () => {
-    void navigator.clipboard.writeText(exported(plan)).then(() => {
+    void navigator.clipboard.writeText(planAsWritten(plan)).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), COPIED_MS);
     });
@@ -49,7 +44,7 @@ export const PlanCard = ({ plan }: { readonly plan: string }) => {
             <MenuItem closeOnClick={false} onClick={copy}>
               {copied ? "Copied!" : "Copy to clipboard"}
             </MenuItem>
-            <MenuItem onClick={() => download(planFileName(plan), exported(plan))}>Download as markdown</MenuItem>
+            <MenuItem onClick={() => download(planFileName(plan), planAsWritten(plan))}>Download as markdown</MenuItem>
           </MenuPopup>
         </Menu>
       </header>
