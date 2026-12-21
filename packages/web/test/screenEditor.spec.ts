@@ -164,6 +164,46 @@ test("every control in a Screen's editor header takes a press anywhere in a 40px
   });
 });
 
+test("every icon button in a selected Screen's toolbar takes a press across the toolbar's height and halfway into the gaps beside it, and no two controls share a point", async ({ page }) => {
+  await withRepository(page, {}, async (engine, project) => {
+    const first = await onRoute(page, engine, project, "/app");
+    await clickShape(page, first.id);
+    await expect(page.locator("[data-testid=screen]")).toHaveAttribute("data-painted", "true", { timeout: 30_000 });
+    await expect(app(page).getByRole("heading", { name: "Fake app" })).toBeVisible({ timeout: 30_000 });
+    await app(page).getByRole("link", { name: "About" }).dispatchEvent("click");
+    const toolbar = page.getByTestId("selection-toolbar");
+    const names = ["Open in browser", "Reset", "Keep this page", "Duplicate", "Record steps", "Record API responses", "Map a Flow", "Show states"];
+    for (const name of names) {
+      const control = toolbar.getByRole("button", { name, exact: true });
+      await expect(control).toBeEnabled();
+      const reached = await control.evaluate((element) => {
+        let row = element.parentElement!;
+        while (getComputedStyle(row).display !== "flex") row = row.parentElement!;
+        const bar = element.closest<HTMLElement>("[data-testid=selection-toolbar]")!;
+        const edges = bar.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        const side = box.width / 2 + parseFloat(getComputedStyle(row).columnGap) / 2 - 1;
+        const top = edges.top + bar.clientTop + 1;
+        const bottom = edges.top + bar.clientTop + bar.clientHeight - 1;
+        return [[x, top], [x, bottom], [x - side, y], [x + side, y]].map(([px, py]) => element.contains(document.elementFromPoint(px!, py!)));
+      });
+      expect([name, ...reached]).toEqual([name, true, true, true, true]);
+    }
+    const overlaps = await toolbar.evaluate((bar) => {
+      const areas = [...bar.querySelectorAll("button")].map((button) => {
+        const area = button.querySelector(":scope > [data-slot=button-hit-area]") ?? button;
+        return { name: button.getAttribute("aria-label") ?? button.textContent, box: area.getBoundingClientRect() };
+      });
+      return areas.flatMap((a, i) =>
+        areas.slice(i + 1).filter((b) => Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 0.5 && Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 0.5).map((b) => `${a.name} / ${b.name}`),
+      );
+    });
+    expect(overlaps).toEqual([]);
+  });
+});
+
 test("navigating in the live app leaves the Screen and its tab title on its saved route until Keep this page in the header saves it; deleting the Screen closes its editor", async ({ page }) => {
   await withRepository(page, {}, async (engine, project) => {
     const first = await onRoute(page, engine, project, "/app");
