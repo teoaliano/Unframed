@@ -52,7 +52,7 @@ export const expectToken = async (locator: Locator, property: string, token: str
     .toBe("match");
 };
 
-export const contrastOf = (a: readonly [number, number, number], b: readonly [number, number, number]): number => {
+const contrastOf = (a: readonly [number, number, number], b: readonly [number, number, number]): number => {
   const luminance = (rgb: readonly [number, number, number]) => {
     const [r, g, b] = rgb.map((channel) => {
       const c = channel / 255;
