@@ -584,6 +584,7 @@ export class ScreenSnapshots {
     });
     if (captured === undefined) activity("screen.picture", { project, shape: shapeId, ok: false, route: shape.props.route, reason: "the renderer drew nothing" });
     if (captured === undefined || this.projects.get(project) !== state) return;
+    if (this.signatureOf(project, shape, appearance, revision) !== signature) return;
     const stored = await this.storeRender(project, shapeId, shape, captured);
     const rendering = this.claimRender(of);
     void stored()
