@@ -3,9 +3,9 @@ import { getPointerInfo, useEditor, useValue, type TLShapeId } from "tldraw";
 import { noteRender } from "../../fps/renders.ts";
 import { pressLabel, renamingShape, startRename } from "../rename.ts";
 import { RenameField } from "./RenameField.tsx";
-import { shapeLabelClass } from "./looks.ts";
+import { shapeLabelClass, textBoxTitleClass } from "./looks.ts";
 
-const KIND_WORDS: Readonly<Record<string, string>> = { prompt: "Prompt", group: "Group", image: "Image", video: "Video", audio: "Audio", page: "Page", motion: "Motion", component: "Component" };
+const KIND_WORDS: Readonly<Record<string, string>> = { prompt: "Prompt", group: "Group", image: "Image", video: "Video", audio: "Audio", "text-box": "Text box", page: "Page", motion: "Motion", component: "Component" };
 
 export const ShapeLabel = ({
   shapeId,
@@ -16,6 +16,7 @@ export const ShapeLabel = ({
   name,
   after,
   end,
+  title = false,
 }: {
   readonly shapeId: TLShapeId;
   readonly text: string;
@@ -25,6 +26,7 @@ export const ShapeLabel = ({
   readonly name?: string | undefined;
   readonly after?: ReactNode;
   readonly end?: ReactNode;
+  readonly title?: boolean;
 }) => {
   noteRender(shapeId);
   const editor = useEditor();
@@ -48,8 +50,9 @@ export const ShapeLabel = ({
 
   return (
     <div
-      className={shapeLabelClass}
-      data-shape-label=""
+      className={title ? textBoxTitleClass : shapeLabelClass}
+      data-shape-label={title ? undefined : ""}
+      data-shape-title={title ? "" : undefined}
       data-label-kind={kind}
       data-label-open={open ? "true" : undefined}
       data-label-handle="true"

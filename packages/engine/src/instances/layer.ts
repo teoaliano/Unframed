@@ -89,6 +89,7 @@ import { instanceScheduler } from "./scheduler.ts";
 const LOG_TAIL_CHARS = 16_000;
 const LOG_PUBLISH_MS = 500;
 const TOUCH_DEBOUNCE_MS = 300;
+const STORAGE_QUIET_MS = 5_000;
 const START_TIMEOUT_MS = 120_000;
 const PROBE_EVERY_MS = 150;
 const PORT_RELEASE_MS = 3_000;
@@ -134,8 +135,15 @@ export class Instances extends Context.Service<
     readonly everyChange: Stream.Stream<Instance>;
     readonly changes: (project: string) => Stream.Stream<Instance, UnframedError>;
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
+    readonly storageSettled: Stream.Stream<{ readonly project: string; readonly id: string }>;
+    readonly screenParked: Stream.Stream<{ readonly project: string; readonly shape: string }>;
+    readonly shownScreens: (project: string, id: string) => ReadonlySet<string>;
+    readonly storageVersion: (project: string, id: string) => string | undefined;
+    readonly storageChanges: (project: string, id: string) => number | undefined;
     readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Effect.Effect<string, UnframedError>;
-    readonly screenPort: (project: string, id: string, shape: string) => Effect.Effect<number, UnframedError>;
+    readonly screenPort: (project: string, id: string, shape: string, holdsState: boolean) => Effect.Effect<number, UnframedError>;
+    readonly releaseScreen: (project: string, id: string, shape: string) => Effect.Effect<void>;
+    readonly picturePort: (project: string, id: string) => Effect.Effect<number | undefined>;
     readonly screensChanged: (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => void;
     readonly noteChanges: (project: string, id: string, count: number) => void;
     readonly mockLog: (project: string, id: string) => Effect.Effect<ReadonlyArray<MockLogEntry>, UnframedError>;
@@ -159,6 +167,7 @@ interface Live {
   readonly screenPorts: Map<string, number>;
   watcher: FSWatcher | undefined;
   touchTimer: NodeJS.Timeout | undefined;
+  storageTimer: NodeJS.Timeout | undefined;
   changes: number;
   readonly tokens: StateTokens;
   readonly storage: SharedStorage;
@@ -201,6 +210,8 @@ export const instancesLayer = Layer.effect(
     const git = makeGit(loginShell);
     const events = yield* PubSub.unbounded<Instance>();
     const touches = yield* PubSub.unbounded<{ readonly project: string; readonly id: string }>();
+    const settles = yield* PubSub.unbounded<{ readonly project: string; readonly id: string }>();
+    const parks = yield* PubSub.unbounded<{ readonly project: string; readonly shape: string }>();
     const pidDir = join(config.dataDir, "instance-pids");
     yield* Effect.promise(() => sweepLeftovers(pidDir));
 
@@ -277,9 +288,10 @@ export const instancesLayer = Layer.effect(
       screenPorts: new Map(),
       watcher: undefined,
       touchTimer: undefined,
+      storageTimer: undefined,
       changes: 0,
       tokens: new StateTokens(),
-      storage: new SharedStorage(),
+      storage: new SharedStorage(() => storageChanged(live)),
       mocks: mockFilesOf(stored.worktree, () => publish(live)),
       demandOrder: 0,
       lastDemandedAt: 0,
@@ -458,6 +470,15 @@ export const instancesLayer = Layer.effect(
       return false;
     };
 
+    const storageChanged = (live: Live) => {
+      clearTimeout(live.storageTimer);
+      live.storageTimer = setTimeout(() => {
+        live.storageTimer = undefined;
+        Effect.runSync(PubSub.publish(settles, { project: live.project, id: live.stored.id }));
+      }, STORAGE_QUIET_MS);
+      live.storageTimer.unref();
+    };
+
     const touch = (live: Live) => {
       clearTimeout(live.touchTimer);
       live.touchTimer = setTimeout(() => {
@@ -544,6 +565,7 @@ export const instancesLayer = Layer.effect(
                     preferredPort: live.lastProxyPort,
                     states: live.tokens,
                     storage: live.storage,
+                    parked: (shape) => Effect.runSync(PubSub.publish(parks, { project: live.project, shape })),
                     mocks: live.mocks,
                     frozen: async (id) => readFrozen(await Effect.runPromise(projects.folder(context.slug)).catch(() => undefined), id),
                     crossSite: await savedCrossSite(live.stored.worktree),
@@ -1085,16 +1107,40 @@ export const instancesLayer = Layer.effect(
 
     const touched = Stream.unwrap(Effect.map(PubSub.subscribe(touches), (subscription) => Stream.fromSubscription(subscription)));
 
+    const storageSettled = Stream.unwrap(Effect.map(PubSub.subscribe(settles), (subscription) => Stream.fromSubscription(subscription)));
+
+    const screenParked = Stream.unwrap(Effect.map(PubSub.subscribe(parks), (subscription) => Stream.fromSubscription(subscription)));
+
+    const shownScreens = (project: string, id: string): ReadonlySet<string> => lives.get(keyOf(projectSlug(project), id))?.proxy?.shown() ?? new Set();
+
+    const storageVersion = (project: string, id: string) => lives.get(keyOf(projectSlug(project), id))?.storage.version();
+
+    const storageChanges = (project: string, id: string) => lives.get(keyOf(projectSlug(project), id))?.storage.changes();
+
     const stateToken = (project: string, id: string, payload: ScreenStatePayload) => Effect.map(find(project, id), ({ live }) => live.tokens.issue(payload));
 
-    const screenPort = (project: string, id: string, shape: string) =>
+    const screenPort = (project: string, id: string, shape: string, holdsState: boolean) =>
       Effect.gen(function* () {
         const { live } = yield* find(project, id);
         const proxy = live.proxy;
         if (live.state !== "live" || proxy === undefined) return yield* unframedError("conflict", INSTANCE_NOT_LIVE);
-        const port = yield* Effect.tryPromise({ try: () => proxy.screenPort(shape, live.screenPorts.get(shape)), catch: (error) => unframedError("internal", proxyFailed(errorText(error))) });
+        const port = yield* Effect.tryPromise({ try: () => proxy.screenPort(shape, live.screenPorts.get(shape), holdsState), catch: (error) => unframedError("internal", proxyFailed(errorText(error))) });
         live.screenPorts.set(shape, port);
         return port;
+      });
+
+    const releaseScreen = (project: string, id: string, shape: string) =>
+      Effect.flatMap(Effect.orElseSucceed(Effect.map(find(project, id), ({ live }) => live), () => undefined), (live) => {
+        if (live === undefined) return Effect.void;
+        live.screenPorts.delete(shape);
+        const proxy = live.proxy;
+        return proxy === undefined ? Effect.void : Effect.promise(() => proxy.releaseScreen(shape));
+      });
+
+    const picturePort = (project: string, id: string) =>
+      Effect.flatMap(Effect.orElseSucceed(Effect.map(find(project, id), ({ live }) => live), () => undefined), (live) => {
+        const proxy = live?.state === "live" ? live.proxy : undefined;
+        return proxy === undefined ? Effect.succeed(undefined) : Effect.promise(() => proxy.picturePort().catch(() => undefined));
       });
 
     const screensChanged = (project: string, removed: ReadonlyArray<string>, records: ReadonlyMap<string, TLRecord>) => {
@@ -1110,6 +1156,6 @@ export const instancesLayer = Layer.effect(
       }
     };
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, noteChanges, stateToken, screenPort, screensChanged, mockLog, recordStart, recordStop, shareSetupFiles });
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, storageSettled, screenParked, shownScreens, storageVersion, storageChanges, noteChanges, stateToken, screenPort, releaseScreen, picturePort, screensChanged, mockLog, recordStart, recordStop, shareSetupFiles });
   }),
 );

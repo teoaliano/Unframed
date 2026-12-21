@@ -337,21 +337,9 @@ code {
 }
 
 .chat-markdown ol {
-  --list-number-gutter: calc(var(--spacing) * 5);
+  --list-number-gutter: max(calc(var(--spacing) * 5), calc(var(--list-number-width, 0px) + var(--spacing) * 1));
   padding-left: var(--list-number-gutter);
   list-style-type: none;
-}
-
-.chat-markdown ol[data-marker-digits="2"] {
-  --list-number-gutter: calc(var(--spacing) * 7);
-}
-
-.chat-markdown ol[data-marker-digits="3"] {
-  --list-number-gutter: calc(var(--spacing) * 9);
-}
-
-.chat-markdown ol[data-marker-digits="4"] {
-  --list-number-gutter: calc(var(--spacing) * 11);
 }
 
 .chat-markdown ol.contains-task-list {

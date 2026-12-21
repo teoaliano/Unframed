@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentPropsWithRef, MouseEvent, ReactNode } from "react";
+import type { ComponentPropsWithRef, MouseEvent, ReactNode, WheelEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "~/components/ui/menu";
@@ -144,15 +144,43 @@ export const TopBar = ({
   const scroller = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ readonly name: string; readonly x: number; readonly y: number }>();
   const names = tabs.map((tab) => tab.name);
+  const tabKey = names.join("\n");
   const pinned = tabs.filter((tab) => tab.pinned === true).map((tab) => tab.name);
   const reorder = useTabReorder({ list: scroller, names, pinned, plan: (name) => tabPlan(tabs, name), onMove });
   const windows = platform === "windows";
   const manage = onClose !== undefined;
 
+  const shown = useRef(active);
+  shown.current = active;
+  const reveal = () => {
+    const name = shown.current;
+    if (name === undefined) return;
+    scroller.current?.querySelector<HTMLElement>(`[data-project="${CSS.escape(name)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
   useEffect(() => {
-    if (active === undefined) return;
-    scroller.current?.querySelector<HTMLElement>(`[data-project="${CSS.escape(active)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
+    const list = scroller.current;
+    if (list === null) return;
+    const mark = () => {
+      const end = list.scrollWidth - list.clientWidth;
+      list.toggleAttribute("data-overflow-start", list.scrollLeft > 0);
+      list.toggleAttribute("data-overflow-end", list.scrollLeft < end - 1);
+    };
+    mark();
+    const observer = new ResizeObserver(() => {
+      reveal();
+      mark();
+    });
+    observer.observe(list);
+    for (const child of list.children) observer.observe(child);
+    list.addEventListener("scroll", mark, { passive: true });
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", mark);
+    };
+  }, [tabKey]);
+
+  useEffect(reveal, [active]);
 
   const tabOf = (target: EventTarget): string | undefined =>
     target instanceof Element ? (target.closest<HTMLElement>("[data-tab-item]")?.dataset.tabItem ?? undefined) : undefined;
@@ -167,6 +195,10 @@ export const TopBar = ({
   const onListAux = (event: MouseEvent<HTMLDivElement>) => {
     const name = tabOf(event.target);
     if (name !== undefined && event.button === 1 && !pinnedTab(name)) onClose?.(name);
+  };
+  const onListWheel = (event: WheelEvent<HTMLDivElement>) => {
+    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    event.currentTarget.scrollLeft += event.deltaY;
   };
   const onListContext = (event: MouseEvent<HTMLDivElement>) => {
     const name = tabOf(event.target);
@@ -207,6 +239,7 @@ export const TopBar = ({
             className={cn("min-w-0", NO_DRAG_TAB_CONTROLS)}
             onClick={onListClick}
             onAuxClick={onListAux}
+            onWheel={onListWheel}
             onContextMenu={onListContext}
             onPointerDown={reorder.onPointerDown}
           >
@@ -224,11 +257,12 @@ export const TopBar = ({
                 title={tab.title ?? tab.name}
                 closable={manage && tab.pinned !== true}
                 closeLabel={`Close ${tab.label ?? tab.name}`}
+                size={tab.pinned === true ? "compact" : tab.variant === "secondary" ? "wide" : "default"}
                 className={
                   tab.pinned === true
-                    ? "w-9 min-w-0 justify-center gap-0 ps-0 pe-0 [&_[data-slot=tabs-status]]:ms-0.5"
+                    ? "w-9 justify-center gap-0 ps-0 pe-0 [&_[data-slot=tabs-status]]:ms-0.5"
                     : tab.variant === "secondary"
-                      ? "max-w-56 gap-1.5"
+                      ? "gap-1.5"
                       : tab.icon === undefined
                         ? undefined
                         : "gap-1.5"

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import {
   AGENT_ARTIFACT_SIZE,
   agentShapeId,
@@ -49,7 +50,6 @@ import { pinComponents } from "./componentRegistry.ts";
 import { ensureBridge, ensureLibrary, readArtifact, writeAgentArtifact } from "./artifactStore.ts";
 import { ensureTokens, kitOf } from "../kits/tokensFile.ts";
 
-const PAGE_ID = "page:page";
 
 export interface AgentToolContext {
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
@@ -171,7 +171,7 @@ export class ArtifactTools {
       return refuse(`the ${kind} could not be written: ${error instanceof Error ? error.message : String(error)}`);
     }
 
-    const pageId = records.find((record) => record.typeName === "page")?.id ?? PAGE_ID;
+    const pageId = pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, [target?.id, ...turn.selection]);
     let next: Shape;
     if (target !== undefined) {
       next = { ...target, props: { ...target.props, file: written.file, ...(given !== undefined && title !== target.props.title ? { title } : {}) } } as Shape;

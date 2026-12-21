@@ -70,7 +70,20 @@ test.describe("pasting from the system clipboard", () => {
     expect(Math.abs(box.y + box.height / 2 - point.y)).toBeLessThan(30);
   });
 
-  test("a pasted picture replaces the media of every selected image", async ({ page, engine }) => {
+  test("pasting pictures one after another keeps every one: a pasted image is not selected, so the next paste does not fill it", async ({ page, engine }) => {
+    await openCanvas(page, engine);
+    await hover(page, await emptyCanvasPoint(page));
+    const ids = new Set((await roomRecords(engine, "default")).map((record) => record.id));
+    for (const [index, width] of [300, 320, 340].entries()) {
+      await clipboardImage(page, pngBytes(width, 150));
+      await page.keyboard.press("ControlOrMeta+v");
+      await expect.poll(async () => (await newShapes(page, engine, ids, "image")).filter((record) => record.props.assetId).length).toBe(index + 1);
+    }
+    const assets = new Set((await newShapes(page, engine, ids, "image")).map((record) => record.props.assetId));
+    expect(assets.size).toBe(3);
+  });
+
+  test("a pasted picture replaces the media of every selected image",async ({ page, engine }) => {
     await openCanvas(page, engine);
     await putRecords(engine, [emptyMedia("shape:one", "image", "150", { x: 440, y: 60 }), emptyMedia("shape:two", "image", "151", { x: 440, y: 240 })]);
     await clickCard(page, "shape:one");

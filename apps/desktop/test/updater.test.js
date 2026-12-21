@@ -24,6 +24,7 @@ function setup({ record = null, version = '1.0.0', ...opts } = {}) {
     pollMs: 60 * 60 * 1000,
     installWatchdogMs: opts.installWatchdogMs ?? 5000,
     applyUpdate: opts.applyUpdate,
+    now: opts.now,
   });
   return { updater, records, order, states, driver };
 }
@@ -235,5 +236,44 @@ test('a failing custom install step recovers and keeps the download', async () =
   assert.equal(ctx.driver.state().status, 'downloaded');
   assert.match(ctx.driver.state().message, /satisfy/);
   assert.equal(ctx.records.read(), null);
+  ctx.driver.stop();
+});
+
+test('every check that settles records when it ran, found or not', async () => {
+  let clock = 1000;
+  const ctx = setup({ now: () => clock });
+  assert.equal(ctx.driver.state().checkedAt, null);
+  ctx.driver.enable();
+  await tick(5);
+  assert.deepEqual([ctx.driver.state().status, ctx.driver.state().checkedAt], ['idle', 1000]);
+  clock = 2000;
+  ctx.updater.next.check = () => Promise.reject(new Error('offline'));
+  await ctx.driver.check();
+  assert.deepEqual([ctx.driver.state().status, ctx.driver.state().checkedAt], ['error', 2000]);
+  clock = 3000;
+  offer(ctx.updater);
+  await ctx.driver.check();
+  assert.deepEqual([ctx.driver.state().status, ctx.driver.state().checkedAt], ['available', 3000]);
+  ctx.driver.stop();
+});
+
+test('an asked-for check runs at once and is skipped while one is already running', async () => {
+  const ctx = setup();
+  ctx.driver.enable();
+  await tick(5);
+  let calls = 0;
+  let release;
+  ctx.updater.next.check = () => {
+    calls += 1;
+    ctx.updater.emit('checking-for-update');
+    return new Promise((r) => (release = r));
+  };
+  const first = ctx.driver.check();
+  assert.equal(ctx.driver.state().status, 'checking');
+  assert.equal(await ctx.driver.check(), false);
+  release(null);
+  assert.equal(await first, true);
+  assert.equal(calls, 1);
+  assert.equal(ctx.driver.state().status, 'idle');
   ctx.driver.stop();
 });

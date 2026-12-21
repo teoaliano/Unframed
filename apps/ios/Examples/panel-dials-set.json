@@ -1,0 +1,7 @@
+{
+  "type": "dials.set",
+  "shapeId": "shape:card",
+  "values": {
+    "size": 30
+  }
+}

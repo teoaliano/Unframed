@@ -18,4 +18,5 @@ export const FEATURE_OFF_MESSAGES: Record<Feature, string> = {
   "element-editing": "Element editing is not available in this build.",
   repositories: "Repositories are not available in this build.",
   "activity-log": "The activity log is not available in this build.",
+  "native-app": "The iPhone and iPad app is not available in this build.",
 };

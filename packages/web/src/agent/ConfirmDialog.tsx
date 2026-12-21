@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -14,6 +15,21 @@ export interface ConfirmAction {
   readonly destructive?: boolean;
   readonly onClick: () => void;
 }
+
+const breakAfterSlashes = (text: string) =>
+  text.split(/(\s+)/).map((word, index) =>
+    word.includes("/") ? (
+      <Fragment key={index}>
+        {word.split(/(?<=\/)/).map((part, at) => (
+          <span key={at} className="inline-block">
+            {part}
+          </span>
+        ))}
+      </Fragment>
+    ) : (
+      word
+    ),
+  );
 
 /** A question the rail asks before something it cannot take back: the kit's alert dialog, Cancel, then the actions. */
 export const ConfirmDialog = ({
@@ -33,7 +49,7 @@ export const ConfirmDialog = ({
     <AlertDialogPopup className="max-w-(--confirm-dialog-width)">
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription className="wrap-anywhere">{description}</AlertDialogDescription>
+        <AlertDialogDescription className="wrap-anywhere">{breakAfterSlashes(description)}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
