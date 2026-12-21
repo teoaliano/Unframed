@@ -73,11 +73,6 @@ const markFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9
 
 const stoppedFileOf = (pidDir: string, mark: string): string | undefined => (/^[0-9a-f]+$/.test(mark) ? join(pidDir, `stopped-${mark}.json`) : undefined);
 
-const forgetStoppedRun = (pidDir: string, run: StoppedRun): void => {
-  const file = stoppedFileOf(pidDir, run.mark);
-  if (file !== undefined) rmSync(file, { force: true });
-};
-
 const markIn = (text: string): string | undefined => [...text.matchAll(MARK_VALUE)].at(-1)?.[1];
 
 const markOf = async (pid: number): Promise<string | undefined> =>
@@ -319,7 +314,10 @@ const stopAndLook = async (tracked: Tracked, graceMs: number, otherRoots: Readon
 
 export const stopStrays = async (pidDir: string, runs: ReadonlyArray<StoppedRun>, graceMs: number, otherRoots: ReadonlyArray<number>): Promise<Strays> => {
   const strays = unix && runs.length > 0 ? await stopStraysOn(runs, graceMs, otherRoots) : { stopped: [], remembered: [] };
-  for (const run of runs) if (!strays.remembered.includes(run)) forgetStoppedRun(pidDir, run);
+  for (const run of runs) {
+    const file = stoppedFileOf(pidDir, run.mark);
+    if (file !== undefined && !strays.remembered.includes(run)) rmSync(file, { force: true });
+  }
   return strays;
 };
 
