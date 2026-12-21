@@ -78,7 +78,7 @@ test("the roll back confirmation names a git repository added inside the Instanc
   });
 });
 
-test("the roll back confirmation lists the files one per line in a list that scrolls, and wraps a long path only after a slash, not even at a hyphen", async ({ page }) => {
+test("the roll back confirmation lists the files one per line in a list that scrolls, and wraps a long path only after a slash, not even at a hyphen, under a hanging indent", async ({ page }) => {
   const paths = [
     "src/features/billing/components/checkout/summary/LineItems.tsx",
     "packages/northwind-industries-holdings/apps/customer-portal/src/routes/settings/email-preferences/page.tsx",
@@ -117,16 +117,30 @@ test("the roll back confirmation lists the files one per line in a list that scr
           if (tops(range).size > 1) split.push(match[0]);
         }
       }
+      const lineStarts = (range: Range) => {
+        const starts = new Map<number, number>();
+        for (const rect of range.getClientRects()) {
+          if (rect.width === 0) continue;
+          const top = Math.round(rect.top);
+          starts.set(top, Math.min(starts.get(top) ?? Infinity, Math.round(rect.left)));
+        }
+        return [...starts.entries()].sort(([a], [b]) => a - b).map(([, left]) => left);
+      };
       const items = [...element.querySelectorAll("li")].map((item) => {
         const whole = document.createRange();
         whole.selectNodeContents(item);
-        return { lines: tops(whole).size, left: Math.round(item.getBoundingClientRect().left) };
+        const starts = lineStarts(whole);
+        return { lines: tops(whole).size, left: Math.round(item.getBoundingClientRect().left), first: starts[0]!, later: starts.slice(1) };
       });
+      const indent = Math.round(parseFloat(getComputedStyle(element.querySelector("li")!).paddingInlineStart));
       const dialogBox = element.closest("[role=alertdialog]")!.getBoundingClientRect();
       return {
         split,
         wrapped: items.filter((item) => item.lines > 1).length,
         lefts: new Set(items.map((item) => item.left)).size,
+        firstLines: new Set(items.map((item) => item.first)).size,
+        indent,
+        laterOffsets: [...new Set(items.flatMap((item) => item.later.map((left) => left - item.first)))],
         scrolls: element.scrollHeight > element.clientHeight && getComputedStyle(element).overflowY === "auto",
         overflows: element.scrollWidth > element.clientWidth,
         focusable: element.tabIndex === 0,
@@ -136,6 +150,9 @@ test("the roll back confirmation lists the files one per line in a list that scr
     expect(shown.split).toEqual([]);
     expect(shown.wrapped).toBeGreaterThan(0);
     expect(shown.lefts).toBe(1);
+    expect(shown.firstLines).toBe(1);
+    expect(shown.indent).toBeGreaterThan(0);
+    expect(shown.laterOffsets).toEqual([shown.indent]);
     expect(shown.scrolls).toBe(true);
     expect(shown.overflows).toBe(false);
     expect(shown.focusable).toBe(true);

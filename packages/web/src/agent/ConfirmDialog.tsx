@@ -25,7 +25,7 @@ const breakAfterSlashes = (text: string) =>
     word.includes("/") ? (
       <Fragment key={index}>
         {word.split(/(?<=\/)/).map((part, at) => (
-          <span key={at} className="inline-block">
+          <span key={at} className="inline-block indent-0">
             {part}
           </span>
         ))}
@@ -49,7 +49,9 @@ const ConfirmDialogList = ({ list }: { readonly list: ConfirmList }) =>
   ) : (
     <ul aria-label={list.label} tabIndex={0} className={LIST_CLASS}>
       {list.items.map((item) => (
-        <li key={item}>{breakAfterSlashes(item)}</li>
+        <li key={item} className="ps-(--confirm-dialog-list-item-indent) -indent-(--confirm-dialog-list-item-indent)">
+          {breakAfterSlashes(item)}
+        </li>
       ))}
     </ul>
   );
