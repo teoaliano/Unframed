@@ -1,9 +1,17 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { clickShape } from "./generation.ts";
 import { putShapes, screenShapes, withRepository } from "./screenHarness.ts";
+
+const clearsToolbar = (toolbar: Locator, popup: Locator) =>
+  expect
+    .poll(async () => {
+      const [bar, opened] = await Promise.all([toolbar.boundingBox(), popup.boundingBox()]);
+      return Math.round(opened!.y - (bar!.y + bar!.height));
+    })
+    .toBeGreaterThanOrEqual(4);
 
 const frameOf = (page: Page, shapeId: string) => page.frameLocator(`[data-screen-of="${shapeId}"] iframe[data-screen-frame]`);
 
@@ -84,6 +92,15 @@ test("The recorded responses popover says how to record when nothing is recorded
     await clickShape(page, first.id);
     const iframe = page.locator(`[data-screen-of="${first.id}"] iframe[data-screen-frame]`);
     await expect(iframe).toHaveAttribute("data-interactive", "true");
+    await toolbar.getByTestId("screen-viewport").click();
+    await clearsToolbar(toolbar, page.getByRole("menu"));
+    await page.keyboard.press("Escape");
+    await toolbar.getByTestId("screen-branch").click();
+    await clearsToolbar(toolbar, page.getByRole("menu"));
+    await page.getByRole("menuitem", { name: "New branch and worktree…" }).click();
+    await clearsToolbar(toolbar, page.getByTestId("screen-branch-panel"));
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("screen-branch-panel")).toHaveCount(0);
     await toolbar.getByRole("button", { name: "Record API responses" }).click();
     const recording = toolbar.getByTestId("screen-recording-responses");
     await expect(recording).toHaveText("0 responses");
@@ -91,12 +108,7 @@ test("The recorded responses popover says how to record when nothing is recorded
     const popup = page.getByRole("dialog", { name: "Save the recorded responses" });
     const save = popup.getByRole("button", { name: "Save as mock file" });
     await expect(save).toBeDisabled();
-    await expect
-      .poll(async () => {
-        const [bar, opened] = await Promise.all([toolbar.boundingBox(), popup.boundingBox()]);
-        return Math.round(opened!.y - (bar!.y + bar!.height));
-      })
-      .toBeGreaterThanOrEqual(4);
+    await clearsToolbar(toolbar, popup);
     await expect(save).toHaveAccessibleDescription("Load or use the Screen to record responses.");
 
     const origins = Array.from({ length: 30 }, (_, at) => `https://cdn${at}.example.com`);
