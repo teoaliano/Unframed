@@ -76,6 +76,48 @@ test("the roll back confirmation names a git repository added inside the Instanc
   });
 });
 
+test("the roll back confirmation wraps a long path only after a slash, so no folder or file name splits across lines", async ({ page }) => {
+  const paths = [
+    "src/features/billing/components/checkout/summary/LineItems.tsx",
+    "src/features/billing/components/pricing/tiers/annual/Basic.tsx",
+    "src/features/billing/components/pricing/tiers/annual/Professional.tsx",
+    "src/features/billing/components/pricing/tiers/monthly/Enterprise.tsx",
+    "src/features/onboarding/steps/profile/UploadAvatarWithCropping.tsx",
+    "src/lib/formatting/currency/locales/formatCurrencyForLocale.ts",
+  ];
+  const scripts = await scriptFolder({ ...EDIT_SCRIPTS, deep: { when: "^Add the deep files", turns: [{ text: "Added them.", files: Object.fromEntries(paths.map((path) => [path, "export {};\n"])) }] } });
+  await withRepository(page, { UNFRAMED_TEST_AGENT_SCRIPT: scripts }, async (engine, project) => {
+    const [screen] = await screenShapes(engine, project);
+    const chatId = await createChat(engine, { title: "Deep" }, project);
+    await sendThrough(engine, chatId, "Add the deep files", [screen.id], project);
+    await expect.poll(async () => (await engineChat(engine, chatId, project)).activities.some((activity) => activity.kind === CODE_CHANGED), { timeout: 30_000 }).toBe(true);
+
+    const chat = await openChat(page, "Deep");
+    await chat.getByTestId("recap-card").getByRole("button", { name: "Roll back code" }).click();
+    const description = page.getByRole("alertdialog").locator("[data-slot=alert-dialog-description]");
+    for (const path of paths) await expect(description).toContainText(path);
+    const wrapped = await description.evaluate((element) => {
+      const tops = (range: Range) => new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+      const whole = document.createRange();
+      whole.selectNodeContents(element);
+      const split: string[] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        for (const match of (node.textContent ?? "").matchAll(/[^\s/]+\/?/g)) {
+          const range = document.createRange();
+          range.setStart(node, match.index);
+          range.setEnd(node, match.index + match[0].length);
+          if (tops(range).size > 1) split.push(match[0]);
+        }
+      }
+      return { lines: tops(whole).size, split, overflows: element.scrollWidth > element.clientWidth };
+    });
+    expect(wrapped.lines).toBeGreaterThan(3);
+    expect(wrapped.split).toEqual([]);
+    expect(wrapped.overflows).toBe(false);
+  });
+});
+
 test("the recap card cuts a long path by whole folders behind an ellipsis that starts at the same x on every row", async ({ page }) => {
   const long = "src/features/billing/SubscriptionCheckoutSummaryWithAnnualAndMonthlyTiersAndTrialPeriodAndCouponsAndTaxes.tsx";
   const paths = [
