@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   claudeCommands,
-  claudeSkills,
   CODEX_FIXED_COMMANDS,
   codexSkills,
   discoverClaudeSkills,
   enabledPluginInstalls,
   hasSkillMention,
   mergeClaudeSkillSettings,
-  mergeSkillOverrides,
+  offeredSkills,
   parseSkillFrontmatter,
   planClaudeSkillDispatch,
   syncedBucket,
@@ -36,11 +35,13 @@ describe("skill frontmatter", () => {
 
 describe("Claude's skills", () => {
   it("lists the config folder's and the project's skills, by name", () => {
-    const skills = claudeSkills({
-      config: [{ folder: "tidy", text: skill("description: Tidy") }],
-      project: [{ folder: "brief", text: skill("name: brief\ndescription: Read the brief") }],
-      overrides: {},
-    });
+    const skills = offeredSkills(
+      discoverClaudeSkills({
+        config: [{ folder: "tidy", text: skill("description: Tidy") }],
+        project: [{ folder: "brief", text: skill("name: brief\ndescription: Read the brief") }],
+        overrides: {},
+      }),
+    );
     expect(skills).toEqual([
       { name: "brief", description: "Read the brief" },
       { name: "tidy", description: "Tidy" },
@@ -48,26 +49,30 @@ describe("Claude's skills", () => {
   });
 
   it("lets the config folder win a name clash", () => {
-    const skills = claudeSkills({
-      config: [{ folder: "tidy", text: skill("description: From the config folder") }],
-      project: [{ folder: "tidy", text: skill("description: From the project") }],
-      overrides: {},
-    });
+    const skills = offeredSkills(
+      discoverClaudeSkills({
+        config: [{ folder: "tidy", text: skill("description: From the config folder") }],
+        project: [{ folder: "tidy", text: skill("description: From the project") }],
+        overrides: {},
+      }),
+    );
     expect(skills).toEqual([{ name: "tidy", description: "From the config folder" }]);
   });
 
   it("leaves out skills switched off in Claude's settings or the person may not invoke, and keeps one with no frontmatter", () => {
-    const overrides = mergeSkillOverrides([{ skillOverrides: { tidy: "on", brief: "on" } }, { skillOverrides: { tidy: "off" } }, "not json"]);
+    const { overrides } = mergeClaudeSkillSettings([{ skillOverrides: { tidy: "on", brief: "on" } }, { skillOverrides: { tidy: "off" } }, "not json"]);
     expect(overrides).toEqual({ tidy: "off", brief: "on" });
-    const skills = claudeSkills({
-      config: [
-        { folder: "tidy", text: skill("description: Tidy") },
-        { folder: "hidden", text: skill("user-invocable: false") },
-        { folder: "plain", text: "no frontmatter" },
-      ],
-      project: [{ folder: "brief", text: skill("description: Brief") }],
-      overrides,
-    });
+    const skills = offeredSkills(
+      discoverClaudeSkills({
+        config: [
+          { folder: "tidy", text: skill("description: Tidy") },
+          { folder: "hidden", text: skill("user-invocable: false") },
+          { folder: "plain", text: "no frontmatter" },
+        ],
+        project: [{ folder: "brief", text: skill("description: Brief") }],
+        overrides,
+      }),
+    );
     expect(skills.map((entry) => entry.name)).toEqual(["brief", "plain"]);
   });
 });

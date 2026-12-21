@@ -127,8 +127,6 @@ export interface ClaudeSkill extends OfferedCommand {
   readonly userInvocationOnly: boolean;
 }
 
-export type SkillOverride = "on" | "name-only" | "user-invocable-only" | "off";
-
 export interface ClaudeSkillSources {
   readonly config: ReadonlyArray<SkillFile>;
   readonly project: ReadonlyArray<SkillFile>;
@@ -187,8 +185,6 @@ export const offeredSkills = (skills: ReadonlyArray<ClaudeSkill>): OfferedComman
   return offered;
 };
 
-export const claudeSkills = (sources: ClaudeSkillSources): OfferedCommand[] => offeredSkills(discoverClaudeSkills(sources));
-
 export interface ClaudeSkillSettings {
   readonly overrides: Record<string, string>;
   readonly enabledPlugins: Record<string, boolean>;
@@ -219,8 +215,6 @@ export const mergeClaudeSkillSettings = (files: ReadonlyArray<unknown>, projectS
   });
   return { overrides, enabledPlugins, syncedPluginsHidden, syncedSkillsHidden };
 };
-
-export const mergeSkillOverrides = (settings: ReadonlyArray<unknown>): Record<string, string> => mergeClaudeSkillSettings(settings).overrides;
 
 export interface PluginInstall {
   readonly key: string;
