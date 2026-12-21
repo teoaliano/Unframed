@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { toolResults } from "./agentCanvas.ts";
 import { chromeOnMachine as chrome } from "./chrome.ts";
@@ -132,6 +133,51 @@ describe("recording an Instance's responses without a page", () => {
     expect(await record("Linus")).toMatchObject({ copiedInto: [], keptIn: [{ instance: handKept.id, branch: "hand-kept" }, { instance: copied.id, branch: "copied-before" }] });
     expect(await readFile(file(copied.worktree), "utf8")).toBe(edited);
     expect(await readFile(file(agent.instance.worktree), "utf8")).toContain("Linus");
+  });
+
+  it("replaces a copy Unframed wrote before it kept hashes, records the copy a new Instance gets, and forgets a removed Instance's copies", { timeout: 120_000 }, async () => {
+    const { agent, proxy } = await liveAgent();
+    const older = await agent.rpc.call("instances.create", { project: agent.project, branch: "copied-long-ago" });
+    const file = (worktree: string) => join(worktree, ".unframed/mocks/recorded.mock.js");
+    const db = () => new DatabaseSync(join(agent.engine.dataDir, "output", agent.project, "unframed.sqlite"));
+    const copiesOf = (instance: string) => {
+      const opened = db();
+      try {
+        return opened.prepare("SELECT path FROM instance_copies WHERE instance = ?").all(instance).map((row) => row.path);
+      } finally {
+        opened.close();
+      }
+    };
+    const record = async (name: string) => {
+      await agent.rpc.call("instances.recordStart", { project: agent.project, id: agent.instance.id });
+      await rawRequest(proxy, "/__unframed/mocks/record", {
+        method: "POST",
+        body: JSON.stringify([{ method: "GET", url: `http://127.0.0.1:${proxy}/api/a`, status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) }]),
+        headers: { host: `127.0.0.1:${proxy}`, origin: `http://127.0.0.1:${proxy}`, "content-type": "application/json" },
+      });
+      await until(() => agent.rpc.call("instances.status", { project: agent.project, id: agent.instance.id }), (instance) => instance.recording?.responses === 1, "the recorded response");
+      return agent.rpc.call("instances.recordStop", { project: agent.project, id: agent.instance.id, save: true });
+    };
+
+    const setup = db();
+    setup.prepare("UPDATE repository SET setup = ? WHERE id = 1").run(JSON.stringify({ setupCommand: "", runCommand: "npm run dev", packageManager: "npm", portMode: { mode: "free" }, files: [], mocks: [], warnings: [] }));
+    setup.close();
+
+    expect(await record("Ada")).toMatchObject({ copiedInto: [older.id], keptIn: [] });
+    const forgotten = db();
+    forgotten.prepare("DELETE FROM instance_copies WHERE instance = ?").run(older.id);
+    forgotten.close();
+    const later = await agent.rpc.call("instances.create", { project: agent.project, branch: "made-later" });
+    expect(await readFile(file(later.worktree), "utf8")).toContain("Ada");
+    expect(copiesOf(later.id)).toEqual([".unframed/mocks/recorded.mock.js"]);
+
+    expect(await record("Grace")).toMatchObject({ copiedInto: [older.id, later.id], keptIn: [] });
+    expect(await readFile(file(older.worktree), "utf8")).toContain("Grace");
+    expect(await readFile(file(later.worktree), "utf8")).toContain("Grace");
+
+    await agent.rpc.call("instances.remove", { project: agent.project, id: later.id });
+    expect(copiesOf(later.id)).toEqual([]);
+    expect(copiesOf(older.id)).toEqual([".unframed/mocks/recorded.mock.js"]);
   });
 
   it("refuses to save over a mock file git tracks, leaving it as it was and the recording on", { timeout: 90_000 }, async () => {
