@@ -1,7 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acceptTestOrigin, OUTSIDE_TURN_IDLE_MS, PROVIDER_KEYS, readFeatures, type Features, type ProviderId } from "@unframed/domain";
-import { agentConnectionsFilePath, discoveryFilePath, envFilePath, ipadDevicesFilePath, ipadDirPath, preferencesFilePath, resolveDataDir } from "./paths.ts";
+import { agentConnectionsFilePath, discoveryFilePath, envFilePath, ipadDevicesFilePath, ipadDirPath, nativeDevicesFilePath, preferencesFilePath, resolveDataDir } from "./paths.ts";
 
 const positiveInt = (value: string | undefined): number | undefined => {
   if (value === undefined || value.trim() === "") return undefined;
@@ -61,6 +61,12 @@ export interface EngineConfig {
   readonly activityDir: string;
   readonly testActivityBytes: number | undefined;
   readonly githubApi: string;
+  readonly nativeDevicesPath: string;
+  readonly tailscalePath: string | undefined;
+  readonly testNativeCheckMs: number | undefined;
+  readonly noDesktop: boolean;
+  readonly testNativeAnyPort: boolean;
+  readonly signedUrlTtlMs: number;
   readonly features: Features;
   readonly platform: NodeJS.Platform;
 }
@@ -137,6 +143,12 @@ export const loadConfig = (
       activityDir: join(dataDir, "logs"),
       testActivityBytes: wholeMs(nonEmpty(env.UNFRAMED_TEST_ACTIVITY_BYTES)),
       githubApi: acceptTestOrigin(nonEmpty(env.UNFRAMED_TEST_GITHUB_API) ?? "") ?? "https://api.github.com",
+      nativeDevicesPath: nativeDevicesFilePath(dataDir),
+      tailscalePath: nonEmpty(env.UNFRAMED_TAILSCALE),
+      testNativeCheckMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_NATIVE_CHECK_MS)),
+      noDesktop: nonEmpty(env.UNFRAMED_NO_DESKTOP) === "1",
+      testNativeAnyPort: nonEmpty(env.UNFRAMED_TEST_NATIVE_ANY_PORT) === "1",
+      signedUrlTtlMs: wholeMs(nonEmpty(env.UNFRAMED_TEST_SIGNED_URL_TTL_MS)) ?? 60 * 60 * 1000,
       features: readFeatures(env.UNFRAMED_FEATURES),
       platform,
     },

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { isBareFileName, resultMetaOf } from "@unframed/contracts";
@@ -32,7 +33,6 @@ import type { McpBinding, McpTool, ToolAnswer } from "./mcp.ts";
 import type { TurnChanges } from "./turnChanges.ts";
 import { kitOf } from "../kits/tokensFile.ts";
 
-const PAGE_ID = "page:page";
 
 interface CanvasToolDeps {
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
@@ -183,7 +183,7 @@ export class CanvasTools {
       newShapeId: () => `shape:${randomUUID().replace(/-/g, "").slice(0, 16)}`,
       newAssetId: () => `asset:${randomUUID()}`,
       indexAbove: (below) => getIndexAbove((below ?? null) as IndexKey | null),
-      pageId: records.find((record) => record.typeName === "page")?.id ?? PAGE_ID,
+      pageId: pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, turn.selection),
       boxes: shapeBoxes(records),
       modes: kitOf(records)?.modes ?? [],
       features: this.features,

@@ -12,6 +12,7 @@ function createUpdater({
   startupDelayMs = 10000,
   pollMs = 60 * 60 * 1000,
   installWatchdogMs = 3 * 60 * 1000,
+  now = Date.now,
 }) {
   let state = initialState(version);
   let timers = [];
@@ -61,9 +62,9 @@ function createUpdater({
     updater.on('checking-for-update', () => dispatch({ type: 'check-started' }));
     updater.on('update-available', (info) => {
       log.info(`update ${info.version} available`);
-      dispatch({ type: 'available', version: info.version });
+      dispatch({ type: 'available', version: info.version, at: now() });
     });
-    updater.on('update-not-available', () => dispatch({ type: 'not-available' }));
+    updater.on('update-not-available', () => dispatch({ type: 'not-available', at: now() }));
     updater.on('download-progress', (p) => dispatch({ type: 'progress', percent: p.percent }));
     updater.on('update-downloaded', (info) => {
       log.info(`update ${info.version} downloaded`);
@@ -74,7 +75,7 @@ function createUpdater({
       const message = describe(err);
       if (state.status === 'installing') return void failInstall(message);
       log.warn(`updater error while ${state.status}: ${message}`);
-      if (state.status === 'checking') dispatch({ type: 'check-failed', message });
+      if (state.status === 'checking') dispatch({ type: 'check-failed', message, at: now() });
       if (state.status === 'downloading') dispatch({ type: 'download-failed', message });
     });
   }
@@ -84,9 +85,9 @@ function createUpdater({
     try {
       await updater.checkForUpdates();
     } catch (err) {
-      dispatch({ type: 'check-failed', message: describe(err) });
+      dispatch({ type: 'check-failed', message: describe(err), at: now() });
     } finally {
-      if (state.status === 'checking') dispatch({ type: 'not-available' });
+      if (state.status === 'checking') dispatch({ type: 'not-available', at: now() });
       firstCheckDone();
     }
     return true;

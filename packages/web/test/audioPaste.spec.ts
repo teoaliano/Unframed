@@ -52,6 +52,8 @@ test("a pasted sound file lands at the pointer as an audio shape, or fills every
 
   await filledAudio(engine, "shape:other", "400", { x: 420, y: 150 }, "other.wav");
   await expect(shapeOnScreen(page, "shape:other").getByTestId("audio-card")).toBeVisible();
+  const first = (await shapeOnScreen(page, landed!.id).getByTestId("audio-title").boundingBox())!;
+  await page.mouse.click(first.x + first.width - 4, first.y + 4);
   const other = (await shapeOnScreen(page, "shape:other").getByTestId("audio-title").boundingBox())!;
   await page.keyboard.down("Shift");
   await page.mouse.click(other.x + other.width - 4, other.y + 4);

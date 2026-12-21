@@ -13,6 +13,8 @@ export interface MenuShape {
   readonly link?: boolean;
   /** A prompt that is a text result (spec 05). */
   readonly textResult?: boolean;
+  /** A prompt shown as a text box: a frame with a scrolling card. */
+  readonly textBox?: boolean;
   /** The group this shape is a member of. */
   readonly parent?: string;
   /** A group with a standing recipe (spec 06). */
@@ -41,7 +43,7 @@ export interface MenuInput {
 }
 
 export type EditAction = "cut" | "copy" | "paste" | "group" | "ungroup";
-export type AddAction = "add-prompt" | "add-image" | "add-video" | "add-audio" | "add-group" | "add-node" | "add-page" | "add-motion";
+export type AddAction = "add-prompt" | "add-text-box" | "add-image" | "add-video" | "add-audio" | "add-group" | "add-node" | "add-page" | "add-motion";
 
 export type MenuItem =
   | { readonly action: "reveal"; readonly label: string; readonly files: ReadonlyArray<string> }
@@ -54,6 +56,8 @@ export type MenuItem =
   | { readonly action: "rename"; readonly label: string; readonly shortcut: string }
   /** Spec 05: a plain prompt with a text result's text, beside it, so its `@` tokens resolve. */
   | { readonly action: "copy-as-prompt"; readonly label: string }
+  /** The clicked prompt or text box, with every selected one of the same kind, turned into the other. */
+  | { readonly action: "convert-to-text-box" | "convert-to-prompt"; readonly label: string; readonly shapes: ReadonlyArray<string> }
   | { readonly action: EditAction; readonly label: string; readonly shortcut: string }
   /** Spec 06: a recipe group back to a plain group. */
   | { readonly action: "clear-recipe"; readonly label: string }
@@ -101,6 +105,7 @@ const EDIT_LABELS: Record<EditAction, string> = { cut: "Cut", copy: "Copy", past
 
 const INPUT_ITEMS: ReadonlyArray<{ action: AddAction; label: string }> = [
   { action: "add-prompt", label: "Prompt" },
+  { action: "add-text-box", label: "Text box" },
   { action: "add-image", label: "Image" },
   { action: "add-video", label: "Video" },
   { action: "add-audio", label: "Audio" },
@@ -184,6 +189,12 @@ export const contextMenu = (input: MenuInput): MenuSection[] => {
     );
   }
   if (clicked?.type === "text" && clicked.textResult) referenceItems.push({ action: "copy-as-prompt", label: "Copy as prompt" });
+  if (clicked?.type === "text") {
+    const boxed = clicked.textBox === true;
+    const sameKind = (shape: MenuShape) => shape.type === "text" && (shape.textBox === true) === boxed;
+    const shapes = selection.some((shape) => shape.id === clicked.id) ? selection.filter(sameKind).map((shape) => shape.id) : [clicked.id];
+    referenceItems.push(boxed ? { action: "convert-to-prompt", label: "Convert to prompt", shapes } : { action: "convert-to-text-box", label: "Convert to text box", shapes });
+  }
   add("reference", "Reference", referenceItems);
 
   const edit = (action: EditAction): MenuItem => ({ action, label: EDIT_LABELS[action], shortcut: shortcutHint(action, platform) });

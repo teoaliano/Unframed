@@ -4,6 +4,7 @@
  *   package.json            name "unframed", the engine version, no dev tooling
  *   server/index.js         the fork entry, every workspace and inlinable package inside
  *   server/mcp.js           the stdio shim an outside client runs (spec 14), the same bundling
+ *   server/cli.js           the unframed command a Linux install runs
  *   client/dist/            the built web
  *   client/package.json     a shim so an older shell's `npm ci && npm run build` in
  *   client/package-lock.json  client/ succeeds and leaves client/dist alone
@@ -110,6 +111,7 @@ export const buildBundle = async (out: string, env: Record<string, string | unde
     [join(repoRoot, "packages/engine/src/main.ts"), join(out, "server", "index.js")],
     // The stdio shim is a second entry: the outside setups run it through the Electron binary (spec 14).
     [join(repoRoot, "packages/engine/src/mcpShim.ts"), join(out, "server", "mcp.js")],
+    [join(repoRoot, "packages/engine/src/cli.ts"), join(out, "server", "cli.js")],
   ] as const) {
     await build({
       entryPoints: [entry],

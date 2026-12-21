@@ -52,8 +52,19 @@ describe("shortcutHint", () => {
 describe("contextMenu", () => {
   it("offers Copy as prompt after Copy @id and Rename on a text result, and only there", () => {
     const answer: MenuShape = { id: "t", type: "text", ref: "107", textResult: true };
-    expect(outline(shape(answer))[0]).toEqual(["reference", ["Copy @107", "Copy link", "Rename F2", "Copy as prompt"]]);
-    expect(outline(shape(prompt))[0]).toEqual(["reference", ["Copy @100", "Copy link", "Rename F2"]]);
+    expect(outline(shape(answer))[0]).toEqual(["reference", ["Copy @107", "Copy link", "Rename F2", "Copy as prompt", "Convert to text box"]]);
+    expect(outline(shape(prompt))[0]).toEqual(["reference", ["Copy @100", "Copy link", "Rename F2", "Convert to text box"]]);
+  });
+
+  it("converts a prompt to a text box and a text box to a prompt, with the selected ones of the same kind", () => {
+    const box: MenuShape = { id: "b", type: "text", ref: "108", textBox: true };
+    const otherPrompt: MenuShape = { id: "p2", type: "text", ref: "109" };
+    const converts = (menu: ReturnType<typeof contextMenu>) => menu.flatMap((section) => section.items).find((item) => item.action.startsWith("convert-"));
+    expect(converts(shape(box))).toEqual({ action: "convert-to-prompt", label: "Convert to prompt", shapes: ["b"] });
+    expect(converts(shape(prompt, [prompt, otherPrompt, box, image]))).toEqual({ action: "convert-to-text-box", label: "Convert to text box", shapes: ["p", "p2"] });
+    expect(converts(shape(box, [prompt, box]))).toEqual({ action: "convert-to-prompt", label: "Convert to prompt", shapes: ["b"] });
+    expect(converts(shape(prompt, [otherPrompt]))).toEqual({ action: "convert-to-text-box", label: "Convert to text box", shapes: ["p"] });
+    expect(converts(shape(image))).toBeUndefined();
   });
 
   it("offers reveal, copy path and copy as image on a filled image, then its reference and the edit items", () => {
@@ -106,7 +117,7 @@ describe("contextMenu", () => {
   });
 
   it("offers Copy @id and Rename on every shape with a ref, and neither on a mark", () => {
-    expect(outline(shape(prompt))[0]).toEqual(["reference", ["Copy @100", "Copy link", "Rename F2"]]);
+    expect(outline(shape(prompt))[0]).toEqual(["reference", ["Copy @100", "Copy link", "Rename F2", "Convert to text box"]]);
     expect(shape(group)[0]!.items).toEqual([
       { action: "copy-ref", ref: "105", label: "Copy @105" },
       { action: "copy-link", label: "Copy link", link: { kind: "shapes", shapes: ["g"] } },
@@ -177,19 +188,19 @@ describe("contextMenu", () => {
 
   it("offers the add menu's items on empty canvas, and paste when there is something to paste", () => {
     expect(outline(contextMenu({ ...base, target: { kind: "canvas" }, selection: [] }))).toEqual([
-      ["inputs", ["Prompt", "Image", "Video", "Audio", "Group", "Node"]],
+      ["inputs", ["Prompt", "Text box", "Image", "Video", "Audio", "Group", "Node"]],
       ["artifacts", ["Page", "Motion"]],
     ]);
     expect(outline(contextMenu({ ...base, clipboard: true, target: { kind: "canvas" }, selection: [] }))).toEqual([
       ["edit", ["Paste ⌘V"]],
-      ["inputs", ["Prompt", "Image", "Video", "Audio", "Group", "Node"]],
+      ["inputs", ["Prompt", "Text box", "Image", "Video", "Audio", "Group", "Node"]],
       ["artifacts", ["Page", "Motion"]],
     ]);
   });
 
   it("leaves Node out of the add items when nodes are off", () => {
     expect(outline(contextMenu({ ...base, features: NO_FEATURES, target: { kind: "canvas" }, selection: [] }))).toEqual([
-      ["inputs", ["Prompt", "Image", "Video", "Audio", "Group"]],
+      ["inputs", ["Prompt", "Text box", "Image", "Video", "Audio", "Group"]],
       ["artifacts", ["Page", "Motion"]],
     ]);
   });

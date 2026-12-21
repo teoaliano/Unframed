@@ -59,6 +59,7 @@ export const usePageEditor = ({ project, shapeId, facts, dials, session, port, r
         announcement={announcement}
         saved={dials}
         onWrite={(values) => session.releaseDials(values as Record<string, unknown>)}
+        beforeApply={() => session.commit()}
         post={(values) => post.current?.(values)}
         place="editor"
         railVisible={railVisible}

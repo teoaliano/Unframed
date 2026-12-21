@@ -15,6 +15,7 @@ export interface DialChrome {
   readonly below: HTMLElement;
   readonly values: () => Readonly<Record<string, unknown>>;
   readonly reset: () => void;
+  readonly flush: () => void;
 }
 
 const bodyOf = (folder: Element): Element | null => folder.querySelector(":scope > .dialkit-folder-content > .dialkit-folder-inner");
@@ -166,7 +167,7 @@ export const DialControls = ({ shapeId, announcement, saved, post, onWrite, onCh
     report(merged);
     const chrome = withChrome(target);
     const shapeDials = () => (doc.shape(shapeId)?.props as { dials?: unknown } | undefined)?.dials ?? null;
-    if (chrome) chromeTo.current?.({ ...chrome, values: () => pending.current ?? mergeDialValues(normalised.schema, shapeDials()), reset: () => kit.resetValues() });
+    if (chrome) chromeTo.current?.({ ...chrome, values: () => pending.current ?? mergeDialValues(normalised.schema, shapeDials()), reset: () => kit.resetValues(), flush: () => writeNow.current() });
     let row: HTMLElement | undefined;
     let shown: HTMLElement | undefined;
     let waiting: ReturnType<typeof setTimeout> | undefined;
