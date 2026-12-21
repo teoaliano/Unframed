@@ -39,6 +39,10 @@ export const writeCopied = (db: DatabaseSync, instance: string, path: string, sh
   db.prepare("INSERT OR REPLACE INTO instance_copies (instance, path, sha256) VALUES (?, ?, ?)").run(instance, path, sha256);
 };
 
+export const forgetCopies = (db: DatabaseSync, instance: string): void => {
+  db.prepare("DELETE FROM instance_copies WHERE instance = ?").run(instance);
+};
+
 export interface StoredInstance {
   readonly id: string;
   readonly branch: string;
