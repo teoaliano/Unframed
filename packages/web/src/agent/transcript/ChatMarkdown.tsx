@@ -103,6 +103,11 @@ const Table = ({ children, ...rest }: ComponentPropsWithoutRef<"table">) => {
 };
 
 const COMPONENTS: Components = {
+  ol: ({ node, ...props }) => {
+    const start = Number(node?.properties?.start ?? 1);
+    const items = node?.children?.filter((child) => child.type === "element" && child.tagName === "li").length ?? 0;
+    return <ol {...props} data-marker-digits={Math.min(String(start + Math.max(items, 1) - 1).length, 4)} />;
+  },
   pre: ({ node: _node, ...props }) => <CodeBlock {...props} />,
   table: ({ node: _node, ...props }) => <Table {...props} />,
   a: ({ node: _node, href, children, ...props }) =>
