@@ -94,10 +94,6 @@ function boot() {
       return;
     }
     await macInstaller.install({ zipPath: file, version });
-    await macInstaller.relaunch().catch((err) => {
-      log.warn(`could not relaunch through LaunchServices, relaunching directly: ${err.message}`);
-      app.relaunch();
-    });
     app.quit();
   }
 
