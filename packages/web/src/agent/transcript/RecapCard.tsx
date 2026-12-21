@@ -99,14 +99,14 @@ const CodePath = ({ path }: { readonly path: string }) => {
   return (
     <span ref={ref} className="flex min-w-0" title={path}>
       {cut.hidden !== "" && (
-        <span aria-hidden className="shrink-0" data-testid="recap-code-ellipsis">
-          {PATH_ELLIPSIS}
-        </span>
-      )}
-      {cut.hidden !== "" && (
-        <span className="sr-only" data-testid="recap-code-hidden">
-          {cut.hidden}
-        </span>
+        <>
+          <span aria-hidden className="shrink-0" data-testid="recap-code-ellipsis">
+            {PATH_ELLIPSIS}
+          </span>
+          <span className="sr-only" data-testid="recap-code-hidden">
+            {cut.hidden}
+          </span>
+        </>
       )}
       {cut.folder !== "" && (
         <span className="min-w-0 truncate" data-testid="recap-code-folder">
