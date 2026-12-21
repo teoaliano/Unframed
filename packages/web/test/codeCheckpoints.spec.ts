@@ -76,13 +76,13 @@ test("the roll back confirmation names a git repository added inside the Instanc
   });
 });
 
-test("the roll back confirmation wraps a long path only after a slash, so no folder or file name splits across lines", async ({ page }) => {
+test("the roll back confirmation wraps a long path only after a slash, so no folder or file name splits across lines, not even at a hyphen", async ({ page }) => {
   const paths = [
     "src/features/billing/components/checkout/summary/LineItems.tsx",
-    "src/features/billing/components/pricing/tiers/annual/Basic.tsx",
+    "packages/northwind-industries-holdings/apps/customer-portal/src/routes/settings/email-preferences/page.tsx",
     "src/features/billing/components/pricing/tiers/annual/Professional.tsx",
     "src/features/billing/components/pricing/tiers/monthly/Enterprise.tsx",
-    "src/features/onboarding/steps/profile/UploadAvatarWithCropping.tsx",
+    "src/features/billing-and-invoicing/payment-method-picker/saved-cards/expired-card-banner.tsx",
     "src/lib/formatting/currency/locales/formatCurrencyForLocale.ts",
   ];
   const scripts = await scriptFolder({ ...EDIT_SCRIPTS, deep: { when: "^Add the deep files", turns: [{ text: "Added them.", files: Object.fromEntries(paths.map((path) => [path, "export {};\n"])) }] } });

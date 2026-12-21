@@ -17,12 +17,19 @@ export interface ConfirmAction {
 }
 
 const breakAfterSlashes = (text: string) =>
-  text.split(/(?<=\/)/).map((part, index) => (
-    <Fragment key={index}>
-      {index > 0 && <wbr />}
-      {part}
-    </Fragment>
-  ));
+  text.split(/(\s+)/).map((word, index) =>
+    word.includes("/") ? (
+      <Fragment key={index}>
+        {word.split(/(?<=\/)/).map((part, at) => (
+          <span key={at} className="inline-block">
+            {part}
+          </span>
+        ))}
+      </Fragment>
+    ) : (
+      word
+    ),
+  );
 
 /** A question the rail asks before something it cannot take back: the kit's alert dialog, Cancel, then the actions. */
 export const ConfirmDialog = ({
