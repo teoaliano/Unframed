@@ -106,6 +106,8 @@ const rastersOf = async (page: Page): Promise<PictureRasters> => {
 
 const fitSize = (sent: number, own: number): number => (sent > 0 && sent < own ? sent : own);
 
+const stateOf = (shape: ScreenShape) => ({ route: shape.props.route, steps: Array.isArray(shape.props.steps) ? shape.props.steps : [], mocks: Array.isArray(shape.props.mocks) ? shape.props.mocks : [], seed: shape.props.seed });
+
 const isPageCopy = (value: unknown): value is PageCopy => {
   const copy = value as { html?: unknown; w?: unknown; h?: unknown; parts?: unknown } | null;
   return (
@@ -198,6 +200,7 @@ interface ScreenSnapshotDeps {
   readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Promise<string>;
   readonly picturePort?: ((project: string, id: string) => Promise<number | undefined>) | undefined;
   readonly storageVersion?: ((project: string, id: string) => string | undefined) | undefined;
+  readonly storageChanges?: ((project: string, id: string) => number | undefined) | undefined;
   readonly setPicture: (project: string, shapeId: string, key: string) => Promise<void>;
   readonly revision: (project: string, id: string) => Promise<string | undefined>;
   readonly appearance?: AppearanceSource | undefined;
@@ -442,7 +445,7 @@ export class ScreenSnapshots {
   }
 
   private signatureOf(project: string, shape: ScreenShape, appearance: ScreenAppearance | undefined, revision = this.revisionOf(project, shape.props.instance)): string {
-    const state = { route: shape.props.route, steps: Array.isArray(shape.props.steps) ? shape.props.steps : [], mocks: Array.isArray(shape.props.mocks) ? shape.props.mocks : [], seed: shape.props.seed };
+    const state = stateOf(shape);
     return screenSignature({
       ...state,
       instance: shape.props.instance,
@@ -453,6 +456,10 @@ export class ScreenSnapshots {
       appearance,
       storage: screenHoldsState(state) ? undefined : this.deps.storageVersion?.(project, shape.props.instance),
     });
+  }
+
+  private storageChangesOf(project: string, shape: ScreenShape): number | undefined {
+    return screenHoldsState(stateOf(shape)) ? undefined : this.deps.storageChanges?.(project, shape.props.instance);
   }
 
   private async storeCopy(project: string, copy: PageCopy): Promise<{ readonly html: string; readonly lost: PictureLost }> {
@@ -556,6 +563,7 @@ export class ScreenSnapshots {
     const appearance = await this.appearance();
     const revision = this.revisionOf(project, shape.props.instance);
     const signature = this.signatureOf(project, shape, appearance, revision);
+    const storageChanges = this.storageChangesOf(project, shape);
     const keepPicture = async (key: string) => {
       this.claimRender(of);
       if (shape.props.picture !== key) await this.deps.setPicture(project, shapeId, key);
@@ -585,6 +593,10 @@ export class ScreenSnapshots {
     if (captured === undefined) activity("screen.picture", { project, shape: shapeId, ok: false, route: shape.props.route, reason: "the renderer drew nothing" });
     if (captured === undefined || this.projects.get(project) !== state) return;
     if (this.signatureOf(project, shape, appearance, revision) !== signature) return;
+    if (this.storageChangesOf(project, shape) !== storageChanges) {
+      if (state.attempted.get(shapeId) === signature) state.attempted.delete(shapeId);
+      return;
+    }
     const stored = await this.storeRender(project, shapeId, shape, captured);
     const rendering = this.claimRender(of);
     void stored()

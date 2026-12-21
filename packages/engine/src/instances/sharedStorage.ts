@@ -38,6 +38,7 @@ const digestOf = (key: Buffer, entries: StorageEntries): string =>
 export class SharedStorage {
   private readonly key = randomBytes(32);
   private digest: string | undefined;
+  private changeCount = 0;
   private readonly changed: () => void;
   private entries = new StorageSnapshot();
   private readonly listeners = new Map<string, Set<(event: SharedStorageEvent) => void>>();
@@ -55,6 +56,10 @@ export class SharedStorage {
     if (this.entries.isEmpty()) return undefined;
     this.digest ??= digestOf(this.key, this.entries.entries());
     return this.digest;
+  }
+
+  changes(): number {
+    return this.changeCount;
   }
 
   snapshot(): StorageEntries {
@@ -123,6 +128,7 @@ export class SharedStorage {
     this.supersede(write);
     if (isEmptyWrite(applied)) return;
     this.digest = undefined;
+    this.changeCount += 1;
     this.changed();
     const chars = writeChars(applied);
     for (const [client, reservation] of this.reserved) {
@@ -197,6 +203,7 @@ export class SharedStorage {
   clear(): void {
     this.entries = new StorageSnapshot();
     this.digest = undefined;
+    this.changeCount += 1;
     for (const client of [...this.reserved.keys()]) this.unreserve(client);
     for (const order of this.orders.values()) {
       clearTimeout(order.timer);

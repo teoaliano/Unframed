@@ -914,6 +914,44 @@ describe("a Screen pictured while its branch's shared storage changes", () => {
     expect(remembered[0]).toContain("run:1");
     screens.forget("project");
   });
+
+  it("keeps no picture drawn while the storage changed and came back to what it held, since the page may have loaded in between", async () => {
+    const rasters = { png: Buffer.alloc(1), w384: Buffer.alloc(1), w128: Buffer.alloc(1) };
+    const parked = { typeName: "shape", type: "screen", id: "shape:parked", props: { instance: "instance-1", route: "/token", w: 1280, h: 800 } };
+    const remembered: string[] = [];
+    const pictures = { has: async () => false, keyFor: async () => undefined, remember: async (_project: string, signature: string) => void remembered.push(signature), putPicture: async () => "f".repeat(40), remembered: async () => new Set(), forgetRemembered: async () => undefined, sweep: async () => undefined } as unknown as PictureStore;
+    let changes = 0;
+    let renders = 0;
+    const set: string[] = [];
+    const screens = new ScreenSnapshots({
+      renderer: async () => {
+        renders += 1;
+        if (renders === 1) changes += 2;
+        return rasters;
+      },
+      rasterizer: undefined,
+      framer: undefined,
+      pictures,
+      read: async () => [parked] as unknown as TLRecord[],
+      instance: async () => ({ id: "instance-1", state: "live", proxyPort: 1 }) as Instance,
+      stateToken: async () => "token",
+      storageVersion: () => "signed-in",
+      storageChanges: () => changes,
+      setPicture: async (_project, shape) => void set.push(shape),
+      revision: async () => "revision-1",
+    });
+    screens.opened("project", [parked] as unknown as TLRecord[]);
+    await eventually(async () => renders, (count) => count >= 1, 5000);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(set).toEqual([]);
+    expect(remembered).toEqual([]);
+    screens.storageSettled("project", "instance-1");
+    await eventually(async () => set.length, (count) => count >= 1, 5000);
+    expect(renders).toBe(2);
+    expect(remembered).toHaveLength(1);
+    expect(remembered[0]).toContain("signed-in");
+    screens.forget("project");
+  });
 });
 
 describe.skipIf(chrome === undefined)("Screen pictures in headless Chrome", () => {

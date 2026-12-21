@@ -317,6 +317,23 @@ describe("the version of the localStorage a branch's Screens share", () => {
     storage.clear();
     expect(storage.version()).toBeUndefined();
   });
+
+  it("counts every change apart from it, so one that comes back to an earlier state still shows, and a write that changes nothing does not", async () => {
+    const storage = new SharedStorage();
+    let seq = 0;
+    const send = (set: Array<[string, string]>, remove: string[] = []) => storage.receive({ client: "screen", seq: seq++, set, remove });
+    await send([["token", "t-1"]]);
+    const before = storage.changes();
+    const version = storage.version();
+    await send([["lock", "1"]]);
+    await send([], ["lock"]);
+    expect(storage.version()).toBe(version);
+    expect(storage.changes()).toBe(before + 2);
+    await send([["token", "t-1"]], ["missing"]);
+    expect(storage.changes()).toBe(before + 2);
+    storage.clear();
+    expect(storage.changes()).toBe(before + 3);
+  });
 });
 
 describe("the writes a Screen sends", () => {

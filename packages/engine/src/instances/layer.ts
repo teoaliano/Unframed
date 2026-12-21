@@ -137,6 +137,7 @@ export class Instances extends Context.Service<
     readonly touched: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly storageSettled: Stream.Stream<{ readonly project: string; readonly id: string }>;
     readonly storageVersion: (project: string, id: string) => string | undefined;
+    readonly storageChanges: (project: string, id: string) => number | undefined;
     readonly stateToken: (project: string, id: string, payload: ScreenStatePayload) => Effect.Effect<string, UnframedError>;
     readonly screenPort: (project: string, id: string, shape: string, holdsState: boolean) => Effect.Effect<number, UnframedError>;
     readonly releaseScreen: (project: string, id: string, shape: string) => Effect.Effect<void>;
@@ -1111,6 +1112,8 @@ export const instancesLayer = Layer.effect(
 
     const storageVersion = (project: string, id: string) => lives.get(keyOf(projectSlug(project), id))?.storage.version();
 
+    const storageChanges = (project: string, id: string) => lives.get(keyOf(projectSlug(project), id))?.storage.changes();
+
     const stateToken = (project: string, id: string, payload: ScreenStatePayload) => Effect.map(find(project, id), ({ live }) => live.tokens.issue(payload));
 
     const screenPort = (project: string, id: string, shape: string, holdsState: boolean) =>
@@ -1150,6 +1153,6 @@ export const instancesLayer = Layer.effect(
       }
     };
 
-    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, storageSettled, storageVersion, noteChanges, stateToken, screenPort, releaseScreen, picturePort, screensChanged, mockLog, recordStart, recordStop, shareSetupFiles });
+    return Instances.of({ create, remove, list, status, start, stop, demand, release, prestart, branches, saveSetup, everyChange, changes, touched, storageSettled, storageVersion, storageChanges, noteChanges, stateToken, screenPort, releaseScreen, picturePort, screensChanged, mockLog, recordStart, recordStop, shareSetupFiles });
   }),
 );

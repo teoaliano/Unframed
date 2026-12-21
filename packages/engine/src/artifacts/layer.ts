@@ -150,6 +150,7 @@ export const artifactsLayer = Layer.effect(
       stateToken: (project, id, payload) => run(instances.stateToken(project, id, payload)),
       picturePort: (project, id) => run(instances.picturePort(project, id)),
       storageVersion: (project, id) => instances.storageVersion(project, id),
+      storageChanges: (project, id) => instances.storageChanges(project, id),
       revision: (project, id) =>
         run(
           Effect.flatMap(statusOf(project, id), (instance) => (instance === undefined ? Effect.succeed(undefined) : worktreeRevision(git, instance.worktree))),
