@@ -52,6 +52,46 @@ export const expectToken = async (locator: Locator, property: string, token: str
     .toBe("match");
 };
 
+export const contrastOf = (a: readonly [number, number, number], b: readonly [number, number, number]): number => {
+  const luminance = (rgb: readonly [number, number, number]) => {
+    const [r, g, b] = rgb.map((channel) => {
+      const c = channel / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (light + 0.05) / (dark + 0.05);
+};
+
+export const labelContrast = async (button: Locator): Promise<number> => {
+  const page = button.page();
+  await page.mouse.move(0, 0);
+  const { box, foreground } = await button.evaluate(async (element) => {
+    const settling = element.ownerDocument.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(settling.map((animation) => animation.finished.catch(() => undefined)));
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+    context.fillStyle = getComputedStyle(element).color;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    (element as HTMLElement).style.color = "transparent";
+    return { box: { x: Math.ceil(x), y: Math.ceil(y), width: Math.floor(width), height: Math.floor(height) }, foreground: [r!, g!, b!] as const };
+  });
+  const png = await page.screenshot({ clip: box });
+  await button.evaluate((element) => (element as HTMLElement).style.removeProperty("color"));
+  const ground = await page.evaluate(async (base64) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: "image/png" }));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    return Array.from({ length: data.length / 4 }, (_, at) => [data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!] as const);
+  }, png.toString("base64"));
+  return Math.min(...ground.map((pixel) => contrastOf(foreground, pixel)));
+};
+
 /** Runs the check in light, then in dark, then leaves the page in light. */
 export const inBothSchemes = async (page: Page, check: (scheme: "light" | "dark") => Promise<void>) => {
   for (const scheme of ["light", "dark"] as const) {

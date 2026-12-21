@@ -849,7 +849,7 @@ Components	button/destructive/glass-inner-glow	COLOR	{color-alpha/white/55}	{col
 Components	button/destructive/glass-inner-glow-hover	COLOR	{button/destructive/glass-inner-glow}		
 Components	button/destructive/glass-inner-glow-pressed	COLOR	{button/destructive/glass-inner-glow}		
 Components	button/destructive/glass-sheen-hover-opacity	FLOAT	{button/destructive/glass-sheen-opacity}		
-Components	button/destructive/glass-sheen-opacity	FLOAT	{opacity/60}	{opacity/30}	
+Components	button/destructive/glass-sheen-opacity	FLOAT	{opacity/20}		
 Components	button/destructive/glass-sheen-pressed-opacity	FLOAT	{button/destructive/glass-sheen-opacity}		
 Components	button/destructive/glass-specular-hover-opacity	FLOAT	{button/destructive/glass-specular-opacity}		
 Components	button/destructive/glass-specular-opacity	FLOAT	{opacity/100}	{opacity/70}	
@@ -859,7 +859,7 @@ Components	button/destructive/icon-hover	COLOR	{button/destructive/foreground-ho
 Components	button/destructive/icon-pressed	COLOR	{button/destructive/foreground-pressed}		
 Components	button/destructive/shadow	COLOR	{color-alpha/red-500/30}	{color-alpha/red-500/35}	
 Components	button/destructive/shadow-hover	COLOR	{button/destructive/shadow}		
-Components	button/destructive/surface	COLOR	{color/red/400}	{color/red/500}	
+Components	button/destructive/surface	COLOR	{color/red/700}		
 Components	button/destructive/surface-hover	COLOR	{button/destructive/surface}		
 Components	button/destructive/surface-pressed	COLOR	{button/destructive/surface}		
 Components	button/focus-ring	COLOR	{text/muted}		
@@ -1347,6 +1347,13 @@ Components	confirm-dialog/footer-border	COLOR	{border/default}
 Components	confirm-dialog/footer-surface	COLOR	{surface/muted}		
 Components	confirm-dialog/footer-surface-opacity	FLOAT	72		
 Components	confirm-dialog/foreground	COLOR	{text/default}		
+Components	confirm-dialog/list/border	COLOR	{border/default}		
+Components	confirm-dialog/list/foreground	COLOR	{text/default}		
+Components	confirm-dialog/list/gap	FLOAT	{spacing/1}		
+Components	confirm-dialog/list/max-height	FLOAT	168		
+Components	confirm-dialog/list/padding-x	FLOAT	{spacing/3}		
+Components	confirm-dialog/list/padding-y	FLOAT	{spacing/2}		
+Components	confirm-dialog/list/surface	COLOR	{surface/muted}		
 Components	confirm-dialog/surface	COLOR	{surface/glass}		
 Components	confirm-dialog/title	COLOR	{text/default}		
 Components	confirm-dialog/width	FLOAT	380		

@@ -1,7 +1,7 @@
 import { openCanvas, roomShapes } from "./canvas.ts";
 import { putRecords } from "./media.ts";
 import { artifactColumn, backToChats, chatList, chatTitle, engineChats, expect, onlyChat, openedChat, openNewChat, openRail, promptBox, rowNames, say, tabs, test } from "./agent.ts";
-import { expectToken, inBothSchemes, styleOf } from "./kit.ts";
+import { expectToken, inBothSchemes, labelContrast, styleOf } from "./kit.ts";
 
 test("typing and Enter starts a chat: the message shows at once, the reply streams in and the chat gets its name; Shift+Enter breaks the line", async ({ page, agent }) => {
   await openCanvas(page, agent);
@@ -51,6 +51,7 @@ test("Delete asks first, then the chat is gone and what it changed on the canvas
   await inBothSchemes(page, async () => {
     expect(await styleOf(dialog.locator("[data-slot='alert-dialog-title']"), "font-size")).toBe("20px");
     await expectToken(dialog.getByRole("button", { name: "Delete chat" }), "background-color", "--button-destructive-surface");
+    expect(await labelContrast(dialog.getByRole("button", { name: "Delete chat" }))).toBeGreaterThanOrEqual(4.5);
     await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveAttribute("data-slot", "alert-dialog-close");
   });
   await dialog.getByRole("button", { name: "Cancel" }).click();
