@@ -100,7 +100,7 @@ const CodePath = ({ path }: { readonly path: string }) => {
     <span ref={ref} className="flex min-w-0" title={path}>
       {cut.hidden !== "" && (
         <>
-          <span aria-hidden className="shrink-0" data-testid="recap-code-ellipsis">
+          <span aria-hidden className="shrink-0 select-none" data-testid="recap-code-ellipsis">
             {PATH_ELLIPSIS}
           </span>
           <span className="sr-only" data-testid="recap-code-hidden">
