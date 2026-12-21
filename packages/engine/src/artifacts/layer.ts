@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
-import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
+import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, DialSkip, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
 import { UnframedError, unframedError } from "@unframed/contracts";
 import { type PictureLost, projectSlug, SCREEN_APPEARANCE_KEY, screenAppearanceOf, shapeKind } from "@unframed/domain";
 import { PreferencesStore } from "../preferencesStore.ts";
@@ -78,6 +78,7 @@ export class Artifacts extends Context.Service<
     readonly sourceTree: (project: string, file: string) => Effect.Effect<{ ready: boolean; elements: SourceTreeElement[]; offTokens: OffTokenFound[] }, UnframedError>;
     readonly prepareEdit: (project: string, shapeId: string) => Effect.Effect<{ file: string }, UnframedError>;
     readonly edit: (project: string, shapeId: string, baseFile: string, edits: SourceEdit[]) => Effect.Effect<{ file: string; summary: string[] }, UnframedError>;
+    readonly applyDials: (project: string, shapeId: string, baseFile: string, values: Readonly<Record<string, string | number | boolean>>) => Effect.Effect<{ file: string; written: string[]; skipped: DialSkip[] }, UnframedError>;
     readonly images: (project: string, originalNames: boolean) => Effect.Effect<{ images: ArtifactImage[] }, UnframedError>;
     readonly findChrome: () => Promise<string | undefined>;
     readonly chrome: HeadlessChrome;
@@ -448,6 +449,7 @@ export const artifactsLayer = Layer.effect(
       sourceTree: (project, file) => fromEdits(() => edits.sourceTree(project, file)),
       prepareEdit: (project, shapeId) => fromEdits(() => edits.prepareEdit(project, shapeId)),
       edit: (project, shapeId, baseFile, list) => fromEdits(() => edits.edit(project, shapeId, baseFile, list)),
+      applyDials: (project, shapeId, baseFile, values) => fromEdits(() => edits.applyDials(project, shapeId, baseFile, values)),
       images: (project, originalNames) => fromEdits(() => edits.images(project, originalNames)),
       findChrome: chrome,
       chrome: headless,

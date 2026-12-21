@@ -1,0 +1,52 @@
+{
+  "type": "parameters",
+  "shapeId": "shape:card",
+  "kind": "page",
+  "title": "Card",
+  "name": "Look",
+  "schema": {
+    "size": {
+      "kind": "range",
+      "value": 12,
+      "min": 8,
+      "max": 40
+    },
+    "accent": {
+      "kind": "color",
+      "value": "#a78bfa"
+    },
+    "layout": {
+      "kind": "folder",
+      "of": {
+        "dense": {
+          "kind": "boolean",
+          "value": false
+        },
+        "style": {
+          "kind": "select",
+          "value": "soft",
+          "options": [
+            "soft",
+            "sharp"
+          ]
+        }
+      }
+    }
+  },
+  "values": {
+    "size": 20,
+    "accent": "#a78bfa",
+    "layout": {
+      "dense": true,
+      "style": "sharp"
+    }
+  },
+  "changed": true,
+  "canApply": true,
+  "agent": {
+    "state": "sent",
+    "by": "add",
+    "chatId": "chat-card",
+    "error": null
+  }
+}

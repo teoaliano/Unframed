@@ -5,6 +5,7 @@
  * placeholder's run marker is the second copy.
  */
 import { randomUUID } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
@@ -187,8 +188,8 @@ const topIndexOf = (records: ReadonlyArray<TLRecord>, pageId: string): IndexKey 
     .at(-1) ?? null;
 
 /** An empty video shape at `at` carrying `meta`: a render placeholder, or the shape a result fills. */
-const videoShape = (records: ReadonlyArray<TLRecord>, id: string, at: { x: number; y: number; w: number; h: number }, unframed: Record<string, unknown>): TLRecord => {
-  const pageId = records.find((record) => record.typeName === "page")?.id ?? "page:page";
+const videoShape = (records: ReadonlyArray<TLRecord>, id: string, at: { x: number; y: number; w: number; h: number }, unframed: Record<string, unknown>, sources: ReadonlyArray<string>): TLRecord => {
+  const pageId = pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, sources);
   return {
     id,
     typeName: "shape",
@@ -375,7 +376,7 @@ export const renderJobsLayer = Layer.effect(
             y: boxes.length === 0 ? 0 : Math.min(...boxes.map((box) => box.y)),
             ...RESULT_SIZE,
           };
-          const shape = videoShape(records, `shape:${randomUUID()}`, at, { result: resultMeta(params.model, done.startedAt, recipe.sources) });
+          const shape = videoShape(records, `shape:${randomUUID()}`, at, { result: resultMeta(params.model, done.startedAt, recipe.sources) }, recipe.sources);
           const filled = fillChange(shape as unknown as Shape, landed);
           await applyRoom(project, filled, record.id);
         } else logInfo(`${record.id}: output 1 landed after its placeholder was deleted → ${join(folder, file)}`);
@@ -557,7 +558,7 @@ export const renderJobsLayer = Layer.effect(
       const placeholder = videoShape(records, shapeId, request.landing, {
         run: { runId: jobId, runIndex: 1, startedAt, durable: { params } },
         result: resultMeta(model, startedAt, request.recipe.sources),
-      });
+      }, request.recipe.sources);
       if (!(await applyRoom(project, { put: [placeholder], remove: [] }, jobId))) {
         // No placeholder: the collector puts the result at the landing spot instead.
         await persistJob(dir, jobId, { landing: request.landing }).catch((error: unknown) => logError(`job store write failed: ${errorText(error)}`));

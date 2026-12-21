@@ -7,8 +7,11 @@ function initialState(currentVersion, { notAppliedVersion = null } = {}) {
     percent: null,
     message: null,
     notAppliedVersion,
+    checkedAt: null,
   };
 }
+
+const checked = (state, event) => (event.at == null ? state.checkedAt : event.at);
 
 function reduce(state, event) {
   if (state.status === 'installing' && event.type !== 'install-failed') return state;
@@ -19,18 +22,19 @@ function reduce(state, event) {
       return { ...state, status: state.downloadedVersion ? 'downloaded' : 'checking', message: null };
     case 'check-failed':
       return state.downloadedVersion
-        ? { ...state, status: 'downloaded' }
-        : { ...state, status: 'error', message: event.message, percent: null };
+        ? { ...state, status: 'downloaded', checkedAt: checked(state, event) }
+        : { ...state, status: 'error', message: event.message, percent: null, checkedAt: checked(state, event) };
     case 'not-available':
       return state.downloadedVersion
-        ? { ...state, status: 'downloaded' }
-        : { ...state, status: 'idle', availableVersion: null, percent: null, message: null };
+        ? { ...state, status: 'downloaded', checkedAt: checked(state, event) }
+        : { ...state, status: 'idle', availableVersion: null, percent: null, message: null, checkedAt: checked(state, event) };
     case 'available':
-      if (state.downloadedVersion === event.version) return { ...state, status: 'downloaded' };
-      if (state.status === 'downloading' && state.availableVersion === event.version) return state;
+      if (state.downloadedVersion === event.version) return { ...state, status: 'downloaded', checkedAt: checked(state, event) };
+      if (state.status === 'downloading' && state.availableVersion === event.version) return { ...state, checkedAt: checked(state, event) };
       return {
         ...state,
         status: 'available',
+        checkedAt: checked(state, event),
         availableVersion: event.version,
         downloadedVersion: null,
         percent: null,

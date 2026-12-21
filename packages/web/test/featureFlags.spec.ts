@@ -9,6 +9,7 @@ import { makeTempDir, type TestEngine } from "../../engine/test/engineProcess.ts
 import { filledArtifact } from "./artifacts.ts";
 import { column, frameOf, region } from "./editorHarness.ts";
 import { toolbar } from "./generation.ts";
+import { openSettings } from "./settings.ts";
 import { clickShape, nodeCard, nodeShape, promptShape, seedBoard, wireShape } from "./nodes.ts";
 import { makeRepo, repoEngineEnv } from "../../engine/test/gitRepos.ts";
 import { startHostedEngine } from "./fixtures.ts";
@@ -25,7 +26,7 @@ const test = base.extend<{ plain: TestEngine }>({
 test("with nodes off, Node is in neither add menu, and an existing node and wire show read-only", async ({ page, plain }) => {
   await openCanvas(page, plain);
   await page.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Prompt", "Image", "Video", "Audio", "Group", "Page", "Motion"]);
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Prompt", "Text box", "Image", "Video", "Audio", "Group", "Page", "Motion"]);
   await page.keyboard.press("Escape");
   const empty = await emptyCanvasPoint(page);
   await page.mouse.click(empty.x, empty.y, { button: "right" });
@@ -274,4 +275,11 @@ test("with repositories off, a turn's code changes still list on its recap card,
   } finally {
     await off.dispose();
   }
+});
+
+test("with native-app off, Settings has no iPhone and iPad app section", async ({ page, plain }) => {
+  await openCanvas(page, plain);
+  const dialog = await openSettings(page);
+  await expect(dialog.getByRole("tab", { name: "General", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: "iPhone and iPad app" })).toHaveCount(0);
 });

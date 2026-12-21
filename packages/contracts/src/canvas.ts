@@ -62,6 +62,7 @@ const unframedMeta = { unframed: T.jsonValue.optional() };
 export interface PromptMeta {
   readonly ref: string;
   readonly sized?: boolean;
+  readonly box?: { readonly h: number };
   readonly unframed?: unknown;
 }
 
@@ -413,7 +414,7 @@ const buildSchema = (refusalOf?: (kit: Kit) => string | null): TLSchema => {
   const built = createTLSchema({
     shapes: {
       ...keptShapes,
-      text: { ...keptShapes.text, meta: { ...refMeta, sized: T.boolean.optional() } },
+      text: { ...keptShapes.text, meta: { ...refMeta, sized: T.boolean.optional(), box: T.object({ h: T.positiveNumber }).optional() } },
       image: { ...keptShapes.image, meta: refMeta },
       video: { ...keptShapes.video, meta: refMeta },
       frame: { ...keptShapes.frame, meta: unframedMeta },

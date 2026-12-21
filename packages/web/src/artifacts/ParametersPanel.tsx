@@ -25,6 +25,8 @@ import { Tip } from "../chrome/ui.tsx";
 import { useCanvasProject, useEngine } from "../context.ts";
 import { repositoryState } from "../repositories/store.ts";
 import { ParametersContent, type ParameterInstructions } from "./editor/Parameters.tsx";
+import { NativeParameters } from "./NativeParameters.tsx";
+import { useNativePanel } from "../native/panelBridge.ts";
 import { canvasRoom, placeBeside } from "../generate/floating.ts";
 import { useFloatingPlacement } from "./panelPlacement.ts";
 import { usePanelPrefs } from "./panelPrefs.ts";
@@ -68,6 +70,7 @@ export const ParametersPanel = ({ shapeId }: { readonly shapeId: TLShapeId }) =>
   const editor = useEditor();
   const engine = useEngine();
   const narrow = useNarrowWindow();
+  const native = useNativePanel();
   const [prefs, savePrefs] = usePanelPrefs(engine);
   const [element, setElement] = useState<HTMLElement | null>(null);
   const project = useCanvasProject();
@@ -134,9 +137,12 @@ export const ParametersPanel = ({ shapeId }: { readonly shapeId: TLShapeId }) =>
     };
   }, [element]);
 
+  const post = (values: unknown) => artifactsOf(editor).posts.get(shapeId)?.(values);
+  if (native && facts) {
+    return <NativeParameters shapeId={shapeId} kind={facts.kind} title={facts.title === "" ? shapeId.replace(/^shape:/, "") : facts.title} announcement={announcement} saved={facts.dials} post={post} close={close} />;
+  }
   if (!facts || !prefs || shown === undefined) return null;
   const title = facts.title === "" ? shapeId.replace(/^shape:/, "") : facts.title;
-  const post = (values: unknown) => artifactsOf(editor).posts.get(shapeId)?.(values);
   const floating = shown === "float";
   const switchMode = () => savePrefs({ ...prefs, mode: prefs.mode === "dock" ? "float" : "dock" } satisfies PanelPrefs);
   const onHeaderDown = (event: ReactPointerEvent<HTMLElement>) => {

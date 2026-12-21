@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import type { IpadDevice } from "@unframed/contracts";
 import { deviceNameFor, pairingAttempt, startPairingCode, type PendingCode } from "@unframed/domain";
 import { writeFileAtomic } from "../atomicFile.ts";
+import { signPathFor, verifySignedPath } from "../http/signedPath.ts";
 import { errorText, logError } from "../log.ts";
 
 const LAST_SEEN_WRITE_MS = 60_000;
@@ -92,6 +93,16 @@ export class DeviceStore {
       if (known.length === digest.length && timingSafeEqual(known, digest)) return { id: device.id, name: device.name };
     }
     return undefined;
+  }
+
+  signPath(deviceId: string, path: string, ttlMs: number, now: number = Date.now()): string | undefined {
+    const device = this.devices.find((candidate) => candidate.id === deviceId);
+    return device === undefined ? undefined : signPathFor(device.id, device.tokenSha256, path, ttlMs, now);
+  }
+
+  verifyPath(path: string, token: string, now: number = Date.now()): { id: string } | undefined {
+    if (this.refusing) return undefined;
+    return verifySignedPath(path, token, (id) => this.devices.find((candidate) => candidate.id === id)?.tokenSha256, now);
   }
 
   list(): IpadDevice[] {

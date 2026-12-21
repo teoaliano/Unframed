@@ -17,3 +17,6 @@ playwright-report/
 /attachments/
 /agent-connections.json
 /mcp-endpoint.json
+apps/ios/.build/
+apps/ios/.swiftpm/
+apps/ios/*.xcodeproj/

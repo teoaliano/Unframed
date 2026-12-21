@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { view, DOWNLOAD_URL, INSTALL_URL } = require('../src/updates/pill');
+const vm = require('node:vm');
+const { view, stateScript, DOWNLOAD_URL, INSTALL_URL, CHECK_URL, UPDATE_STATE_EVENT } = require('../src/updates/pill');
 const { initialState, reduce } = require('../src/updates/machine');
 
 const run = (...events) => events.reduce(reduce, initialState('1.0.0'));
@@ -59,4 +60,26 @@ test('an install that did not apply is reported once nothing else is showing', (
   assert.match(v.text, /1\.1\.0/);
   assert.equal(v.action, null);
   assert.equal(view(reduce(state, { type: 'available', version: '1.1.0' })).stage, 'available');
+});
+
+test('the state script hands the whole updater state to the page as an event', () => {
+  const heard = [];
+  const window = { dispatchEvent: (event) => heard.push(event) };
+  class CustomEvent {
+    constructor(type, init) {
+      this.type = type;
+      this.detail = init.detail;
+    }
+  }
+  const state = run(enabled, { type: 'available', version: '1.1.0', at: 42 });
+  vm.runInNewContext(stateScript(state), { window, CustomEvent });
+  assert.equal(heard.length, 1);
+  assert.equal(heard[0].type, UPDATE_STATE_EVENT);
+  assert.deepEqual(JSON.parse(JSON.stringify(heard[0].detail)), state);
+  assert.equal(heard[0].detail.checkedAt, 42);
+});
+
+test('the page asks for a check on its own link', () => {
+  assert.equal(CHECK_URL, 'unframed-update://check');
+  assert.equal(UPDATE_STATE_EVENT, 'unframed:update-state');
 });

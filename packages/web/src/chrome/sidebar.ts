@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export type SidebarSection = "agent" | "library" | "kit";
+export type SidebarSection = "pages" | "agent" | "library" | "kit";
 
 let section: SidebarSection | null = null;
 const listeners = new Set<() => void>();

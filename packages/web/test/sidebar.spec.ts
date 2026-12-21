@@ -7,11 +7,11 @@ const setLayout = async (engine: Parameters<typeof rpcOf>[0], value: "panel" | "
   await (await rpcOf(engine)).call("preferences.set", { key: "agent.chatLayout", value });
 };
 
-test("the sidebar's column holds Agent, Library and Design system, the bottom toolbar no longer does, and an icon opens and closes its panel", async ({ page, agent }) => {
+test("the sidebar's column holds Pages, Agent, Library and Design system, the bottom toolbar no longer does, and an icon opens and closes its panel", async ({ page, agent }) => {
   await openCanvas(page, agent);
   const sidebar = page.getByTestId("sidebar");
-  await expect(sidebar.getByRole("button")).toHaveText(["", "", ""]);
-  for (const name of ["Agent", "Library", "Design system"]) await expect(sidebar.getByRole("button", { name })).toBeVisible();
+  await expect(sidebar.getByRole("button")).toHaveText(["", "", "", ""]);
+  for (const name of ["Pages", "Agent", "Library", "Design system"]) await expect(sidebar.getByRole("button", { name })).toBeVisible();
   for (const name of ["Agent", "Library", "Kit"]) await expect(page.getByTestId("bottom-toolbar").getByRole("button", { name, exact: true })).toHaveCount(0);
   const column = (await sidebar.boundingBox())!;
   expect(column.x).toBe(0);

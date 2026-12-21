@@ -36,6 +36,7 @@ export interface EffectiveSettings {
   readonly claudeConfigDir: string;
   readonly ipadAccess: string;
   readonly ipadPort: string;
+  readonly nativeAccess: string;
 }
 
 /** A `.env` value, else a process environment value. An empty value counts as unset. */
@@ -66,6 +67,7 @@ export const effectiveSettings = (fileVars: EnvVars, processEnv: EnvVars): Effec
     claudeConfigDir: value("CLAUDE_CONFIG_DIR") ?? "",
     ipadAccess: value("IPAD_ACCESS") ?? "",
     ipadPort: value("IPAD_PORT") ?? "",
+    nativeAccess: value("NATIVE_ACCESS") ?? "",
   };
 };
 

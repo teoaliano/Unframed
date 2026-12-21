@@ -17,6 +17,8 @@ import { GENERATION_PROVIDERS, isGenerationProvider, providerField, providerServ
 import { VERCEL_BAD_PROVIDER } from "../vercel.ts";
 import { FEATURE_OFF_MESSAGES, type Features } from "../features.ts";
 import { normaliseRoute, SCREEN_DEFAULT_VIEWPORT } from "../screens.ts";
+import { estimatedPromptWidth, estimatedTextHeight } from "../storedBoxes.ts";
+import { clampTextBoxSize, TEXT_BOX_SIZE, textBoxHeightOfText, textBoxTextWidth, textBoxWidthOfPrompt } from "../textBox.ts";
 import { NODE_DEFAULT_SIZE, NODE_MEDIA, NODE_MIN_HEIGHT, NODE_WIDTH, WIRE_ROLES } from "@unframed/contracts";
 
 export interface CanvasRecord {
@@ -240,6 +242,7 @@ export const canvasView = (input: CanvasViewInput): CanvasView => {
     switch (fact.kind) {
       case "prompt":
         entry.text = fact.text ?? "";
+        if (obj(record.meta).box !== undefined) entry.box = true;
         break;
       case "image":
       case "video": {
@@ -645,7 +648,17 @@ const create = (batch: Batch, ctx: BatchContext, op: Record<string, unknown>): v
   let record: CanvasRecord;
   switch (kind) {
     case "prompt": {
-      const { text, ...rest } = props;
+      const { text, box, ...rest } = props;
+      if (box !== undefined && typeof box !== "boolean") refuse("create: a prompt's props.box is true or false");
+      if (box === true) {
+        const size = clampTextBoxSize({ w: w ?? TEXT_BOX_SIZE.w, h: h ?? TEXT_BOX_SIZE.h });
+        record = {
+          ...base,
+          props: { color: "black", size: "s", font: "sans", textAlign: "start", autoSize: false, scale: 1, ...rest, w: size.w, richText: richTextOf(typeof text === "string" ? text : "") },
+          meta: { ref: ref(), box: { h: size.h } },
+        };
+        break;
+      }
       record = {
         ...base,
         props: {
@@ -906,6 +919,14 @@ const update = (batch: Batch, ctx: BatchContext, op: Record<string, unknown>): v
     }
     return applyPatch(batch, shape, props, rest);
   }
+  if (shape.type === "text" && "box" in patch) {
+    const { box, ...rest } = patch;
+    if (box !== true && box !== false && box !== null) refuse("update: a prompt's props.box is true or false");
+    const converted = box === true ? asTextBox(shape) : asPrompt(shape);
+    batch.put(converted);
+    if (Object.keys(rest).length === 0) return;
+    return update(batch, ctx, { ...op, props: rest });
+  }
   if (TEXT_LABEL_TYPES.has(shape.type ?? "") && "text" in patch) {
     const { text, ...rest } = patch;
     props.richText = richTextOf(typeof text === "string" ? text : "");
@@ -925,6 +946,21 @@ const update = (batch: Batch, ctx: BatchContext, op: Record<string, unknown>): v
     return applyPatch(batch, shape, props, { ...rest, scale: capped === 1 ? null : capped });
   }
   applyPatch(batch, shape, props, patch);
+};
+
+const asTextBox = (shape: CanvasRecord): CanvasRecord => {
+  const { sized, ...meta } = obj(shape.meta);
+  if (meta.box !== undefined) return shape;
+  const props = obj(shape.props);
+  const textWidth = estimatedPromptWidth(props, sized === true);
+  return { ...shape, props: { ...props, w: textBoxWidthOfPrompt(textWidth) }, meta: { ...meta, box: { h: textBoxHeightOfText(estimatedTextHeight(props, textWidth)) } } };
+};
+
+const asPrompt = (shape: CanvasRecord): CanvasRecord => {
+  const { box, ...meta } = obj(shape.meta);
+  if (box === undefined) return shape;
+  const props = obj(shape.props);
+  return { ...shape, props: { ...props, w: textBoxTextWidth(Number(props.w) || TEXT_BOX_SIZE.w) }, meta: { ...meta, sized: true } };
 };
 
 const applyPatch = (batch: Batch, shape: CanvasRecord, props: Record<string, unknown>, patch: Record<string, unknown>): void => {
@@ -964,9 +1000,15 @@ const resize = (batch: Batch, op: Record<string, unknown>): void => {
       batch.put({ ...shape, props: { ...props, ...size } });
       return;
     }
-    case "text":
+    case "text": {
+      if (obj(shape.meta).box !== undefined) {
+        const size = clampTextBoxSize({ w: w as number, h: h as number });
+        batch.put({ ...shape, props: { ...props, w: size.w }, meta: { ...obj(shape.meta), box: { h: size.h } } });
+        return;
+      }
       batch.put({ ...shape, props: { ...props, w }, meta: { ...obj(shape.meta), sized: true } });
       return;
+    }
     case "node":
       batch.put({ ...shape, props: { ...props, w: Math.min(NODE_WIDTH.max, Math.max(NODE_WIDTH.min, w as number)), h: Math.max(NODE_MIN_HEIGHT, h as number) } });
       return;

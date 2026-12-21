@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { pageOfShapes, type PageRecordLike } from "@unframed/domain";
 import {
   AGENT_ARTIFACT_SIZE,
   agentShapeId,
@@ -38,7 +39,6 @@ type Shape = TLRecord & { type: string; props: Record<string, unknown>; meta: Re
 
 const isShape = (record: TLRecord | undefined): record is Shape => record?.typeName === "shape";
 
-const PAGE_ID = "page:page";
 
 const findComponent = (records: ReadonlyArray<TLRecord>, shapeId: string): { shape: Shape } | { error: string } => {
   const shape = records.find((record) => record.id === roomShapeId(shapeId));
@@ -112,7 +112,7 @@ export class ComponentTools {
       return refuse(`the component could not be written: ${error instanceof Error ? error.message : String(error)}`);
     }
 
-    const pageId = records.find((record) => record.typeName === "page")?.id ?? PAGE_ID;
+    const pageId = pageOfShapes(records as unknown as ReadonlyArray<PageRecordLike>, [target?.id, ...turn.selection]);
     let next: Shape;
     if (target !== undefined) {
       next = { ...target, props: { ...target.props, file: written.file, ...(given !== undefined && title !== target.props.title ? { title } : {}) } } as Shape;

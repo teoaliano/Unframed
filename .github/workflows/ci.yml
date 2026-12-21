@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       engine: ${{ steps.filter.outputs.engine }}
+      native: ${{ steps.filter.outputs.native }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +33,7 @@ jobs:
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             echo "engine=true" >> "$GITHUB_OUTPUT"
+            echo "native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files=$(git diff --no-renames --name-only "origin/$BASE...HEAD")
@@ -39,6 +41,8 @@ jobs:
           if [ -n "$outside" ]; then engine=true; else engine=false; fi
           echo "engine=$engine" >> "$GITHUB_OUTPUT"
           echo "Files the engine jobs test: ${outside:-none}"
+          native=$(printf '%s\n' "$files" | awk '/^(apps\/ios\/|packages\/contracts\/|packages\/engine\/)/')
+          if [ -n "$native" ]; then echo "native=true" >> "$GITHUB_OUTPUT"; else echo "native=false" >> "$GITHUB_OUTPUT"; fi
 
   unit:
     name: unit and bundle
@@ -136,10 +140,40 @@ jobs:
           path: test-results
           if-no-files-found: ignore
           retention-days: 14
+  native:
+    name: native
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Swift package tests against a real engine
+        working-directory: apps/ios
+        run: swift test
+
+      - name: The iPhone and iPad app builds
+        working-directory: apps/ios
+        run: |
+          brew install xcodegen
+          xcodegen generate --quiet
+          git diff --exit-code -- App/Info.plist
+          xcodebuild -project Unframed.xcodeproj -scheme Unframed -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 
   test:
     name: test
-    needs: [changes, unit, browser]
+    needs: [changes, unit, browser, native]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -149,6 +183,8 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           UNIT: ${{ needs.unit.result }}
           BROWSER: ${{ needs.browser.result }}
+          NATIVE: ${{ needs.native.result }}
+          NATIVE_CHANGED: ${{ needs.changes.outputs.native }}
         run: |
           test "$CHANGES" = success || { echo "changes: $CHANGES"; exit 1; }
           check() {
@@ -158,3 +194,4 @@ jobs:
           }
           check "unit and bundle" "$UNIT"
           check "browser shards" "$BROWSER"
+          if [ "$NATIVE" != success ] && ! { [ "$NATIVE" = skipped ] && [ "$NATIVE_CHANGED" = false ]; }; then echo "native: $NATIVE"; exit 1; fi
