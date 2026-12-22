@@ -23,6 +23,7 @@ interface EditServiceDeps {
   readonly folder: (project: string) => Promise<string | undefined>;
   readonly read: (project: string) => Promise<ReadonlyArray<TLRecord>>;
   readonly swapFile: (project: string, shapeId: string, from: string, to: string) => Promise<string>;
+  readonly landFile: (project: string, shapeId: string, from: string, to: string, held?: Readonly<Record<string, unknown>>) => Promise<string>;
 }
 
 type Origin = CommittedChange["origin"];
@@ -181,6 +182,15 @@ export const artifactEditService = (deps: EditServiceDeps) => {
     const prepared = kind === "component" ? ready : (await pinComponents(dir, records, ready)).html;
     const written = await saveEdit(dir, { kind, html: prepared, title: artifactTitle(props), of: baseFile, shapeId, edits: result.summary, tag });
     return { file: written.file, summary: result.summary };
+  },
+
+  landEdit: async (project: string, shapeId: string, from: string, to: string, held: Readonly<Record<string, unknown>> | undefined): Promise<{ file: string }> => {
+    const dir = await folderOf(deps, project);
+    artifactShape(await deps.read(project), shapeId);
+    if (!isBareFileName(to)) throw unframedError("bad_request", "That is not a file in this project.");
+    const info = await stat(join(dir, to)).catch(() => undefined);
+    if (info === undefined || !info.isFile()) throw unframedError("not_found", `No file ${to} in this project.`);
+    return { file: await deps.landFile(project, shapeId, from, to, held) };
   },
 
   applyDials: async (project: string, shapeId: string, baseFile: string, values: Readonly<Record<string, string | number | boolean>>): Promise<{ file: string; written: string[]; skipped: DialSkip[] }> => {
