@@ -6,7 +6,7 @@ import { cn } from "~/lib/utils";
 import { Tip } from "../../chrome/ui.tsx";
 import { platform } from "../../canvas/platform.ts";
 import { returnQueued, sendQueued, steerSkills } from "../queue.tsx";
-import { useProviders, useQueue, useWatchedThread, type ChatClient, type QueuedMessage } from "../store.ts";
+import { useQueue, useWatchedThread, type ChatClient, type QueuedMessage } from "../store.ts";
 
 const QUEUED_DRAG_TYPE = "application/x-unframed-queued-message";
 // A longer queue shows its first messages and a button that shows the rest.
@@ -35,7 +35,6 @@ export interface UpNextProps {
 export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, onEdit, onCancelEdit }: UpNextProps) => {
   const queue = useQueue(client, chatId);
   const chat = useWatchedThread(client, chatId);
-  useProviders(client);
   const [showAll, setShowAll] = useState(false);
   const listId = useId();
   const [drag, setDrag] = useState<{ readonly id: string; readonly insertIndex: number | null } | null>(null);
