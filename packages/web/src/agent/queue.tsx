@@ -29,7 +29,8 @@ export const sendQueued = async (client: ChatClient, threadId: string, id: strin
     await sendMessage(client, threadId, item.message, { steer: true });
     client.takeQueued(threadId, id);
   } catch (error) {
-    client.updateQueue(threadId, (queue) => queue.map((known) => (known.id === id ? { ...known, state: "waiting" } : known)));
+    const state = client.thread(threadId)?.latestTurn?.state === "running" ? "waiting" : "failed";
+    client.updateQueue(threadId, (queue) => queue.map((known) => (known.id === id ? { ...known, state, after: boundary } : known)));
     client.reportError(error);
   }
 };

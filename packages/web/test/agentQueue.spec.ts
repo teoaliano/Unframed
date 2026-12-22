@@ -401,3 +401,48 @@ test("Cancel leaves a queued message with its chips and files as they were and g
   await answerApproval(agent, chatId);
   await expect.poll(() => sentMessage(agent, chatId, "keep me")).toEqual({ selection: ["shape:p1", "shape:p2"], files: ["queued.txt"] });
 });
+
+test("a queued message the engine refuses once the chat is idle stays in Up next marked as failed and is not sent again by itself; Send now retries it once, and an edit sends it", async ({ page, agent }) => {
+  let attempts = 0;
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame._tag === "Request" && frame.tag === "orchestration.dispatchCommand" && frame.payload?.type === "thread.turn.start" && frame.payload.message?.text === "/tidy the board") {
+        attempts += 1;
+        return server.send(JSON.stringify({ ...frame, payload: { ...frame.payload, message: { ...frame.payload.message, text: " " } } }));
+      }
+      server.send(message);
+    });
+  });
+  const { panel, chatId } = await parkedChat(page, agent);
+  await type(panel, "/tidy the board");
+  const queued = panel.getByTestId("queued-message");
+  await expect(queued).toHaveCount(1);
+
+  await answerApproval(agent, chatId);
+  await expect.poll(async () => (await engineChat(agent, chatId)).latestTurn?.state).toBe("completed");
+  await expect(queued).toHaveAttribute("data-state", "failed");
+  await expect(queued).toHaveAccessibleName("Queued message 1 of 1, failed to send");
+  await expect(queued.getByText("Failed to send", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Say something first.", { exact: true })).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(attempts).toBe(1);
+  await expect(queued).toHaveCount(1);
+  expect(await userTexts(agent, chatId)).toEqual(["park here"]);
+
+  await queued.getByRole("button", { name: "Send now" }).click();
+  await expect.poll(() => attempts).toBe(2);
+  await expect(queued).toHaveAttribute("data-state", "failed");
+  await page.waitForTimeout(1000);
+  expect(attempts).toBe(2);
+
+  await queued.getByRole("button", { name: "Edit queued message" }).click();
+  await expect(queued).toContainText("Editing in the composer");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("/tidy the whole board");
+  await page.keyboard.press("Enter");
+  await expect(queued).toHaveCount(0);
+  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "/tidy the whole board"]);
+  expect(attempts).toBe(2);
+});
