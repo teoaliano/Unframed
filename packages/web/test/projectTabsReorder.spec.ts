@@ -8,20 +8,32 @@ const tab = (page: Page, name: string) => page.locator(`[role=tab][data-project=
 const item = (page: Page, name: string) => page.locator(`[data-tab-item="${name}"]`);
 const active = (page: Page) => page.locator("[role=tab][data-active='true']");
 
+const switchTo = async (page: Page, engine: TestEngine, name: string) => {
+  await (await engine.rpc()).call("projects.create", { name });
+  await page.getByRole("button", { name: "All projects" }).click();
+  await page.getByRole("menuitemradio", { name }).click();
+  await expect(active(page)).toHaveText(name);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+};
+
 const openTabs = async (page: Page, engine: TestEngine, names: ReadonlyArray<string>) => {
   await openCanvas(page, engine, "default");
-  for (const name of names) {
-    await (await engine.rpc()).call("projects.create", { name });
-    await page.getByRole("button", { name: "All projects" }).click();
-    await page.getByRole("menuitemradio", { name }).click();
-    await expect(active(page)).toHaveText(name);
-  }
+  for (const name of names) await switchTo(page, engine, name);
 };
 
 const savedTabs = async (engine: TestEngine) => (await (await engine.rpc()).call("preferences.get", { keys: ["project.tabs"] })).values["project.tabs"];
 
 const translateX = (page: Page, name: string) =>
   item(page, name).evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform === "none" ? undefined : getComputedStyle(element).transform).m41);
+
+const pressAndDrag = async (page: Page, name: string, dx: number) => {
+  const from = (await tab(page, name).boundingBox())!;
+  const y = from.y + from.height / 2;
+  await page.mouse.move(from.x + from.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + dx, y, { steps: 6 });
+  return { x: from.x + from.width / 2 + dx, y };
+};
 
 test("a dragged tab follows the pointer while the others slide aside, and it lands where it was dropped", async ({ page, engine }) => {
   await openTabs(page, engine, ["beta", "gamma"]);
@@ -59,6 +71,18 @@ test("Escape during a drag puts the tabs back, and a press without movement stil
   await expect(active(page)).toHaveText("beta");
   await tab(page, "default").click();
   await expect(active(page)).toHaveText("default");
+});
+
+test("a tab drags while the project it just opened is still loading its canvas", async ({ page, engine }) => {
+  await page.routeWebSocket(/\/sync\/beta\b/, () => {});
+  await openTabs(page, engine, ["beta"]);
+  await expect(page.locator("[data-canvas-project='beta'] .tl-loading")).toBeAttached();
+  const pointer = await pressAndDrag(page, "beta", -40);
+  await expect(item(page, "beta")).toHaveAttribute("data-dragging", "");
+  const target = (await tab(page, "default").boundingBox())!;
+  await page.mouse.move(target.x + 4, pointer.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(tabs(page)).toHaveText(["beta", "default"]);
 });
 
 test("Alt+ArrowLeft and Alt+ArrowRight move the focused tab", async ({ page, engine }) => {
@@ -110,9 +134,7 @@ test("an unpinned tab cannot be dragged in front of a pinned one, and Alt+ArrowL
   await tab(page, "beta").click({ button: "right" });
   await page.getByTestId("tab-menu").getByRole("menuitem", { name: "Pin tab" }).click();
   await expect(tab(page, "beta")).toHaveAttribute("data-pinned", "true");
-  await (await engine.rpc()).call("projects.create", { name: "gamma" });
-  await page.getByRole("button", { name: "All projects" }).click();
-  await page.getByRole("menuitemradio", { name: "gamma" }).click();
+  await switchTo(page, engine, "gamma");
   await expect(page.locator("[role=tab]:not([data-pinned])")).toHaveText(["default", "gamma"]);
 
   const from = (await tab(page, "gamma").boundingBox())!;
@@ -127,15 +149,6 @@ test("an unpinned tab cannot be dragged in front of a pinned one, and Alt+ArrowL
   await page.keyboard.press("Alt+ArrowLeft");
   expect(await page.locator("[role=tab]").first().getAttribute("data-project")).toBe("beta");
 });
-
-const pressAndDrag = async (page: Page, name: string, dx: number) => {
-  const from = (await tab(page, name).boundingBox())!;
-  const y = from.y + from.height / 2;
-  await page.mouse.move(from.x + from.width / 2, y);
-  await page.mouse.down();
-  await page.mouse.move(from.x + from.width / 2 + dx, y, { steps: 6 });
-  return { x: from.x + from.width / 2 + dx, y };
-};
 
 for (const [what, lose] of [
   ["the window losing focus", (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("blur")))],

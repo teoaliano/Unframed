@@ -22,6 +22,18 @@ test("the strip opens projects as tabs; the active tab is the canvas on screen; 
   await expect(page.locator("[data-canvas-project='beta'] .tl-canvas")).toBeVisible();
 });
 
+test("the strip stays on top and answers a press while a project's canvas is still loading", async ({ page, engine }) => {
+  await page.routeWebSocket(/\/sync\/beta\b/, () => {});
+  await openCanvas(page, engine, "default");
+  await openInTab(page, engine, "beta");
+  await expect(page.locator("[data-canvas-project='beta'] .tl-loading")).toBeAttached();
+  await expect(page.locator("[data-canvas-project='beta'] .tl-loading")).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("tablist", { name: "Open projects" })).toBeVisible();
+  await page.getByRole("tab", { name: "default", exact: true }).click({ timeout: 3000 });
+  await expect(active(page)).toHaveText("default");
+  await expect(page.locator("[data-canvas-project='default'] .tl-canvas")).toBeVisible();
+});
+
 test("a switch still happens within its two-second cap when the window stops drawing frames, as a hidden or minimized window does", async ({ page, engine }) => {
   await openCanvas(page, engine, "default");
   await openInTab(page, engine, "beta");

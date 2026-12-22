@@ -49,6 +49,10 @@
   --tl-shadow-4: var(--tldraw-shadow-4);
 }
 
+:root .tl-loading {
+  z-index: 0;
+}
+
 /* tldraw's UI chrome takes the kit's sans stack; shape content keeps tldraw_sans. */
 .tlui-layout,
 .tlui-menu,
