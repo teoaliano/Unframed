@@ -67,7 +67,7 @@ async function setup({ appName = 'Unframed.app', fromVersion = '1.0.0', zipVersi
     run,
     log,
     handoffLog,
-    ...(waitMs ? { waitMs } : {}),
+    waitMs,
     ...(systemOpener ? {} : { opener }),
     ...(handOff ? { handOff: (args) => handOffs.push(args) } : {}),
   });
