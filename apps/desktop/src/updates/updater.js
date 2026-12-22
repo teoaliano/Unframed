@@ -1,5 +1,7 @@
 const { initialState, reduce, notAppliedVersion } = require('./machine');
 
+const INSTALL_WATCHDOG_MS = 3 * 60 * 1000;
+
 function createUpdater({
   updater,
   log,
@@ -11,7 +13,7 @@ function createUpdater({
   onChange = () => {},
   startupDelayMs = 10000,
   pollMs = 60 * 60 * 1000,
-  installWatchdogMs = 3 * 60 * 1000,
+  installWatchdogMs = INSTALL_WATCHDOG_MS,
   now = Date.now,
 }) {
   let state = initialState(version);
@@ -146,4 +148,4 @@ function createUpdater({
   return { enable, stop, check, download, install, state: () => state, firstCheck: () => firstCheck };
 }
 
-module.exports = { createUpdater };
+module.exports = { createUpdater, INSTALL_WATCHDOG_MS };
