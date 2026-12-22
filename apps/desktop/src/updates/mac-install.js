@@ -44,7 +44,7 @@ const execRun = (cmd, args) =>
 
 const HANDOFF_SCRIPT = `
 pid=$1 app=$2 next=$3 previous=$4 opener=$5 seconds=\${6:-30} log=$7
-if [ -n "$log" ] && touch "$log" 2>/dev/null; then exec 2>>"$log"; fi
+if [ -n "$log" ] && (: >>"$log") 2>/dev/null; then exec 2>>"$log"; fi
 say() { printf '%s [%s] %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" >&2; }
 say info "waiting up to \${seconds}s for process $pid to exit"
 tries=0

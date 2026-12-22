@@ -186,6 +186,14 @@ test('the helper still swaps and relaunches when it has no log to write to', asy
   assert.equal(ctx.openedWith(), ctx.appPath);
 });
 
+test('the helper still swaps and relaunches when its log path cannot be opened for writing', async () => {
+  const ctx = await setup();
+  fs.mkdirSync(ctx.handoffLog);
+  await ctx.install();
+  assert.equal(ctx.versionOnDisk(), '1.1.0');
+  assert.equal(ctx.openedWith(), ctx.appPath);
+});
+
 test('the new bundle must satisfy the running app’s designated requirement', async () => {
   const ctx = await setup({ handOff: true });
   await ctx.installer.install({ zipPath: ctx.zipPath, version: '1.1.0' });
