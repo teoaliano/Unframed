@@ -320,8 +320,14 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
 
   const box = useRef<{ readonly element: () => HTMLElement | null }>(null);
   const inFlight = useRef(false);
+  const [queued, setQueued] = useState<Medium>();
   const send = async () => {
-    if (inFlight.current || blocked || !values) return;
+    if (inFlight.current) return;
+    if (!values) {
+      if (status.needsKey !== true) setQueued(medium);
+      return;
+    }
+    if (blocked) return;
     inFlight.current = true;
     setSending(true);
     setFailure(undefined);
@@ -334,6 +340,13 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
       setSending(false);
     }
   };
+  const sendNow = useRef(send);
+  sendNow.current = send;
+  useEffect(() => {
+    if (queued === undefined || (queued === medium && values === undefined)) return;
+    setQueued(undefined);
+    if (queued === medium) void sendNow.current();
+  }, [queued, medium, values]);
   useImperativeHandle(handle, () => ({ send: () => void send() }));
 
   const native = useNativePanel();
