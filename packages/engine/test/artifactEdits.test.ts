@@ -247,6 +247,38 @@ describe("artifact.sourceTree and artifact.prepareEdit (spec 18)", () => {
     });
   });
 
+  describe("artifact.landEdit", () => {
+    const put = async (record: unknown) => {
+      await rpc.call("testCanvas.apply", { project: "board", change: { put: [record as never], remove: [] }, origin: { kind: "server", id: "test" } });
+    };
+    const stored = async (id: string) => {
+      const read = (await rpc.call("testCanvas.read", { project: "board" })) as unknown as { records: Array<{ id: string; props?: { file?: string; dials?: unknown } }> };
+      return read.records.find((record) => record.id === id)?.props;
+    };
+
+    it("points the shape at an edit saved after the web left its canvas, with the dials the edit held", async () => {
+      await writeFile(join(folder, "2-landed.html"), READY);
+      await put(pageShape("l1", "300", { file: "1-ready.html", title: "Ready", dials: { accent: "#ff0000", size: { base: 1 } } }));
+      expect(await rpc.call("artifact.landEdit", { project: "board", shapeId: "shape:l1", from: "1-ready.html", to: "2-landed.html", dials: { "size.base": 2 } })).toEqual({ file: "2-landed.html" });
+      expect(await stored("shape:l1")).toMatchObject({ file: "2-landed.html", dials: { accent: "#ff0000", size: { base: 2 } } });
+    });
+
+    it("leaves a shape whose file moved meanwhile alone, and answers the file it shows", async () => {
+      await writeFile(join(folder, "2-late.html"), READY);
+      await put(pageShape("l2", "301", { file: "3-newer.html", title: "Ready" }));
+      expect(await rpc.call("artifact.landEdit", { project: "board", shapeId: "shape:l2", from: "1-ready.html", to: "2-late.html" })).toEqual({ file: "3-newer.html" });
+      expect((await stored("shape:l2"))?.file).toBe("3-newer.html");
+    });
+
+    it("refuses a file the project does not hold, a name outside the project, and a shape that is not an artifact", async () => {
+      await put(pageShape("l3", "302", { file: "1-ready.html", title: "Ready" }));
+      await expect(rpc.call("artifact.landEdit", { project: "board", shapeId: "shape:l3", from: "1-ready.html", to: "9-missing.html" })).rejects.toMatchObject({ code: "not_found" });
+      await expect(rpc.call("artifact.landEdit", { project: "board", shapeId: "shape:l3", from: "1-ready.html", to: "../2-landed.html" })).rejects.toMatchObject({ code: "bad_request" });
+      await expect(rpc.call("artifact.landEdit", { project: "board", shapeId: "shape:nope", from: "1-ready.html", to: "2-landed.html" })).rejects.toMatchObject({ code: "not_found" });
+      expect((await stored("shape:l3"))?.file).toBe("1-ready.html");
+    });
+  });
+
   describe("artifact.images", () => {
     it("lists the served image types newest first with their original names, and leaves out everything else", async () => {
       await rpc.call("projects.create", { name: "pics" });
