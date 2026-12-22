@@ -242,7 +242,7 @@ const handle = async (line) => {
   const text = typeof content === "string" ? content : content.filter((block) => block.type === "text").map((block) => block.text).join("\\n");
   const id = "msg-" + turns;
   const echo = process.env.FAKE_CLAUDE_ECHO && message.uuid ? { user_message_uuid: message.uuid } : {};
-  if (text.endsWith("take your time")) await new Promise((resolve) => setTimeout(resolve, 1500));
+  if (text.endsWith("take your time")) await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_CLAUDE_TAKE_MS ?? 1500)));
   send({ type: "assistant", uuid: "uuid-" + turns, session_id: session, parent_tool_use_id: null, ...echo, message: { id, role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "You said: " + text }], usage: { input_tokens: 214000, output_tokens: 10 } } });
   send({ type: "result", subtype: "success", session_id: session, is_error: false, result: "", ...(echo.user_message_uuid ? { user_message_uuids: [echo.user_message_uuid] } : {}), usage: { input_tokens: 214000, output_tokens: 10 }, total_cost_usd: 0, modelUsage: { "claude-opus-5-5": { contextWindow: 200000 } } });
 };

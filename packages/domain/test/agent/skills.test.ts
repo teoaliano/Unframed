@@ -11,6 +11,7 @@ import {
   offeredSkills,
   parseSkillFrontmatter,
   planClaudeSkillDispatch,
+  syncedAccountSource,
   syncedBucket,
   syncedPluginFolder,
 } from "../../src/index.ts";
@@ -61,7 +62,11 @@ describe("Claude's skills", () => {
   });
 
   it("leaves out skills switched off in Claude's settings or the person may not invoke, and keeps one with no frontmatter", () => {
-    const { overrides } = mergeClaudeSkillSettings([{ skillOverrides: { tidy: "on", brief: "on" } }, { skillOverrides: { tidy: "off" } }, "not json"]);
+    const { overrides } = mergeClaudeSkillSettings([
+      { scope: "user", content: { skillOverrides: { tidy: "on", brief: "on" } } },
+      { scope: "project", content: { skillOverrides: { tidy: "off" } } },
+      { scope: "local", content: "not json" },
+    ]);
     expect(overrides).toEqual({ tidy: "off", brief: "on" });
     const skills = offeredSkills(
       discoverClaudeSkills({
@@ -81,6 +86,7 @@ describe("Claude's skills", () => {
 describe("Claude's skill discovery", () => {
   const ORG = "e3929136-13bd-4148-a69e-de2138d31051";
   const ACCOUNT = "0ff4fafb-a3ac-4314-83a3-eeb7ea8b5728";
+  const OTHER = "6a1c2a43-0b6f-4c55-9d2e-1f3d6f6e2b9a";
 
   it("names a local skill by its folder, a plugin's as <plugin>:<folder>, a synced one as anthropic-skills:<folder>", () => {
     const skills = discoverClaudeSkills({
@@ -122,15 +128,30 @@ describe("Claude's skill discovery", () => {
 
   it("merges the settings files: later entries win, a non-boolean plugin entry clears it, the project file cannot hide synced items", () => {
     expect(
-      mergeClaudeSkillSettings(
-        [
-          { enabledPlugins: { "figma@official": true, "dessn@dessn": true }, skillOverrides: { tidy: "on" } },
-          { enabledPlugins: { "figma@official": false }, syncClaudeAiSkills: false },
-          { enabledPlugins: { "dessn@dessn": { version: "1" } }, skillOverrides: { tidy: "off" }, syncClaudeAiPlugins: false },
-        ],
-        1,
-      ),
+      mergeClaudeSkillSettings([
+        { scope: "user", content: { enabledPlugins: { "figma@official": true, "dessn@dessn": true }, skillOverrides: { tidy: "on" } } },
+        { scope: "project", content: { enabledPlugins: { "figma@official": false }, syncClaudeAiSkills: false } },
+        { scope: "local", content: { enabledPlugins: { "dessn@dessn": { version: "1" } }, skillOverrides: { tidy: "off" }, syncClaudeAiPlugins: false } },
+      ]),
     ).toEqual({ overrides: { tidy: "off" }, enabledPlugins: { "figma@official": false }, syncedPluginsHidden: true, syncedSkillsHidden: false });
+  });
+
+  it("lets only the project's shared settings file fail to hide synced items, wherever it sits in the list", () => {
+    const hidden = { syncClaudeAiSkills: false, syncClaudeAiPlugins: false };
+    expect(mergeClaudeSkillSettings([{ scope: "project", content: hidden }, { scope: "user", content: {} }])).toMatchObject({ syncedPluginsHidden: false, syncedSkillsHidden: false });
+    for (const scope of ["user", "local", "managed"] as const) {
+      expect(mergeClaudeSkillSettings([{ scope: "project", content: {} }, { scope, content: hidden }])).toMatchObject({ syncedPluginsHidden: true, syncedSkillsHidden: true });
+    }
+  });
+
+  it("drops a settings file's skill overrides when any of its values is not one Claude Code accepts", () => {
+    const { overrides } = mergeClaudeSkillSettings([
+      { scope: "user", content: { skillOverrides: { tidy: "off", brief: "name-only", plan: "user-invocable-only", draft: "on" } } },
+      { scope: "project", content: { skillOverrides: { tidy: "on", brief: "hidden" } } },
+      { scope: "local", content: { skillOverrides: { plan: "on", draft: 1 } } },
+      { scope: "managed", content: { skillOverrides: ["off"] } },
+    ]);
+    expect(overrides).toEqual({ tidy: "off", brief: "name-only", plan: "user-invocable-only", draft: "on" });
   });
 
   it("loads each enabled plugin's first applicable install that exists", () => {
@@ -145,10 +166,26 @@ describe("Claude's skill discovery", () => {
     expect(installs).toEqual([{ key: "figma@official", name: "figma", installPath: "/cache/figma" }]);
   });
 
-  it("finds the synced bucket from the signed-in account, and a synced plugin's folder", () => {
+  it("reads the account from the sign-in, unless an OAuth token in the environment overrides it", () => {
+    expect(syncedAccountSource({ organizationUuid: ORG, accountUuid: ACCOUNT }, {})).toEqual({ kind: "signed-in", accountUuid: ACCOUNT });
+    expect(syncedAccountSource({ organizationUuid: ORG }, {})).toEqual({ kind: "signed-in", accountUuid: undefined });
+    expect(syncedAccountSource({ accountUuid: ACCOUNT }, { CLAUDE_CODE_OAUTH_TOKEN: "token", CLAUDE_CODE_ACCOUNT_UUID: OTHER })).toEqual({ kind: "environment", accountUuid: OTHER });
+    expect(syncedAccountSource(undefined, { CLAUDE_CODE_ACCOUNT_UUID: OTHER })).toEqual({ kind: "environment", accountUuid: OTHER });
+    expect(syncedAccountSource(undefined, { CLAUDE_CODE_ACCOUNT_UUID: "not-a-uuid" })).toEqual({ kind: "unknown" });
+    expect(syncedAccountSource({ accountUuid: ACCOUNT }, { CLAUDE_CODE_OAUTH_TOKEN: "token" })).toEqual({ kind: "unknown" });
+  });
+
+  it("names the synced bucket after the organization and the account each source gives", () => {
     expect(syncedBucket({ organizationUuid: ORG.toUpperCase(), accountUuid: ACCOUNT }, {})).toBe(`${ORG}_${ACCOUNT}`);
+    expect(syncedBucket({ organizationUuid: ORG }, {})).toBeUndefined();
+    expect(syncedBucket({ organizationUuid: ORG, accountUuid: "unbound" }, {})).toBeUndefined();
+    expect(syncedBucket(undefined, { CLAUDE_CODE_ORGANIZATION_UUID: ORG, CLAUDE_CODE_ACCOUNT_UUID: OTHER.toUpperCase() })).toBe(`${ORG}_${OTHER}`);
     expect(syncedBucket(undefined, { CLAUDE_CODE_ORGANIZATION_UUID: ORG })).toBe(`${ORG}_unbound`);
     expect(syncedBucket({ organizationUuid: "nope", accountUuid: ACCOUNT }, {})).toBeUndefined();
+    expect(syncedBucket(undefined, {})).toBeUndefined();
+  });
+
+  it("finds a synced plugin's folder", () => {
     expect(syncedPluginFolder({ pluginId: "p", name: "Brand: kit. ", generation: 3 })).toBe("Brand_ kit~g3");
     expect(syncedPluginFolder({ pluginId: "p", name: ".hidden" })).toBeUndefined();
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentTitle, canSteer, emptyProjectChats, STEER_WAITS } from "../../src/index.ts";
+import { agentTitle, canSteer, emptyProjectChats, SKILL_STEER_WAITS, STEER_WAITS, steerRefusal } from "../../src/index.ts";
 import { CLAUDE, chatOf, created, decideOn, NOW, run, started } from "./chatFixtures.ts";
 
 const rejection = (decision: ReturnType<typeof decideOn>) => (decision.ok ? undefined : decision.rejection);
@@ -149,6 +149,16 @@ describe("thread.turn.start", () => {
     });
     expect(canSteer(chatOf(started()), "and blue")).toBe(true);
     expect(canSteer(chatOf(created()), "and blue")).toBe(false);
+  });
+
+  it("refuses to steer a message that runs one of Claude's skills, so it runs as its own turn", () => {
+    const running = chatOf(started());
+    expect(canSteer(running, "then $tidy the board", ["tidy"])).toBe(false);
+    expect(steerRefusal(running, "then $tidy the board", ["tidy"])).toBe(SKILL_STEER_WAITS);
+    expect(canSteer(running, "then $tidy the board")).toBe(true);
+    expect(canSteer(running, "check $HOME/cache, $unknown and $20", ["tidy"])).toBe(true);
+    expect(canSteer(chatOf(started(created({ provider: "codex", model: "", traits: {} }))), "then $tidy the board", ["tidy"])).toBe(true);
+    expect(steerRefusal(running, "/compact", ["tidy"])).toBe(STEER_WAITS);
   });
 
   it("refuses an empty message and one over the limits", () => {

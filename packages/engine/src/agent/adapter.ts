@@ -95,6 +95,7 @@ export interface ProviderAdapter {
   rollbackThread(chatId: string, numTurns: number): Promise<{ resumeCursor?: unknown }>;
   stopSession(chatId: string): Promise<void>;
   hasSession(chatId: string): boolean;
+  invocableSkills?(projectDir: string, environment: RunEnvironment): Promise<ReadonlyArray<string>>;
   stopAll(): Promise<void>;
   /** One small request on the chat's own provider that names it; `undefined` for no name. */
   title(input: TitleInput): Promise<string | undefined>;
