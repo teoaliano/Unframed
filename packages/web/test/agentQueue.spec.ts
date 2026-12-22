@@ -239,6 +239,8 @@ test("Up next numbers its rows, folds beyond three, and reorders by dragging the
   await expect.poll(() => rowTexts(panel)).toEqual(["two", "one", "three", "four"]);
 
   await queued.nth(3).getByTestId("queued-text").dragTo(queued.nth(0), { targetPosition: { x: 20, y: 2 } });
+  await grip(4).click();
+  await queued.nth(3).getByTestId("queued-text").dragTo(queued.nth(0), { targetPosition: { x: 20, y: 2 } });
   await grip(4).dragTo(queued.nth(0), { targetPosition: { x: 20, y: 2 } });
   await expect.poll(() => rowTexts(panel)).toEqual(["four", "two", "one", "three"]);
 
