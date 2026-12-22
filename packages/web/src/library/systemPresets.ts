@@ -1,4 +1,3 @@
-/** The two presets that ship with the app, built once from the prompt text in assets, verbatim. */
 import { canvasSchema } from "@unframed/contracts";
 import { fencedText, systemPresets, type Preset } from "@unframed/domain";
 import layerizeAsset from "../../../../assets/prompts/preset-layerize-plan.md?raw";

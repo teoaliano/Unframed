@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { SKILL_STEER_WAITS } from "@unframed/domain";
+import { SKILL_STEER_WAITS, STEER_WAITS } from "@unframed/domain";
 import { fakeClaudeTurns } from "../../engine/test/agentFakes.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas } from "./canvas.ts";
@@ -450,4 +450,97 @@ test("Cancel leaves a queued message with its chips and files as they were and g
 
   await answerApproval(agent, chatId);
   await expect.poll(() => sentMessage(agent, chatId, "keep me")).toEqual({ selection: ["shape:p1", "shape:p2"], files: ["queued.txt"] });
+});
+
+test("a queued message the engine refuses once the chat is idle stays in Up next marked as failed and is not sent again by itself, while messages behind it still go; Send now retries it once, and an edit sends it", async ({ page, agent }) => {
+  let attempts = 0;
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame._tag === "Request" && frame.tag === "orchestration.dispatchCommand" && frame.payload?.type === "thread.turn.start" && frame.payload.message?.text === "/tidy the board") {
+        attempts += 1;
+        return server.send(JSON.stringify({ ...frame, payload: { ...frame.payload, message: { ...frame.payload.message, text: " " } } }));
+      }
+      server.send(message);
+    });
+  });
+  const { panel, chatId } = await parkedChat(page, agent);
+  await type(panel, "/tidy the board");
+  const queued = panel.getByTestId("queued-message");
+  await expect(queued).toHaveCount(1);
+
+  await answerApproval(agent, chatId);
+  await expect.poll(async () => (await engineChat(agent, chatId)).latestTurn?.state).toBe("completed");
+  await expect(queued).toHaveAttribute("data-state", "failed");
+  await expect(queued).toHaveAccessibleName("Queued message 1 of 1, failed to send");
+  await expect(queued.getByText("Failed to send", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Say something first.", { exact: true })).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(attempts).toBe(1);
+  await expect(queued).toHaveCount(1);
+  expect(await userTexts(agent, chatId)).toEqual(["park here"]);
+
+  await type(panel, "park again");
+  await expect(panel.getByTestId("chat-status")).toHaveAttribute("data-status", "running");
+  await type(panel, "/note behind the failed one");
+  await expect(queued).toHaveCount(2);
+  await answerApproval(agent, chatId);
+  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "park again", "/note behind the failed one"]);
+  const answerUntilIdle = async () => {
+    if ((await pendingRequest(agent, chatId)) !== undefined) await answerApproval(agent, chatId);
+    return (await engineChat(agent, chatId)).latestTurn?.state;
+  };
+  await expect.poll(answerUntilIdle, { timeout: 15_000 }).toBe("completed");
+  await expect(panel.getByRole("button", { name: "Stop generation" })).toHaveCount(0);
+  await expect(queued).toHaveCount(1);
+  await expect(queued).toHaveAttribute("data-state", "failed");
+  expect(attempts).toBe(1);
+
+  await queued.getByRole("button", { name: "Send now" }).click();
+  await expect.poll(() => attempts).toBe(2);
+  await expect(queued).toHaveAttribute("data-state", "failed");
+  await page.waitForTimeout(1000);
+  expect(attempts).toBe(2);
+
+  await queued.getByRole("button", { name: "Edit queued message" }).click();
+  await expect(queued).toContainText("Editing in the composer");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("/tidy the whole board");
+  await page.keyboard.press("Enter");
+  await expect(queued).toHaveCount(0);
+  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "park again", "/note behind the failed one", "/tidy the whole board"]);
+  expect(attempts).toBe(2);
+});
+
+test("a tooltip whose text wraps fits its box to the wrapped lines, with no empty band on the right", async ({ page, agent }) => {
+  const { panel } = await parkedChat(page, agent);
+  await type(panel, "/tidy the board");
+  const queued = panel.getByTestId("queued-message");
+  await expect(queued.getByRole("button", { name: "Steer" })).toBeDisabled();
+  await queued.getByRole("button", { name: "Steer" }).hover({ force: true });
+  const popup = page.locator('[data-slot="tooltip-popup"]').filter({ hasText: STEER_WAITS });
+  await expect(popup).toBeVisible();
+  await expect(popup).not.toHaveAttribute("data-starting-style");
+  const fit = await popup.evaluate((element) => {
+    const viewport = element.querySelector('[data-slot="tooltip-viewport"]')!;
+    const walker = document.createTreeWalker(viewport, NodeFilter.SHOW_TEXT);
+    const rects: DOMRect[] = [];
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      rects.push(...[...range.getClientRects()].filter((rect) => rect.width > 0));
+    }
+    const style = getComputedStyle(viewport);
+    const inner = viewport.getBoundingClientRect();
+    const lines = new Set(rects.map((rect) => Math.round(rect.top))).size;
+    return {
+      lines,
+      right: inner.right - parseFloat(style.paddingRight) - Math.max(...rects.map((rect) => rect.right)),
+      left: Math.min(...rects.map((rect) => rect.left)) - inner.left - parseFloat(style.paddingLeft),
+    };
+  });
+  expect(fit.lines).toBe(2);
+  expect(Math.abs(fit.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(fit.right)).toBeLessThanOrEqual(1);
 });

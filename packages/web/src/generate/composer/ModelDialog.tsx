@@ -9,10 +9,8 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/in
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { labelHue, type Hue } from "../../chrome/hue.ts";
 
-/** The provider token hues, in the order provider keys take them. */
 const PROVIDER_HUES = ["blue", "orange", "purple", "green", "pink", "teal", "red", "cyan", "yellow", "gray", "neutral"] as const satisfies ReadonlyArray<Hue>;
 
-/** One column layout for the header table and the rows table, so their columns line up. */
 const Columns = ({ languages }: { readonly languages: boolean }) =>
   languages ? (
     <colgroup>
@@ -32,10 +30,8 @@ const languageCount = (model: ModelEntry): number | undefined => {
   return Array.isArray(languages) && languages.length > 0 ? languages.length : undefined;
 };
 
-/** A slug's provider key: the part before `/`, without a leading `~`. */
 const providerKey = (id: string): string => id.split("/")[0]!.replace(/^~/, "");
 
-/** Each provider's label and hue, from the catalogue as a whole. */
 const providers = (models: ReadonlyArray<ModelEntry>): Map<string, { readonly label: string; readonly hue: (typeof PROVIDER_HUES)[number] }> => {
   const keys = [...new Set(models.map((model) => providerKey(model.id)))].sort();
   return new Map(
@@ -62,14 +58,9 @@ export interface ModelDialogProps {
   readonly models: ReadonlyArray<ModelEntry>;
   readonly current: string | undefined;
   readonly onPick: (id: string) => void;
-  /** Where focus goes when the dialog closes. */
   readonly finalFocus?: () => HTMLElement | null;
 }
 
-/**
- * The model dialog: a searchable table of the catalogue, newest first, each provider in its
- * own colour. It takes Escape itself, in the capture phase, so Esc closes only the dialog.
- */
 export const ModelDialog = ({ open, onOpenChange, title, browseUrl, browseLabel = "Browse on OpenRouter", columns = "openrouter", models, current, onPick, finalFocus }: ModelDialogProps) => {
   const byLanguages = columns === "languages";
   const [query, setQuery] = useState("");
@@ -146,7 +137,6 @@ export const ModelDialog = ({ open, onOpenChange, title, browseUrl, browseLabel 
         {...(finalFocus === undefined ? {} : { finalFocus: () => finalFocus() ?? true })}
       >
         <DialogHeader>
-          {/* The end padding keeps the link clear of the dialog's close button. */}
           <div className="flex items-center justify-between gap-4 pe-8">
             <DialogTitle>{title}</DialogTitle>
             <span className="text-xs">
@@ -167,7 +157,6 @@ export const ModelDialog = ({ open, onOpenChange, title, browseUrl, browseLabel 
           {rows.length === 0 ? (
             <p className="m-0 py-6 text-center text-sm text-(--model-dialog-description)">No model matches. Clear the search.</p>
           ) : (
-            // The header is its own table above the scrolling rows, so it stays put while they scroll.
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="shrink-0 overflow-y-hidden [scrollbar-gutter:stable]">
                 <Table className="table-fixed">

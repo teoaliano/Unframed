@@ -524,7 +524,7 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
     }
     if (!menu && event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey && event.key === "ArrowUp" && variant === "rail" && chatId !== null) {
       const latest = client.queue(chatId).at(-1);
-      if (!latest || latest.state !== "waiting" || editingRef.current !== null || answeringRef.current || !box.current?.caretAtStart()) return false;
+      if (!latest || latest.state === "sending" || editingRef.current !== null || answeringRef.current || !box.current?.caretAtStart()) return false;
       if (!event.repeat) beginEdit(latest);
       return true;
     }
@@ -852,9 +852,9 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
     setElements(draft.elements ?? []);
     box.current?.setText(draft.text, options);
   };
-  const stillQueued = (edit: { readonly id: string; readonly chatId: string }) => client.queue(edit.chatId).some((item) => item.id === edit.id && item.state === "waiting");
+  const stillQueued = (edit: { readonly id: string; readonly chatId: string }) => client.queue(edit.chatId).some((item) => item.id === edit.id && item.state !== "sending");
   const updateQueued = (edit: { readonly id: string; readonly chatId: string }, message: QueuedMessage["message"], chipIds: ReadonlyArray<string>) =>
-    client.updateQueue(edit.chatId, (current) => current.map((item) => (item.id === edit.id ? { ...item, message, chips: chipIds } : item)));
+    client.updateQueue(edit.chatId, (current) => current.map((item) => (item.id === edit.id ? { ...item, message, chips: chipIds, state: "waiting" } : item)));
   const saveEdit = async () => {
     const edit = editingRef.current;
     const message = box.current?.text() ?? "";
@@ -873,7 +873,7 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
   };
   useEffect(() => {
     const edit = editingRef.current;
-    if (!edit || edit.chatId !== chatId || queue.some((item) => item.id === edit.id && item.state === "waiting")) return;
+    if (!edit || edit.chatId !== chatId || queue.some((item) => item.id === edit.id && item.state !== "sending")) return;
     const draft = draftKeyRef.current === undefined ? EMPTY_DRAFT : client.draft(draftKeyRef.current);
     const recovery = resolveQueuedEditExit({
       editChanged: queuedEditChanged(edit.original, editContent()) || attachments.staged.some((item) => item.status !== "ready"),

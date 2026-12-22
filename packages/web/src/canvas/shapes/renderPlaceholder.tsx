@@ -1,7 +1,3 @@
-/**
- * The render placeholder (spec 04): where a paid video render lands. Its state comes from
- * the shape's own `meta.unframed` fields, so every tab and every reload agrees.
- */
 import { runMarkerOf, unframedMetaOf } from "@unframed/contracts";
 import { readRef } from "@unframed/domain";
 import { useEffect, useState, type SyntheticEvent } from "react";
@@ -19,11 +15,9 @@ export const FORGET_LABEL = "Forget this job";
 export const FORGET_TIP =
   "Stops tracking this job here. It does not cancel the render upstream. If it finishes anyway, the clip is still saved in the project folder but will not appear on the canvas.";
 
-/** A video shape that is a render placeholder: rendering (a durable marker) or failed (a run error, no clip). */
 export const isRenderPlaceholder = (shape: TLVideoShape): boolean =>
   !shape.props.assetId && (runMarkerOf(shape)?.durable !== undefined || typeof unframedMetaOf(shape).runError === "string");
 
-/** Whole minutes since `startedAt`, re-read at least once a minute. */
 const useMinutesSince = (startedAt: number): number => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

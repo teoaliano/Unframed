@@ -1,8 +1,3 @@
-/**
- * The one bar at the bottom of the canvas (spec 02): tldraw's quick actions and action menu,
- * tldraw's tools, then whatever Unframed registers at its end (the Library and Add). It
- * replaces tldraw's toolbar, which stacks its quick actions in a second small bar above.
- */
 import { useRef } from "react";
 import {
   ArrowDownToolbarItem,
@@ -43,10 +38,6 @@ import { useWheelToCanvas } from "../canvas/wheelToCanvas.ts";
 import { useSlots } from "./slots.ts";
 import { CommentToolbarGroup } from "../comments/CommentToolbar.tsx";
 
-/**
- * tldraw's tools in Unframed's order: the six in the bar, then the arrow and every shape
- * under the overflow chevron. No Media tool: Image and Video from Add bring files in.
- */
 const ToolbarContent = () => (
   <>
     <SelectToolbarItem />
@@ -99,7 +90,6 @@ export const BottomToolbar = () => {
                 {ActionsMenu && <ActionsMenu />}
               </TldrawUiToolbar>
             )}
-            {/* tldraw shows one tool past maxItems: 5 ends the bar at Note, so the arrow and shapes open from the chevron. */}
             {/* oxlint-disable-next-line shadcn/no-unknown-classes -- tldraw measures the room for its tools on this parent. */}
             <OverflowingToolbar orientation="horizontal" sizingParentClassName="tlui-main-toolbar" minItems={4} maxItems={5} minSizePx={310} maxSizePx={470}>
               <ToolbarContent />

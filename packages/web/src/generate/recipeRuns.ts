@@ -1,9 +1,3 @@
-/**
- * A recipe group's one-click run (spec 06): the recipe's medium, model, params and runs,
- * the expanded selection as sources, no instruction. It is an ordinary run through the same
- * medium send as the composer, except that it leaves the last-used values alone. Its bar
- * counts what has settled from spec 03's run events.
- */
 import { runMarkerOf, type ModelEntry } from "@unframed/contracts";
 import { composeSelection, generationProviders, NO_KEY_MESSAGE, providerOf, trayFromRecipe, trayProvider, type GroupRecipe, type ProviderKeys } from "@unframed/domain";
 import { atom, type Atom, type Editor, type TLShapeId } from "tldraw";
@@ -15,7 +9,6 @@ import { mediumDefinition, type MediumDefinition, type PropValue, type RunSource
 import { openComposer, setMedium } from "./state.ts";
 import { VIEW_FINAL_PROMPT_KEY } from "./runsProp.tsx";
 
-/** One batch's progress, from `run.subscribe`. */
 export interface BatchProgress {
   readonly count: number;
   readonly settled: number;
@@ -24,7 +17,6 @@ export interface BatchProgress {
 
 const progress = new WeakMap<Editor, Atom<ReadonlyMap<string, BatchProgress>>>();
 
-/** Every batch this canvas has seen start, by batch id. */
 export const batchProgress = (editor: Editor): Atom<ReadonlyMap<string, BatchProgress>> => {
   let value = progress.get(editor);
   if (!value) {
@@ -34,7 +26,6 @@ export const batchProgress = (editor: Editor): Atom<ReadonlyMap<string, BatchPro
   return value;
 };
 
-/** Keeps `batchProgress` from the project's run events, for as long as the canvas is open. */
 export const watchRunProgress = (editor: Editor, engine: EngineConnection, project: string): (() => void) => {
   const batchOf = new Map<string, string>();
   const change = (batchId: string, next: (current: BatchProgress) => BatchProgress) =>
@@ -59,7 +50,6 @@ export const watchRunProgress = (editor: Editor, engine: EngineConnection, proje
   });
 };
 
-/** What a recipe group's last one-click run started: a batch, or render placeholders (video). */
 export type RecipeRun = { readonly batchId: string } | { readonly shapeIds: ReadonlyArray<string> };
 
 const runs = new WeakMap<Editor, Atom<ReadonlyMap<string, RecipeRun>>>();
@@ -73,7 +63,6 @@ export const recipeRuns = (editor: Editor): Atom<ReadonlyMap<string, RecipeRun>>
   return value;
 };
 
-/** `{ settled, total }` while the run group `groupId` started from its bar is going; otherwise undefined. */
 export const recipeRunProgress = (editor: Editor, groupId: string): { readonly settled: number; readonly total: number } | undefined => {
   const run = recipeRuns(editor).get().get(groupId);
   if (!run) return undefined;
@@ -88,20 +77,11 @@ export const recipeRunProgress = (editor: Editor, groupId: string): { readonly s
   return pending > 0 ? { settled: run.shapeIds.length - pending, total: run.shapeIds.length } : undefined;
 };
 
-/**
- * The tray props a recipe makes, through the same path the composer reopens a result's
- * recipe with: a param the model no longer declares is dropped. `entry` is the recipe's
- * model in the catalogue, undefined when it has left it.
- */
 export const recipeProps = (definition: MediumDefinition, recipe: GroupRecipe, entry: ModelEntry | undefined): Record<string, PropValue> => {
   const { props } = trayFromRecipe(recipe);
   return definition.keep(props, definition.params(entry, props));
 };
 
-/**
- * Runs `recipe` over the selection at once. A Free recipe stops at the final prompt
- * dialog, so nothing is spent until it is confirmed there.
- */
 export class NoKeyError extends Error {
   constructor() {
     super(NO_KEY_MESSAGE);
@@ -128,7 +108,6 @@ export const runGroupRecipe = async (input: {
   const model = recipe.model === "" || (switched !== undefined && listed === undefined) ? undefined : recipe.model;
   const entry = model === undefined ? undefined : listed;
   const props = recipeProps(definition, recipe, entry);
-  // The empty model of a system preset not yet given one runs on the default.
   const values: TrayValues = {
     model,
     picked: false,
@@ -150,7 +129,6 @@ export const runGroupRecipe = async (input: {
   if (run) recipeRuns(editor).update((all) => new Map(all).set(groupId, run));
 };
 
-/** Opens the composer on group `groupId`'s recipe: the group selected, the tray on the recipe's medium. */
 export const openOnRecipe = (editor: Editor, groupId: TLShapeId, recipe: GroupRecipe): void => {
   if (!editor.getSelectedShapeIds().includes(groupId)) editor.select(groupId);
   setMedium(editor, recipe.medium);

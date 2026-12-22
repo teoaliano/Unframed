@@ -10,7 +10,6 @@ import { fileUrl, previewUrl } from "./assetStore.ts";
 const THUMB_CLASS = "size-5 shrink-0 rounded-sm object-cover";
 const ICONS = { image: Image, video: SquarePlay, page: AppWindow, motion: Clapperboard } as const;
 
-/** Where a filled image's or video's picture comes from: a project file or a linked clip. */
 const mediaSource = (editor: Editor, id: string): { file?: string; url?: string } => {
   const assetId = (editor.getShape(id as TLShapeId)?.props as { assetId?: string | null } | undefined)?.assetId;
   const src = assetId ? (editor.getAsset(assetId as TLAssetId)?.props as { src?: string | null } | undefined)?.src : undefined;
@@ -18,11 +17,6 @@ const mediaSource = (editor: Editor, id: string): { file?: string; url?: string 
   return marker?.kind === "project-file" ? { file: marker.file } : marker?.kind === "link" ? { url: marker.url } : {};
 };
 
-/**
- * A row's picture, so `@507` and `@508` can be told apart: a filled image's small preview, a
- * filled clip's first frame, else the kind's icon for media, pages and motions. A prompt and
- * a group have none.
- */
 const MentionThumb = ({ editor, row }: { readonly editor: Editor; readonly row: MentionCandidate }) => {
   const project = useCanvasProject();
   const [broken, setBroken] = useState(false);
@@ -31,7 +25,6 @@ const MentionThumb = ({ editor, row }: { readonly editor: Editor; readonly row: 
   if (row.kind === "image" && source.file !== undefined) {
     return (
       <span data-testid="mention-thumb" data-thumb="image" className="contents">
-        {/* A missing preview falls back to the original, as everywhere else (spec 02). */}
         <img className={THUMB_CLASS} src={broken ? fileUrl(project, source.file) : previewUrl(project, source.file, 512)} alt="" draggable={false} onError={() => setBroken(true)} />
       </span>
     );
@@ -51,10 +44,6 @@ const MentionThumb = ({ editor, row }: { readonly editor: Editor; readonly row: 
   );
 };
 
-/**
- * The rows of an `@` mention menu: a prompt's while it is edited (spec 02) and the
- * composer's box (spec 03). A press on a row inserts it; the highlighted row stays in view.
- */
 export const MentionList = ({
   editor,
   rows,

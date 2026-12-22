@@ -12,15 +12,12 @@ export const MEDIA_MIN_WIDTH = 140;
 export const MEDIA_MAX_WIDTH = 900;
 export const MEDIA_MIN_HEIGHT = 100;
 
-/** A file or link Unframed refuses, with the sentence the person sees. */
 export class MediaRefused extends Error {}
 
-/** Refuses a clip over 25 MB before anything is uploaded. */
 export const checkMediaFile = (kind: MediaKind, file: File): void => {
   if (kind === "video" && file.size > VIDEO_FILE_LIMIT) throw new MediaRefused(VIDEO_TOO_LARGE_MESSAGE);
 };
 
-/** Uploads a file through the asset store and answers its asset, created in the store. */
 export const uploadMedia = async (editor: Editor, kind: MediaKind, file: File): Promise<TLAsset> => {
   checkMediaFile(kind, file);
   const asset = await editor.getAssetForExternalContent({ type: "file", file });
@@ -30,14 +27,12 @@ export const uploadMedia = async (editor: Editor, kind: MediaKind, file: File): 
   return asset;
 };
 
-/** The size of a media shape filled with `asset`: the width it had, the height of the asset's aspect. */
 export const sizeForAsset = (width: number, asset: TLAsset): { w: number; h: number } => {
   const props = asset.props as { w?: number; h?: number };
   const ratio = props.w && props.h ? props.h / props.w : MEDIA_DEFAULT_SIZE.video.h / MEDIA_DEFAULT_SIZE.video.w;
   return { w: width, h: Math.max(1, width * ratio) };
 };
 
-/** Puts `asset` into the shape: its width stays, its height takes the new aspect. */
 export const fillShape = (editor: Editor, shapeId: TLShapeId, asset: TLAsset): void => {
   const shape = editor.getShape<MediaShape>(shapeId);
   if (!shape) return;
@@ -49,7 +44,6 @@ export const fillShape = (editor: Editor, shapeId: TLShapeId, asset: TLAsset): v
   } as MediaShape);
 };
 
-/** Empties a filled shape: it goes back to its empty state at the same width. The file stays on disk. */
 export const emptyShape = (editor: Editor, shapeId: TLShapeId): void => {
   const shape = editor.getShape<MediaShape>(shapeId);
   if (!shape) return;
@@ -77,7 +71,6 @@ const videoSize = (url: string): Promise<{ w: number; h: number } | undefined> =
     video.src = url;
   });
 
-/** A video asset for an `https://` link, named by its last path segment. */
 export const linkAsset = async (editor: Editor, url: string): Promise<TLVideoAsset> => {
   if (!isHttpsLink(url)) throw new MediaRefused(VIDEO_LINK_MESSAGE);
   const size = (await videoSize(url)) ?? { w: 1280, h: 720 };

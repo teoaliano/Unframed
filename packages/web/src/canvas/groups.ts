@@ -5,25 +5,18 @@ const compact = <T>(values: ReadonlyArray<T | undefined | null>): T[] => values.
 
 const isGroup = (shape: TLShape | undefined): shape is TLShape<"frame"> => shape?.type === "frame";
 
-/** The page-level shape a shape sits under: itself on the page, else its group. */
 const pageLevel = (editor: Editor, shape: TLShape): TLShape => {
   let current = shape;
   for (let parent = editor.getShape(current.parentId as TLShapeId); parent; parent = editor.getShape(parent.parentId as TLShapeId)) current = parent;
   return current;
 };
 
-/** An index directly below `shape` among its page siblings. */
 const indexBelow = (editor: Editor, shape: TLShape): IndexKey => {
   const siblings = editor.getSortedChildIdsForParent(shape.parentId);
   const below = siblings[siblings.indexOf(shape.id) - 1];
   return getIndexBetween(below ? editor.getShape(below)?.index : undefined, shape.index);
 };
 
-/**
- * Wraps the selected shapes that may be members in a new group around them, named with the
- * next ref, and selects it alone. Members keep their place on screen; members of another
- * group move into the new one. Does nothing when no selected shape may be a member.
- */
 export const wrapSelection = (editor: Editor): TLShapeId | undefined => {
   const members = editor.getSelectedShapes().filter((shape) => mayBeGroupMember(shape.type));
   const box = wrapBox(compact(members.map((shape) => editor.getShapePageBounds(shape))));
@@ -39,10 +32,6 @@ export const wrapSelection = (editor: Editor): TLShapeId | undefined => {
   return id;
 };
 
-/**
- * Removes groups and leaves their members where they are on screen, in the group's place in
- * the stacking order, selected.
- */
 export const ungroup = (editor: Editor, ids: ReadonlyArray<TLShapeId>): void => {
   const groups = compact(ids.map((id) => editor.getShape(id))).filter(isGroup);
   if (groups.length === 0) return;

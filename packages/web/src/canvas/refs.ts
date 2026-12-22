@@ -2,11 +2,6 @@ import { META_REF_TYPES, nextRef, readRef, type CanvasRecordLike } from "@unfram
 import { DefaultFontStyle, DefaultSizeStyle, DefaultTextAlignStyle, type Editor, type TLShape } from "tldraw";
 
 
-/**
- * Mints refs from the live store, which holds every other tab's synced shapes. Refs minted
- * in the same synchronous run count too, so several shapes created at once get distinct
- * numbers in order.
- */
 export class RefMinter {
   private recent: CanvasRecordLike[] = [];
   private clearing = false;
@@ -33,11 +28,6 @@ export class RefMinter {
 const heldBy = (editor: Editor, ref: string, except: string): boolean =>
   editor.getCurrentPageShapes().some((other) => other.id !== except && readRef(other) === ref);
 
-/**
- * Gives every shape this tab creates its ref, and a new group its name, before the store
- * validates it. A shape that arrives with a ref another shape holds (a duplicate) gets a
- * fresh one.
- */
 export const installRefMinting = (editor: Editor, minter: RefMinter): (() => void) =>
   editor.sideEffects.registerBeforeCreateHandler("shape", (shape: TLShape, source) => {
     if (source !== "user") return shape;
@@ -54,10 +44,6 @@ export const installRefMinting = (editor: Editor, minter: RefMinter): (() => voi
     return { ...withDefaults, meta: { ...withDefaults.meta, ref: minter.mint() } } as TLShape;
   });
 
-/**
- * A new prompt takes tldraw's sans font, size s, left aligned, unless the person picked
- * another in the style panel, and never tldraw's own auto size: its box is its own.
- */
 const promptDefaults = (editor: Editor, shape: TLShape): TLShape => {
   const chosen = editor.getInstanceState().stylesForNextShape;
   const props = shape.props as Record<string, unknown>;

@@ -1,8 +1,3 @@
-/**
- * The tab's poll of its render placeholders (spec 04). The engine's sweep is what lands a
- * render with no tab open; this only shortens the wait. The shape's own update from the
- * engine is what the tab shows.
- */
 import { runMarkerOf, type RenderParams } from "@unframed/contracts";
 import type { Editor, TLRecord } from "tldraw";
 import type { EngineConnection } from "../rpc/engine.ts";
@@ -15,11 +10,6 @@ interface Loop {
   stop(): void;
 }
 
-/**
- * One loop per job id: a check at once, then every 4 s for 15 minutes, then one check every
- * 2 minutes, until the job ends or its marker goes. A transport error or an unreadable
- * answer counts as still pending: the engine may be restarting.
- */
 const pollLoop = (engine: EngineConnection, project: string, jobId: string, params: RenderParams, onEnd: () => void): Loop => {
   const started = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -31,7 +21,6 @@ const pollLoop = (engine: EngineConnection, project: string, jobId: string, para
       const answer = await engine.call("video.poll", { jobId, project, params });
       ended = answer.status === "completed" || answer.status === "failed";
     } catch {
-      // Still pending.
     }
     if (stopped) return;
     if (ended) {
@@ -56,14 +45,8 @@ const durableOf = (record: TLRecord | undefined) => {
   return marker?.durable ? { jobId: marker.runId, params: marker.durable.params } : undefined;
 };
 
-/**
- * Polls every render placeholder of the open project: the ones already there when it opens
- * (the resume after a reload or a project switch) and every one that arrives later. Answers
- * a function that stops every loop.
- */
 export const installRenderPolls = (editor: Editor, engine: EngineConnection, project: string): (() => void) => {
   const loops = new Map<string, Loop>();
-  /** Which shapes carry which job's marker, so a loop ends when its last marker goes. */
   const markers = new Map<string, string>();
 
   const track = (record: TLRecord) => {

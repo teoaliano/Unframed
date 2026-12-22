@@ -15,7 +15,6 @@ export const SHARE_ON =
 export const SHARE_OFF =
   "Video generation only accepts a reference video as a public https:// link, and this one is a local file. Generating will fail unless you tick this, or use the clip in a text run instead, which does take local files.";
 
-/** The share consent and its note, shown only while a local clip will be sent. */
 const ShareBlock = ({ on, onChange }: { readonly on: boolean; readonly onChange: (on: boolean) => void }) => {
   const [open, setOpen] = useState(false);
   return (
@@ -26,7 +25,6 @@ const ShareBlock = ({ on, onChange }: { readonly on: boolean; readonly onChange:
             checked={on}
             onCheckedChange={(next) => {
               onChange(next);
-              // Turning sharing off opens the note, so the warning that generating will fail is read.
               if (!next) setOpen(true);
             }}
           />
@@ -43,7 +41,6 @@ const ShareBlock = ({ on, onChange }: { readonly on: boolean; readonly onChange:
   );
 };
 
-/** The video tray's status band: its warnings in order with the share block among them, then the blockers and the last start error. */
 export const VideoStatus = ({ status, failure, values, source, entry, setProps }: MediumStatusProps) => {
   const lines = videoStatusLines({ counts: videoCounts(source, values.props, entry), entry, shareLocalVideos: values.props.shareLocalVideos });
   if (lines.length === 0 && status.blockers.length === 0 && status.needsKey !== true && failure === undefined) return null;

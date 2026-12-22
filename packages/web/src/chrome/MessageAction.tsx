@@ -1,13 +1,6 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 
-/*
- * t3code's message actions (ComposerPrimaryActions): the round Send and Stop and the
- * labelled pill that takes Send's place (Generate, Submit answer, Implement). They are
- * the composer's own buttons, shared by its Generate and Agent trays, not restyled kit
- * Buttons, as they are in t3code.
- */
-
 const ROUND =
   "relative isolate flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full shadow-xs outline-none transition-all duration-150 focus-visible:ring-2 focus-visible:ring-(--message-action-ring-focus) focus-visible:ring-offset-1 focus-visible:ring-offset-(--message-action-ring-offset) enabled:cursor-pointer enabled:inset-shadow-2xs hover:scale-105 active:shadow-none disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none disabled:hover:scale-100 motion-reduce:transition-none motion-reduce:hover:scale-100";
 
@@ -27,14 +20,12 @@ export const MessageAction = ({ tone, render, ...props }: useRender.ComponentPro
   return useRender({ defaultTagName: "button", props: mergeProps<"button">(defaultProps, props), render });
 };
 
-/** t3code's arrow in the round Send. */
 export const SendArrow = () => (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
     <path d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
-/** t3code's square in the round Stop. */
 export const StopSquare = () => (
   <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
     <rect x="2" y="2" width="8" height="8" rx="1.5" />

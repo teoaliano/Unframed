@@ -10,10 +10,6 @@ import { ProjectMenu } from "./ProjectMenu.tsx";
 import { PROJECT_ACTION, type ProjectActionDetail } from "./tabEvents.ts";
 import { copyLink } from "./copyLink.ts";
 
-/**
- * Every project's live work, from `projects.activity` (spec 17). Projects with no work are
- * absent, which reads as zero. The stream is one per page.
- */
 export const useProjectActivity = (): ReadonlyMap<string, TabActivity> => {
   const engine = useEngine();
   const [activity, setActivity] = useState<ReadonlyMap<string, TabActivity>>(() => new Map());
@@ -32,10 +28,6 @@ export const useProjectActivity = (): ReadonlyMap<string, TabActivity> => {
   return activity;
 };
 
-/**
- * The project tabs that were running and have since finished, while they were in the
- * background (spec 17). Looking at a tab clears its mark. Kept in memory only.
- */
 export const useFinishedMarks = (activity: ReadonlyMap<string, TabActivity>, active: string | undefined): ReadonlySet<string> => {
   const [marks, setMarks] = useState<ReadonlySet<string>>(() => new Set());
   const previous = useRef(activity);
@@ -67,7 +59,6 @@ const STATUS_LABEL: Record<TabStatus, string> = {
   none: "",
 };
 
-/** The kit's status mark for a tab (spec 17): a spinner while working, a check when finished unseen, a question bubble for a chat waiting on the person. */
 const kitStatus = (status: TabStatus): TopBarStatus | undefined => {
   if (status === "running") return "running";
   if (status === "finished") return "finished";
@@ -75,11 +66,6 @@ const kitStatus = (status: TabStatus): TopBarStatus | undefined => {
   return undefined;
 };
 
-/**
- * The project tab bar, wired to the activation and the activity stream (spec 17). It reads the tab
- * state and the activity; it never touches the canvas. The app passes the logo, Settings and its
- * hook regions; the bar itself is `components/ui/top-bar`.
- */
 export const TabStrip = ({
   platform,
   controls,

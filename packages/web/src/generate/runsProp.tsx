@@ -1,9 +1,3 @@
-/**
- * The Runs prop (spec 05), image medium only: a count up to the domain's `RUNS_CAP` fires that many
- * generations as one batch; Free takes the count from a list in the selection. It is not a
- * model trait, so a model change leaves it. Its values live in the tray's props as `runs`
- * and `viewFinalPrompt`, which is also how last-used values store them.
- */
 import { clampRuns, readRunsValue, RUNS_CAP, type RunsValue } from "@unframed/domain";
 import { useRef } from "react";
 import { Button } from "~/components/ui/button";
@@ -23,7 +17,6 @@ export const VIEW_FINAL_PROMPT_KEY = "viewFinalPrompt";
 export const FREE_TOOLTIP =
   "Free takes the number of runs from the selection. Select a prompt or text result listing what to generate, as sections split by lines containing only ---, or prose a text model can split, and each item becomes one image.";
 
-/** The Runs value the tray holds: 1 when the prop is not in it. */
 export const runsOf = (props: TrayProps): RunsValue => readRunsValue(props[RUNS_KEY]);
 
 export const viewsFinalPrompt = (props: TrayProps): boolean => props[VIEW_FINAL_PROMPT_KEY] === true;
@@ -35,7 +28,6 @@ const RunsChip = ({ props, onChange, open, onOpenChange, offersFree = true }: Tr
   const field = useRef<HTMLInputElement>(null);
   const free = useRef<HTMLButtonElement>(null);
   const set = (next: Record<string, PropValue>) => onChange({ ...props, ...next });
-  // Focusing the field leaves Free for a count.
   const fixed = () => {
     if (runs === "free") set({ [RUNS_KEY]: 1 });
   };
@@ -54,14 +46,12 @@ const RunsChip = ({ props, onChange, open, onOpenChange, offersFree = true }: Tr
         aria-label="Runs"
         initialFocus={() => (runs === "free" ? free.current : field.current)}
         onKeyDown={(event) => {
-          // The composer keeps its keys from tldraw, so this popup closes itself on Esc.
           if (event.key !== "Escape") return;
           event.preventDefault();
           onOpenChange(false);
         }}
       >
         <div className="flex flex-col gap-2">
-          {/* The field keeps what is typed (digits, at most two) and clamps on blur; the chip follows the clamped count. */}
           <NumberField
             size="sm"
             min={1}
@@ -80,7 +70,6 @@ const RunsChip = ({ props, onChange, open, onOpenChange, offersFree = true }: Tr
                 onFocus={fixed}
                 onPointerDown={fixed}
                 onKeyDown={(event) => {
-                  // Digits only (spec 05): the number field would also take a sign or a separator.
                   if (event.key.length === 1 && !/\d/.test(event.key) && !event.metaKey && !event.ctrlKey) event.preventDefault();
                 }}
               />

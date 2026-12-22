@@ -68,7 +68,6 @@ const useLibraryKits = () => {
   return [kits, failure, load] as const;
 };
 
-/** The Design system section of the sidebar: the project's kit at a glance, and the library's kits to apply. */
 export const KitPanel = () => {
   const doc = useCanvasDoc();
   const kit = useValue("kit", () => kitOf(doc), [doc]);

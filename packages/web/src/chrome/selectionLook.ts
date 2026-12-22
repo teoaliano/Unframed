@@ -19,7 +19,6 @@ interface Colors {
 
 const cache = new Map<string, Colors>();
 
-/** A token resolved to a colour the canvas 2D context can parse, whatever CSS colour syntax defines it. */
 const resolved = (container: HTMLElement, token: string): string => {
   const probe = container.ownerDocument.createElement("span");
   probe.style.color = `var(${token})`;
@@ -30,7 +29,6 @@ const resolved = (container: HTMLElement, token: string): string => {
   return color;
 };
 
-/** The selection stroke and grip tokens as the canvas 2D context needs them, read once per colour mode. */
 const tokenColors = (editor: Editor): Colors => {
   const mode = editor.getColorMode();
   let colors = cache.get(mode);
@@ -42,7 +40,6 @@ const tokenColors = (editor: Editor): Colors => {
   return colors;
 };
 
-/** The facts tldraw's selection foreground works out for itself: when to show the box and which grips. */
 interface SelectionState {
   bounds: Box;
   zoom: number;
@@ -64,12 +61,6 @@ interface ForegroundInternals {
   _renderTextResizeHandles(ctx: CanvasRenderingContext2D, state: SelectionState, colors: Colors): void;
 }
 
-/**
- * The selection from the design: a 1.5 px line in the selection stroke (the kit's
- * primary) with 4 px corners around the selection, and four 7 by 7 square grips in the
- * grip fill (the kit's card). tldraw decides what shows and
- * where the handles are hit; this only paints. Edges paint nothing, as in tldraw.
- */
 export class SelectionLook extends SelectionForegroundOverlayUtil {
   override render(ctx: CanvasRenderingContext2D, _overlays: TLSelectionForegroundOverlay[]): void {
     const internals = this as unknown as ForegroundInternals;
@@ -112,7 +103,6 @@ export class SelectionLook extends SelectionForegroundOverlayUtil {
   }
 }
 
-/** Outlines for selected and hinted shapes only, in the selection stroke: nothing changes on hover alone. */
 export class SelectedOutlines extends ShapeIndicatorOverlayUtil {
   override getOverlays(): TLShapeIndicatorOverlay[] {
     const selected = new Set(this.editor.getSelectedShapeIds());

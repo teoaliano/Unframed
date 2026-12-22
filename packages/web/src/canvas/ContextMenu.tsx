@@ -53,7 +53,6 @@ const assetSrc = (editor: Editor, shape: TLShape): string | undefined => {
   return (asset?.props as { src?: string | null } | undefined)?.src ?? undefined;
 };
 
-/** What the menu rules need to know about a shape. */
 const menuShape = (editor: Editor, shape: TLShape): MenuShape => {
   const marker = shape.type === "image" || shape.type === "video" ? parseAssetMarker(assetSrc(editor, shape) ?? "") : undefined;
   const ref = readRef(shape);
@@ -74,10 +73,6 @@ const menuShape = (editor: Editor, shape: TLShape): MenuShape => {
   };
 };
 
-/**
- * The shape under a right-click. A group counts only by its label or edge, as tldraw hits a
- * frame; any other shape's label sits outside its bounds, so a press on it says which shape.
- */
 const shapeUnder = (editor: Editor, point: VecLike): TLShape | undefined => {
   const label = labelJustRightClicked(editor);
   return (
@@ -86,11 +81,7 @@ const shapeUnder = (editor: Editor, point: VecLike): TLShape | undefined => {
   );
 };
 
-/**
- * Whether Paste would do something. A clipboard the page may not read without asking
- * counts as empty: reading it here would put a permission prompt on every right-click.
- */
-const clipboardHasContent = async (): Promise<boolean> => {
+const clipboardHasContentWithoutPrompt = async (): Promise<boolean> => {
   try {
     const status = await navigator.permissions.query({ name: "clipboard-read" as PermissionName });
     if (status.state !== "granted") return false;
@@ -121,7 +112,7 @@ const UnframedSections = () => {
   const [clipboard, setClipboard] = useState(false);
   useEffect(() => {
     let live = true;
-    void clipboardHasContent().then((has) => live && setClipboard(has));
+    void clipboardHasContentWithoutPrompt().then((has) => live && setClipboard(has));
     return () => {
       live = false;
     };
@@ -153,7 +144,6 @@ const UnframedSections = () => {
       }
       case "copy-path":
         engine.call("files.path", { project, fileName: item.file }).then(
-          // A path on the clipboard cannot be seen, so a toast says it got there.
           ({ path }) =>
             navigator.clipboard.writeText(path).then(
               () => void showNotice("Path copied", "info"),
@@ -223,13 +213,11 @@ const UnframedSections = () => {
     <>
       {sections.map((section) => (
         <TldrawUiMenuGroup key={section.section} id={`unframed-${section.section}`}>
-          {/* tldraw's menu is not a kit Menu, so the heading carries the kit's menu label recipe, inset to tldraw's row text. */}
           <div data-testid="context-menu-heading" role="presentation" className="px-3 py-1.5 text-xs font-medium text-(--tldraw-menu-heading)">
             {section.heading}
           </div>
           {section.items.map((item) =>
             "disabled" in item && item.disabled ? (
-              // tldraw leaves a disabled item out of its context menu; this one stays, greyed, and says why.
               <div
                 key={item.action}
                 role="menuitem"
@@ -250,7 +238,6 @@ const UnframedSections = () => {
               key={item.action}
               id={`unframed-${item.action}`}
               label={item.label}
-              // Wrapped in [[ ]] so tldraw shows the hint exactly as the menu rules spell it.
               {...("shortcut" in item ? { kbd: `[[${item.shortcut}]]` } : {})}
               onSelect={() => {
                 run(item);
@@ -264,7 +251,6 @@ const UnframedSections = () => {
   );
 };
 
-/** tldraw's Edit submenu without its group and ungroup items, which Unframed's Edit section replaces. */
 const TldrawEditSubmenu = () => {
   const editor = useEditor();
   const any = useValue("any selected", () => editor.getSelectedShapeIds().length > 0, [editor]);
@@ -287,23 +273,15 @@ const TldrawEditSubmenu = () => {
   );
 };
 
-/** The event tldraw's menu library dispatches on a closed menu before it refocuses the canvas. */
-const REFOCUS_EVENT = "focusScope.autoFocusOnUnmount";
+const DELAYED_REFOCUS_EVENT = "focusScope.autoFocusOnUnmount";
 
-/**
- * Hands keyboard focus back to the canvas the moment the menu closes. Left alone, the menu
- * library does it on a timer; on a busy page a right-click can open the next menu before
- * that timer runs, and the late focus then lands outside the new menu, which closes at
- * once. So this cancels the timer's refocus and does it synchronously instead.
- */
-const FocusHandBack = () => {
+const SynchronousFocusHandBack = () => {
   const editor = useEditor();
   const marker = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const content = marker.current?.closest<HTMLElement>("[role='menu']");
     if (!content) return;
-    // Left attached: the event fires after the menu has unmounted.
-    content.addEventListener(REFOCUS_EVENT, (event) => event.preventDefault());
+    content.addEventListener(DELAYED_REFOCUS_EVENT, (event) => event.preventDefault());
     return () => {
       const active = content.ownerDocument.activeElement;
       if (active === null || active === content.ownerDocument.body || content.contains(active)) editor.getContainer().focus();
@@ -312,14 +290,9 @@ const FocusHandBack = () => {
   return <span ref={marker} hidden />;
 };
 
-/**
- * The right-click menu: Unframed's sections, then tldraw's own groups minus its group,
- * ungroup, cut, copy and paste items. tldraw's frame-selection and remove-frame items
- * are its group and ungroup for frames, which are Unframed's groups, so they go too.
- */
 export const ContextMenu = (props: TLUiContextMenuProps) => (
   <DefaultContextMenu {...props}>
-    <FocusHandBack />
+    <SynchronousFocusHandBack />
     <UnframedSections />
     <TldrawUiMenuGroup id="modify">
       <TldrawEditSubmenu />

@@ -1,8 +1,3 @@
-/**
- * Composites and sketches: rendered at send time with tldraw's own export, so they match
- * the canvas, and uploaded as project files with their sidecars. The canvas image stays
- * clean and the marks stay editable shapes.
- */
 import type { RecipeRef } from "@unframed/contracts";
 import type { RenderedSidecar, Slot, SlotSource } from "@unframed/domain";
 import { Box, type Editor, type TLShapeId } from "tldraw";
@@ -13,7 +8,6 @@ const SKETCH_PADDING = 16;
 const SKETCH_LONGEST = 1024;
 const SKETCH_CAP = 2048;
 
-/** Uploads a rendered picture through spec 02's upload path, with its composite or sketch sidecar. */
 const uploadRendered = (project: string, blob: Blob, name: string, sidecar: RenderedSidecar): Promise<Uploaded> =>
   uploadFile(project, new Blob([blob], { type: "image/png" }), name, undefined, {
     source: sidecar.source,
@@ -24,7 +18,6 @@ const uploadRendered = (project: string, blob: Blob, name: string, sidecar: Rend
 
 const withoutExtension = (file: string) => file.replace(/\.[^.]*$/, "");
 
-/** The image's visible crop plus its owned marks, clipped to its frame, at the file's own resolution. */
 const renderComposite = async (editor: Editor, source: Extract<SlotSource, { type: "composite" }>): Promise<Blob> => {
   const image = editor.getShape(source.image as TLShapeId);
   const bounds = image ? editor.getShapePageBounds(image.id) : undefined;
@@ -45,7 +38,6 @@ const renderComposite = async (editor: Editor, source: Extract<SlotSource, { typ
   return blob;
 };
 
-/** The loose marks on white with 16 canvas units of padding, its longer side 1024 pixels. */
 const renderSketch = async (editor: Editor, source: Extract<SlotSource, { type: "sketch" }>): Promise<Blob> => {
   const box = new Box(
     source.bounds.x - SKETCH_PADDING,
@@ -67,10 +59,6 @@ const renderSketch = async (editor: Editor, source: Extract<SlotSource, { type: 
   return new Promise((resolve, reject) => canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("the sketch could not be encoded"))), "image/png"));
 };
 
-/**
- * The references a run sends, in slot order: files and links as they are, each composite
- * and the sketch rendered and uploaded once.
- */
 export const referencesFor = async (editor: Editor, project: string, slots: ReadonlyArray<Slot>): Promise<RecipeRef[]> => {
   const refs: RecipeRef[] = [];
   for (const slot of slots) {

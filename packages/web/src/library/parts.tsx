@@ -42,7 +42,6 @@ export const Chip = ({ kind, size }: { readonly kind: string; readonly size?: "s
   );
 };
 
-/** Asks before deleting one of your presets, then deletes it and has the library read again. */
 export const usePresetDelete = (): readonly [(preset: LibraryEntry) => void, ReactNode] => {
   const engine = useEngine();
   const [deleting, setDeleting] = useState<LibraryEntry>();

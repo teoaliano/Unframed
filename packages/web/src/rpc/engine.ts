@@ -27,39 +27,26 @@ type PayloadArgs<M extends Method> = Payload<M> extends void ? [] : [Payload<M>]
 
 export type ConnectionState = "connecting" | "open" | "closed";
 
-/** A failure made on this side because the socket went away, not one the engine answered. */
 export const isConnectionFailure = (error: unknown): boolean =>
   error instanceof UnframedError &&
   (error.details?.reason === "connection_lost" || error.details?.reason === "too_large");
 
 export interface EngineConnection {
-  /**
-   * Answers the success value, or rejects with an `UnframedError`: the method's own, or a
-   * connection failure when the socket closed with the call in flight. A call made while
-   * the socket is down waits for the next one.
-   */
   call<M extends Method>(method: M, ...payload: PayloadArgs<M>): Promise<Success<M>>;
-  /**
-   * Calls `onValue` for every value of a `*.subscribe` stream, and subscribes again each
-   * time the socket reconnects. Answers a function that ends the subscription.
-   */
   subscribe<M extends Method>(method: M, payload: Payload<M>, onValue: (value: StreamItem<M>) => void): () => void;
   onStateChange(listener: (state: ConnectionState) => void): () => void;
   readonly state: ConnectionState;
-  /** Closes the socket for good. */
   close(): void;
 }
 
 export const engineSocketUrl = (location: Location): string => `${socketBase(location)}/ws`;
 
-/** Every failure the web handles is an `UnframedError`; a closed socket becomes one here. */
 const asUnframedError = (error: unknown): unknown => {
   if (!(error instanceof RpcClientError)) return error;
   const failure = connectionFailure(error.reason._tag === "SocketCloseError" ? error.reason.code : undefined);
   return unframedError(failure.code, failure.message, { reason: failure.reason });
 };
 
-/** The web's one connection to the engine: Effect's RPC client over its WebSocket transport. */
 export const connectEngine = (url: string = engineSocketUrl(window.location)): EngineConnection => {
   let state: ConnectionState = "connecting";
   let closed = false;
@@ -78,8 +65,6 @@ export const connectEngine = (url: string = engineSocketUrl(window.location)): E
     }),
     onDisconnect: Effect.sync(() => setState(closed ? "closed" : "connecting")),
   });
-  // The delay comes from a counter the open socket resets, so every drop starts again at
-  // 1 s; a schedule's own state would keep growing across drops.
   const retryPolicy = Schedule.modifyDelay(Schedule.forever, () => Effect.sync(() => reconnectDelay(failedAttempts++)));
   const protocol = Layer.effect(
     RpcClient.Protocol,

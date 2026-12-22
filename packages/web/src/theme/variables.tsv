@@ -1928,6 +1928,7 @@ Components	queue/drop-indicator-opacity	FLOAT	{opacity/70}
 Components	queue/editing/border	COLOR	{action/primary}		
 Components	queue/editing/border-opacity	FLOAT	{opacity/60}		
 Components	queue/editing/foreground	COLOR	{text/default}		
+Components	queue/failed/foreground	COLOR	{status/error-text}		
 Components	queue/foreground	COLOR	{text/muted}		
 Components	queue/meta	COLOR	{text/muted}		
 Components	queue/title	COLOR	{text/muted}		

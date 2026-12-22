@@ -46,6 +46,7 @@ const RUNTIME = new Set([
   "--nested-dialogs",
   "--collapsible-panel-height",
   "--collapsible-panel-width",
+  "--toast-height",
   "--toast-swipe-movement-x",
   "--toast-swipe-movement-y",
   "--scroll-area-overflow-x-start",

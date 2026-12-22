@@ -1,4 +1,3 @@
-/** The video medium (spec 04), registered into spec 03's Generate tray. */
 import { projectFileMarker, resultMetaOf, type ModelEntry, type RecipeRef, type ResultRecipe } from "@unframed/contracts";
 import {
   addableVideoValue,
@@ -29,22 +28,15 @@ import { registerMedium, type MediumDefinition, type PropValue, type RunSource, 
 import { referencesFor } from "./render.ts";
 import { recipeSlotIndex, videoPlan } from "./videoPlan.ts";
 
-/** Where a render lands: spec 03's result placement from `anchor`, clear of every shape on the page. */
 export const landingFor = (editor: Editor, anchor: { x: number; y: number; w: number; h: number }, settings: VideoSettings) =>
   renderLanding(anchor, editor.getCurrentPageShapes().flatMap((shape) => pageBox(editor, shape.id) ?? []), settings);
 
 const asVideo = (params: unknown) => params as VideoParams;
 
-/** The circular reference that stops a run, from the selection or the recipe mode's instruction. */
 const errorOf = (source: RunSource) => (source.kind === "selection" ? source.composition.error : source.error);
 
 const urlOfRef = (ref: RecipeRef) => ("url" in ref ? ref.url : projectFileMarker(ref.file));
 
-/**
- * The `video.start` request for a run: the sent slots rendered and uploaded (composites and
- * the sketch only when they are sent), the request built from those files, the landing spot
- * and the recipe.
- */
 const videoStartRequest = async (input: {
   readonly editor: Editor;
   readonly project: string;
@@ -122,7 +114,6 @@ const send = async ({ editor, engine, project, values, source, remember }: SendI
   return { shapeIds: [started.shapeId] };
 };
 
-/** The tray's props from a recipe: its recorded params, the duration as the tray names it. */
 export const fromRecipe = (recipe: ResultRecipe): TrayProps => {
   const props: Record<string, PropValue> = { ...recipe.params };
   if (typeof props.duration === "number") props.duration = String(props.duration);
@@ -139,7 +130,6 @@ export const videoMedium: MediumDefinition = {
   defaults: (params) => videoDefaults(asVideo(params)),
   reset: (props, params) => resetVideoProps(props, asVideo(params)),
   keep: (props, params) => keepVideoProps(props, asVideo(params)),
-  // The price comes with the catalogue entry, which the estimate reads.
   pricing: async () => null,
   estimate: ({ props, entry }) => {
     const settings = videoSettings(entry, props);

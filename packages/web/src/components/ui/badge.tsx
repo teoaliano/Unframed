@@ -20,8 +20,6 @@ const badgeVariants = cva(
         default:
           "h-5.5 min-w-5.5 px-1 text-sm sm:h-4.5 sm:min-w-4.5 sm:text-xs",
         lg: "h-6.5 min-w-6.5 px-1.5 text-base sm:h-5.5 sm:min-w-5.5 sm:text-sm",
-        // leading-none: with the inherited fractional leading the rounded font metrics
-        // leave the label sitting high in the fixed-height box, worse under renderer zoom.
         sm: "h-5 min-w-5 rounded px-1 text-xs leading-none sm:h-4 sm:min-w-4 sm:text-3xs",
       },
       variant: {
@@ -40,7 +38,6 @@ const badgeVariants = cva(
           "border-(--badge-success-border) bg-(--badge-success-surface)/(--badge-success-surface-opacity) text-(--badge-success-foreground)",
         warning:
           "border-(--badge-warning-border) bg-(--badge-warning-surface)/(--badge-warning-surface-opacity) text-(--badge-warning-foreground)",
-        // A code-host label tinted from the --label color the consumer sets in style.
         label:
           "bg-[color-mix(in_srgb,var(--label)_var(--badge-label-surface-opacity),transparent)] text-[color-mix(in_srgb,var(--label)_var(--badge-label-foreground-tint),var(--badge-label-foreground))]",
       },
@@ -66,5 +63,4 @@ function Badge({ className, variant, size, render, ...props }: BadgeProps) {
   });
 }
 
-// The *Variants function is for components/ui modules only.
 export { Badge, badgeVariants };

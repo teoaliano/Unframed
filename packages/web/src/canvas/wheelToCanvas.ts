@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import type { Editor } from "tldraw";
 
-/** A wheel over a floating bar or the composer moves the canvas, unless it is over something that scrolls itself. */
 export const useWheelToCanvas = (editor: Editor, root: React.RefObject<HTMLElement | null>) => {
   useEffect(() => wheelToCanvas(editor, root.current), [editor, root]);
 };

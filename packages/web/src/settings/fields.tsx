@@ -1,4 +1,3 @@
-/** The settings dialog's small pieces: section headings, copy with links, the searchable model select. */
 import type { CopyPart } from "@unframed/domain";
 import { Check } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
@@ -15,7 +14,6 @@ export const SectionHeading = ({ children, end }: { readonly children: ReactNode
 
 export const linkClass = "text-(--settings-dialog-link) underline underline-offset-2 hover:opacity-80";
 
-/** A line of copy whose link parts open in a new tab. */
 export const Copy = ({ parts }: { readonly parts: ReadonlyArray<CopyPart> }) => (
   <>
     {parts.map((part, index) =>
@@ -30,11 +28,6 @@ export const Copy = ({ parts }: { readonly parts: ReadonlyArray<CopyPart> }) => 
   </>
 );
 
-/**
- * A searchable select of model ids: the kit Combobox behind a select-looking trigger, with
- * the search field in the popup. Before its catalogue loads, the saved model is the only
- * option and the placeholder says the list is loading.
- */
 export const ModelSelect = ({
   label,
   name = label,
@@ -63,8 +56,6 @@ export const ModelSelect = ({
           data-model-select={name}
           render={<SelectButton />}
           onKeyDown={(event) => {
-            // Until focus reaches the search field, an Escape lands here, and the settings
-            // dialog would close with the list.
             if (open && event.key === "Escape") {
               event.stopPropagation();
               setOpen(false);

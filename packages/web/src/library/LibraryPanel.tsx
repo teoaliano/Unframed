@@ -61,7 +61,6 @@ const Row = ({ preset, onAdd, onDelete }: { readonly preset: LibraryEntry; reado
   );
 };
 
-/** The Library in the sidebar: search and a type filter over every preset, one click to place one; the full library opens as the dialog. */
 export const LibraryPanel = ({ onAdd, onOpenFull }: { readonly onAdd: (preset: LibraryEntry) => void; readonly onOpenFull: () => void }) => {
   const { entries, loaded, readFailure } = useLibraryEntries();
   const [query, setQuery] = useState("");

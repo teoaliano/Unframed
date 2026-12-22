@@ -1,8 +1,3 @@
-/**
- * The settings dialog's "Agents outside Unframed" block (spec 14): the connections, and the panels
- * that open inline in the section (Connect an agent, a row's Limit, a row's Revoke) so no dialog
- * opens over Settings. The setup is shown once and never again.
- */
 import { connectionClientLabel, money, periodWords, type ConnectionClient, type SpendPeriod } from "@unframed/domain";
 import type { AgentConnection, SetupStep } from "@unframed/contracts";
 import { ArrowLeft, CircleAlert, Plug } from "lucide-react";
@@ -59,17 +54,12 @@ const Problem = ({ message }: { readonly message: string | undefined }) =>
     </Alert>
   );
 
-/** Escape pressed inside the element (not in a popup portaled out of it) closes it, and not Settings. */
 const escapeWithin = (ref: RefObject<HTMLElement | null>, onEscape: () => void) => (event: KeyboardEvent) => {
   if (event.key !== "Escape" || !(event.target instanceof Node) || ref.current?.contains(event.target) !== true) return;
   event.stopPropagation();
   onEscape();
 };
 
-/**
- * A page that slides over the Settings pane from the right, with a back arrow and its buttons
- * kept at the bottom. It takes focus when it opens.
- */
 const PaneSheet = ({ label, onClose, footer, children }: { readonly label: string; readonly onClose: () => void; readonly footer: ReactNode; readonly children: ReactNode }) => {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -97,10 +87,6 @@ const PaneSheet = ({ label, onClose, footer, children }: { readonly label: strin
   );
 };
 
-/**
- * A panel that opens inside the section: it takes focus and scrolls into view when it opens, and
- * Escape closes it without closing Settings.
- */
 const InlinePanel = ({ label, onEscape, footer, children }: { readonly label: string; readonly onEscape: () => void; readonly footer: ReactNode; readonly children: ReactNode }) => {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -119,7 +105,6 @@ const InlinePanel = ({ label, onEscape, footer, children }: { readonly label: st
   );
 };
 
-/** Connect an agent, as a page over the Settings pane (spec 14, "Connect an agent"): the client, a name, the setup once. */
 const ConnectPanel = ({ hasKey, onClose, onMade }: { readonly hasKey: boolean; readonly onClose: () => void; readonly onMade: () => void }) => {
   const engine = useEngine();
   const [client, setClient] = useState<ConnectionClient>("claude-code");
@@ -207,13 +192,11 @@ const ConnectPanel = ({ hasKey, onClose, onMade }: { readonly hasKey: boolean; r
   );
 };
 
-/** The spend line of a row: what the connection has spent, against its limit when it has one (spec 14). */
 export const spendText = (connection: AgentConnection): string =>
   connection.spendLimit === null
     ? `Spent ${money(connection.spent)}, no limit`
     : `Spent ${money(connection.spent)} of ${money(connection.spendLimit.usd)} ${periodWords(connection.spendLimit.period)}`;
 
-/** A row's Limit, inline under the row: changes its limit, or removes it when the amount is empty (spec 14). */
 const LimitPanel = ({ connection, onClose, onSaved }: { readonly connection: AgentConnection; readonly onClose: () => void; readonly onSaved: () => void }) => {
   const engine = useEngine();
   const [amount, setAmount] = useState(connection.spendLimit === null ? "" : String(connection.spendLimit.usd));
@@ -261,7 +244,6 @@ const LimitPanel = ({ connection, onClose, onSaved }: { readonly connection: Age
   );
 };
 
-/** A row's Revoke, inline under the row: one more press revokes (spec 14). */
 const RevokePanel = ({ connection, onClose, onRevoked }: { readonly connection: AgentConnection; readonly onClose: () => void; readonly onRevoked: () => void }) => {
   const engine = useEngine();
   const [busy, setBusy] = useState(false);
