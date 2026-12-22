@@ -115,6 +115,7 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
   const store = useSync({ connect, assets, schema: canvasSchema() });
   const synced = store.status === "synced-remote" ? store.store : undefined;
   const doc = useMemo(() => (synced ? new CanvasDoc(synced) : undefined), [synced]);
+  useEffect(() => (synced ? socket.current?.watch(synced) : undefined), [synced]);
   useEffect(() => () => doc?.dispose(), [doc]);
 
   const tabs = useTabState(activation);

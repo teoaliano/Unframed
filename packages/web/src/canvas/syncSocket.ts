@@ -1,6 +1,7 @@
 import { reconnectDelay } from "@unframed/domain";
 import * as syncCore from "@tldraw/sync-core";
 import type { TLPersistentClientSocket, TLSocketStatusChangeEvent } from "@tldraw/sync-core";
+import type { TLStore } from "tldraw";
 
 const NO_RETRY_CLOSE_CODE = 4099;
 
@@ -22,6 +23,7 @@ export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private pending = 0;
+  private unsent = false;
   private readonly messageListeners = new Set<(message: Message) => void>();
   private readonly statusListeners = new Set<(event: TLSocketStatusChangeEvent) => void>();
   private readonly url: string;
@@ -91,7 +93,10 @@ export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
   sendMessage(message: Message) {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    if (message.type === "push") this.pending++;
+    if (message.type === "push") {
+      this.pending++;
+      this.unsent = false;
+    }
     for (const part of chunk(JSON.stringify(message))) ws.send(part);
   }
 
@@ -115,12 +120,21 @@ export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
     this.open();
   }
 
+  watch(store: TLStore): () => void {
+    return store.listen(
+      () => {
+        this.unsent = true;
+      },
+      { source: "user", scope: "document" },
+    );
+  }
+
   settled(timeoutMs: number): Promise<void> {
     return new Promise((resolve) => {
       const started = Date.now();
       setTimeout(resolve, timeoutMs);
       const check = () => {
-        if (this.pending === 0 || this.ws === null || Date.now() - started >= timeoutMs) return resolve();
+        if ((this.pending === 0 && !this.unsent) || this.ws === null || Date.now() - started >= timeoutMs) return resolve();
         setTimeout(check, 25);
       };
       const frames = (left: number) => {
