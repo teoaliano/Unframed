@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { STEER_WAITS } from "@unframed/domain";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas } from "./canvas.ts";
 import { clickShape } from "./generation.ts";
@@ -445,4 +446,36 @@ test("a queued message the engine refuses once the chat is idle stays in Up next
   await expect(queued).toHaveCount(0);
   await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "/tidy the whole board"]);
   expect(attempts).toBe(2);
+});
+
+test("a tooltip whose text wraps fits its box to the wrapped lines, with no empty band on the right", async ({ page, agent }) => {
+  const { panel } = await parkedChat(page, agent);
+  await type(panel, "/tidy the board");
+  const queued = panel.getByTestId("queued-message");
+  await expect(queued.getByRole("button", { name: "Steer" })).toBeDisabled();
+  await queued.getByRole("button", { name: "Steer" }).hover({ force: true });
+  const popup = page.locator('[data-slot="tooltip-popup"]').filter({ hasText: STEER_WAITS });
+  await expect(popup).toBeVisible();
+  await expect(popup).not.toHaveAttribute("data-starting-style");
+  const fit = await popup.evaluate((element) => {
+    const viewport = element.querySelector('[data-slot="tooltip-viewport"]')!;
+    const walker = document.createTreeWalker(viewport, NodeFilter.SHOW_TEXT);
+    const rects: DOMRect[] = [];
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      rects.push(...[...range.getClientRects()].filter((rect) => rect.width > 0));
+    }
+    const style = getComputedStyle(viewport);
+    const inner = viewport.getBoundingClientRect();
+    const lines = new Set(rects.map((rect) => Math.round(rect.top))).size;
+    return {
+      lines,
+      right: inner.right - parseFloat(style.paddingRight) - Math.max(...rects.map((rect) => rect.right)),
+      left: Math.min(...rects.map((rect) => rect.left)) - inner.left - parseFloat(style.paddingLeft),
+    };
+  });
+  expect(fit.lines).toBe(2);
+  expect(Math.abs(fit.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(fit.right)).toBeLessThanOrEqual(1);
 });
