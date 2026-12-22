@@ -275,21 +275,17 @@ export type SyncedAccountSource =
 export const syncedAccountSource = (account: unknown, env: Readonly<Record<string, string | undefined>>): SyncedAccountSource => {
   if (account !== undefined && account !== null && !env.CLAUDE_CODE_OAUTH_TOKEN) {
     const accountUuid = (account as { accountUuid?: unknown }).accountUuid;
-    return { kind: "signed-in", accountUuid: typeof accountUuid === "string" ? accountUuid : undefined };
+    return { kind: "signed-in", accountUuid: typeof accountUuid === "string" && ACCOUNT_UUID.test(accountUuid) ? accountUuid : undefined };
   }
   const envAccount = env.CLAUDE_CODE_ACCOUNT_UUID;
   return envAccount !== undefined && ACCOUNT_UUID.test(envAccount) ? { kind: "environment", accountUuid: envAccount } : { kind: "unknown" };
 };
 
-const bucketAccount = (source: SyncedAccountSource): string | undefined => {
-  if (source.kind === "unknown") return "unbound";
-  return source.accountUuid !== undefined && ACCOUNT_UUID.test(source.accountUuid) ? source.accountUuid.toLowerCase() : undefined;
-};
-
 export const syncedBucket = (account: unknown, env: Readonly<Record<string, string | undefined>>): string | undefined => {
   const oauthOrganization = (account as { organizationUuid?: unknown } | undefined)?.organizationUuid;
   const organization = env.CLAUDE_CODE_ORGANIZATION_UUID ?? (typeof oauthOrganization === "string" ? oauthOrganization : undefined);
-  const accountId = bucketAccount(syncedAccountSource(account, env));
+  const source = syncedAccountSource(account, env);
+  const accountId = source.kind === "unknown" ? "unbound" : source.accountUuid?.toLowerCase();
   if (organization === undefined || !ACCOUNT_UUID.test(organization) || accountId === undefined) return undefined;
   return `${organization.toLowerCase()}_${accountId}`;
 };
