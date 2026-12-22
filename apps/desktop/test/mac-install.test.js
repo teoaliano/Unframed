@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createMacInstaller, relaunchedAfter, waitForExit } = require('../src/updates/mac-install');
+const { INSTALL_WATCHDOG_MS } = require('../src/updates/updater');
 const { quietLog } = require('./fakes');
 
 const DR = 'identifier "com.teoaliano.unframed" and anchor apple generic and certificate leaf[subject.OU] = N2X3SV5FDD';
@@ -24,7 +25,13 @@ async function waitFor(check, timeoutMs = 5000) {
   }
 }
 
-async function setup({ appName = 'Unframed.app', fromVersion = '1.0.0', zipVersion = '1.1.0', verifies = true, zipAppName = 'Unframed.app', handOff, systemOpener } = {}) {
+function recordingLog() {
+  const lines = [];
+  const at = (level) => (...args) => lines.push(`[${level}] ${args.join(' ')}`);
+  return { lines, info: at('info'), warn: at('warn'), error: at('error'), debug: at('debug') };
+}
+
+async function setup({ appName = 'Unframed.app', fromVersion = '1.0.0', zipVersion = '1.1.0', verifies = true, zipAppName = 'Unframed.app', handOff, systemOpener, waitMs, log = quietLog } = {}) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'mac-install-'));
   const apps = path.join(root, 'Applications');
   const appPath = path.join(apps, appName);
@@ -53,10 +60,14 @@ async function setup({ appName = 'Unframed.app', fromVersion = '1.0.0', zipVersi
   const opener = path.join(root, 'opener.sh');
   fs.writeFileSync(opener, `#!/bin/sh\nprintf '%s' "$*" > '${opened}'\n`, { mode: 0o755 });
   const handOffs = [];
+  const handoffLog = path.join(root, 'logs', 'update-handoff.log');
+  fs.mkdirSync(path.dirname(handoffLog));
   const installer = createMacInstaller({
     appPath,
     run,
-    log: quietLog,
+    log,
+    handoffLog,
+    ...(waitMs ? { waitMs } : {}),
     ...(systemOpener ? {} : { opener }),
     ...(handOff ? { handOff: (args) => handOffs.push(args) } : {}),
   });
@@ -73,7 +84,8 @@ async function setup({ appName = 'Unframed.app', fromVersion = '1.0.0', zipVersi
     running.exit();
     await waitFor(() => openedWith() !== null);
   };
-  return { root, apps, appPath, zipPath, calls, installer, install, handOffs, runningApp, versionOnDisk, leftovers, openedWith };
+  const handoffText = () => (fs.existsSync(handoffLog) ? fs.readFileSync(handoffLog, 'utf8') : null);
+  return { root, apps, appPath, zipPath, calls, installer, install, handOffs, runningApp, versionOnDisk, leftovers, openedWith, handoffLog, handoffText };
 }
 
 test('the update waits for the running app to exit, then swaps the new bundle in and relaunches it', async () => {
@@ -116,6 +128,62 @@ test('the relaunch is a plain open of the app, never a second instance beside th
   const [pid, app, , , opener] = ctx.handOffs[0];
   assert.deepEqual([pid, app, opener], ['4242', ctx.appPath, 'open']);
   assert.equal(typeof ctx.installer.relaunch, 'undefined');
+});
+
+test('the helper waits for the app to quit as long as the install watchdog does', async () => {
+  const ctx = await setup({ handOff: true });
+  await ctx.installer.install({ zipPath: ctx.zipPath, version: '1.1.0', pid: 4242 });
+  assert.equal(ctx.handOffs[0][5], String(INSTALL_WATCHDOG_MS / 1000));
+  assert.equal(ctx.handOffs[0][6], ctx.handoffLog);
+});
+
+test('an app still running when the wait runs out keeps its bundle, and the helper logs why', async () => {
+  const ctx = await setup({ waitMs: 1000 });
+  const running = ctx.runningApp();
+  try {
+    await ctx.installer.install({ zipPath: ctx.zipPath, version: '1.1.0', pid: running.pid });
+    await waitFor(() => ctx.openedWith() !== null);
+    assert.equal(ctx.versionOnDisk(), '1.0.0');
+    assert.match(ctx.handoffText(), new RegExp(`\\[warn\\] process ${running.pid} still running after 1s`));
+  } finally {
+    running.exit();
+  }
+});
+
+test('the helper logs each step, and the next launch moves those lines into the app log', async () => {
+  const log = recordingLog();
+  const ctx = await setup({ log });
+  await ctx.install();
+  assert.match(ctx.handoffText(), /\[info\] waiting up to \d+s for process \d+ to exit/);
+  assert.match(ctx.handoffText(), /\[info\] replaced .*Unframed\.app/);
+  assert.match(ctx.handoffText(), /\[info\] opening .*Unframed\.app/);
+  log.lines.length = 0;
+  await ctx.installer.cleanup();
+  assert.equal(ctx.handoffText(), null);
+  assert.ok(log.lines.some((l) => /^\[info\] update handoff at \S+Z: replaced /.test(l)), log.lines.join('\n'));
+});
+
+test('a failed swap is logged with the reason, and relayed as an error on the next launch', async () => {
+  const log = recordingLog();
+  const ctx = await setup({ log });
+  const running = ctx.runningApp();
+  await ctx.installer.install({ zipPath: ctx.zipPath, version: '1.1.0', pid: running.pid });
+  const stage = ctx.leftovers()[0];
+  fs.rmSync(path.join(ctx.apps, stage, 'Unframed.app', 'Contents'), { recursive: true });
+  running.exit();
+  await waitFor(() => ctx.openedWith() !== null);
+  assert.match(ctx.handoffText(), /\[error\] could not move the new bundle in, put the old one back/);
+  await ctx.installer.cleanup();
+  assert.ok(log.lines.some((l) => /^\[error\] update handoff at \S+Z: could not move the new bundle in/.test(l)), log.lines.join('\n'));
+  assert.ok(log.lines.some((l) => /^\[warn\] update handoff: mv: /.test(l)), log.lines.join('\n'));
+});
+
+test('the helper still swaps and relaunches when it has no log to write to', async () => {
+  const ctx = await setup();
+  fs.rmSync(path.dirname(ctx.handoffLog), { recursive: true });
+  await ctx.install();
+  assert.equal(ctx.versionOnDisk(), '1.1.0');
+  assert.equal(ctx.openedWith(), ctx.appPath);
 });
 
 test('the new bundle must satisfy the running app’s designated requirement', async () => {

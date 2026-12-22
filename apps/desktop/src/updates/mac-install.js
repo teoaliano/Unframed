@@ -2,6 +2,7 @@ const fs = process.versions.electron ? require('original-fs') : require('node:fs
 const fsp = fs.promises;
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
+const { INSTALL_WATCHDOG_MS } = require('./updater');
 
 const STAGE_PREFIX = '.unframed-update-';
 const RELAUNCH_FLAG = '--unframed-relaunch-after=';
@@ -42,15 +43,30 @@ const execRun = (cmd, args) =>
   );
 
 const HANDOFF_SCRIPT = `
-pid=$1 app=$2 next=$3 previous=$4 opener=$5
+pid=$1 app=$2 next=$3 previous=$4 opener=$5 seconds=\${6:-30} log=$7
+if [ -n "$log" ] && touch "$log" 2>/dev/null; then exec 2>>"$log"; fi
+say() { printf '%s [%s] %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" >&2; }
+say info "waiting up to \${seconds}s for process $pid to exit"
 tries=0
-while kill -0 "$pid" 2>/dev/null && [ "$tries" -lt 300 ]; do
+while kill -0 "$pid" 2>/dev/null && [ "$tries" -lt $((seconds * 10)) ]; do
   tries=$((tries + 1))
   sleep 0.1
 done
-if ! kill -0 "$pid" 2>/dev/null && mv "$app/Contents" "$previous"; then
-  mv "$next/Contents" "$app/Contents" || mv "$previous" "$app/Contents"
+if kill -0 "$pid" 2>/dev/null; then
+  say warn "process $pid still running after \${seconds}s, left $app as it was"
+else
+  say info "process $pid exited after $((tries / 10))s"
+  if ! mv "$app/Contents" "$previous"; then
+    say error "could not move the old bundle aside, left $app as it was"
+  elif mv "$next/Contents" "$app/Contents"; then
+    say info "replaced $app"
+  elif mv "$previous" "$app/Contents"; then
+    say error "could not move the new bundle in, put the old one back"
+  else
+    say error "could not move the new bundle in or put the old one back, it is at $previous"
+  fi
 fi
+say info "opening $app"
 exec "$opener" "$app"
 `;
 
@@ -58,7 +74,7 @@ const spawnDetached = (args) => {
   spawn('/bin/sh', ['-c', HANDOFF_SCRIPT, 'unframed-update', ...args], { detached: true, stdio: 'ignore' }).unref();
 };
 
-function createMacInstaller({ appPath, run = execRun, handOff = spawnDetached, opener = 'open', log }) {
+function createMacInstaller({ appPath, run = execRun, handOff = spawnDetached, opener = 'open', waitMs = INSTALL_WATCHDOG_MS, handoffLog = '', log }) {
   const parent = path.dirname(appPath);
 
   async function canInstall() {
@@ -101,7 +117,7 @@ function createMacInstaller({ appPath, run = execRun, handOff = spawnDetached, o
       await run('codesign', ['--verify', '--deep', '--strict', '-R', `=${requirement}`, next]);
       const found = await bundleVersion(next);
       if (found !== version) throw new Error(`The update archive holds version ${found}, expected ${version}.`);
-      handOff([String(pid), appPath, next, path.join(stage, 'previous-Contents'), opener]);
+      handOff([String(pid), appPath, next, path.join(stage, 'previous-Contents'), opener, String(Math.ceil(waitMs / 1000)), handoffLog]);
       log.info(`${version} staged, it replaces ${appPath} and relaunches once this process exits`);
     } catch (err) {
       await fsp.rm(stage, { recursive: true, force: true });
@@ -109,7 +125,24 @@ function createMacInstaller({ appPath, run = execRun, handOff = spawnDetached, o
     }
   }
 
+  async function relayHandoffLog() {
+    if (!handoffLog) return;
+    let text;
+    try {
+      text = await fsp.readFile(handoffLog, 'utf8');
+    } catch {
+      return;
+    }
+    for (const line of text.split('\n').filter(Boolean)) {
+      const step = line.match(/^(\S+) \[(info|warn|error)\] (.*)$/);
+      if (step) log[step[2]](`update handoff at ${step[1]}: ${step[3]}`);
+      else log.warn(`update handoff: ${line}`);
+    }
+    await fsp.rm(handoffLog, { force: true }).catch((err) => log.warn(`could not remove ${handoffLog}: ${err.message}`));
+  }
+
   async function cleanup() {
+    await relayHandoffLog();
     let names = [];
     try {
       names = await fsp.readdir(parent);
