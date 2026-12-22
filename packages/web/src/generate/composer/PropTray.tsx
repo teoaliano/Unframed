@@ -109,7 +109,7 @@ export const PropTray = ({ lead, model, catalogueReady, params, extra: declared 
           <prop.Chip key={prop.key} props={props} params={params} onChange={onChange} open={openProp === prop.key} onOpenChange={(open) => setOpen(open ? prop.key : undefined)} />
         ))}
       </div>
-      {addable.length + extraAddable.length > 0 && (
+      {catalogueReady && addable.length + extraAddable.length > 0 && (
         <Menu open={addOpen} onOpenChange={setAddOpen}>
           <MenuTrigger render={<Button variant="ghost-muted" size="compact" />}>+ add prop</MenuTrigger>
           <MenuPopup side="top" align="end" sideOffset={6} aria-label="Add prop" className="min-w-(--generate-tray-prop-menu-width)">
