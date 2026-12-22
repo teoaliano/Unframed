@@ -13,6 +13,7 @@ import type {
 import { DEFAULT_RUNTIME_MODE } from "./chatModel.ts";
 import { requestActivity } from "./chatProjector.ts";
 import { offersDecision } from "./permissionPolicy.ts";
+import { mentionsSkill } from "./skills.ts";
 import { isCompactCommand } from "./turnText.ts";
 
 export const CHAT_TITLE_MAX = 60;
@@ -49,11 +50,16 @@ const isRunning = (chat: Chat): boolean => chat.latestTurn?.state === "running";
 
 export const STEER_WAITS = "This message waits until the agent finishes the command it is running.";
 
-export const canSteer = (chat: Chat, text: string): boolean => {
-  if (!isRunning(chat) || /^\/[A-Za-z0-9]/.test(text.trimStart())) return false;
+export const SKILL_STEER_WAITS = "This message runs a skill, so it waits until the agent finishes its turn.";
+
+export const steerRefusal = (chat: Chat, text: string, skills: ReadonlyArray<string> = []): string | undefined => {
+  if (!isRunning(chat) || /^\/[A-Za-z0-9]/.test(text.trimStart())) return STEER_WAITS;
   const prompt = chat.messages.find((message) => message.role === "user" && message.turnId === chat.latestTurn!.turnId);
-  return prompt === undefined || !isCompactCommand(prompt.text);
+  if (prompt !== undefined && isCompactCommand(prompt.text)) return STEER_WAITS;
+  return chat.modelSelection.provider === "claude" && mentionsSkill(text, skills) ? SKILL_STEER_WAITS : undefined;
 };
+
+export const canSteer = (chat: Chat, text: string, skills: ReadonlyArray<string> = []): boolean => steerRefusal(chat, text, skills) === undefined;
 
 export const OUTSIDE_CHAT_REFUSAL = "This chat belongs to an agent outside Unframed. Talk to it where it runs.";
 

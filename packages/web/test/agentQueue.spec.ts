@@ -1,9 +1,14 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { SKILL_STEER_WAITS } from "@unframed/domain";
+import { fakeClaudeTurns } from "../../engine/test/agentFakes.ts";
 import type { TestEngine } from "../../engine/test/engineProcess.ts";
 import { openCanvas } from "./canvas.ts";
 import { clickShape } from "./generation.ts";
 import { putRecords } from "./media.ts";
-import { answerApproval, artifactColumn, createChat, engineChat, expect, openChat, pendingRequest, promptBox, rpcOf, scriptFolder, sendThrough, startAgentEngine, userTexts } from "./agent.ts";
+import { answerApproval, artifactColumn, createChat, engineChat, expect, openChat, pendingRequest, promptBox, rpcOf, scriptFolder, sendThrough, startAgentEngine, startDetectingEngine, userTexts } from "./agent.ts";
 import { test as base } from "./fixtures.ts";
 import { platformOf } from "./platform.ts";
 
@@ -137,6 +142,50 @@ test("under Steer, a message sent while /compact runs still waits in Up next, th
   const chat = await engineChat(agent, chatId);
   const [compact, message] = chat.messages.filter((known) => known.role === "user");
   expect(message!.turnId).not.toBe(compact!.turnId);
+});
+
+test("under Steer, a message that runs a Claude skill waits in Up next and starts its own turn, while plain text still steers", async ({ page }) => {
+  const dir = await mkdtemp(join(tmpdir(), "unframed-skill-steer-"));
+  await fakeClaudeTurns(join(dir, "bin"));
+  await mkdir(join(dir, "claude-config", "skills", "brand"), { recursive: true });
+  await writeFile(join(dir, "claude-config", "skills", "brand", "SKILL.md"), "---\ndescription: Apply the house brand\n---\nUse the brand colours.\n");
+  const engine = await startDetectingEngine(dir, {
+    dotenv: `CLAUDE_CONFIG_DIR=${join(dir, "claude-config")}\n`,
+    env: { UNFRAMED_TEST_AGENT_SCRIPT: undefined, FAKE_CLAUDE_ECHO: "1", FAKE_CLAUDE_TAKE_MS: "8000" },
+  });
+  try {
+    await (await rpcOf(engine)).call("preferences.set", { key: "agent.followUp", value: "steer" });
+    await openCanvas(page, engine);
+    const chatId = await createChat(engine, { title: "Branding" });
+    await sendThrough(engine, chatId, "make the titles red, take your time");
+    const panel = await openChat(page, "Branding");
+    await expect(panel.getByTestId("chat-status")).toHaveAttribute("data-status", "running");
+
+    const box = promptBox(panel);
+    await box.click();
+    await box.pressSequentially("$bra");
+    await expect(page.getByRole("listbox", { name: "Skills" }).getByRole("option")).toHaveText(["$brandApply the house brandClaude"]);
+    await page.keyboard.press("Enter");
+    await box.pressSequentially("the board");
+    await box.press("Enter");
+    const queued = panel.getByTestId("queued-message");
+    await expect(queued).toHaveCount(1);
+    await expect(queued.getByRole("button", { name: "Steer" })).toBeDisabled();
+    await queued.getByRole("button", { name: "Steer" }).hover({ force: true });
+    await expect(page.getByText(SKILL_STEER_WAITS, { exact: true })).toBeVisible();
+
+    await type(panel, "and blue");
+    await expect.poll(() => userTexts(engine, chatId)).toEqual(["make the titles red, take your time", "and blue"]);
+
+    await expect(queued).toHaveCount(0, { timeout: 20_000 });
+    await expect.poll(() => userTexts(engine, chatId)).toEqual(["make the titles red, take your time", "and blue", "$brand the board"]);
+    const [first, steered, skill] = (await engineChat(engine, chatId)).messages.filter((message) => message.role === "user");
+    expect(steered!.turnId).toBe(first!.turnId);
+    expect(skill!.turnId).not.toBe(first!.turnId);
+  } finally {
+    await engine.dispose();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("while a turn runs Send says what it will do: Queue message or Steer message by the setting, its tooltip names the other, and Cmd-click does the other once", async ({ page, agent }) => {
