@@ -292,3 +292,35 @@ test("a first composer with nothing stored opens on the defaults", async ({ page
     await generation.engine.dispose();
   }
 });
+
+test("+ add prop waits for the tray's values: it is not offered while the models load", async ({ page, generation }) => {
+  const held: Array<() => void> = [];
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    const lastUsed = new Set<string>();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame._tag === "Request" && frame.tag === "preferences.get" && (frame.payload?.keys ?? []).includes("lastUsed.image")) lastUsed.add(frame.id);
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame._tag === "Exit" && lastUsed.has(frame.requestId)) {
+        held.push(() => socket.send(message));
+        return;
+      }
+      socket.send(message);
+    });
+  });
+  await openCanvas(page, generation.engine);
+  await clickShape(page, "shape:sample-subject");
+  await toolbar(page).getByRole("button", { name: "Generate" }).click();
+  await expect(composer(page)).toBeVisible();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await expect(tray(page).getByTestId("model-chip")).toHaveText("Loading models…");
+  await expect(tray(page).getByRole("button", { name: "+ add prop" })).toHaveCount(0);
+
+  held.splice(0).forEach((send) => send());
+  await expect(tray(page).getByTestId("model-chip")).toHaveText("gpt-image-2");
+  await expect(tray(page).getByRole("button", { name: "+ add prop" })).toBeVisible();
+});
