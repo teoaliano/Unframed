@@ -10,6 +10,8 @@ import {
   changeNote,
   isProviderCommand,
   canSteer,
+  hasSkillMention,
+  steerRefusal,
   chatSummary,
   DEFAULT_RUNTIME_MODE,
   classifyToolItem,
@@ -358,7 +360,7 @@ export class AgentRuntime {
     }
     const current = agent.engine.chat(chatId);
     const running = current?.latestTurn?.state === "running";
-    if (running && !canSteer(current!, text)) {
+    if (running && !canSteer(current!, text, await this.steerSkills(agent, current!, text))) {
       this.heldMentions.set(chatId, [...(this.heldMentions.get(chatId) ?? []), { project, threadId, provider }]);
       return;
     }
@@ -546,6 +548,11 @@ export class AgentRuntime {
     if (command.type === "thread.turn.revert" && agent.engine.chat(command.threadId)?.outside !== undefined) {
       await this.outside.settle(agent, command.threadId);
     }
+    if (command.type === "thread.turn.start" && command.steer === true) {
+      const chat = agent.engine.chat(command.threadId);
+      const refusal = chat?.latestTurn?.state === "running" ? steerRefusal(chat, command.message.text, await this.steerSkills(agent, chat, command.message.text)) : undefined;
+      if (refusal !== undefined) throw new DispatchError("conflict", refusal);
+    }
     let resolved: ChatCommand = command;
     if (command.type === "thread.turn.start") {
       const attachments: Array<MessageAttachment | { id: string; name: string }> = [];
@@ -576,6 +583,17 @@ export class AgentRuntime {
       if (error instanceof CommandRejected) throw new DispatchError(error.code, error.message);
       throw error;
     }
+  }
+
+  private async steerSkills(agent: ProjectAgent, chat: Chat, text: string): Promise<ReadonlyArray<string>> {
+    const provider = chat.modelSelection.provider;
+    if (provider === "outside" || !hasSkillMention(text)) return [];
+    const adapter = this.adapterFor(provider);
+    if (adapter.invocableSkills === undefined) return [];
+    return this.deps
+      .runEnvironment(provider)
+      .then((environment) => adapter.invocableSkills!(agent.folder, environment))
+      .catch(() => []);
   }
 
   private async internal(agent: ProjectAgent, chatId: string, command: Bare<ChatCommand>): Promise<boolean> {

@@ -9,6 +9,8 @@ import {
   SYNCED_SKILL_PREFIX,
   syncedBucket,
   syncedPluginFolder,
+  type ClaudeSettingsFile,
+  type ClaudeSettingsScope,
   type ClaudeSkill,
   type SkillFile,
   type SkillRoot,
@@ -92,12 +94,14 @@ export const scanClaudeSkills = async (env: Record<string, string>, projectFolde
   const customConfig = env.CLAUDE_CONFIG_DIR?.trim();
   const configDir = customConfig ? resolve(customConfig) : join(home, ".claude");
   const managed = managedDirectory(platform, env);
-  const settingsFiles = [
-    join(configDir, "settings.json"),
-    ...(projectFolder === undefined ? [] : [join(projectFolder, ".claude", "settings.json"), join(projectFolder, ".claude", "settings.local.json")]),
-    ...(managed ? [join(managed, "managed-settings.json")] : []),
-  ];
-  const settings = mergeClaudeSkillSettings(await Promise.all(settingsFiles.map(readJson)), projectFolder === undefined ? undefined : 1);
+  const settingsFile = async (scope: ClaudeSettingsScope, path: string): Promise<ClaudeSettingsFile> => ({ scope, content: await readJson(path) });
+  const settings = mergeClaudeSkillSettings(
+    await Promise.all([
+      settingsFile("user", join(configDir, "settings.json")),
+      ...(projectFolder === undefined ? [] : [settingsFile("project", join(projectFolder, ".claude", "settings.json")), settingsFile("local", join(projectFolder, ".claude", "settings.local.json"))]),
+      ...(managed ? [settingsFile("managed", join(managed, "managed-settings.json"))] : []),
+    ]),
+  );
 
   const account = (await readJson(customConfig ? join(configDir, ".claude.json") : join(home, ".claude.json"))) as { oauthAccount?: unknown } | undefined;
   const bucket = syncedBucket(account?.oauthAccount, env);
