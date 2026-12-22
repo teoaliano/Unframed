@@ -360,7 +360,7 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
     },
     hasSession: (chatId: string) => sessions.has(chatId),
     async invocableSkills(projectDir: string, environment: RunEnvironment) {
-      const skills = await scanClaudeSkills(environment.env, projectDir).catch(() => []);
+      const skills = await scanClaudeSkills(environment.env, projectDir);
       return skills.filter((skill) => skill.enabled && skill.userInvocable).map((skill) => skill.name);
     },
     async stopAll() {
