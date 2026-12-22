@@ -58,7 +58,7 @@ const check = async ({ id, project, file, sizes }: PreviewRequest): Promise<Prev
   return { id, made: sizes.filter((_, index) => good[index]) };
 };
 
-let makesOneAtATime: Promise<unknown> = Promise.resolve();
+let makeQueue: Promise<unknown> = Promise.resolve();
 
 self.onmessage = (event: MessageEvent<PreviewRequest>) => {
   const run = () =>
@@ -67,5 +67,5 @@ self.onmessage = (event: MessageEvent<PreviewRequest>) => {
       (error: unknown) => self.postMessage({ id: event.data.id, made: [], error: String(error) } satisfies PreviewResult),
     );
   if (event.data.check) void run();
-  else makesOneAtATime = makesOneAtATime.then(run);
+  else makeQueue = makeQueue.then(run);
 };
