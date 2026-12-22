@@ -403,7 +403,7 @@ test("Cancel leaves a queued message with its chips and files as they were and g
   await expect.poll(() => sentMessage(agent, chatId, "keep me")).toEqual({ selection: ["shape:p1", "shape:p2"], files: ["queued.txt"] });
 });
 
-test("a queued message the engine refuses once the chat is idle stays in Up next marked as failed and is not sent again by itself; Send now retries it once, and an edit sends it", async ({ page, agent }) => {
+test("a queued message the engine refuses once the chat is idle stays in Up next marked as failed and is not sent again by itself, while messages behind it still go; Send now retries it once, and an edit sends it", async ({ page, agent }) => {
   let attempts = 0;
   await page.routeWebSocket("**/ws", (socket) => {
     const server = socket.connectToServer();
@@ -432,6 +432,17 @@ test("a queued message the engine refuses once the chat is idle stays in Up next
   await expect(queued).toHaveCount(1);
   expect(await userTexts(agent, chatId)).toEqual(["park here"]);
 
+  await type(panel, "park again");
+  await expect(panel.getByTestId("chat-status")).toHaveAttribute("data-status", "running");
+  await type(panel, "behind the failed one");
+  await expect(queued).toHaveCount(2);
+  await answerApproval(agent, chatId);
+  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "park again", "behind the failed one"]);
+  await expect.poll(async () => (await engineChat(agent, chatId)).latestTurn?.state).toBe("completed");
+  await expect(queued).toHaveCount(1);
+  await expect(queued).toHaveAttribute("data-state", "failed");
+  expect(attempts).toBe(1);
+
   await queued.getByRole("button", { name: "Send now" }).click();
   await expect.poll(() => attempts).toBe(2);
   await expect(queued).toHaveAttribute("data-state", "failed");
@@ -444,7 +455,7 @@ test("a queued message the engine refuses once the chat is idle stays in Up next
   await page.keyboard.type("/tidy the whole board");
   await page.keyboard.press("Enter");
   await expect(queued).toHaveCount(0);
-  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "/tidy the whole board"]);
+  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "park again", "behind the failed one", "/tidy the whole board"]);
   expect(attempts).toBe(2);
 });
 

@@ -49,9 +49,9 @@ export const returnQueued = (client: ChatClient, threadId: string, id?: string):
 const ThreadQueueSender = ({ client, threadId }: { readonly client: ChatClient; readonly threadId: string }) => {
   const chat = useWatchedThread(client, threadId);
   const queue = useQueue(client, threadId);
-  const head = queue[0];
+  const head = queue.find((item) => item.state === "waiting");
   useEffect(() => {
-    if (!chat || !head || head.state !== "waiting" || queue.some((item) => item.state === "sending")) return;
+    if (!chat || !head || queue.some((item) => item.state === "sending")) return;
     if (client.inFlight(threadId)) return;
     if (isDue(chat, head)) void sendQueued(client, threadId, head.id);
   }, [client, threadId, chat, head, queue]);
