@@ -340,12 +340,10 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
       setSending(false);
     }
   };
-  const sendNow = useRef(send);
-  sendNow.current = send;
   useEffect(() => {
     if (queued === undefined || (queued === medium && values === undefined)) return;
     setQueued(undefined);
-    if (queued === medium) void sendNow.current();
+    if (queued === medium) void send();
   }, [queued, medium, values]);
   useImperativeHandle(handle, () => ({ send: () => void send() }));
 
