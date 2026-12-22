@@ -273,7 +273,7 @@ export type SyncedAccountSource =
   | { readonly kind: "unknown" };
 
 export const syncedAccountSource = (account: unknown, env: Readonly<Record<string, string | undefined>>): SyncedAccountSource => {
-  if (account !== undefined && !env.CLAUDE_CODE_OAUTH_TOKEN) {
+  if (account !== undefined && account !== null && !env.CLAUDE_CODE_OAUTH_TOKEN) {
     const accountUuid = (account as { accountUuid?: unknown }).accountUuid;
     return { kind: "signed-in", accountUuid: typeof accountUuid === "string" ? accountUuid : undefined };
   }

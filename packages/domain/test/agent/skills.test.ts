@@ -172,6 +172,7 @@ describe("Claude's skill discovery", () => {
     expect(syncedAccountSource({ accountUuid: ACCOUNT }, { CLAUDE_CODE_OAUTH_TOKEN: "token", CLAUDE_CODE_ACCOUNT_UUID: OTHER })).toEqual({ kind: "environment", accountUuid: OTHER });
     expect(syncedAccountSource(undefined, { CLAUDE_CODE_ACCOUNT_UUID: OTHER })).toEqual({ kind: "environment", accountUuid: OTHER });
     expect(syncedAccountSource(undefined, { CLAUDE_CODE_ACCOUNT_UUID: "not-a-uuid" })).toEqual({ kind: "unknown" });
+    expect(syncedAccountSource(null, {})).toEqual({ kind: "unknown" });
     expect(syncedAccountSource({ accountUuid: ACCOUNT }, { CLAUDE_CODE_OAUTH_TOKEN: "token" })).toEqual({ kind: "unknown" });
   });
 
