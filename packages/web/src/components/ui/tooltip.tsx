@@ -31,7 +31,7 @@ const fitToLines = (text: HTMLElement) => {
   range.selectNodeContents(text);
   const right = Math.max(box.left, ...[...range.getClientRects()].map((rect) => rect.right));
   restore.forEach((undo) => undo());
-  if (box.width > 0 && right > box.left) text.style.width = `${Math.ceil(((right - box.left) * text.offsetWidth) / box.width)}px`;
+  if (box.width > 0 && right > box.left) text.style.width = `${Math.ceil(((right - box.left) * parseFloat(getComputedStyle(text).width)) / box.width)}px`;
 };
 
 function TooltipText({ children }: { children: ReactNode }) {
@@ -40,7 +40,7 @@ function TooltipText({ children }: { children: ReactNode }) {
     if (ref.current !== null) fitToLines(ref.current);
   });
   return (
-    <span ref={ref} className="block" data-slot="tooltip-text">
+    <span ref={ref} className="block max-w-full" data-slot="tooltip-text">
       {children}
     </span>
   );
