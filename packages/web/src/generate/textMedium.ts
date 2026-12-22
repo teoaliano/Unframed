@@ -1,8 +1,3 @@
-/**
- * The text medium (spec 05): the composed selection through a vision text model, every
- * image and video slot attached, the answer landing as a text result. No props, no Runs,
- * no estimate: the tray shows the model and nothing else.
- */
 import { providerField, type ModelParams } from "@unframed/domain";
 import type { TLShapeId } from "tldraw";
 import type { Payload } from "../rpc/engine.ts";
@@ -16,7 +11,6 @@ export const NOTHING_TO_RUN = "Nothing to run. Select a prompt, or type an instr
 
 const NO_PARAMS: ModelParams = { props: [], referenceCap: undefined, supported: () => false };
 
-/** The request of a text run, from the live selection or a result's recorded recipe. */
 const textRunRequest = async ({ editor, project, values, source }: Omit<SendInput, "engine">): Promise<Payload<"run.text">> => {
   const plan = planOf(source);
   const common = {

@@ -13,16 +13,11 @@ export const SAVE_FAILED_MESSAGE = "Could not save. Is the local server running?
 const fieldLabelClass = "grid gap-1.5";
 const fieldNameClass = "text-xs font-medium text-(--add-to-library-dialog-label)";
 
-/** `N shape(s), saved as you have them now.`, naming the recipe when the group has one. */
 export const saveSubtitle = (captured: Pick<Captured, "members" | "recipe" | "flow">): string =>
   captured.flow !== undefined
     ? `A flow of ${captured.flow.nodes} ${captured.flow.nodes === 1 ? "node" : "nodes"} and the shapes and wires between them, with no results.`
     : `${captured.members} ${captured.members === 1 ? "shape" : "shapes"}${captured.recipe ? " and its recipe" : ""}, saved as you have them now.`;
 
-/**
- * "Add to library": a name and a description; the rest is read from the selection captured
- * when the menu item was clicked.
- */
 export const AddToLibraryDialog = ({ captured, onClose }: { readonly captured: Captured; readonly onClose: () => void }) => {
   const engine = useEngine();
   const [name, setName] = useState("");
@@ -61,7 +56,6 @@ export const AddToLibraryDialog = ({ captured, onClose }: { readonly captured: C
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      {/* The popup is the form, so its header, panel and footer stay the popup's own column. */}
       <DialogPopup
         data-testid="add-to-library"
         className="max-w-(--add-to-library-dialog-width)"

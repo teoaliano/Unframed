@@ -1,9 +1,3 @@
-/**
- * The import from the old app, in the web (spec 11): before a project's canvas mounts,
- * the gate asks whether its folder is being imported. While it is, the canvas's place
- * says so; a failed import says why and offers Try again; once there is a canvas, a
- * report nobody has seen opens in its dialog.
- */
 import { UnframedError, type ImportReport } from "@unframed/contracts";
 import { CircleAlert } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -30,7 +24,6 @@ type Gate = { readonly kind: "checking" } | { readonly kind: "importing" } | { r
 
 const isImportFailure = (error: unknown): error is UnframedError => error instanceof UnframedError && error.details?.reason === "legacy_import";
 
-/** Calls again for as long as the socket keeps dropping: a drop is not an answer. */
 const settled = async <T,>(call: () => Promise<T>): Promise<T> => {
   for (;;) {
     try {
@@ -80,7 +73,6 @@ const ImportReportDialog = ({ project }: { readonly project: string }) => {
   );
 };
 
-/** In the canvas's place: the import running, or why it failed and a way to try again. */
 const Standing = ({ gate, onRetry }: { readonly gate: Gate; readonly onRetry: () => void }) =>
   gate.kind === "importing" ? (
     <Empty className="absolute inset-0" data-import-state="importing">
@@ -106,7 +98,6 @@ const Standing = ({ gate, onRetry }: { readonly gate: Gate; readonly onRetry: ()
 export const ImportGate = ({ project, children }: { readonly project: string; readonly children: ReactNode }) => {
   const engine = useEngine();
   const [gate, setGate] = useState<Gate>({ kind: "checking" });
-  // 0 is the first open; each Try again counts one more.
   const [retries, setRetries] = useState(0);
 
   useEffect(() => {
@@ -120,7 +111,6 @@ export const ImportGate = ({ project, children }: { readonly project: string; re
         const status = await settled(() => engine.call("legacyImport.status", { project })).catch(() => undefined);
         if (status?.state === "failed") return set({ kind: "failed", message: status.message });
         if (status?.state !== "pending") {
-          // Nothing to import: the canvas opens now, and the report (if any) is read beside it.
           set({ kind: "ready" });
           void settled(() => engine.call("legacyImport.report", { project })).then(learned, () => undefined);
           return;
@@ -128,11 +118,9 @@ export const ImportGate = ({ project, children }: { readonly project: string; re
       }
       set({ kind: "importing" });
       try {
-        // The report's own read runs the import, or waits for the one already running.
         learned(await settled(() => (retries > 0 ? engine.call("legacyImport.retry", { project }) : engine.call("legacyImport.report", { project }))));
         set({ kind: "ready" });
       } catch (error) {
-        // Any other failure is the canvas's to show.
         set(isImportFailure(error) ? { kind: "failed", message: error.message } : { kind: "ready" });
       }
     };

@@ -1,8 +1,3 @@
-/**
- * What the canvas shows about generation without being a shape: the role badges while the
- * Generate tray is open, and the provenance tether of a selected result. Neither can be
- * selected, and neither carries anything.
- */
 import { composeSelection, SKETCH_ROLE } from "@unframed/domain";
 import { useValue, useEditor, type Editor, type TLShapeId } from "tldraw";
 import { Badge } from "~/components/ui/badge";
@@ -38,14 +33,9 @@ const badgesOf = (editor: Editor): ReadonlyArray<Badge> => {
   });
 };
 
-/**
- * The role of every selected medium and artifact, and of the sketch, while the Generate tray
- * is open: where a bare media shape's one fact goes, above its top-left corner.
- */
 export const RoleBadges = () => {
   const editor = useEditor();
   const badges = useValue("role badges", () => badgesOf(editor), [editor]);
-  // A badge sits where its shape's label is, so the label steps aside while the badge shows.
   const covered = badges
     .filter((badge) => badge.key !== SKETCH_ROLE)
     .map((badge) => `.tl-shape[data-shape-id=${JSON.stringify(badge.key)}] [data-shape-label] { visibility: hidden; }`)
@@ -75,7 +65,6 @@ interface Line {
   readonly to: { x: number; y: number };
 }
 
-/** Where a line from `from` towards the centre of `box` meets its edge. */
 const edgePoint = (from: { x: number; y: number }, box: { x: number; y: number; w: number; h: number }) => {
   const centre = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
   const dx = centre.x - from.x;
@@ -108,7 +97,6 @@ const tetherOf = (editor: Editor): ReadonlyArray<Line> => {
   });
 };
 
-/** A dashed line from each of a selected result's sources still on the canvas to the result. */
 export const Tether = () => {
   const editor = useEditor();
   const lines = useValue("tether", () => tetherOf(editor), [editor]);

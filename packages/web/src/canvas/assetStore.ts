@@ -8,18 +8,12 @@ export const fileUrl = (project: string, file: string): string =>
 
 export const previewUrl = (project: string, file: string, size: number): string => `${fileUrl(project, file)}?preview=${size}`;
 
-/**
- * The asset URL check tldraw hands every asset URL to: exactly the three asset markers
- * (a project file, an https link, a preset pointer) and nothing else.
- */
 export const isAssetMarker = (url: string): boolean => parseAssetMarker(url) !== undefined;
 
-/** Raster types a worker can decode and scale. Animated and vector images keep their original. */
 const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/webp", "image/avif"]);
 
 export class UploadFailed extends Error {}
 
-/** What an upload answered. */
 export interface Uploaded {
   readonly file: string;
   readonly fileName: string;
@@ -27,10 +21,6 @@ export interface Uploaded {
   readonly mime: string;
 }
 
-/**
- * Sends bytes to the engine's upload route. `sidecar` carries what a composite or sketch
- * adds to its sidecar (spec 03). Rejects with the route's own message.
- */
 export const uploadFile = async (project: string, file: Blob, name: string, signal?: AbortSignal, sidecar?: Readonly<Record<string, string>>): Promise<Uploaded> => {
   const query = new URLSearchParams({ name, ...sidecar });
   const response = await fetch(`/api/projects/${encodeURIComponent(project)}/files?${query.toString()}`, {
@@ -46,10 +36,6 @@ export const uploadFile = async (project: string, file: Blob, name: string, sign
   return answer as Uploaded;
 };
 
-/**
- * Display previews of the project's images, made off the main thread. The first time an
- * image is shown the store learns which previews exist, and makes them when none do.
- */
 export class Previews {
   private readonly known = new Map<string, Promise<ReadonlySet<number>>>();
   private worker: Worker | undefined;
@@ -79,7 +65,6 @@ export class Previews {
     return worker;
   }
 
-  /** Makes the previews of an image. Until they exist, the image shows its original or `meanwhile`. */
   make(file: string, meanwhile: ReadonlySet<number> = new Set()): Promise<ReadonlySet<number>> {
     this.known.set(file, Promise.resolve(meanwhile));
     const made = this.post(file).then((result) => new Set(result.made) as ReadonlySet<number>);
@@ -87,15 +72,9 @@ export class Previews {
     return made;
   }
 
-  /**
-   * The preview sizes of `file` that exist and decode, checked in the worker. When one is
-   * missing or broken, all are made again in the background, and until then the image
-   * shows its original or a good preview.
-   */
   available(file: string, longest: number): Promise<ReadonlySet<number>> {
     const cached = this.known.get(file);
     if (cached) return cached;
-    // A preview is never larger than its original, so a small image has fewer or none.
     const expected = PREVIEW_SIZES.filter((size) => longest > size);
     const found = this.post(file, expected, true).then((result) => {
       const good = new Set(result.made);
@@ -117,12 +96,6 @@ const longestSide = (asset: TLAsset): number => {
   return Math.max(props.w ?? 0, props.h ?? 0);
 };
 
-/**
- * The asset store over project files. Upload sends the bytes to the engine and answers the
- * file marker; resolve turns a marker into a URL of the active project, picking the
- * smallest display preview that covers the shape's size on screen, and the original for
- * copies and exports.
- */
 export const createAssetStore = (project: string, previews: Previews): TLAssetStore => ({
   async upload(asset, file, abortSignal) {
     const kind = asset.type === "video" ? "video" : "image";
@@ -146,7 +119,6 @@ export const createAssetStore = (project: string, previews: Previews): TLAssetSt
     const needed = longestSide(asset) * ctx.screenScale * ctx.dpr;
     if (needed > 2048) return original;
     const available = await previews.available(marker.file, longestSide(asset));
-    // The smallest variant that covers the image; when that one is missing or broken, the original.
     const target = PREVIEW_SIZES.find((size) => size >= needed);
     return target !== undefined && available.has(target) ? previewUrl(project, marker.file, target) : original;
   },

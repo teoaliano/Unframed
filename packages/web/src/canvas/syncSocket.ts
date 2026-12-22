@@ -2,10 +2,8 @@ import { reconnectDelay } from "@unframed/domain";
 import * as syncCore from "@tldraw/sync-core";
 import type { TLPersistentClientSocket, TLSocketStatusChangeEvent } from "@tldraw/sync-core";
 
-/** tldraw's close code for a refusal the tab should not retry, such as an unknown project. */
-const SYNC_ERROR_CLOSE = 4099;
+const NO_RETRY_CLOSE_CODE = 4099;
 
-// `chunk` is exported at runtime but left out of tldraw's public types.
 const chunk = (syncCore as unknown as { chunk: (message: string) => string[] }).chunk;
 
 type Message = { type?: string; data?: unknown } & Record<string, unknown>;
@@ -13,24 +11,16 @@ type Message = { type?: string; data?: unknown } & Record<string, unknown>;
 const SEND_FRAMES = 3;
 
 export interface SyncSocketHooks {
-  /** The socket went up or down. A refusal (4099) is not "down": nothing is reconnecting. */
   readonly onHealth: (health: "up" | "down") => void;
-  /** The engine refused this canvas for good, with its reason. */
   readonly onRefused: (reason: string) => void;
 }
 
-/**
- * The canvas sync socket to `/sync/<project>`. It reconnects by itself with backoff from
- * 1 second, doubling, capped at 10 seconds, and starts again at 1 second after a
- * connection opens. tldraw's own socket retries on a different schedule.
- */
 export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
   connectionStatus: "online" | "offline" | "error" = "offline";
   private ws: WebSocket | null = null;
   private failedAttempts = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
-  /** Pushes sent and not yet answered by the room. */
   private pending = 0;
   private readonly messageListeners = new Set<(message: Message) => void>();
   private readonly statusListeners = new Set<(event: TLSocketStatusChangeEvent) => void>();
@@ -80,7 +70,7 @@ export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
       if (this.ws !== ws) return;
       this.ws = null;
       this.pending = 0;
-      if (event.code === SYNC_ERROR_CLOSE) {
+      if (event.code === NO_RETRY_CLOSE_CODE) {
         this.hooks.onHealth("up");
         this.setStatus({ status: "error", reason: event.reason });
         this.hooks.onRefused(event.reason);
@@ -115,7 +105,6 @@ export class SyncSocket implements TLPersistentClientSocket<Message, Message> {
     return () => void this.statusListeners.delete(callback);
   }
 
-  /** Drops the current socket and connects again right away. */
   restart() {
     const ws = this.ws;
     this.ws = null;

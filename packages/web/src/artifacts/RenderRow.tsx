@@ -3,11 +3,6 @@ import { Spinner } from "~/components/ui/spinner";
 import { isRendering, renderOf } from "./render.tsx";
 import { artifactsOf } from "./state.ts";
 
-/**
- * Under a motion, outside it, while it renders: a thin progress bar and `{progress}%` or
- * `{progress}% · {message}`. Render itself is in the selection toolbar and the editor's
- * header; the engine fills the placeholder when the MP4 lands.
- */
 export const RenderRow = ({ shape }: { readonly shape: TLShape }) => {
   const editor = useEditor();
   const rendering = useValue("rendering", () => isRendering(editor, shape.id), [editor, shape.id]);
@@ -26,7 +21,6 @@ export const RenderRow = ({ shape }: { readonly shape: TLShape }) => {
   );
 };
 
-/** The status line under an artifact: the last upload or render error, until the next one starts. */
 export const ProblemLine = ({ shapeId, offset, width }: { readonly shapeId: TLShapeId; readonly offset: number; readonly width: number }) => {
   const editor = useEditor();
   const problem = useValue("artifact problem", () => artifactsOf(editor).problems.get().get(shapeId), [editor, shapeId]);

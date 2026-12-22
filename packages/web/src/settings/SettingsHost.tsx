@@ -1,7 +1,3 @@
-/**
- * Settings in the chrome (spec 10): the button in the top-right card's Settings slot and the
- * dialog it opens. The pending OpenRouter connection lives here, above the dialog.
- */
 import { Settings as Gear } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { registerSlot } from "../chrome/slots.ts";

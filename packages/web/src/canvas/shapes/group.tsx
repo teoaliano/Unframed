@@ -27,10 +27,8 @@ const LABEL_CHAR_WIDTH = 8;
 
 const labelWidth = (shape: TLFrameShape) => Math.min(shape.props.w, LABEL_CHAR_WIDTH * (shape.props.name.length + 1) + 8);
 
-/** A recipe group's chip, after its name: what its Generate makes. A click opens the composer on the recipe. */
 const RecipeChip = ({ shape, recipe }: { readonly shape: TLFrameShape; readonly recipe: GroupRecipe }) => {
   const editor = useEditor();
-  // The chip reads as the recipe spells it, not in the label's capitals: the wrapper sets the case the Badge inherits.
   return (
     <span className="ml-1.5">
       <Badge
@@ -77,16 +75,11 @@ const GroupBox = ({ shape }: { readonly shape: TLFrameShape }) => {
   );
 };
 
-/**
- * A group is tldraw's frame with Unframed's look: a dashed box, its name as the `@` label,
- * and a membership rule. Its name is its ref; double-clicking the label, or F2, renames it.
- */
 export class GroupShapeUtil extends FrameShapeUtil {
   override getDefaultProps(): TLFrameShape["props"] {
     return { ...GROUP_DEFAULT, name: "", color: "black" };
   }
 
-  // The rename field is Unframed's own, not tldraw's editing state.
   override canEdit() {
     return false;
   }
@@ -104,16 +97,10 @@ export class GroupShapeUtil extends FrameShapeUtil {
     });
   }
 
-  /**
-   * A double-click on the label opens the name field; anywhere else is tldraw's. A shown
-   * label handles its own double-click; a hidden one (zoomed out) takes no press, so the
-   * label's band in the geometry is what tldraw hits.
-   */
   override onDoubleClick(shape: TLFrameShape) {
     const point = this.editor.getPointInShapeSpace(shape, this.editor.inputs.getCurrentPagePoint());
     if (point.y >= 0 || point.y < -LABEL_BAND || point.x < 0 || point.x > labelWidth(shape)) return undefined;
     startRename(this.editor, shape.id);
-    // A change, even an empty one, keeps tldraw from making a prompt at the click.
     return { id: shape.id, type: shape.type };
   }
 

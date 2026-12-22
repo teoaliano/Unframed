@@ -10,7 +10,6 @@ const messageOf = (error: unknown) => (error instanceof UnframedError || error i
 
 const listeners = new Set<() => void>();
 
-/** Tells every open view of the library to read it again. */
 export const libraryChanged = (): void => {
   for (const listener of listeners) listener();
 };
@@ -21,7 +20,6 @@ interface LibraryEntries {
   readonly readFailure: string | undefined;
 }
 
-/** Your presets, the built-in ones and the system kits, read again whenever the library changes; flows only with the nodes feature on. */
 export const useLibraryEntries = (): LibraryEntries => {
   const engine = useEngine();
   const nodesOn = useFeature("nodes");

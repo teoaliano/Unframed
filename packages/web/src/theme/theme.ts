@@ -29,7 +29,6 @@ const writeCache = (choice: ThemeChoice) => {
   }
 };
 
-/** A token's colour as `#rrggbb`, drawn through a canvas so any CSS colour syntax (oklch, color-mix) reads the same. */
 const hexOf = (token: string): string => {
   const probe = document.createElement("span");
   probe.style.color = `var(${token})`;
@@ -50,13 +49,6 @@ const listeners = new Set<(theme: Theme) => void>();
 
 const systemTheme = (): Theme => (window.matchMedia(DARK_QUERY).matches ? "dark" : "light");
 
-/**
- * Sets `data-unframed-theme` on `<html>` to the theme shown: the person's choice, or the
- * system's when they chose System. The desktop shell reads the attribute, and in the same
- * frame two colours in the formats it has always parsed (spec 01): `--unframed-text-secondary`
- * on `<html>` as hex, and the opaque body background, which computes to `rgb()`. The kit's
- * tokens are oklch and color-mix, which the shell's native colour calls may not accept.
- */
 const apply = () => {
   const theme = choice === "system" ? systemTheme() : choice;
   const root = document.documentElement;
@@ -68,7 +60,6 @@ const apply = () => {
   for (const listener of listeners) listener(theme);
 };
 
-/** Shows the chosen theme and keeps it live with the system preference. Answers a stop function. */
 export const followTheme = (): (() => void) => {
   const query = window.matchMedia(DARK_QUERY);
   apply();
@@ -78,7 +69,6 @@ export const followTheme = (): (() => void) => {
 
 export const themeChoice = (): ThemeChoice => choice;
 
-/** Shows `next` at once and remembers it on this device, so the next launch paints in it before the engine answers. */
 export const setThemeChoice = (next: ThemeChoice) => {
   writeCache(next);
   if (next === choice) return;
@@ -88,7 +78,6 @@ export const setThemeChoice = (next: ThemeChoice) => {
 
 export const shownTheme = (): Theme => shown ?? (choice === "system" ? systemTheme() : choice);
 
-/** Calls `listener` with the theme shown now and on every change. Answers a stop function. */
 export const onThemeShown = (listener: (theme: Theme) => void): (() => void) => {
   listeners.add(listener);
   listener(shownTheme());

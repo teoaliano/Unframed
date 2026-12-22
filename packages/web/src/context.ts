@@ -6,7 +6,6 @@ import type { EngineConnection } from "./rpc/engine.ts";
 export const EngineContext = createContext<EngineConnection | undefined>(undefined);
 export const ActivationContext = createContext<ProjectActivation | undefined>(undefined);
 
-/** The project whose canvas is mounted, for components tldraw renders. */
 export const CanvasProjectContext = createContext<string | undefined>(undefined);
 
 export const useCanvasProject = (): string => {
@@ -27,7 +26,6 @@ export const useActivation = (): ProjectActivation => {
   return activation;
 };
 
-/** The live settings, from `settings.subscribe`. `undefined` until the first value arrives. */
 export const useSettings = (): Settings | undefined => {
   const engine = useEngine();
   const [settings, setSettings] = useState<Settings>();

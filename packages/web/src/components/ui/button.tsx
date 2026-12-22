@@ -78,8 +78,6 @@ function Button({ className, variant, size, render, ...props }: ButtonProps) {
   });
 }
 
-// buttonVariants is exported for other components/ui modules only; app code
-// renders a Button (with `render` for other elements) instead.
 export { Button, buttonVariants, type ButtonSize, type ButtonVariant };
 
 const inlineButtonVariants = cva(
@@ -92,7 +90,6 @@ const inlineButtonVariants = cva(
         muted: "text-(--inline-button-muted-foreground) hover:text-(--inline-button-muted-foreground-hover)",
         destructive:
           "text-(--inline-button-destructive-foreground)/(--inline-button-destructive-foreground-opacity) hover:text-(--inline-button-destructive-foreground-hover)",
-        /** Opens a menu from inside a sentence; the dotted underline marks it as a choice. */
         picker:
           "gap-1.5 text-(--inline-button-picker-foreground) underline decoration-(--inline-button-picker-underline)/(--inline-button-picker-underline-opacity) decoration-dotted decoration-from-font underline-offset-4 hover:text-(--inline-button-picker-foreground-hover) hover:decoration-(--inline-button-picker-underline) hover:decoration-solid data-popup-open:decoration-(--inline-button-picker-underline) data-popup-open:decoration-solid",
       },
@@ -100,7 +97,6 @@ const inlineButtonVariants = cva(
   },
 );
 
-/** An inline text action that keeps the size of the surrounding text and underlines on hover. */
 export function InlineButton({
   className,
   tone,
