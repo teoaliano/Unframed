@@ -15,7 +15,6 @@ export interface ConfirmAction {
   readonly onClick: () => void;
 }
 
-/** A question the rail asks before something it cannot take back: the kit's alert dialog, Cancel, then the actions. */
 export const ConfirmDialog = ({
   open,
   onOpenChange,

@@ -13,10 +13,8 @@ import { record } from "../record.ts";
 import { composerGlassClass } from "../../chrome/composerSurface.ts";
 import { ChatMarkdown } from "../transcript/ChatMarkdown.tsx";
 
-/** A request's id, as its payload carries it. */
 export const requestIdOf = (activity: ChatActivity): string => String(record(activity.payload).requestId);
 
-/** The chat's open requests of a kind that its running turn waits on: a turn that ended waits on nothing. */
 export const waitingRequests = (chat: Chat, kind: "approval" | "user-input"): ChatActivity[] => {
   const running = chat.latestTurn?.state === "running" ? chat.latestTurn.turnId : undefined;
   return openRequests(chat, kind).filter((activity) => activity.turnId === null || activity.turnId === running);
@@ -30,10 +28,6 @@ const APPROVAL_HEADERS: Record<string, string> = {
   permission_approval: "App permission approval",
 };
 
-/**
- * t3code's composer banner (ComposerBanner): the glass strip above the composer that holds
- * what waits on the person. An approval takes its warning tint.
- */
 export const BANNER = cn(
   composerGlassClass,
   "relative flex flex-col gap-1.5 rounded-2xl border border-(--banner-border) bg-(--banner-surface)/(--banner-surface-opacity) px-3 py-2 text-xs/4 text-(--banner-foreground) shadow-(--shadow-app-floating)",
@@ -43,15 +37,12 @@ export const WARNING_BANNER = cn(
   "border-(--banner-warning-border)/(--banner-warning-border-opacity) bg-linear-to-b from-(--banner-warning-tint)/(--banner-warning-tint-opacity) to-(--banner-warning-tint)/(--banner-warning-tint-opacity)",
 );
 
-/** The banner's first line: its icon, what it is, and anything beside it. */
 export const BANNER_ROW = "flex min-h-6 min-w-0 items-center gap-1.5";
 
-/** How much of a request's target the panel shows before it says how much it held back. */
 export const TARGET_SHOWN = 300;
 
 const DECISIONS: ReadonlySet<string> = new Set(["accept", "acceptForSession", "decline", "cancel"]);
 
-/** The answers a request offers: the provider's when it named them, else the fixed four (a request stored before options existed names none). */
 export const approvalOptions = (payload: Readonly<Record<string, unknown>>): ReadonlyArray<ApprovalOption> => {
   if (!Array.isArray(payload.options)) return DEFAULT_APPROVAL_OPTIONS;
   const options = payload.options
@@ -65,7 +56,6 @@ export const approvalOptions = (payload: Readonly<Record<string, unknown>>): Rea
   return options.length > 0 ? options : DEFAULT_APPROVAL_OPTIONS;
 };
 
-/** An answer with a warning shows it on hover and to a screen reader (t3code's). */
 const withWarning = (option: ApprovalOption, element: ReactElement) =>
   option.warning ? (
     <Tooltip key={option.decision}>
@@ -76,13 +66,6 @@ const withWarning = (option: ApprovalOption, element: ReactElement) =>
     element
   );
 
-/**
- * The pending approval (t3code's panel): the request's kind, the tool, its target in full
- * up to 300 characters with how many more it did not show, the provider's reason, then the
- * answers it offers: Decline and Approve as buttons, the rest in the menu. It clears at once
- * on a click; a refused answer shows what is really pending again. One the typing guard
- * holds is not shown yet.
- */
 export const ApprovalPanel = ({ client, chat, held }: { readonly client: ChatClient; readonly chat: Chat; readonly held: ReadonlySet<string> }) => {
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const pending = waitingRequests(chat, "approval").filter((activity) => !answered.has(requestIdOf(activity)) && !held.has(requestIdOf(activity)));
@@ -120,7 +103,6 @@ export const ApprovalPanel = ({ client, chat, held }: { readonly client: ChatCli
         )}
         {pending.length > 1 && <span className="ml-auto shrink-0 text-2xs text-(--banner-secondary) tabular-nums" data-testid="panel-count">{`1/${pending.length}`}</span>}
       </header>
-      {/* Whitespace kept, so padding that pushes a second command out of sight shows. */}
       <code
         className="block max-h-20 w-full min-w-0 overflow-auto font-mono text-xs whitespace-pre-wrap wrap-anywhere text-(--banner-foreground) [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--banner-ring-focus)/(--banner-ring-focus-opacity)"
         tabIndex={0}
@@ -175,21 +157,15 @@ export const ApprovalPanel = ({ client, chat, held }: { readonly client: ChatCli
   );
 };
 
-// ---------------------------------------------------------------------------------------
-// Questions.
-
 export interface QuestionState {
   readonly request: ChatActivity;
   readonly requestId: string;
   readonly questions: ReadonlyArray<UserQuestion>;
   readonly index: number;
-  /** The options chosen per question, by label. */
   readonly chosen: Readonly<Record<string, ReadonlyArray<string>>>;
-  /** The questions may be dismissed without an answer: the turn does not wait on them. */
   readonly dismissable: boolean;
 }
 
-/** The chat's open question, if any, as the panel shows it. */
 export const openQuestion = (chat: Chat | undefined): { request: ChatActivity; requestId: string; questions: ReadonlyArray<UserQuestion>; dismissable: boolean } | undefined => {
   const request = chat ? waitingRequests(chat, "user-input")[0] : undefined;
   if (!request) return undefined;
@@ -198,14 +174,8 @@ export const openQuestion = (chat: Chat | undefined): { request: ChatActivity; r
   return { request, requestId: String(payload.requestId), questions, dismissable: payload.responseMode === "message" };
 };
 
-/** A question that takes only its options: no answer of one's own. */
 export const choiceOnly = (question: UserQuestion | undefined): boolean => question !== undefined && question.options.length > 0 && question.allowCustomAnswer !== true;
 
-/**
- * The agent's question (t3code's panel): its header, "i/N", the question and its options
- * (keys 1 to 9 choose while focus is outside a field; a single choice moves on after a
- * moment). An answer of one's own is typed in the composer.
- */
 export const QuestionPanel = ({
   state,
   onChoose,
@@ -230,7 +200,6 @@ export const QuestionPanel = ({
       event.preventDefault();
       onChoose(question, option.label);
     };
-    // Capture: the rail stops keys from bubbling to the document, where tldraw listens.
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [question, onChoose]);
@@ -294,10 +263,6 @@ export const QuestionPanel = ({
   );
 };
 
-// ---------------------------------------------------------------------------------------
-// A plan ready to implement.
-
-/** Above the composer once a plan waits (t3code's banner): "Plan ready" and its title. */
 export const PlanReady = ({ plan }: { readonly plan: ProposedPlan }) => {
   const title = planTitle(plan.planMarkdown);
   return (
@@ -311,7 +276,6 @@ export const PlanReady = ({ plan }: { readonly plan: ProposedPlan }) => {
   );
 };
 
-/** In place of Send while a plan waits: Refine with a draft, else Implement and its menu. */
 export const PlanActions = ({ refine, busy, onSend, onNewChat }: { readonly refine: boolean; readonly busy: boolean; readonly onSend: () => void; readonly onNewChat: () => void }) => {
   if (refine) {
     return (
@@ -337,7 +301,6 @@ export const PlanActions = ({ refine, busy, onSend, onNewChat }: { readonly refi
   );
 };
 
-/** The composer's staged files, as an answer takes them: each question keeps its own (t3code's per-question attachment draft). */
 export interface AnswerFiles {
   readonly staged: ReadonlyArray<{ readonly status: "uploading" | "ready" | "failed" }>;
   readonly ready: () => ChatAttachment[];
@@ -345,13 +308,6 @@ export interface AnswerFiles {
   readonly replace: (attachments: ReadonlyArray<ChatAttachment>) => void;
 }
 
-/**
- * Answering the chat's open question from the composer (t3code's flow): an option chosen
- * in the panel or an answer typed in the box, per question, and files attached to it; Send
- * moves to the next and sends every answer from the last. `text` is the box's current
- * answer. A file alone answers a question that takes an answer of one's own. A question the
- * typing guard holds is not asked yet.
- */
 export const useQuestionAnswers = (client: ChatClient, chat: Chat | undefined, box: RefObject<PromptEditorHandle | null>, text: string, held: ReadonlySet<string>, files: AnswerFiles) => {
   const open = openQuestion(chat);
   const asked = open && !held.has(open.requestId) ? open : undefined;
@@ -368,14 +324,12 @@ export const useQuestionAnswers = (client: ChatClient, chat: Chat | undefined, b
   }, [asked?.requestId]);
   const question = asked?.questions[index];
 
-  /** One question's answer: what was typed for it, else the options chosen. */
   const answerOf = (current: UserQuestion, typed: string): string | string[] | undefined => {
     if (typed.trim() !== "") return typed.trim();
     const picked = chosen[current.id] ?? [];
     if (picked.length === 0) return undefined;
     return current.multiSelect ? [...picked] : picked[0];
   };
-  /** How many files a question holds: the box's for the one shown. */
   const fileCount = (current: UserQuestion): number =>
     choiceOnly(current) ? 0 : current.id === question?.id ? files.staged.filter((item) => item.status !== "failed").length : (attachedFiles.current[current.id]?.length ?? 0);
   const answers = (current: UserQuestion, typed: string): boolean => answerOf(current, typed) !== undefined || fileCount(current) > 0;
@@ -420,7 +374,6 @@ export const useQuestionAnswers = (client: ChatClient, chat: Chat | undefined, b
         const eachFiles = choiceOnly(each) ? [] : (attached[each.id] ?? []);
         if (eachFiles.length > 0) attachmentsByQuestionId[each.id] = [...eachFiles];
       }
-      // The box keeps the answer until the question goes; then the composer puts the draft back.
       await client.dispatch({
         type: "thread.user-input.respond",
         threadId: chat.id,

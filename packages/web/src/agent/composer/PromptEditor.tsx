@@ -6,36 +6,25 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
-/** The draft's text with chips as placeholders: two drafts that read the same have their positions in the same places. */
 const docText = (doc: { readonly content: { readonly size: number }; textBetween: (from: number, to: number, block?: string, leaf?: string) => string }) =>
   doc.textBetween(0, doc.content.size, "\n", "\ufffc");
 
-/** A caret position and the draft it was in: it still holds while the draft has not changed. */
 export interface CaretMark {
   readonly pos: number;
   readonly doc: string;
 }
 
-/**
- * An inline chip in the draft: a mention of a shape or a file, or a skill. It is one atom,
- * so the arrow keys step over it in one press, and it serialises into the text the model
- * reads.
- */
 export interface DraftChip {
   readonly kind: "mention" | "skill";
-  /** A mention's kind word ("Prompt", "Image", "Page", "File", ...); unused for a skill. */
   readonly label: string;
-  /** A mention's shape id or file name; a skill's name. */
   readonly ref: string;
   readonly title: string;
 }
 
-/** How a chip reads in the text sent: `[<Kind>: <label>; ref=<id>]`, or `$<name>` for a skill. */
 export const serialiseChip = (chip: DraftChip): string => (chip.kind === "skill" ? `$${chip.ref}` : `[${chip.label}: ${chip.title}; ref=${chip.ref}]`);
 
 const CHIP_TOKEN = /\[([A-Z][A-Za-z]*): ([^;\]]*); ref=([^\]]+)\]/g;
 
-/** A serialised chip (`[<Kind>: <label>; ref=<id>]`) as a chip node's attributes. */
 export const chipOfToken = (token: string): DraftChip | undefined => {
   const match = new RegExp(CHIP_TOKEN.source).exec(token);
   return match ? { kind: "mention", label: match[1]!, title: match[2]!, ref: match[3]! } : undefined;
@@ -62,7 +51,6 @@ const ChipNode = Node.create({
   renderText: ({ node }) => serialiseChip(node.attrs as DraftChip),
 });
 
-/** The draft as the text the model reads: paragraphs joined by `\n`, chips serialised. */
 export const draftText = (doc: JSONContent): string => {
   const inline = (node: JSONContent): string => {
     if (node.type === "text") return node.text ?? "";
@@ -73,7 +61,6 @@ export const draftText = (doc: JSONContent): string => {
   return (doc.content ?? []).map(inline).join("\n");
 };
 
-/** Text back into a document: serialised chips become chips again. */
 export const draftDoc = (text: string): JSONContent => ({
   type: "doc",
   content: text.split("\n").map((line) => {
@@ -89,14 +76,11 @@ export const draftDoc = (text: string): JSONContent => ({
   }),
 });
 
-/** Text as inline content, its line breaks kept. */
 const lineBreaks = (text: string): JSONContent[] =>
   text.split("\n").flatMap((line, index): JSONContent[] => [...(index === 0 ? [] : [{ type: "hardBreak" }]), ...(line === "" ? [] : [{ type: "text", text: line }])]);
 
-/** Marks a transaction the composer made, so the typing guard does not take it for typing. */
 const SET_BY_COMPOSER = "agentDraftSetByComposer";
 
-/** The caret's line box (t3code's `caretLineRect`): a collapsed range at a line or chip edge has no rect of its own, so it measures a neighbour. */
 const caretLineRect = (range: Range, edge: "start" | "end"): DOMRect | null => {
   const rects = [...range.getClientRects()].filter((rect) => rect.height > 0);
   const own = edge === "start" ? rects.at(-1) : rects[0];
@@ -129,7 +113,6 @@ const caretLineRect = (range: Range, edge: "start" | "end"): DOMRect | null => {
   return bounds.height > 0 ? bounds : null;
 };
 
-/** The text before the caret, for the `@`, `/` and `$` menus. */
 export interface Trigger {
   readonly char: "@" | "/" | "$";
   readonly query: string;
@@ -159,60 +142,36 @@ export interface PromptEditorHandle {
   readonly element: () => HTMLElement | null;
   focus(): void;
   text(): string;
-  /**
-   * Replaces the draft; it takes the focus unless `focus` is false (a draft shown, not one the
-   * person asked for), and is an undo step unless `undoable` is false.
-   */
   setText(text: string, options?: { readonly focus?: boolean; readonly undoable?: boolean }): void;
   clear(): void;
-  /** Replaces a trigger's text with a chip, or with plain text. */
   replaceTrigger(trigger: Trigger, insert: DraftChip | string): void;
   insertText(text: string): void;
-  /** Puts a chip at the caret, a space on either side as needed, without taking the focus (t3code's attachment reference). */
   insertChip(chip: DraftChip, at?: CaretMark): void;
-  /** Where the caret is now, to put a chip there later (an upload that finishes after a paste). */
   caretMark(): CaretMark | undefined;
-  /** Removes every chip of `ref`, each with the space after it; not an edit the person typed. */
   removeChips(ref: string): void;
-  /** Puts text at the end of the draft and focuses it; false when the box takes no typing now. */
   insertTextAtEnd(text: string): boolean;
-  /** Whether the caret is on the draft's first visual line (`start`, where ArrowUp recalls) or its last (`end`), wrapped lines counted. */
   caretOnVisualEdge(edge: "start" | "end"): boolean;
-  /** Whether the caret sits before the draft's first character, nothing selected. */
   caretAtStart(): boolean;
 }
 
 export interface PromptEditorProps {
   readonly placeholder: string;
   readonly label: string;
-  /** Every change to the draft; `typed` is false for one the composer made (`setText`, `clear`). */
   readonly onChange: (text: string, typed: boolean) => void;
   readonly onFocus?: () => void;
   readonly onBlur?: () => void;
   readonly onTrigger: (trigger: Trigger | undefined) => void;
-  /**
-   * Keys the composer handles before the editor: return true to take the key. The composer
-   * decides which Enter sends (the Send shortcut setting); an Enter it leaves breaks the line.
-   */
   readonly onKey: (event: KeyboardEvent) => boolean;
   readonly onPaste: (event: ClipboardEvent) => boolean;
   readonly handle: Ref<PromptEditorHandle>;
   readonly disabled?: boolean;
   readonly autofocus?: boolean;
-  /** A resting composer's prompt: one line, clipped. */
   readonly resting?: boolean;
-  /** The floating composer's prompt: one line while it holds one, the placeholder cut with an ellipsis; more lines grow it. */
   readonly oneLine?: boolean;
   readonly inline?: boolean;
-  /** The draft the box opens with. */
   readonly initialText?: string;
 }
 
-/**
- * The Agent tray's box (t3code's composer editor): Tiptap with every mark and block
- * formatting off, so typed markdown stays literal, and one paragraph per line. Shift+Enter,
- * Option+Enter and any Enter the composer does not send with break the line.
- */
 export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, onTrigger, onKey, onPaste, handle, disabled, autofocus, initialText, resting = false, inline = false, oneLine = false }: PromptEditorProps) => {
   const latest = useRef({ onChange, onFocus, onBlur, onTrigger, onKey, onPaste });
   latest.current = { onChange, onFocus, onBlur, onTrigger, onKey, onPaste };
@@ -275,11 +234,9 @@ export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, on
     onTransaction: ({ editor: current }) => latest.current.onTrigger(readTrigger(current)),
   });
   useEffect(() => {
-    // The placeholder is read at render time by the extension; a transaction redraws it.
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta("placeholder", placeholder));
   }, [editor, placeholder]);
   useEffect(() => {
-    // No update: it would save the box's text as the draft before the composer puts the draft back.
     editor?.setEditable(disabled !== true, false);
   }, [editor, disabled]);
 
@@ -289,7 +246,6 @@ export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, on
       element: () => (editor?.isInitialized && !editor.isDestroyed ? (editor.view.dom as HTMLElement) : null),
       focus: () => editor?.commands.focus("end"),
       text: () => (editor && !editor.isDestroyed ? draftText(editor.getJSON()) : ""),
-      // The first editor can be destroyed and replaced while the box mounts: a call then does nothing.
       setText: (text, options) => {
         if (!editor || editor.isDestroyed) return;
         editor
@@ -299,8 +255,6 @@ export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, on
           .setContent(draftDoc(text), { emitUpdate: true })
           .run();
         if (options?.focus === false) return;
-        // Focused already, the caret goes to the end at once: Tiptap's focus lands a frame
-        // later and would put it back after an arrow key the person pressed meanwhile.
         if (editor.view.hasFocus()) editor.view.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
         else editor.commands.focus("end");
       },
@@ -323,7 +277,6 @@ export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, on
       },
       caretMark: () => {
         if (!editor || editor.isDestroyed) return undefined;
-        // The page's selection, not the editor's: the editor learns of a caret moved by a key a moment later.
         const view = editor.view;
         const selection = view.dom.ownerDocument.getSelection();
         let pos = editor.state.selection.from;
@@ -331,14 +284,12 @@ export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, on
           try {
             pos = view.posAtDOM(selection.focusNode, selection.focusOffset);
           } catch {
-            // A node the editor does not map: its own selection stands.
           }
         }
         return { pos, doc: docText(editor.state.doc) };
       },
       insertChip: (chip, at) => {
         if (!editor || editor.isDestroyed) return;
-        // The caret of the paste, while the draft is as it was then: a draft put back in the box meanwhile moved the caret, not the place.
         const marked = at !== undefined && at.pos <= editor.state.doc.content.size && docText(editor.state.doc) === at.doc ? editor.state.doc.resolve(at.pos) : undefined;
         const { from, to, $from } = marked ? { from: marked.pos, to: marked.pos, $from: marked } : editor.state.selection;
         const before = $from.parent.textBetween(0, $from.parentOffset, undefined, "￼");
@@ -348,7 +299,6 @@ export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, on
           { type: "agentChip", attrs: { ...chip } },
           ...(after === " " ? [] : [{ type: "text", text: " " }]),
         ];
-        // Its own undo step, so an undo just after it does not also take back what was typed before.
         editor.view.dispatch(closeHistory(editor.state.tr));
         editor.chain().setMeta(SET_BY_COMPOSER, true).insertContentAt({ from, to }, content).run();
         editor.view.dispatch(closeHistory(editor.state.tr));
@@ -368,7 +318,6 @@ export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, on
       },
       caretOnVisualEdge: (edge) => {
         if (!editor || editor.isDestroyed || draftText(editor.getJSON()) === "") return true;
-        // Read from the DOM: the editor state catches up with a caret move only after the key that made it.
         const root = editor.view.dom;
         const selection = window.getSelection();
         if (!selection || !selection.isCollapsed || selection.rangeCount === 0 || !selection.anchorNode || !root.contains(selection.anchorNode)) return false;
@@ -383,7 +332,6 @@ export const PromptEditor = ({ placeholder, label, onChange, onFocus, onBlur, on
       },
       caretAtStart: () => {
         if (!editor || editor.isDestroyed) return false;
-        // Read from the DOM, as above: an arrow key just pressed may not be in the editor state yet.
         const root = editor.view.dom;
         const selection = window.getSelection();
         if (!selection || !selection.isCollapsed || !selection.anchorNode || !root.contains(selection.anchorNode)) return false;

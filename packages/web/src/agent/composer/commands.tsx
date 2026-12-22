@@ -27,9 +27,7 @@ export const slashItems = (input: {
   readonly query: string;
   readonly status: ProviderStatus | undefined;
   readonly provider: AgentProvider;
-  /** The draft holds nothing but this command, and no attachments. */
   readonly wholeDraft: boolean;
-  /** Plan mode is on: `/plan` and `/default` are offered. */
   readonly planMode: boolean;
   readonly atStart: boolean;
 }): CommandItem[] => {
@@ -48,6 +46,5 @@ export const slashItems = (input: {
   return searchSlashCommands(input.query, input.atStart ? items : items.filter((item) => item.kind === "skill" || item.key === "builtin:model"));
 };
 
-/** What `$` offers: the provider's skills alone. */
 export const skillMenuItems = (query: string, status: ProviderStatus | undefined, provider: AgentProvider): CommandItem[] =>
   searchSlashCommands(query, skillItems(status, provider, true));

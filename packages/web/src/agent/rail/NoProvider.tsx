@@ -6,10 +6,6 @@ import { platform } from "../../canvas/platform.ts";
 import { PROVIDERS, providerName } from "../providers.ts";
 import { useProviders, type ChatClient } from "../store.ts";
 
-/**
- * The rail with no provider ready: each provider's status, how to install a missing one,
- * and Check again. Nothing is sent anywhere until one is ready.
- */
 export const NoProvider = ({ client }: { readonly client: ChatClient }) => {
   const { statuses, checking } = useProviders(client);
   return (
@@ -22,7 +18,6 @@ export const NoProvider = ({ client }: { readonly client: ChatClient }) => {
         <EmptyDescription>Install one and sign in, and the agent runs on your plan. Nothing is sent anywhere until then.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        {/* A status list, not an interruption: the kit Alert's frame without its alert role. */}
         <Alert role="status" className="w-full">
           <AlertDescription>
             <ul className="m-0 flex list-none flex-col gap-1 p-0 text-left">

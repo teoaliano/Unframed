@@ -28,11 +28,6 @@ const seenFor = (client: ChatClient): Map<string, string> => {
   return seen;
 };
 
-/**
- * A running chat shows a spinner and one that waits for the person a dot. A chat that finished
- * or failed since it was last viewed shows a checkmark or a warning until the person opens it;
- * the open chat counts as viewed.
- */
 const statusOf = (chat: ChatSummary, active: string | null, seen: ReadonlyMap<string, string>): RowStatus | undefined => {
   if (chatWaits(chat)) return "waiting";
   if (chat.status === "running") return "running";
@@ -58,10 +53,6 @@ export const ChatStatus = ({ status }: { readonly status: RowStatus | undefined 
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
-/**
- * Detach, in a chat's menu: unlinks one page or motion from the chat. One linked artifact is
- * one item; several open a submenu to pick from. Only artifacts still on the canvas show.
- */
 const DetachItems = ({ client, chat }: { readonly client: ChatClient; readonly chat: ChatSummary }) => {
   const doc = useMaybeCanvasDoc();
   const key = useValue(
@@ -121,7 +112,6 @@ const DetachItems = ({ client, chat }: { readonly client: ChatClient; readonly c
   );
 };
 
-/** Rename, Detach and Delete for one chat: the chat's row menu, and the open chat's header menu. */
 export const ChatActions = ({
   client,
   chat,
@@ -154,7 +144,6 @@ export const ChatActions = ({
   </Menu>
 );
 
-/** A chat's name as a field, committed on Enter or blur and abandoned on Escape. */
 export const RenameField = ({ client, chat, onDone }: { readonly client: ChatClient; readonly chat: ChatSummary; readonly onDone: () => void }) => {
   const [value, setValue] = useState(chat.title);
   const abandoned = useRef(false);
@@ -191,7 +180,6 @@ export const RenameField = ({ client, chat, onDone }: { readonly client: ChatCli
   );
 };
 
-/** Ticks once a minute, so the list's ages and day sections move on. */
 const useNow = (): Date => {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -204,11 +192,8 @@ const useNow = (): Date => {
 export interface ChatListProps {
   readonly client: ChatClient;
   readonly chats: ReadonlyArray<ChatSummary>;
-  /** The open chat, highlighted in the list and counted as viewed. */
   readonly active: string | null;
-  /** The selected artifacts, for the selection filter. */
   readonly selected: ReadonlyArray<string>;
-  /** What the filter's switch says it narrows to. */
   readonly selectionLabel: string;
   readonly onOpen: (id: string) => void;
   readonly onDelete: (id: string) => void;
@@ -216,11 +201,6 @@ export interface ChatListProps {
   readonly newChatDisabled: boolean;
 }
 
-/**
- * Every chat of the project as a list: the ones running or waiting for the person first, then
- * by the day they last moved. With artifacts selected, a switch (on by default, and on again
- * whenever the selection changes) narrows the list to the chats on them.
- */
 export const ChatList = ({ client, chats, active, selected, selectionLabel, onOpen, onDelete, onNewChat, newChatDisabled }: ChatListProps) => {
   const now = useNow();
   const seen = seenFor(client);

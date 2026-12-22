@@ -8,7 +8,6 @@ const MIB = 1024 * 1024;
 const HEIC_SOURCE_LIMIT = 50 * MIB;
 const HEIC_PIXEL_LIMIT = 64_000_000;
 
-/** A file staged in the composer: it uploads as soon as it is staged, so Send only carries ids. */
 export interface Staged {
   readonly key: string;
   readonly name: string;
@@ -19,18 +18,13 @@ export interface Staged {
   readonly progress: number;
   readonly attachment?: ChatAttachment;
   readonly preview?: string;
-  /** The draft it was staged for: one switched away from while it uploads lands in that draft. */
   readonly owner?: string;
-  /** Whether it goes into the text as a chip once uploaded (a paste or a drop into a prompt with text). */
   readonly chip?: boolean;
-  /** Where that chip goes: the caret when it was pasted or dropped. */
   readonly at?: CaretMark;
 }
 
 export interface AttachmentEvents {
-  /** An upload finished while the item is still staged here. */
   readonly onReady?: (item: Staged, attachment: ChatAttachment) => void;
-  /** An upload finished after a switch took its draft away: it belongs to `owner`'s draft. */
   readonly onMoved?: (owner: string, attachment: ChatAttachment, chip: boolean) => void;
 }
 
@@ -57,7 +51,6 @@ const decodedSize = async (blob: Blob): Promise<{ width: number; height: number 
   }
 };
 
-/** Re-encodes an image smaller and smaller until it fits the per-image limit, or gives up. */
 const downscale = async (file: File): Promise<File | undefined> => {
   let bitmap: ImageBitmap;
   try {
@@ -79,11 +72,6 @@ const downscale = async (file: File): Promise<File | undefined> => {
   return undefined;
 };
 
-/**
- * What the browser does to a file before it uploads (spec 08): HEIC and HEIF become JPEG
- * (a source over 50 MiB or 64 megapixels is too large), and an image over 10 MiB is
- * downscaled. Throws the sentence the rail shows when it cannot.
- */
 export const prepareFile = async (file: File): Promise<File> => {
   let prepared = file;
   if (isHeic(file)) {
@@ -103,7 +91,6 @@ export const prepareFile = async (file: File): Promise<File> => {
   return prepared;
 };
 
-/** Uploads one file through spec 07's signed one-use path, reporting progress. */
 const uploadFile = async (engine: EngineConnection, file: File, onProgress: (percent: number) => void): Promise<ChatAttachment> => {
   const { relativeUrl } = await engine.call("attachments.createUploadUrl", { name: file.name, mimeType: file.type, sizeBytes: file.size });
   return new Promise((resolve, reject) => {
@@ -129,7 +116,6 @@ const uploadFile = async (engine: EngineConnection, file: File, onProgress: (per
 
 let counter = 0;
 
-/** The engine serves a stored image back by id: a draft restored after a reload or from the stash has no file of its own to show. */
 const storedPreview = (attachment: ChatAttachment) => (attachment.kind === "image" ? `/api/attachments/${encodeURIComponent(attachment.id)}` : undefined);
 
 const stagedOf = (attachment: ChatAttachment, preview = storedPreview(attachment)): Staged => ({
@@ -144,11 +130,6 @@ const stagedOf = (attachment: ChatAttachment, preview = storedPreview(attachment
   ...(preview !== undefined ? { preview } : {}),
 });
 
-/**
- * The composer's staged attachments: limits checked before anything uploads (spec 07's
- * sentences, shown by `onError`), each file prepared and uploaded as it is staged, retry
- * and remove.
- */
 export const useAttachments = (engine: EngineConnection, onError: (message: string) => void, events: AttachmentEvents = {}) => {
   const [staged, setStaged] = useState<ReadonlyArray<Staged>>([]);
   const current = useRef(staged);
@@ -156,9 +137,7 @@ export const useAttachments = (engine: EngineConnection, onError: (message: stri
   const uploads = useRef(new Map<string, Promise<void>>());
   const latestEvents = useRef(events);
   latestEvents.current = events;
-  /** Items a switch took away while they uploaded, by key, with the draft they belong to. */
   const moved = useRef(new Map<string, Staged>());
-  /** Each uploaded image's thumbnail, by attachment id, kept while the tray is mounted so a chat switched back to still shows it. */
   const previews = useRef(new Map<string, string>());
   useEffect(
     () => () => {
@@ -261,27 +240,17 @@ export const useAttachments = (engine: EngineConnection, onError: (message: stri
     [start, update],
   );
 
-  /** Waits for every upload in flight; answers the attachments that made it. */
   const settle = useCallback(async (): Promise<ChatAttachment[]> => {
     await Promise.all(uploads.current.values());
     return current.current.flatMap((item) => (item.attachment ? [item.attachment] : []));
   }, []);
 
   const clear = useCallback(() => setAll([]), [setAll]);
-  /** The attachments uploaded so far, read now rather than at the last render. */
   const ready = useCallback(() => current.current.flatMap((item) => (item.attachment ? [item.attachment] : [])), []);
-  /**
-   * Adds attachments that were already uploaded back (Edit from here, a stash), after those
-   * staged; one staged already, by name, size and kind, is not added twice.
-   */
   const restore = useCallback(
     (attachments: ReadonlyArray<ChatAttachment>) => setAll(mergeRestored(current.current, restored(attachments), (item) => `${item.kind}\u0000${item.size}\u0000${item.name}`)),
     [setAll, restored],
   );
-  /**
-   * Shows another draft's attachments in place of these (a chat switch). One still uploading
-   * lands in the draft it was staged for once it is done.
-   */
   const replace = useCallback(
     (attachments: ReadonlyArray<ChatAttachment>) => {
       for (const item of current.current) {

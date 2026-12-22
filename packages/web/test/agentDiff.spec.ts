@@ -70,6 +70,18 @@ test("View diff opens the panel on that page: its turn, the changed file with it
   await expect(diff).toHaveCount(0);
 });
 
+test("the diff renderer loads only once a diff opens", async ({ page, agent }) => {
+  const loaded: string[] = [];
+  page.on("request", (request) => {
+    if (/\/assets\/DiffPanel-[^/]+\.js$/.test(new URL(request.url()).pathname)) loaded.push(request.url());
+  });
+  const panel = await twoTurns(page, agent);
+  expect(loaded).toEqual([]);
+  await panel.getByTestId("recap-card").first().getByRole("button", { name: "View diff" }).click();
+  await expect(diffPanel(page)).toBeVisible();
+  expect(loaded).toHaveLength(1);
+});
+
 test("the scope menu moves between turns and all turns, with the empty states", async ({ page, agent }) => {
   const panel = await twoTurns(page, agent);
   const cards = panel.getByTestId("recap-card");

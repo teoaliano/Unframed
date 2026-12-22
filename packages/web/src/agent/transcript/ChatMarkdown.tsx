@@ -17,7 +17,6 @@ const textOf = (node: ReactNode): string => {
   return "";
 };
 
-/** A fenced block with t3code's toolbar: line wrapping, Copy code (Copied for 1.2 s) and a language badge. No highlighter. */
 const CodeBlock = ({ children, ...rest }: ComponentPropsWithoutRef<"pre">) => {
   const [wrap, setWrap] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -72,7 +71,6 @@ const asMarkdown = (rows: string[][]): string => {
 const asCsv = (rows: string[][]): string =>
   rows.map((cells) => cells.map((cell) => (/[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join(",")).join("\n");
 
-/** A table scrolls in its wrapper and offers Copy as Markdown and Copy as CSV. */
 const Table = ({ children, ...rest }: ComponentPropsWithoutRef<"table">) => {
   const table = useRef<HTMLTableElement>(null);
   const copy = (format: "markdown" | "csv") => {
@@ -121,10 +119,6 @@ interface MarkdownNode {
   children?: MarkdownNode[];
 }
 
-/**
- * Raw HTML becomes the text it is: an inline tag is plain text, a block of it a paragraph
- * of text. Nothing a model writes as markup is ever parsed.
- */
 const htmlAsText = () => (tree: MarkdownNode) => {
   const walk = (node: MarkdownNode) => {
     if (!node.children) return;
@@ -140,14 +134,8 @@ const htmlAsText = () => (tree: MarkdownNode) => {
   walk(tree);
 };
 
-/** Drops `javascript:` and every other unsafe scheme, as react-markdown does. */
 const urlTransform = (url: string): string => defaultUrlTransform(url);
 
-/**
- * The agent's text as markdown (t3code's `ChatMarkdown`, its `.chat-markdown` rules on the
- * ported tokens). Raw HTML is never parsed: no rehype-raw and no sanitiser, so markup in a
- * reply shows as the text it is. That is the one deliberate difference from t3code.
- */
 export const ChatMarkdown = memo(({ text }: { readonly text: string }) => (
   <div className="chat-markdown w-full min-w-0 text-sm leading-6 text-(--chat-markdown-foreground) [overflow-wrap:anywhere] [word-break:break-word]">
     <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, htmlAsText]} components={COMPONENTS} urlTransform={urlTransform}>
