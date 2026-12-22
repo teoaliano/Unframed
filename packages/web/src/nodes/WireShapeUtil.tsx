@@ -106,7 +106,7 @@ const RoleChip = ({ wire, at }: { readonly wire: WireShape; readonly at: Vec }) 
         <MenuTrigger
           render={
             <Badge
-              // oxlint-disable-next-line react/forbid-elements -- the role chip is spec 12's badge, pressed to open its menu
+              // oxlint-disable-next-line react/forbid-elements -- the role chip is a kit badge, pressed to open its menu
               render={<button type="button" />}
               variant="label"
               style={labelHue(label === "—" || label === "choose" ? "orange" : "blue")}

@@ -28,7 +28,6 @@ function Textarea({ className, size = "default", unstyled = false, ...props }: T
         render={(defaultProps) => (
           <textarea
             className={cn(
-              // Auto-grows with content up to one cap, then scrolls.
               "field-sizing-content min-h-17.5 max-h-64 w-full rounded-[inherit] px-3 py-1.5 outline-none max-sm:min-h-20.5",
               size === "sm" &&
                 "min-h-16.5 px-2.5 py-1 max-sm:min-h-19.5",

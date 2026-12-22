@@ -44,13 +44,11 @@ const messageOf = (error: unknown) => (error instanceof UnframedError || error i
 
 export const INSTRUCTION_PLACEHOLDER = "What should this make?";
 
-/** How many sources a recipe records: its reference slots plus its prompt parts. */
 const recipeSources = (recipe: RecipeMode): number =>
   recipe.recipe.references.length + recipe.recipe.selectionPrompt.split(/\n\n+/).filter((part) => part.trim() !== "").length;
 
 const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-/** The references a recipe sends, as `1 image and 2 videos`; undefined when it sends none. */
 const recordedReferences = (recipe: RecipeMode): string | undefined => {
   const images = recipe.recipe.references.filter((ref) => ref.kind === "image").length;
   const videos = recipe.recipe.references.length - images;
@@ -60,11 +58,6 @@ const recordedReferences = (recipe: RecipeMode): string | undefined => {
 
 const recipeLineClass ="flex items-center gap-3 px-2.5 pb-1 text-xs";
 
-/**
- * The line under the tray while the selection is exactly one group: Save as recipe for a
- * plain group; for a recipe group, whether the tray matches its recipe, Update recipe when
- * it does not, and Clear recipe. Only these buttons write to the group.
- */
 const RecipeLine = ({
   groupId,
   medium,
@@ -74,7 +67,6 @@ const RecipeLine = ({
   readonly groupId: TLShapeId;
   readonly medium: Medium;
   readonly values: TrayValues | undefined;
-  /** The button pressed goes away with the change, so the keyboard goes back to the box. */
   readonly onDone: () => void;
 }) => {
   const editor = useEditor();
@@ -136,24 +128,17 @@ const ProviderSwitch = ({ provider, onChange }: { readonly provider: GenerationP
 );
 
 export interface TrayHandle {
-  /** Sends, unless a send is already being acknowledged or something stops it. */
   send(): void;
 }
 
 export interface GenerateTrayProps {
   readonly project: string;
   readonly recipe: RecipeMode | undefined;
-  /** Called once the engine has acknowledged the run: the composer collapses back to the bar. */
   readonly onSent: () => void;
-  /** A menu or dialog opened or closed; `close` lets the shell close it on Esc. */
   readonly onMenuOpen: (key: string, open: boolean, close?: () => void) => void;
   readonly handle: Ref<TrayHandle>;
 }
 
-/**
- * The Generate tray: the medium switch and source count above the box, the instruction,
- * the estimate and send in it, status lines under it, and the model and props below.
- */
 export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: GenerateTrayProps) => {
   const editor = useEditor();
   const engine = useEngine();
@@ -161,7 +146,6 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
   const medium = useValue("composer medium", () => composerState(editor).get().medium, [editor]);
   const definition = mediumDefinition(medium) ?? registeredMedia()[0]!;
   const [stored, setStored] = useState<{ readonly medium: Medium; readonly value: LastUsed | null }>();
-  // Another medium's values are never this one's, even for the render before the switch lands.
   const lastUsed = stored?.medium === medium ? stored.value : undefined;
   const [valuesByMedium, setValuesByMedium] = useState<Partial<Record<Medium, TrayValues>>>({});
   const [providerByMedium, setProviderByMedium] = useState<Partial<Record<Medium, { readonly provider: GenerationProvider; readonly switched?: string }>>>({});
@@ -194,7 +178,6 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
 
   const entryOf = useCallback((model: string | undefined) => catalogue?.models.find((entry) => entry.id === model), [catalogue]);
 
-  // The one recipe group the selection held when the composer opened (spec 06): its recipe is the tray's start.
   const [standing] = useState(() => (recipe ? undefined : appliedRecipe(editor)?.recipe));
   const audioOnly = settings !== undefined && GENERATION_PROVIDER_IDS.every((id) => !GENERATION_PROVIDERS[id].hasKey(settings)) && settings.hasElevenLabsKey;
 
@@ -227,7 +210,6 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
     if (standing && composerState(editor).get().medium !== standing.medium) setMedium(editor, standing.medium);
   }, [editor, standing]);
 
-  // The tray opens on the recipe's values in recipe mode or on a recipe group, else the last-used values, else the defaults.
   useEffect(() => {
     if (valuesByMedium[medium] || !catalogue || lastUsed === undefined || (routed && provider === undefined)) return;
     const listed = (model: string | undefined) => (model !== undefined && catalogue.models.some((entry) => entry.id === model) ? model : undefined);
@@ -245,7 +227,6 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
       const recorded = definition.fromRecipe(recipe.recipe);
       values = { model, picked: false, props: definition.keep(recorded, definition.params(entryOf(model), recorded)), ...routing };
     } else if (recipe && recipe.recipe.medium === medium) {
-      // The recorded model is not a pick: only the model dialog makes one.
       const recorded = definition.fromRecipe(recipe.recipe);
       values = { model: recipe.recipe.model, picked: false, props: definition.keep(recorded, definition.params(entryOf(recipe.recipe.model), recorded)), ...routing };
     } else if (standing && standing.medium === medium) {
@@ -288,7 +269,6 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
 
   const resolved = useValue("recipe instruction", () => (recipe ? resolveReferences(instruction, canvasShapes(editor)) : undefined), [editor, recipe, instruction]);
   const shapes = useValue("canvas shapes", () => canvasShapes(editor), [editor]);
-  // An imported result (spec 11) sends from its sources as they are now.
   const live = useValue("imported recipe sources", () => (recipe?.recipe.approximate ? liveSource(editor, recipe.shapeId, recipe.recipe, instruction) : undefined), [editor, recipe, instruction]);
   const source: RunSource =
     live ??
@@ -322,14 +302,12 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
 
   const setValues = (next: TrayValues) => setValuesByMedium((current) => ({ ...current, [medium]: next }));
 
-  // A stored value the model cannot honour clears itself once the catalogue is known.
   useEffect(() => {
     if (!values || !definition.heal) return;
     const healed = definition.heal({ props: values.props, entry, loaded: catalogue !== undefined });
     if (healed) setValuesByMedium((current) => ({ ...current, [medium]: { ...values, props: healed } }));
   }, [definition, values, entry, catalogue, medium]);
 
-  // What the canvas draws from the tray (the role badges) reads its values here.
   useEffect(() => {
     trayView(editor).set({ medium, props: values?.props ?? {}, entry });
   }, [editor, medium, values?.props, entry]);
@@ -408,7 +386,6 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2 px-0.5">
-        {/* One choice of several: radio semantics on the kit's segmented toggle group. */}
         <ToggleGroup
           role="radiogroup"
           aria-label="Medium"
@@ -455,7 +432,6 @@ export const GenerateTray = ({ project, recipe, onSent, onMenuOpen, handle }: Ge
           )}
         </div>
       )}
-      {/* The box: the kit's field frame and focus ring around the editor, with send at its bottom right. */}
       <div className="relative flex min-h-27 flex-col rounded-lg border border-(--input-border) bg-(--input-surface)/(--input-surface-opacity) px-3 pt-2.5 pb-12 not-dark:bg-clip-padding shadow-xs shadow-(color:--input-shadow) ring-(--input-ring) transition-shadow has-focus-visible:border-(--input-border-focus) has-focus-visible:ring-3">
         <InstructionEditor
           initial={instruction}

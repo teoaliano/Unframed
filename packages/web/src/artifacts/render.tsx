@@ -1,8 +1,3 @@
-/**
- * A motion's render (spec 09): started from the selection toolbar or the editor's header,
- * followed until the engine lands the MP4, and shown under the shape while it runs. The
- * state is the canvas's, by shape, so every place that starts or shows a render agrees.
- */
 import { UnframedError, type RenderStatus } from "@unframed/contracts";
 import { artifactTitle } from "@unframed/domain";
 import { Clapperboard } from "lucide-react";
@@ -13,8 +8,7 @@ import { useCanvasProject, useEngine } from "../context.ts";
 import type { EngineConnection } from "../rpc/engine.ts";
 import { artifactsOf, setProblem } from "./state.ts";
 
-/** How often a render in flight is asked for its progress. */
-const POLL_MS = 700;
+const PROGRESS_POLL_MS = 700;
 
 const messageOf = (error: unknown) => (error instanceof UnframedError || error instanceof Error ? error.message : String(error));
 
@@ -46,7 +40,7 @@ const follow = (doc: CanvasDoc, engine: EngineConnection, project: string, shape
         setProblem(doc, shapeId, messageOf(error));
       },
     );
-  }, POLL_MS);
+  }, PROGRESS_POLL_MS);
 };
 
 export const startRender = async (doc: CanvasDoc, engine: EngineConnection, project: string, shapeId: string): Promise<void> => {
@@ -71,7 +65,6 @@ export const startRender = async (doc: CanvasDoc, engine: EngineConnection, proj
   }
 };
 
-/** Render, as the kit's small outline Button: in the selection toolbar and the editor's header. */
 export const RenderButton = ({ shapeId }: { readonly shapeId: string }) => {
   const doc = useCanvasDoc();
   const engine = useEngine();
@@ -80,7 +73,6 @@ export const RenderButton = ({ shapeId }: { readonly shapeId: string }) => {
   return (
     <Button variant="outline" size="sm" disabled={rendering} onClick={() => void startRender(doc, engine, project, shapeId)}>
       <Clapperboard aria-hidden />
-      {/* In a narrow editor header the icon stays and the word leaves the screen, not the button's name. */}
       <span className="@max-[520px]/editor-header:sr-only">Render</span>
     </Button>
   );

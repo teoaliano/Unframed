@@ -21,7 +21,6 @@ const readMention = (text: TiptapEditor): Mention | undefined => {
   return query === undefined ? undefined : { from: from - query.length - 1, to: from, query };
 };
 
-/** One paragraph per line: the plain text of the box. */
 const instructionText = (text: TiptapEditor): string => plainText(text.getJSON());
 
 const toDoc = (value: string) => ({
@@ -33,18 +32,11 @@ export interface InstructionEditorProps {
   readonly initial: string;
   readonly placeholder: string;
   readonly onChange: (text: string) => void;
-  /** Whether a menu of the box is open, so the shell leaves Esc to it. */
   readonly onMenuOpen: (open: boolean) => void;
-  /** The box's editable element, for focus to come back to. */
   readonly handle?: Ref<{ readonly element: () => HTMLElement | null }>;
   readonly autofocus?: boolean;
 }
 
-/**
- * The composer's box: a Tiptap editor, one paragraph per line, with spec 02's `@` mention
- * menu. Attachments and chips are off in the Generate tray. Plain Enter and Shift+Enter insert
- * a line; the composer shell takes Cmd+Enter.
- */
 export const InstructionEditor = ({ initial, placeholder, onChange, onMenuOpen, handle, autofocus }: InstructionEditorProps) => {
   const canvas = useCanvas();
   const [mention, setMention] = useState<Mention>();

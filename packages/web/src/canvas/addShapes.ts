@@ -23,13 +23,8 @@ const extra = (kind: AddKind) => {
   return {};
 };
 
-/** Where a new shape goes: centred on a page point, or with its top-left corner at one. */
 export type Placement = { readonly centre: VecLike } | { readonly at: VecLike };
 
-/**
- * Adds an empty shape of `kind` at its default size, selected, as one undo step. A new
- * prompt starts editing. A point inside a group puts a shape that may be a member into it.
- */
 export const addShape = (editor: Editor, kind: AddKind, placement: Placement): TLShapeId => {
   const id = createShapeId();
   const type = SHAPE_TYPE[kind];
@@ -49,5 +44,4 @@ export const addShape = (editor: Editor, kind: AddKind, placement: Placement): T
   return id;
 };
 
-/** The centre of what is on screen, in page space. */
 export const viewportCentre = (editor: Editor): VecLike => editor.getViewportPageBounds().center;

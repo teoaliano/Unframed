@@ -41,7 +41,6 @@ import { runMarkerOf } from "@unframed/contracts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Keeps a press on a control inside a shape from starting a canvas drag or selection. */
 export const controlEvents = (editor: Editor) => ({
   onPointerDown: (event: SyntheticEvent) => editor.markEventAsHandled(event),
   onPointerUp: (event: SyntheticEvent) => editor.markEventAsHandled(event),
@@ -49,10 +48,6 @@ export const controlEvents = (editor: Editor) => ({
   onDoubleClick: (event: SyntheticEvent) => editor.markEventAsHandled(event),
 });
 
-/**
- * Media resizes keep their aspect from every edge and corner, between 140 and 900 wide and
- * at least 100 high.
- */
 const resizeMedia = <S extends MediaShape>(shape: S, info: TLResizeInfo<S>): TLShapePartial<S> => {
   const { initialShape, handle, scaleX, scaleY } = info;
   const aspect = initialShape.props.h / initialShape.props.w;
@@ -66,10 +61,6 @@ const resizeMedia = <S extends MediaShape>(shape: S, info: TLResizeInfo<S>): TLS
   return { id: shape.id, type: shape.type, x: initialShape.x + offset.x, y: initialShape.y + offset.y, props: { w, h } } as TLShapePartial<S>;
 };
 
-/**
- * A medium's label: its `@id` once it is filled or named; an empty one that was never named
- * says what it is waiting for.
- */
 const MediaLabel = ({ shape, kind, filled }: { readonly shape: MediaShape; readonly kind: MediaKind; readonly filled: boolean }) => {
   const ref = readRef(shape);
   const text = filled && ref !== undefined ? `@${ref}` : waitingLabel(shape, kind === "image" ? "Image" : "Video");
@@ -81,7 +72,6 @@ const useIsSelected = (shape: MediaShape) => {
   return useValue("media selected", () => editor.getSelectedShapeIds().includes(shape.id), [editor, shape.id]);
 };
 
-/** The empty state: a card with its kind label that asks for a file (and, for a video, a link). */
 const EmptyMedia = ({ shape, kind }: { readonly shape: MediaShape; readonly kind: MediaKind }) => {
   noteRender(shape.id);
   const editor = useEditor();
@@ -168,7 +158,6 @@ const EmptyMedia = ({ shape, kind }: { readonly shape: MediaShape; readonly kind
   );
 };
 
-/** A placeholder: where a result lands, while the run that makes it is in flight. */
 const Generating = ({ shape, kind }: { readonly shape: MediaShape; readonly kind: MediaKind }) => {
   noteRender(shape.id);
   return (
@@ -182,13 +171,11 @@ const Generating = ({ shape, kind }: { readonly shape: MediaShape; readonly kind
   );
 };
 
-/** The remove control of a selected filled shape: it empties the shape and leaves the file on disk. */
 const RemoveButton = ({ shape, name }: { readonly shape: MediaShape; readonly name: string }) => {
   noteRender(shape.id);
   const editor = useEditor();
   const selected = useIsSelected(shape);
   return (
-    // Shown while the shape is selected or the control has keyboard focus; the wrapper owns that, the kit owns the look.
     <div
       className="pointer-events-none absolute top-1 right-1 opacity-0 data-[selected]:pointer-events-auto data-[selected]:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100"
       data-testid="media-remove"
@@ -216,7 +203,6 @@ const assetName = (editor: Editor, shape: MediaShape): string => {
   return (asset?.props as { name?: string } | undefined)?.name ?? "";
 };
 
-/** An image: tldraw's own, with its crop; bare once filled, with the remove control when selected. */
 export class ImageMediaUtil extends ImageShapeUtil {
   static override type = "image" as const;
 
@@ -246,10 +232,6 @@ const clock = (seconds: number) => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
 
-/**
- * A clip whose asset has no size yet (the engine lands a collected render without one)
- * takes its size from the clip the first time it loads: the width stays, the height follows.
- */
 const takeClipAspect = (editor: Editor, shape: TLVideoShape, clip: HTMLVideoElement) => {
   const asset = shape.props.assetId ? editor.getAsset(shape.props.assetId) : undefined;
   const known = asset?.props as { w?: number; h?: number } | undefined;
@@ -264,7 +246,6 @@ const takeClipAspect = (editor: Editor, shape: TLVideoShape, clip: HTMLVideoElem
   );
 };
 
-/** A filled clip: no native controls, muted, metadata preloaded; the transport sits below it, outside its bounds. */
 const VideoClip = ({ shape }: { readonly shape: TLVideoShape }) => {
   noteRender(shape.id);
   const editor = useEditor();
@@ -351,7 +332,6 @@ const VideoClip = ({ shape }: { readonly shape: TLVideoShape }) => {
   );
 };
 
-/** A video: a file or an https link, with its transport below it and no crop. */
 export class VideoMediaUtil extends VideoShapeUtil {
   static override type = "video" as const;
 
@@ -363,7 +343,6 @@ export class VideoMediaUtil extends VideoShapeUtil {
     noteRender(shape.id);
     if (!shape.props.assetId) {
       if (isRenderPlaceholder(shape)) return <RenderPlaceholder shape={shape} />;
-      // A motion render (spec 09) lands in an ordinary placeholder, as an image run does.
       return runMarkerOf(shape) ? <Generating shape={shape} kind="video" /> : <EmptyMedia shape={shape} kind="video" />;
     }
     return (

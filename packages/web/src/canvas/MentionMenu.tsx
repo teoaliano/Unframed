@@ -4,17 +4,13 @@ import { useEditor, useValue, type TiptapEditor, type TLShapeId } from "tldraw";
 import { MentionList } from "./MentionList.tsx";
 
 interface MentionState {
-  /** Where the typed `@query` starts in the document. */
   readonly from: number;
-  /** The caret: where it ends. */
   readonly to: number;
   readonly query: string;
 }
 
-/** The gap between the top bar's bottom edge and a list that is pushed under it. */
-const MENTION_MARGIN = 8;
+const GAP_UNDER_TOP_BAR = 8;
 
-/** The `@query` right before the caret of the prompt being edited, if any. */
 const readMention = (text: TiptapEditor): MentionState | undefined => {
   const { from, to } = text.state.selection;
   if (from !== to) return undefined;
@@ -23,7 +19,6 @@ const readMention = (text: TiptapEditor): MentionState | undefined => {
   return query === undefined ? undefined : { from: from - query.length - 1, to: from, query };
 };
 
-/** Follows the rich text editor of the prompt being edited and reports its `@query`. */
 const useMention = (text: TiptapEditor | null): MentionState | undefined => {
   const [mention, setMention] = useState<MentionState>();
   useEffect(() => {
@@ -39,11 +34,6 @@ const useMention = (text: TiptapEditor | null): MentionState | undefined => {
   return mention;
 };
 
-/**
- * The `@` mention menu: while a prompt is edited and the text before the caret ends in `@`
- * and word characters, it lists every prompt and group whose ref starts with them, below
- * the prompt. Arrow keys move the highlight, Enter or Tab inserts, Escape closes it.
- */
 export const MentionMenu = () => {
   const editor = useEditor();
   const editingId = useValue(
@@ -78,7 +68,6 @@ export const MentionMenu = () => {
     text.chain().focus().insertContentAt({ from: mention.from, to: mention.to }, `@${ref} `).run();
   };
 
-  // Keys reach this menu before the text editor and tldraw see them.
   const latest = useRef({ open, rows, highlight, insert, mention });
   latest.current = { open, rows, highlight, insert, mention };
   useEffect(() => {
@@ -109,8 +98,6 @@ export const MentionMenu = () => {
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, []);
 
-  // Below the prompt, and never under the top bar: the tab strip covers the canvas, so a list that starts in its
-  // band would leave its rows unreachable. The list then opens just under the strip, over the prompt.
   const position = useValue(
     "mention menu position",
     () => {
@@ -120,7 +107,7 @@ export const MentionMenu = () => {
       const below = editor.pageToViewport({ x: bounds.minX, y: bounds.maxY });
       const container = editor.getContainer();
       const strip = container.ownerDocument.querySelector<HTMLElement>(".unframed-tabs")?.getBoundingClientRect();
-      const floor = strip ? strip.bottom - container.getBoundingClientRect().top + MENTION_MARGIN : 0;
+      const floor = strip ? strip.bottom - container.getBoundingClientRect().top + GAP_UNDER_TOP_BAR : 0;
       return { x: below.x, y: Math.max(below.y + 6, floor) };
     },
     [editor, editingId, open],

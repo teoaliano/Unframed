@@ -2,19 +2,12 @@ import { closeToast, showError } from "../toasts.tsx";
 
 export const CONNECTION_LOST_MESSAGE = "Lost the connection to the local server. Reconnecting…";
 const TOAST_ID = "connection-lost";
-/** A drop shorter than this shows nothing. */
 export const DISCONNECT_NOTICE_DELAY_MS = 2000;
 
 export type SocketHealth = "up" | "down";
 
-/**
- * Watches both engine sockets, the RPC socket and the canvas sync socket, and drives the
- * connection-lost notice. This is the only place that notice is defined: it appears once
- * either socket has been down for 2 seconds and closes by itself once both are up again.
- */
 export class ConnectionMonitor {
   private rpc: SocketHealth = "down";
-  /** No canvas open counts as up: there is no sync socket to lose. */
   private sync: SocketHealth = "up";
   private timer: ReturnType<typeof setTimeout> | undefined;
   private shown = false;
