@@ -32,7 +32,8 @@ export const sendQueued = async (client: ChatClient, threadId: string, id: strin
     await sendMessage(client, threadId, item.message, { steer: true });
     client.takeQueued(threadId, id);
   } catch (error) {
-    client.updateQueue(threadId, (queue) => queue.map((known) => (known.id === id ? { ...known, state: "waiting", after: boundary } : known)));
+    const state = client.thread(threadId)?.latestTurn?.state === "running" ? "waiting" : "failed";
+    client.updateQueue(threadId, (queue) => queue.map((known) => (known.id === id ? { ...known, state, after: boundary } : known)));
     client.reportError(error);
   }
 };
@@ -51,9 +52,9 @@ export const returnQueued = (client: ChatClient, threadId: string, id?: string):
 const ThreadQueueSender = ({ client, threadId }: { readonly client: ChatClient; readonly threadId: string }) => {
   const chat = useWatchedThread(client, threadId);
   const queue = useQueue(client, threadId);
-  const head = queue[0];
+  const head = queue.find((item) => item.state === "waiting");
   useEffect(() => {
-    if (!chat || !head || head.state !== "waiting" || queue.some((item) => item.state === "sending")) return;
+    if (!chat || !head || queue.some((item) => item.state === "sending")) return;
     if (client.inFlight(threadId)) return;
     if (isDue(client, chat, head)) void sendQueued(client, threadId, head.id);
   }, [client, threadId, chat, head, queue]);

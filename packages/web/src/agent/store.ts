@@ -40,7 +40,7 @@ export interface QueuedMessage {
   readonly id: string;
   readonly message: { readonly text: string; readonly selection: ReadonlyArray<string>; readonly attachments: ReadonlyArray<ChatAttachment>; readonly elements?: ReadonlyArray<ElementChip> };
   readonly after: string | null;
-  readonly state: "waiting" | "sending";
+  readonly state: "waiting" | "sending" | "failed";
   readonly chips?: ReadonlyArray<string>;
 }
 

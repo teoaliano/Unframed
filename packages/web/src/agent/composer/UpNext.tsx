@@ -1,5 +1,5 @@
 import { moveQueued, queuedDropTarget, steerRefusal } from "@unframed/domain";
-import { ChevronDown, CornerUpRight, GripVertical, ListOrdered, Pencil, X } from "lucide-react";
+import { ChevronDown, CircleAlert, CornerUpRight, GripVertical, ListOrdered, Pencil, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, InlineButton } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -79,7 +79,7 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
           return (
             <li
               key={item.id}
-              aria-label={`Queued message ${index + 1} of ${queue.length}, not sent`}
+              aria-label={`Queued message ${index + 1} of ${queue.length}, ${item.state === "failed" ? "failed to send" : "not sent"}`}
               aria-current={editing ? "true" : undefined}
               data-testid="queued-message"
               data-state={item.state}
@@ -128,6 +128,12 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
                 </p>
               </div>
               <div className="flex items-center gap-0.5 pe-1 text-xs text-(--queue-meta)">
+                {item.state === "failed" && !editing ? (
+                  <span className="flex items-center gap-1 px-1 text-(--queue-failed-foreground) [&_svg]:size-3.5">
+                    <CircleAlert aria-hidden />
+                    Failed to send
+                  </span>
+                ) : null}
                 {queue.length > 1 ? (
                   <Button
                     size="icon-xs"

@@ -1364,6 +1364,7 @@
   --queue-editing-border: var(--action-primary);
   --queue-editing-border-opacity: 60%;
   --queue-editing-foreground: var(--text-default);
+  --queue-failed-foreground: var(--status-error-text);
   --queue-foreground: var(--text-muted);
   --queue-meta: var(--text-muted);
   --queue-title: var(--text-muted);
