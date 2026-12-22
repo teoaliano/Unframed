@@ -3,10 +3,6 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { formatSize, type Staged } from "./attachments.ts";
 
-/**
- * The staged attachments above the box: images as a shelf of 64 x 64 thumbnails with
- * their upload progress, other files as chips with their size.
- */
 export const AttachmentShelf = ({ staged, onRemove, onRetry }: { readonly staged: ReadonlyArray<Staged>; readonly onRemove: (key: string) => void; readonly onRetry: (key: string) => void }) => {
   if (staged.length === 0) return null;
   const images = staged.filter((item) => item.kind === "image");

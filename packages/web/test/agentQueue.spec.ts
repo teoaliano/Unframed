@@ -215,7 +215,7 @@ test("while a turn runs Send says what it will do: Queue message or Steer messag
   await expect(panel.getByTestId("queued-message")).toContainText("queued by a click");
 });
 
-test("Up next numbers its rows, folds beyond three, and reorders by dragging the grip or with its arrow keys; the new head goes first", async ({ page, agent }) => {
+test("Up next numbers its rows, folds beyond three, and reorders by dragging the grip, never the text, or with its arrow keys; the new head goes first", async ({ page, agent }) => {
   // Room for all four rows: in a shorter window the list scrolls, and a synthetic drag does not autoscroll it as Chrome does.
   await page.setViewportSize({ width: 1280, height: 900 });
   const { panel, chatId } = await parkedChat(page, agent);
@@ -238,6 +238,7 @@ test("Up next numbers its rows, folds beyond three, and reorders by dragging the
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => rowTexts(panel)).toEqual(["two", "one", "three", "four"]);
 
+  await queued.nth(3).getByTestId("queued-text").dragTo(queued.nth(0), { targetPosition: { x: 20, y: 2 } });
   await grip(4).dragTo(queued.nth(0), { targetPosition: { x: 20, y: 2 } });
   await expect.poll(() => rowTexts(panel)).toEqual(["four", "two", "one", "three"]);
 

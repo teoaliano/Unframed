@@ -121,9 +121,7 @@ export interface AgentTrayProps {
   readonly onMenuOpen?: (key: string, open: boolean) => void;
   readonly dropTarget?: RefObject<HTMLElement | null>;
   readonly notices?: ReadonlyArray<ComposerNotice>;
-  /** First in the controls row: the floating composer's conversation toggle. */
   readonly leadingControl?: ReactNode;
-  /** The floating composer: one row of icon controls around a one-line prompt, growing upward with more lines. */
   readonly inline?: boolean;
   readonly flush?: boolean;
 }
@@ -901,13 +899,10 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
       ? [...notices, { id: "error", variant: "error", icon: <CircleAlert />, title: ui.error, dismissLabel: "Dismiss error", onDismiss: () => client.setUi({ error: undefined }) }]
       : notices;
 
-  // The floating composer takes two rows, the prompt over its controls, once the draft is more than one line:
-  // a line break, or one line wider than the one-row prompt. It goes back to one row when the text fits there again.
   const [twoRows, setTwoRows] = useState(false);
   const oneRowWidth = useRef(0);
   useLayoutEffect(() => {
     const prompt = inline ? box.current?.element() : null;
-    // The one paragraph's inline contents: the text's own lines and width, not the block's.
     const line = prompt?.firstElementChild;
     if (!prompt || !line) return;
     const range = document.createRange();

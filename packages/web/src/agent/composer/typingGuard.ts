@@ -1,11 +1,6 @@
 import { createTypingGuard, TYPING_IDLE_MS, updateTypingGuard, type TypingGuardEvent } from "@unframed/domain";
 import { useCallback, useEffect, useState } from "react";
 
-/**
- * The typing guard on a composer (t3code's `useComposerTypingGuard`): the requests it holds
- * back, and the composer's events that feed it. A new `scope` (another chat) starts afresh
- * and keeps only whether the box has focus.
- */
 export const useTypingGuard = (scope: string, requestIds: ReadonlyArray<string>) => {
   const requestsKey = JSON.stringify(requestIds);
   const [snapshot, setSnapshot] = useState(() => ({

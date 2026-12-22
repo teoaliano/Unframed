@@ -3,18 +3,12 @@ import { Ban, Check, ChevronRight, CircleAlert, Layers, LoaderCircle, Square, Us
 import { useState, type ReactNode } from "react";
 import { Collapsible, CollapsibleTrigger } from "~/components/ui/collapsible";
 
-/** t3code's timeline row: a quiet row that highlights on hover, its icon in a 24 px slot. */
 const ROW_CLASS =
   "group/timeline-row relative flex min-h-6 w-full min-w-0 select-none items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-sm leading-6 transition-colors duration-150";
 const TOGGLE_CLASS = "cursor-pointer hover:bg-(--work-log-row-surface-hover)/(--work-log-row-surface-hover-opacity) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--work-log-ring-focus)/(--work-log-ring-focus-opacity)";
-/** A row that toggles: the timeline row with its hover and focus ring, in one static string for the lint. */
 const TOGGLE_ROW_CLASS =
   "group/timeline-row relative flex min-h-6 w-full min-w-0 select-none items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-sm leading-6 transition-colors duration-150 cursor-pointer hover:bg-(--work-log-row-surface-hover)/(--work-log-row-surface-hover-opacity) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--work-log-ring-focus)/(--work-log-ring-focus-opacity)";
 
-/**
- * A row that opens and closes what is under it: the kit's CollapsibleTrigger, whose class
- * is its API, holding t3code's timeline row layout. The caller draws what opens.
- */
 export const Disclosure = ({
   open,
   onToggle,
@@ -24,7 +18,6 @@ export const Disclosure = ({
 }: {
   readonly open: boolean;
   readonly onToggle: () => void;
-  /** Defaults to the timeline row. Pass a static string: the lint reads a trigger's classes. */
   readonly className?: string;
   readonly testId?: string;
   readonly children: ReactNode;
@@ -36,19 +29,16 @@ export const Disclosure = ({
   </Collapsible>
 );
 
-/** The chevron at the end of a timeline row, turning a quarter when it opens. */
 export const Chevron = ({ open, hidden = false }: { readonly open: boolean; readonly hidden?: boolean }) => (
   <span className={hidden ? "invisible flex size-4 shrink-0 items-center justify-center" : "flex size-4 shrink-0 items-center justify-center"} aria-hidden>
     <ChevronRight className={open ? "size-3 shrink-0 rotate-90 text-(--work-log-chevron) opacity-70 transition-transform duration-200 motion-reduce:transition-none" : "size-3 shrink-0 text-(--work-log-chevron) opacity-70 transition-transform duration-200 motion-reduce:transition-none"} />
   </span>
 );
 
-/** A row's icon slot. */
 export const IconSlot = ({ children, tone = "muted" }: { readonly children: ReactNode; readonly tone?: "muted" | "error" }) => (
   <span className={tone === "error" ? "flex size-6 shrink-0 items-center justify-center text-(--work-log-failed-icon)" : "flex size-6 shrink-0 items-center justify-center text-(--work-log-icon)"}>{children}</span>
 );
 
-/** Where an opened row's detail sits: under the label, on the muted fill. */
 const BODY_CLASS = "ms-7 mt-1 mb-1 cursor-default rounded-md bg-(--work-log-body-surface)/(--work-log-body-surface-opacity) px-3 py-2";
 
 const StateIcon = ({ state, tone }: { readonly state: WorkRow["state"]; readonly tone: WorkRow["tone"] }) => {
@@ -59,7 +49,6 @@ const StateIcon = ({ state, tone }: { readonly state: WorkRow["state"]; readonly
   return <Check aria-label="Completed" className="size-4 shrink-0" />;
 };
 
-/** One tool call: its label and state; one with a command, detail, files or image opens with a chevron. */
 export const WorkRowView = ({ row }: { readonly row: WorkRow }) => {
   const [open, setOpen] = useState(false);
   const expandable = row.command !== undefined || row.detail !== undefined || (row.changedFiles?.length ?? 0) > 1 || row.image !== undefined;
@@ -106,7 +95,6 @@ export const WorkRowView = ({ row }: { readonly row: WorkRow }) => {
   );
 };
 
-/** Consecutive calls folded behind the sentence that counts them. */
 const WorkGroupView = ({ group }: { readonly group: WorkGroup }) => {
   const [open, setOpen] = useState(false);
   return (
@@ -129,7 +117,6 @@ const WorkGroupView = ({ group }: { readonly group: WorkGroup }) => {
   );
 };
 
-/** One row per spawn of sub-agents; it opens to each one's state and duration. */
 const SubagentsView = ({ entry }: { readonly entry: SubagentRow }) => {
   const [open, setOpen] = useState(false);
   return (

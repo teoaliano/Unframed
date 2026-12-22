@@ -1,9 +1,3 @@
-/**
- * The agent on the canvas (spec 08): the sidebar's Agent panel with the project's chats, the
- * composer's Agent tray, and the open chat: in the sidebar over the list, floating as a
- * composer with the conversation above it, or floating as a window, as the chat layout
- * setting says.
- */
 import { CHAT_WINDOW_LIMITS, chatContainer, chatWaits, PANEL_MARGIN, readChatWindow, type ChatContainer, type PanelEdge } from "@unframed/domain";
 import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -29,10 +23,8 @@ export const CHAT_WINDOW_KEY = "agent.chatWindow";
 
 const useChatWindowPrefs = panelPrefsHook(CHAT_WINDOW_KEY, readChatWindow);
 
-/** The floating composer keeps this far above the bottom toolbar, and the conversation this far below the top bar. */
 const COMPOSER_GAP = 12;
 
-/** The floating composer is at least this wide, so its prompt reads in full beside a short toolbar. */
 const COMPOSER_MIN_WIDTH = 640;
 
 const EDGES: ReadonlyArray<readonly [PanelEdge, string]> = [
@@ -46,15 +38,8 @@ const EDGES: ReadonlyArray<readonly [PanelEdge, string]> = [
   ["sw", "bottom-0 start-0 size-3 cursor-nesw-resize"],
 ];
 
-
-/** How long the rail waits for its own transitionend before it unmounts anyway: a hidden tab fires none. */
 const EXIT_GUARANTEE_MS = 600;
 
-/**
- * Keeps the rail mounted through its exit and unmounts it on its own `transitionend`
- * (transform or opacity). A CSS transition, so reopening mid-exit reverses from where it is.
- * A chat closed by moving it to a container it was never shown in leaves at once, with no exit.
- */
 const RailMotion = ({
   open,
   place,
@@ -95,11 +80,6 @@ const RailMotion = ({
   return <>{children((node) => (element.current = node), open ? "open" : "closed")}</>;
 };
 
-/**
- * The selection toolbar's outline Agent button; with no provider ready its tooltip is the
- * provider's message. A native tooltip: a tooltip component in the bar, which morphs into
- * the composer under the pointer, took the composer's focus now and then.
- */
 const ToolbarAgentButton = ({ client, onOpen }: { readonly client: ChatClient; readonly onOpen: () => void }) => {
   const { statuses } = useProviders(client);
   return (
@@ -120,7 +100,6 @@ const ToolbarAgentButton = ({ client, onOpen }: { readonly client: ChatClient; r
   );
 };
 
-/** How many chats run or wait for the person: the count on the sidebar's Agent icon. */
 const AgentActivity = ({ client }: { readonly client: ChatClient }) => {
   const count = useChats(client).filter((chat) => chat.status === "running" || chatWaits(chat)).length;
   useEffect(() => (count > 0 ? registerSlot("agentActivity", count) : undefined), [count]);
@@ -176,12 +155,10 @@ export const AgentHost = () => {
   );
 };
 
-/** Where the open chat goes: in the sidebar over the list, unless the layout floats it on the canvas. */
 const useContainer = (client: ChatClient): ChatContainer => chatContainer(useChatLayout(client), useNarrowWindow());
 
 const inSidebar = (container: ChatContainer) => container === "rail" || container === "sheet";
 
-/** The sidebar's Agent panel: the list, and the open chat over it when chats open in the sidebar. */
 const AgentPanel = ({ client, onLocate, onOpenEditor }: { readonly client: ChatClient; readonly onLocate: (id: string) => void; readonly onOpenEditor?: (id: string) => void }) => (
   <AgentRail project={client.project} container="panel" listOnly={!inSidebar(useContainer(client))} onLocate={onLocate} {...(onOpenEditor ? { onOpenEditor } : {})} />
 );
@@ -192,11 +169,6 @@ interface ComposerColumn {
   readonly right: number;
 }
 
-/**
- * The floating composer's column: it ends a gap above the bottom toolbar and is centred on
- * it, as wide as the toolbar or COMPOSER_MIN_WIDTH, whichever is wider, kept clear of the
- * sidebar and inside the host's right side.
- */
 const useComposerColumn = (on: boolean): ComposerColumn | undefined => {
   const editor = useEditor();
   const [column, setColumn] = useState<ComposerColumn>();
@@ -241,10 +213,6 @@ interface ChatProps {
   readonly onOpenEditor?: (id: string) => void;
 }
 
-/**
- * The chat on a wide enough canvas, in whichever container the layout setting picks. One
- * element whatever the container, so changing it keeps the transcript, the tabs and the draft.
- */
 const CanvasChat = ({
   client,
   container,
@@ -320,10 +288,6 @@ const CanvasChat = ({
   );
 };
 
-/**
- * The open chat outside the sidebar. In the sidebar's layouts, opening a chat opens the
- * Agent panel to show it; floating, the chat shows on the canvas while a chat is open.
- */
 const CanvasRail = ({ client, onLocate, openArtifact }: { readonly client: ChatClient; readonly onLocate: (id: string) => void; readonly openArtifact: ((id: string) => void) | undefined }) => {
   const editor = useEditor();
   const ui = useRailUi(client);
@@ -335,7 +299,6 @@ const CanvasRail = ({ client, onLocate, openArtifact }: { readonly client: ChatC
   const close = useCallback(() => client.setUi({ open: false }), [client]);
   const props = useMemo(() => ({ onClose: close, onLocate, ...(openArtifact ? { onOpenEditor: openArtifact } : {}) }), [close, onLocate, openArtifact]);
   if (docked) return null;
-  // Beside tldraw's container, not in it: its own panels (the style panel) would sit on top of the chat.
   const host = editor.getContainer().parentElement;
   const chat = <RailMotion open={ui.open} place={container}>{(ref, state) => <CanvasChat client={client} container={container} motion={{ ref, state }} chatProps={props} />}</RailMotion>;
   return host ? createPortal(chat, host) : chat;

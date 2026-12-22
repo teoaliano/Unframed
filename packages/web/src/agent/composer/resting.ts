@@ -11,7 +11,6 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent, type RefObject } from "react";
 
 const TRANSCRIPT = '[data-testid="transcript"]';
-/** The transcript's own "following" distance (Transcript.tsx). */
 const AT_END_PX = 40;
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End"]);
 export const RESTING_TRANSITION_MS = 240;
@@ -21,7 +20,6 @@ const REDUCED_FADE_MS = 160;
 
 const atEnd = (element: HTMLElement) => element.scrollHeight - element.scrollTop - element.clientHeight <= AT_END_PX;
 
-/** t3code's `isTimelineScrollTarget`: a wheel over a nested scroller that can still move belongs to that scroller. */
 const targetsTranscript = (target: EventTarget | null, transcript: HTMLElement, deltaY: number): boolean => {
   if (!(target instanceof Element) || !transcript.contains(target) || deltaY === 0) return false;
   for (let element: Element | null = target; element && element !== transcript; element = element.parentElement) {
@@ -33,7 +31,6 @@ const targetsTranscript = (target: EventTarget | null, transcript: HTMLElement, 
   return true;
 };
 
-/** t3code's `useComposerMultilinePrompt`: whether the prompt runs past one line at the expanded width. */
 const promptWraps = (shell: HTMLElement): boolean | null => {
   const editor = shell.querySelector<HTMLElement>(".ProseMirror");
   if (!editor || editor.clientWidth === 0) return null;
@@ -42,7 +39,6 @@ const promptWraps = (shell: HTMLElement): boolean | null => {
   const lineHeight = Number.parseFloat(getComputedStyle(editor).lineHeight);
   const range = document.createRange();
   range.selectNodeContents(editor);
-  // A resting prompt does not wrap: its scroll width is the line's own width.
   return range.getBoundingClientRect().height > lineHeight + 1 || editor.scrollWidth > width + 1;
 };
 
@@ -58,21 +54,14 @@ const useNarrowViewport = () => {
 };
 
 export interface RestingOptions {
-  /** A rail's composer on a chat that exists. */
   readonly enabled: boolean;
   readonly chatId: string | null;
-  /** The rail, which holds the transcript. */
   readonly rail: HTMLElement | null;
   readonly shell: RefObject<HTMLDivElement | null>;
   readonly text: string;
   readonly expandedChrome: boolean;
 }
 
-/**
- * The resting composer (t3code's): a wheel or scroll key that moves a long transcript
- * away from where it is folds the rail's composer to one line, its controls in a strip
- * below; a click in it, a focus, typing, or scrolling back down to the end unfolds it.
- */
 export const useRestingComposer = ({ enabled, chatId, rail, shell, text, expandedChrome }: RestingOptions) => {
   const narrow = useNarrowViewport();
   const [scrollCollapsed, setScrollCollapsed] = useState(false);
@@ -129,7 +118,6 @@ export const useRestingComposer = ({ enabled, chatId, rail, shell, text, expande
     };
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || !(event.target instanceof Element)) return;
-      // The canvas's own wheel (a pan) costs one containment check.
       if (!rail.contains(event.target) && !gesture.current.collapseSuppressed) return;
       const scroller = transcript();
       if (!scroller || (!scroller.contains(event.target) && !gesture.current.collapseSuppressed)) return;
@@ -155,7 +143,6 @@ export const useRestingComposer = ({ enabled, chatId, rail, shell, text, expande
       if (eligible.current && shouldCollapseComposerForScrollKey({ key: event.key, scrollTop: scroller.scrollTop, scrollHeight: scroller.scrollHeight, clientHeight: scroller.clientHeight, isAtEnd: atEnd(scroller) }))
         setScrollCollapsed(true);
     };
-    // Scrolling down to the end unfolds the composer, and a transcript at its end stays there while the composer's height moves.
     let lastTop = transcript()?.scrollTop ?? 0;
     let wasAtEnd = true;
     const onScroll = (event: Event) => {
@@ -212,10 +199,8 @@ export const useRestingComposer = ({ enabled, chatId, rail, shell, text, expande
 
   return {
     resting,
-    /** Unfolds it, and keeps a wheel gesture still running from folding it again (typing). */
     expand: () => {
       suppressComposerScrollGesture(gesture.current, performance.now());
-      // Called from the editor's own change: a state update there when nothing changes moves the caret.
       if (collapsed.current) setScrollCollapsed(false);
     },
     shellProps: {
@@ -233,11 +218,6 @@ export const useRestingComposer = ({ enabled, chatId, rail, shell, text, expande
   };
 };
 
-/**
- * t3code's resting transition: the shell's height moves between its two layouts on the
- * drawer curve while the prompt line and Send slide from where they were, and the arriving
- * controls drift in. Under reduced motion nothing moves: the arriving controls only fade.
- */
 export const useRestingTransition = (shell: RefObject<HTMLDivElement | null>, resting: boolean) => {
   const previous = useRef<{ resting: boolean; height: number | null; promptFromTop: number | null; actionsFromBottom: number | null }>({
     resting,
@@ -277,7 +257,6 @@ export const useRestingTransition = (shell: RefObject<HTMLDivElement | null>, re
       element.style.overflow = "clip";
       const height = element.animate([{ height: `${before.height}px` }, { height: `${next.height}px` }], { ...options, fill: "both" });
       running.current.push(height);
-      // The shell keeps its bottom edge: its top moves, so the content is placed from the bottom.
       const rect = element.getBoundingClientRect();
       const slide = (content: HTMLElement | null, previousTop: number | null) => {
         if (!content || previousTop === null) return;
@@ -304,13 +283,11 @@ export const useRestingTransition = (shell: RefObject<HTMLDivElement | null>, re
         element.style.removeProperty("overflow");
       };
       void height.finished.catch(() => undefined).then(finish);
-      // A hidden tab's timeline may never finish: the natural layout wins after the duration either way.
       cleanup.current = window.setTimeout(finish, RESTING_TRANSITION_MS + 50);
     }
     previous.current = { resting, ...next };
   }, [resting, shell]);
 
-  // Between transitions the shell's size follows its content: remember it, so the next transition starts from it.
   useEffect(() => {
     const element = shell.current;
     if (!element) return;

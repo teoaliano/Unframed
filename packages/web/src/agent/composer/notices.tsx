@@ -12,7 +12,6 @@ export interface ComposerNotice {
   readonly group?: NoticeGroup;
   readonly icon: ReactNode;
   readonly title: string;
-  /** A second, muted line under the title (t3code's banner description). */
   readonly description?: string;
   readonly actions?: ReactNode;
   readonly dismissLabel?: string;
@@ -24,7 +23,6 @@ const ERROR_BANNER = cn(
   "border-(--banner-error-border)/(--banner-error-border-opacity) bg-linear-to-b from-(--banner-error-tint)/(--banner-error-tint-opacity) to-(--banner-error-tint)/(--banner-error-tint-opacity)",
 );
 
-/** The notices above the composer (t3code's ComposerBannerStack), each its own glass card, fading in as it arrives. */
 export const NoticeStack = ({ items }: { readonly items: ReadonlyArray<ComposerNotice> }) => {
   const ordered = orderNotices(items);
   if (ordered.length === 0) return null;
@@ -72,7 +70,6 @@ const NoticeCard = ({ item }: { readonly item: ComposerNotice }) => (
   </section>
 );
 
-/** A notice's one line; when it is clipped, an info button beside it shows the whole of it (t3code's NoticeText). */
 const NoticeText = ({ children, detailsLabel }: { readonly children: string; readonly detailsLabel: string }) => {
   const text = useRef<HTMLSpanElement>(null);
   const details = useRef<HTMLButtonElement>(null);
@@ -81,7 +78,6 @@ const NoticeText = ({ children, detailsLabel }: { readonly children: string; rea
     const element = text.current;
     if (!element) return;
     const measure = () => {
-      // The button's own width does not count, or it would keep itself shown once the text fits.
       const recovered = details.current ? details.current.offsetWidth + 4 : 0;
       setClipped(element.scrollWidth > element.clientWidth + recovered);
     };

@@ -12,7 +12,6 @@ const MIN = 2;
 const MAX = 200;
 const PAUSE_MS = 200;
 
-/** The text with every case-insensitive occurrence of the query in bold. */
 const bolden = (text: string, query: string): ReactNode[] => {
   const needle = query.trim().toLowerCase();
   if (needle === "") return [text];
@@ -37,11 +36,6 @@ interface Row {
   readonly match?: ThreadSearchMatch;
 }
 
-/**
- * Thread search (t3code's): a field over the chat list that finds chats by what was said in
- * them, from two characters and after a short pause, with chat titles matched here as a
- * fallback. Choosing a result opens that chat.
- */
 export const ThreadSearch = ({
   client,
   chats,
@@ -134,7 +128,6 @@ export const ThreadSearch = ({
         <X aria-hidden />
       </Button>
       {matches !== undefined && searchable && (
-        // Focus stays in the field, which moves the highlight: the rows are options, not buttons.
         <div className={`${listboxPopupClass} absolute top-full right-2 left-2 max-h-80`} role="listbox" aria-label="Search results">
           {rows.length === 0 ? (
             <p className="m-0 px-2 py-1.5 text-sm text-(--thread-search-empty)">No chats match.</p>

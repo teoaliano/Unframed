@@ -12,11 +12,6 @@ export interface MenuItem {
   readonly icon?: ReactNode;
 }
 
-/**
- * The composer's menu (t3code's command menu), for `@` mentions, `/` commands and `$`
- * skills: a listbox over the box, the highlighted row kept in view. The keys stay with
- * the box; a press on a row chooses it.
- */
 export const ComposerMenu = ({
   label,
   items,
