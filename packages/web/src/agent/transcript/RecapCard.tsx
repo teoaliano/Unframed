@@ -10,7 +10,6 @@ import { Chevron, Disclosure } from "./WorkLog.tsx";
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
-/** The turn's rows, re-read as the canvas changes, so a deleted shape strikes through at once. */
 const useRecapRows = (editor: CanvasReader | null, activities: ReadonlyArray<ChatActivity>, files: ChatTurn["files"]): RecapRow[] => {
   const ids = useMemo(() => recapRows(activities, files ?? [], []).map((row) => row.shapeId), [activities, files]);
   const key = useValue(
@@ -29,7 +28,6 @@ const useRecapRows = (editor: CanvasReader | null, activities: ReadonlyArray<Cha
       ),
     [editor, ids],
   );
-  // A shape deleted while the card is on screen keeps the label it had.
   const seen = useRef(new Map<string, string>());
   return useMemo(
     () =>
@@ -46,9 +44,7 @@ export interface RecapCardProps {
   readonly editor: CanvasReader | null;
   readonly turn: ChatTurn;
   readonly activities: ReadonlyArray<ChatActivity>;
-  /** The chat is running a turn: nothing can be reverted until it ends. */
   readonly running: boolean;
-  /** The newest card offers every change of the chat. */
   readonly newest: boolean;
   readonly labelOf: (shapeId: string) => string;
   readonly onRevert: () => void;
@@ -58,12 +54,10 @@ export interface RecapCardProps {
   readonly onOpenEditor?: ((shapeId: string) => void) | undefined;
 }
 
-/** What a turn read or changed, with Open, Locate and View diff per row, and Revert this turn. */
 export const RecapCard = ({ editor, turn, activities, running, newest, labelOf, onRevert, onDiff, onDiffAll, onLocate, onOpenEditor }: RecapCardProps) => {
   const rows = useRecapRows(editor, activities, turn.files);
   const [open, setOpen] = useState(true);
   if (rows.length === 0) return null;
-  // What the turn's paid generations cost, counted from their activities (spec 14, "Cost shown").
   const spendLine = generationRecapLine(generationSpendOf(activities, turn.turnId));
   const changed = (turn.files?.length ?? 0) > 0;
   const reverted = turn.reverted;

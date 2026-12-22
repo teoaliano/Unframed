@@ -12,8 +12,6 @@ import { NoticeStack, type ComposerNotice } from "../composer/notices.tsx";
 import { noProviderReady } from "../providers.ts";
 import { ConfirmDialog } from "../ConfirmDialog.tsx";
 import { sidebar } from "../../chrome/sidebar.ts";
-// Loaded when first opened: the diff renderer and its highlighter are heavy, and a page that never diffs should not pay for them.
-/** Session failures dismissed while the app runs, by chat and text. */
 const dismissedSessionErrors = new Set<string>();
 
 const DiffPanel = lazy(() => import("../diff/DiffPanel.tsx").then((module) => ({ default: module.DiffPanel })));
@@ -26,39 +24,25 @@ import { platform } from "../../canvas/platform.ts";
 
 export interface AgentRailProps {
   readonly project: string;
-  /** The editor's left column (spec 09): no transition, no Close, no Locate. */
   readonly embedded?: boolean;
-  /** Inside the kit Sheet, on a window too narrow to dock it: the Sheet is the surface and the motion. */
   readonly inSheet?: boolean;
-  /** The artifacts the list's selection filter narrows to, in place of the canvas selection. */
   readonly filterTo?: ReadonlyArray<string>;
   readonly onLocate?: (shapeId: string) => void;
   readonly onOpenEditor?: (shapeId: string) => void;
-  /** Close, and in the editor (`embedded`) what Escape does when no field or popup has the key. */
   readonly onClose?: () => void;
-  /** The floating chat's entrance and exit: its element and whether it is arriving or leaving. */
   readonly motion?: { readonly ref: (element: HTMLElement | null) => void; readonly state: "open" | "closed" };
-  /**
-   * On the canvas, what holds the chat: the sidebar's Agent panel, a floating window, or a floating composer with the
-   * conversation above it. The panel shows the list, and an open chat over it unless chats open on the canvas (`listOnly`).
-   */
   readonly container?: "panel" | "window" | "composer";
   readonly listOnly?: boolean;
-  /** In the floating composer: whether the conversation above it is showing. */
   readonly conversationOpen?: boolean;
   readonly onConversation?: (open: boolean) => void;
-  /** In the floating window: what a press on the header starts, and what an arrow key on its Move handle does. */
   readonly onHeaderPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
   readonly onMoveKey?: (key: string, resize: boolean) => boolean;
-  /** Where the floating composer's column starts and ends. */
   readonly style?: CSSProperties;
-  /** Drawn last inside the chat, over it: the floating window's resize edges. */
   readonly children?: ReactNode;
 }
 
 const ARTIFACT_TYPES = new Set(["page", "motion"]);
 
-/** A key typed in a text field or a menu, dialog or list belongs there, not to the editor around the rail. */
 const keyIsTaken = (target: EventTarget | null): boolean => {
   const element = target instanceof HTMLElement ? target : null;
   if (!element) return false;
@@ -82,19 +66,11 @@ const TRAY_CLASS = "flex min-h-0 flex-col px-2.5 pb-2.5";
 
 const FLOATING_TRAY_CLASS = "pointer-events-auto flex min-h-0 w-full shrink-0 flex-col";
 
-/** A key on a menu, dialog or list inside the chat is theirs: Escape there closes them, not the chat. */
 const keyInPopup = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("[role='menu'], [role='dialog'], [role='alertdialog'], [role='listbox']") !== null;
 
-/** The sidebar's panel, the editor's left column, or the editor's Sheet: the chat in place, with no surface or motion of its own. */
 const EMBEDDED_CLASS = "relative box-border flex size-full min-h-0 flex-col font-sans text-(--agent-rail-foreground)";
 
-/**
- * The chat (spec 08): the project's chats as a list, and the open chat's transcript, pending
- * panels and the composer's Agent tray, behind one component that the sidebar, the floating
- * chat and the artifact editor all mount. In place (the sidebar, the editor) the open chat
- * covers the list and Back returns to it; floating, it is only ever the open chat.
- */
 export const AgentRail = ({
   project,
   embedded,
@@ -126,18 +102,15 @@ export const AgentRail = ({
   const { statuses } = useProviders(client);
   const root = useRef<HTMLElement | null>(null);
   const conversation = useRef<HTMLDivElement | null>(null);
-  /** The chat the delete confirmation is about: the open one from its header, any from its row menu. */
   const [deleting, setDeleting] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  /** Clear all's counts, taken when its confirmation opens and kept after, so the dialog's words hold still while it closes. */
   const [clearCounts, setClearCounts] = useState(() => clearAllChats([]));
 
   useEffect(() => {
     void client.loadProviders();
   }, [client]);
 
-  // The editor's column opens on its list: the chat open on the canvas is not about this artifact.
   useEffect(() => {
     if (embedded || inSheet) client.setUi({ open: false });
   }, [client, embedded, inSheet]);
@@ -150,20 +123,16 @@ export const AgentRail = ({
   const selectedArtifacts = useMemo(() => (selectionKey === "" ? [] : selectionKey.split(" ")), [selectionKey]);
   const selectionLabel = filterTo ? "this artifact" : selectedArtifacts.length === 1 ? "the selected artifact" : "the selected artifacts";
 
-  // New chat opens an empty chat: the next message starts it.
   const active = ui.chosen !== null && ui.chosen !== NEW_CHAT && chats.some((chat) => chat.id === ui.chosen) ? ui.chosen : null;
   const showsChat = floating || (!listOnly && ui.open);
   const showsList = !floating && !showsChat;
   const activeSummary = chats.find((chat) => chat.id === active);
-  // The session's failure shows here only when the transcript cannot say it: a failed turn's reply already ends with it.
   const activeChat = useWatchedThread(client, active);
   const lastError = activeChat?.session?.lastError ?? null;
   const lastText = activeChat?.messages.at(-1)?.text ?? "";
   const sessionError = lastError !== null && lastError.trim() !== "" && !lastText.includes(lastError.trim()) && active !== null ? lastError : undefined;
   const [, setDismissals] = useState(0);
   const limit = activeChat ? usageLimitHit(activeChat) : undefined;
-  // The error line is notices above the composer: the session's failure (dismissed for as
-  // long as the app runs, t3code's), then what failed here (dismissed by clearing it).
   const notices: ComposerNotice[] = [
     ...(sessionError !== undefined && !dismissedSessionErrors.has(`${active}\u0000${sessionError}`)
       ? [
@@ -181,7 +150,6 @@ export const AgentRail = ({
           },
         ]
       : []),
-    // t3code's usage-limit banner. Resume at reset and Snooze need t3code's server-side recovery worker and thread snooze, which spec 07 does not have.
     ...(limit !== undefined
       ? [
           {
@@ -199,10 +167,8 @@ export const AgentRail = ({
   ];
   const none = noProviderReady(statuses);
   const artifactsSelected = selectedArtifacts.length > 0;
-  // Every chat of the project, not only the visible ones: Clear all ignores the selection filter.
   const clearAll = clearAllChats(chats);
 
-  // Keys typed in the rail are the rail's: tldraw's canvas shortcuts never see them.
   useEffect(() => {
     const element = root.current;
     if (!element || !editor) return;
@@ -215,7 +181,6 @@ export const AgentRail = ({
     };
   }, [editor]);
 
-  /** Opens a chat, or a new one: in place it covers the list; from a list whose chats open on the canvas, the list closes. */
   const openChat = (chosen: string) => {
     client.setUi({ chosen, open: true, collapsed: false, searchOpen: false });
     if (listOnly) sidebar.closeIf("agent");
@@ -232,7 +197,6 @@ export const AgentRail = ({
         size="icon-sm"
         aria-label={conversationOpen ? "Hide conversation" : "Show conversation"}
         aria-pressed={conversationOpen}
-        // A click leaves the keyboard where it was, so typing in the composer carries on.
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onConversation?.(!conversationOpen)}
       >
@@ -242,7 +206,6 @@ export const AgentRail = ({
   );
   const title = activeSummary ? tabLabel(activeSummary) : "New chat";
 
-  // In place, the keyboard follows the view: into the open chat's prompt, and back to the list.
   const view = showsList ? "list" : "chat";
   const lastView = useRef(view);
   useEffect(() => {
@@ -264,41 +227,33 @@ export const AgentRail = ({
       aria-label="Agent"
       data-layout={onCanvas ? container : undefined}
       data-view={showsList ? "list" : "chat"}
-      // A click outside a field focuses the rail, not the page, so a key typed next stays here and goes to the composer.
       tabIndex={-1}
       className={`${!onCanvas || container === "panel" ? EMBEDDED_CLASS : floatingWindow ? WINDOW_CLASS : COMPOSER_CLASS} outline-none`}
       data-state={motion?.state}
       style={style}
       data-embedded={embedded ? "" : undefined}
       onPointerDown={(event) => event.stopPropagation()}
-      // tldraw copies and cuts the canvas selection from a listener on the document: stopped here, the chat's own text is what the clipboard gets.
       onCopy={(event) => event.stopPropagation()}
       onCut={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        // tldraw's shortcuts listen on the document: keys typed in the rail stop here.
         event.stopPropagation();
         const inside = root.current?.contains(event.target as Node) === true;
-        // So the Sheet never hears Escape: the rail closes it, unless a menu of its own took the key.
         if (inSheet && event.key === "Escape" && !event.defaultPrevented && inside && showsList) onClose?.();
         const handle = event.target instanceof Element && event.target.closest("[data-panel-handle='move']") !== null;
         if (floatingWindow && handle && !event.defaultPrevented && onMoveKey?.(event.key, event.shiftKey)) event.preventDefault();
-        // ProseMirror marks every Escape in the prompt as handled; the prompt's own menus stop theirs before they get here.
         const escape = event.key === "Escape" && (!event.defaultPrevented || (event.target instanceof Element && event.target.closest("[data-agent-prompt]") !== null));
         if (escape && inside && !keyInPopup(event.target)) {
           if (floatingComposer && conversationOpen) {
             event.preventDefault();
-            // The conversation goes inert as it closes: the keyboard moves to the composer below it.
             if (!trayPart.current?.contains(event.target as Node)) trayPart.current?.querySelector<HTMLElement>("[data-agent-prompt]")?.focus();
             onConversation?.(false);
           } else if (floating) {
             event.preventDefault();
             onClose?.();
           } else if (showsChat && (!keyIsTaken(event.target) || (event.target instanceof Element && event.target.closest("[data-agent-prompt]") !== null))) {
-            // In place, Escape outside a field, or in the prompt, goes back to the list.
             event.preventDefault();
             back();
           } else if (embedded && !event.defaultPrevented && !keyIsTaken(event.target)) {
-            // The editor's own Escape listener never hears keys the rail stops, so the rail closes the editor itself.
             event.preventDefault();
             onClose?.();
           }
@@ -311,7 +266,6 @@ export const AgentRail = ({
       }}
       onKeyUp={(event) => event.stopPropagation()}
       onContextMenu={(event) => {
-        // The canvas's own menu never opens over the rail; a text field keeps the browser's.
         event.stopPropagation();
         const target = event.target as HTMLElement;
         if (!target.closest("input, textarea, [contenteditable='true']")) event.preventDefault();
@@ -334,7 +288,6 @@ export const AgentRail = ({
               </Button>
             </Tip>
             {!embedded && (
-              // aria-disabled, not disabled, so the tooltip can say why it does nothing.
               <Tip label={clearAll.tooltip}>
                 <Button
                   variant="ghost"
@@ -434,7 +387,6 @@ export const AgentRail = ({
               )}
               {floating && (
                 <>
-                  {/* Close stands apart, so reaching for it never lands on the chat's own actions. */}
                   <Separator orientation="vertical" className="mx-1 h-4" />
                   <Tip label={floatingWindow ? "Close (Esc)" : "Close"}>
                     <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
@@ -517,7 +469,6 @@ export const AgentRail = ({
               if (activeSummary && activeSummary.status !== "running") client.setUi({ chosen: null });
               const before = new Set(client.chats().map((chat) => chat.id));
               client.dispatch({ type: "project.chats.clear" }).then(
-                // Counted from what the engine removed, which may differ from what the dialog counted.
                 async ({ sequence }) => {
                   await client.shellReached(sequence);
                   const left = client.chats().filter((chat) => before.has(chat.id));

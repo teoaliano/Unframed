@@ -10,7 +10,6 @@ const KIND_WORDS: Record<string, string> = { prompt: "Prompt", group: "Group", p
 
 export interface Mentionable extends MenuItem {
   readonly chip: DraftChip;
-  /** The shape the mention adds to the message's context; none for a file. */
   readonly shapeId?: string;
 }
 
@@ -28,7 +27,6 @@ const projectFileOf = (editor: CanvasReader, shape: TLShape): string => {
 const labelOf = (editor: CanvasReader, shape: TLShape, kind: string): string => {
   const props = shape.props as Record<string, unknown>;
   const ref = readRef(shape);
-  // A shape a person named goes by its name, which is its @id.
   if (kind === "prompt" || kind === "group" || (ref !== undefined && !isMintedRef(ref))) return `@${ref ?? agentShapeId(shape.id)}`;
   const named = shapeLabel(props);
   if (named !== undefined) return named;
@@ -37,10 +35,6 @@ const labelOf = (editor: CanvasReader, shape: TLShape, kind: string): string => 
   return assetName || `${KIND_WORDS[kind]} ${readRef(shape) ?? agentShapeId(shape.id)}`;
 };
 
-/**
- * What `@` offers: the project's shapes (prompts and groups by `@id`, artifacts and media
- * by label) and the project files they name, matched case-insensitively.
- */
 export const mentionItems = (editor: CanvasReader, query: string): Mentionable[] => {
   const wanted = query.toLowerCase();
   const shapes: Mentionable[] = [];

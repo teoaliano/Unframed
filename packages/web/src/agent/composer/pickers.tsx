@@ -28,40 +28,23 @@ export const ProviderLogo = ({ provider }: { readonly provider: AgentProvider })
   />
 );
 
-/** t3code's picker row: a list row that highlights under the pointer and the keys, the chosen one tinted. */
 const PICKER_ROW =
   "flex min-h-7 w-full cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-(--picker-row-foreground) outline-none data-chosen:bg-(--picker-row-surface-chosen)/(--picker-row-surface-chosen-opacity) data-highlighted:bg-(--picker-row-surface-highlighted) data-highlighted:text-(--picker-row-foreground-highlighted)";
-
-
-// ---------------------------------------------------------------------------------------
-// The model picker.
 
 export interface ModelPickerProps {
   readonly statuses: ProviderStatuses | undefined;
   readonly selection: ModelSelection;
-  /** The chat exists: it stays on the provider it started on. */
   readonly providerLocked: boolean;
-  /** A turn is running: the model waits for it to finish. */
   readonly disabled: boolean;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPick: (provider: AgentProvider, model: ProviderModel) => void;
-  /** The floating composer's one row: the provider's logo alone, the model named in the tooltip. */
   readonly iconOnly?: boolean;
 }
 
-/** Cmd on a Mac, Ctrl elsewhere, and neither of the other: t3code's `mod`. */
 const modHeld = (event: { readonly metaKey: boolean; readonly ctrlKey: boolean }): boolean =>
   platform() === "darwin" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 
-/**
- * The model picker (t3code's): Claude and Codex tabs with their logos, a search, the
- * current models and a collapsible Legacy section. A tab whose provider is not ready
- * shows its status instead. t3code's keys: Cmd+1 to Cmd+9 pick the rows shown,
- * Cmd+Shift+ArrowUp and ArrowDown step through the providers that can be picked, ArrowLeft
- * in an empty search (or Shift+Tab) goes to the tabs and ArrowRight comes back, and
- * Cmd+Shift+M closes it as it opened it.
- */
 export const ModelPicker = ({ statuses, selection, providerLocked, disabled, open, onOpenChange, onPick, iconOnly = false }: ModelPickerProps) => {
   const current = effectiveModel(statuses, selection.provider, selection.model);
   const name = current?.name ?? (selection.model === "" ? providerName(selection.provider) : selection.model);
@@ -255,21 +238,16 @@ export const ModelPicker = ({ statuses, selection, providerLocked, disabled, ope
   );
 };
 
-// ---------------------------------------------------------------------------------------
-// The traits picker.
-
 const EFFORT_LABELS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
 export const effortLabel = (effort: string): string => EFFORT_LABELS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 
-/** The traits a model declares, and only those: a change of model drops the rest. */
 export const declaredTraits = (model: ProviderModel | undefined, traits: Traits): Traits => ({
   ...(traits.effort !== undefined && model?.efforts.includes(traits.effort) ? { effort: traits.effort } : {}),
   ...(traits.thinking !== undefined && model?.thinking === true ? { thinking: traits.thinking } : {}),
   ...(traits.fastMode !== undefined && model?.fastMode === true ? { fastMode: traits.fastMode } : {}),
 });
 
-/** A choice in the traits popover: a kit ghost Button in the radio role, pressed while chosen, with its hint and the default marked. */
 export const RadioRow = ({ checked, label, hint, badge, onSelect }: { readonly checked: boolean; readonly label: string; readonly hint?: string; readonly badge?: string; readonly onSelect: () => void }) => (
   <Button variant="ghost" size="sm" role="radio" aria-checked={checked} data-pressed={checked ? "" : undefined} className="w-full justify-start" onClick={onSelect}>
     <span className="flex size-3.5 shrink-0 items-center justify-center">{checked && <Check aria-hidden className="size-3.5" />}</span>
@@ -285,10 +263,6 @@ export const RadioRow = ({ checked, label, hint, badge, onSelect }: { readonly c
 
 const GROUP_LABEL = "px-2 pt-1.5 pb-1 text-xs font-medium text-(--picker-group-label)";
 
-/**
- * The traits picker: radio groups for the traits the chosen model declares (its effort
- * levels, thinking, fast mode), the model's default marked. Hidden when it declares none.
- */
 export const TraitsPicker = ({
   model,
   traits,
@@ -346,9 +320,6 @@ export const TraitsPicker = ({
   );
 };
 
-// ---------------------------------------------------------------------------------------
-// The runtime mode picker.
-
 export const RUNTIME_MODES: ReadonlyArray<{ readonly mode: RuntimeMode; readonly label: string; readonly description: string; readonly icon: LucideIcon }> = [
   { mode: "approval-required", label: "Supervised", description: "Ask before commands and file changes.", icon: Lock },
   { mode: "auto-accept-edits", label: "Auto-accept edits", description: "Auto-approve edits, ask before other actions.", icon: PencilLine },
@@ -356,14 +327,6 @@ export const RUNTIME_MODES: ReadonlyArray<{ readonly mode: RuntimeMode; readonly
   { mode: "full-access", label: "Full access", description: "Allow commands and edits without prompts.", icon: LockOpen },
 ];
 
-// ---------------------------------------------------------------------------------------
-// t3code's compact controls menu.
-
-/**
- * The access mode, and the plan mode when it is on, in one "More composer controls" menu,
- * as t3code shows them below its compact footer width (620 px): every composer here is
- * narrower. Usable while a turn runs; the next tool call reads the access mode.
- */
 export const CompactControlsMenu = ({
   runtimeMode,
   onRuntimeMode,
@@ -374,7 +337,6 @@ export const CompactControlsMenu = ({
 }: {
   readonly runtimeMode: RuntimeMode;
   readonly onRuntimeMode: (mode: RuntimeMode) => void;
-  /** Present only while plan mode is on. */
   readonly interactionMode?: InteractionMode;
   readonly onInteractionMode?: (mode: InteractionMode) => void;
   readonly open: boolean;
@@ -424,10 +386,6 @@ export const CompactControlsMenu = ({
   </Menu>
 );
 
-// ---------------------------------------------------------------------------------------
-// The context window meter.
-
-/** The chat's latest token usage, from spec 07's context window activities. */
 export const latestUsage = (chat: Chat | undefined): (ContextUsage & { readonly updatedAt: string }) | undefined => {
   for (const activity of [...(chat?.activities ?? [])].reverse()) {
     if (activity.kind !== "context-window.updated") continue;
@@ -447,7 +405,6 @@ export const latestUsage = (chat: Chat | undefined): (ContextUsage & { readonly 
 const RADIUS = 9.75;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-/** A ring filled to the share of the context window used; hovering shows the numbers and Compact context. */
 export const ContextMeter = ({ usage, onCompact, compactUnavailable }: { readonly usage: ContextUsage; readonly onCompact: () => void; readonly compactUnavailable: boolean }) => {
   const view = useMemo(() => contextMeter(usage), [usage]);
   const filled = view.percent ?? 0;

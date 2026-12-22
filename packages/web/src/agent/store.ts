@@ -20,10 +20,8 @@ interface ThreadEntry {
 }
 
 export interface RailUi {
-  /** A chat shows: over the list in the sidebar or the editor, or floating on the canvas. */
   readonly open: boolean;
   readonly chosen: string | null;
-  /** The floating composer's conversation is folded away, leaving the composer. */
   readonly collapsed: boolean;
   readonly searchOpen: boolean;
   readonly diff: { readonly threadId: string; readonly turnCount: number | "all"; readonly shapeId?: string } | undefined;

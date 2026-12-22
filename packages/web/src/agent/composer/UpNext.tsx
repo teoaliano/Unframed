@@ -9,10 +9,8 @@ import { returnQueued, sendQueued, steerSkills } from "../queue.tsx";
 import { useQueue, useWatchedThread, type ChatClient, type QueuedMessage } from "../store.ts";
 
 const QUEUED_DRAG_TYPE = "application/x-unframed-queued-message";
-// A longer queue shows its first messages and a button that shows the rest.
 const VISIBLE_ROWS = 3;
 
-/** The shortcuts the rows name in their tooltips, in t3code's labels. */
 export const queueShortcuts = (): { readonly steer: string; readonly edit: string } =>
   platform() === "darwin" ? { steer: "⇧⌘Enter", edit: "⌥Up" } : { steer: "Ctrl+Shift+Enter", edit: "Alt+Up" };
 
@@ -21,30 +19,22 @@ export interface UpNextProps {
   readonly chatId: string;
   readonly running: boolean;
   readonly editingId: string | null;
-  /** Set while something else holds the composer, such as an open question. */
   readonly editBlockedReason: string | null;
   readonly onEdit: (item: QueuedMessage) => void;
   readonly onCancelEdit: () => void;
 }
 
-/**
- * t3code's Up next (QueuedRunsControl) above the composer: the chat's queued messages in
- * order, each a dashed bubble with its number (a drag grip on hover), Edit, Steer or Send
- * now, and a way back to the composer.
- */
 export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, onEdit, onCancelEdit }: UpNextProps) => {
   const queue = useQueue(client, chatId);
   const chat = useWatchedThread(client, chatId);
   const [showAll, setShowAll] = useState(false);
   const listId = useId();
   const [drag, setDrag] = useState<{ readonly id: string; readonly insertIndex: number | null } | null>(null);
-  // Armed from the grip, so dragging the text of a row never reorders it.
   const armed = useRef<string | null>(null);
   const shortcuts = queueShortcuts();
   const busy = queue.some((item) => item.state === "sending");
   const collapsible = queue.length > VISIBLE_ROWS;
   const visible = collapsible && !showAll ? queue.slice(0, VISIBLE_ROWS - 1) : queue;
-  // An edit begun from the keyboard may be on a folded row: show it.
   useEffect(() => {
     if (editingId !== null && !visible.some((item) => item.id === editingId)) setShowAll(true);
   }, [editingId, visible]);
@@ -71,7 +61,6 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
           · {queue.length} queued
         </span>
       </h3>
-      {/* Capped, and the first thing to give up height (the heading and the toggle never do, the section's minimum holds them), so a long queue never hides an approval or pushes the composer out of a narrow rail. */}
       <ol className="m-0 flex max-h-[min(28rem,50vh)] min-h-0 shrink list-none flex-col items-end gap-3 overflow-y-auto overscroll-contain px-0 py-1.5" id={listId}>
         {visible.map((item, index) => {
           const editing = item.id === editingId;
@@ -116,7 +105,6 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
               {index === queue.length - 1 && drag?.insertIndex === queue.length && (
                 <span aria-hidden className="pointer-events-none absolute inset-x-0 -bottom-1.5 h-0.5 rounded bg-(--queue-drop-indicator)/(--queue-drop-indicator-opacity)" />
               )}
-              {/* Dashed and unfilled: a message that has not been sent yet. */}
               <div
                 className={cn(
                   "flex max-w-[80%] min-w-0 flex-col gap-2 rounded-2xl border border-dashed px-3 py-2 text-sm",
@@ -140,7 +128,6 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
                     variant="ghost-muted"
                     aria-label={`Reorder queued message ${index + 1} of ${queue.length} (drag, or press the arrow keys)`}
                     className="group/grip cursor-grab active:cursor-grabbing"
-                    // Not `disabled`: that drops the focus mid-move and breaks repeated arrow presses.
                     aria-disabled={busy || undefined}
                     onPointerDown={() => {
                       if (!busy) armed.current = item.id;
@@ -153,7 +140,6 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
                       }
                       if (event.key === "ArrowDown" && index < queue.length - 1) {
                         event.preventDefault();
-                        // Moving into the folded rows would unmount the focused grip.
                         if (index + 1 >= visible.length) setShowAll(true);
                         move(item.id, ids[index + 2] ?? null);
                       }
@@ -173,7 +159,6 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
                 ) : (
                   <>
                     <Tip label={editBlockedReason ?? `Edit in the composer${index === queue.length - 1 ? ` (${shortcuts.edit})` : ""}`} side="top">
-                      {/* The span keeps the tooltip, and its reason, on a disabled button. */}
                       <span className="flex shrink-0">
                         <Button
                           size="icon-xs"
@@ -222,7 +207,6 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
             tone="muted"
             aria-expanded={showAll}
             aria-controls={listId}
-            // Keep the composer focused; the keyboard still works.
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => setShowAll(!showAll)}
           >
