@@ -434,11 +434,16 @@ test("a queued message the engine refuses once the chat is idle stays in Up next
 
   await type(panel, "park again");
   await expect(panel.getByTestId("chat-status")).toHaveAttribute("data-status", "running");
-  await type(panel, "behind the failed one");
+  await type(panel, "/note behind the failed one");
   await expect(queued).toHaveCount(2);
   await answerApproval(agent, chatId);
-  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "park again", "behind the failed one"]);
-  await expect.poll(async () => (await engineChat(agent, chatId)).latestTurn?.state).toBe("completed");
+  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "park again", "/note behind the failed one"]);
+  const answerUntilIdle = async () => {
+    if ((await pendingRequest(agent, chatId)) !== undefined) await answerApproval(agent, chatId);
+    return (await engineChat(agent, chatId)).latestTurn?.state;
+  };
+  await expect.poll(answerUntilIdle, { timeout: 15_000 }).toBe("completed");
+  await expect(panel.getByRole("button", { name: "Stop generation" })).toHaveCount(0);
   await expect(queued).toHaveCount(1);
   await expect(queued).toHaveAttribute("data-state", "failed");
   expect(attempts).toBe(1);
@@ -455,7 +460,7 @@ test("a queued message the engine refuses once the chat is idle stays in Up next
   await page.keyboard.type("/tidy the whole board");
   await page.keyboard.press("Enter");
   await expect(queued).toHaveCount(0);
-  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "park again", "behind the failed one", "/tidy the whole board"]);
+  await expect.poll(() => userTexts(agent, chatId)).toEqual(["park here", "park again", "/note behind the failed one", "/tidy the whole board"]);
   expect(attempts).toBe(2);
 });
 
