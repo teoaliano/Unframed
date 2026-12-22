@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createUpdater } = require('../src/updates/updater');
+const { createUpdater, INSTALL_WATCHDOG_MS } = require('../src/updates/updater');
 const { quietLog, fakeUpdater, memoryRecordStore, tick } = require('./fakes');
 
 function setup({ record = null, version = '1.0.0', ...opts } = {}) {
@@ -141,6 +141,40 @@ test('an install that never quits the app is treated as failed', async () => {
   assert.deepEqual(ctx.order.slice(-1), ['recover']);
   assert.equal(ctx.driver.state().status, 'downloaded');
   ctx.driver.stop();
+});
+
+test('without its own watchdog, an install that never quits the app fails after the shared install deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const updater = fakeUpdater();
+  const recovered = [];
+  const driver = createUpdater({
+    updater,
+    log: quietLog,
+    version: '1.0.0',
+    records: memoryRecordStore(),
+    prepareInstall: async () => {},
+    recoverInstall: async () => recovered.push('recover'),
+    applyUpdate: async () => {},
+    startupDelayMs: 0,
+  });
+  offer(updater);
+  driver.enable();
+  t.mock.timers.tick(0);
+  await new Promise(setImmediate);
+  updater.next.download = () => {
+    updater.emit('update-downloaded', { version: '1.1.0' });
+    return Promise.resolve([]);
+  };
+  await driver.download();
+  await driver.install();
+  t.mock.timers.tick(INSTALL_WATCHDOG_MS - 1);
+  await new Promise(setImmediate);
+  assert.deepEqual(recovered, []);
+  t.mock.timers.tick(1);
+  await new Promise(setImmediate);
+  assert.deepEqual(recovered, ['recover']);
+  assert.equal(INSTALL_WATCHDOG_MS, 3 * 60 * 1000);
+  driver.stop();
 });
 
 test('a throwing quitAndInstall recovers instead of leaving the engine stopped', async () => {

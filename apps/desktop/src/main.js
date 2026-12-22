@@ -85,7 +85,10 @@ function boot() {
 
   const { autoUpdater } = require('electron-updater');
   const appBundle = path.resolve(process.execPath, '..', '..', '..');
-  const macInstaller = mac && app.isPackaged ? createMacInstaller({ appPath: appBundle, log }) : null;
+  const macInstaller =
+    mac && app.isPackaged
+      ? createMacInstaller({ appPath: appBundle, handoffLog: path.join(path.dirname(log.file), 'update-handoff.log'), log })
+      : null;
 
   async function installInPlace({ file, version }) {
     if (!file || !(await macInstaller.canInstall())) {
