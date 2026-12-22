@@ -216,13 +216,11 @@ test("while a turn runs Send says what it will do: Queue message or Steer messag
 });
 
 test("Up next numbers its rows, folds beyond three, and reorders by dragging the grip, never the text, or with its arrow keys; the new head goes first", async ({ page, agent }) => {
-  // Room for all four rows: in a shorter window the list scrolls, and a synthetic drag does not autoscroll it as Chrome does.
   await page.setViewportSize({ width: 1280, height: 900 });
   const { panel, chatId } = await parkedChat(page, agent);
   for (const text of ["one", "two", "three", "four"]) await type(panel, text);
   const queued = panel.getByTestId("queued-message");
   await expect(upNext(panel).getByRole("heading")).toHaveText(/^Up next\s*· 4 queued$/);
-  // Beyond three rows the first two show, then t3code's expand control.
   await expect(queued).toHaveCount(2);
   await panel.getByRole("button", { name: "Show all 4 queued" }).click();
   await expect(queued).toHaveCount(4);
