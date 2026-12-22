@@ -10,7 +10,6 @@ const base64Of = async (blob: Blob): Promise<string> => {
   return btoa(binary);
 };
 
-/** Draws an area of the canvas for an outside agent's canvas_snapshot: every shape in it, as the person sees it. */
 export const renderSnapshot = async (editor: Editor, request: SnapshotRequest): Promise<SelectionSnapshotResult> => {
   try {
     const box = new Box(request.bounds.x, request.bounds.y, request.bounds.w, request.bounds.h);

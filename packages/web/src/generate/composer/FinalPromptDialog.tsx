@@ -16,17 +16,11 @@ const messageOf = (error: unknown) => (error instanceof UnframedError || error i
 const labelClass = "m-0 text-xs font-medium text-(--final-prompt-dialog-label)";
 const readOnlyClass = "m-0 max-h-24 overflow-y-auto whitespace-pre-wrap rounded-lg border border-(--final-prompt-dialog-field-border) bg-(--final-prompt-dialog-field-surface) px-3 py-2 text-sm text-(--final-prompt-dialog-field-foreground)";
 
-/** A run's row: which images it receives. */
 const imagesOf = (used: ReadonlyArray<number> | null): string =>
   used === null ? "all images" : used.length === 1 ? `image ${used[0]}` : `images ${used.join(", ")}`;
 
 const generateLabel = (runs: number) => (runs > 1 ? `Generate ${runs}×` : "Generate");
 
-/**
- * The final prompt dialog: the assembled Free batch before any image is paid for. Its rows
- * come live from the same Free batch the send uses. Confirm sends the batch as edited, with
- * the staged batch id and no second text call; the edits never reach the source shape.
- */
 const FinalPromptDialog = ({ staged, onClose, onSent }: { staged: StagedFree; onClose: () => void; onSent: () => void }) => {
   const editor = useEditor();
   const engine = useEngine();
@@ -89,7 +83,6 @@ const FinalPromptDialog = ({ staged, onClose, onSent }: { staged: StagedFree; on
             <label htmlFor={sectionsId} className={labelClass}>
               Sections
             </label>
-            {/* The list reads in the mono stack, which the field inherits. The kit's field sizes to its text, so 12 rows is its height: 12 lines of 20 px, the padding and the border. */}
             <div className="font-mono">
               <Textarea id={sectionsId} rows={12} spellCheck={false} className="h-63" value={text} onChange={(event) => setText(event.target.value)} />
             </div>
@@ -137,7 +130,6 @@ const FinalPromptDialog = ({ staged, onClose, onSent }: { staged: StagedFree; on
   );
 };
 
-/** The image medium's overlay: the final prompt dialog while a Free batch is staged. */
 export const FinalPromptOverlay = ({ onSent, onMenuOpen }: TrayOverlayProps) => {
   const editor = useEditor();
   const staged = useValue("staged free batch", () => stagedFree(editor).get(), [editor]);
@@ -145,7 +137,6 @@ export const FinalPromptOverlay = ({ onSent, onMenuOpen }: TrayOverlayProps) => 
   useEffect(() => {
     onMenuOpen("final-prompt", open);
   }, [open, onMenuOpen]);
-  // A staged batch lives only as long as the tray that staged it.
   useEffect(
     () => () => {
       stagedFree(editor).set(undefined);

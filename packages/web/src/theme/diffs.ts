@@ -1,9 +1,4 @@
-/**
- * t3code's injected diff CSS (its DIFF_SURFACE_THEME_UNSAFE_CSS, MIT): every surface the
- * `@pierre/diffs` renderer paints, mapped onto the diff panel's tokens. The renderer
- * draws in a shadow root, which the app's stylesheets cannot reach, so this goes in through
- * its `unsafeCSS` option; the tokens it reads inherit into the shadow root.
- */
+// From t3code's DIFF_SURFACE_THEME_UNSAFE_CSS (MIT, see THIRD_PARTY_NOTICES).
 export const DIFF_SURFACE_CSS = `
 [data-diffs-header],
 [data-diff],

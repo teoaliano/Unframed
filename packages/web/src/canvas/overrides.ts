@@ -4,7 +4,6 @@ import { ungroup, wrapSelection } from "./groups.ts";
 import { COMMENT_TOOL, commentsUi } from "../comments/state.ts";
 import { canvasDocOf } from "./doc.ts";
 
-/** Unframed's add-at-pointer keys, as tldraw spells them. */
 const ADD_KEYS: ReadonlyArray<readonly [AddKind, string]> = [
   ["image", "i"],
   ["video", "u"],
@@ -12,17 +11,12 @@ const ADD_KEYS: ReadonlyArray<readonly [AddKind, string]> = [
   ["motion", "shift+m"],
 ];
 
-/** Every single binding in a tldraw kbd string, normalised: `!` is tldraw's old spelling of shift. */
 const bindings = (kbd: string | undefined): string[] =>
   (kbd ?? "")
     .split(",")
     .map((binding) => binding.trim().toLowerCase().replace(/^!/, "shift+"))
     .filter((binding) => binding !== "");
 
-/**
- * A key tldraw already uses stays tldraw's; Unframed's binding moves to Shift plus the same
- * letter, or goes unbound when tldraw holds that too.
- */
 const unframedBinding = (wanted: string, taken: ReadonlySet<string>): string | undefined => {
   if (!taken.has(wanted)) return wanted;
   const shifted = `shift+${wanted.replace(/^shift\+/, "")}`;
@@ -31,14 +25,7 @@ const unframedBinding = (wanted: string, taken: ReadonlySet<string>): string | u
 
 let actionKeys = new Set<string>();
 
-/**
- * Unframed's changes to tldraw's actions and tools: extra redo keys, the add-at-pointer
- * keys, and Unframed's group in place of tldraw's. Every tldraw action that would group or
- * frame the selection wraps it in an Unframed group instead, and every one that would
- * ungroup or remove a frame ungroups, so tldraw's own group shape is never made.
- */
 export const overrides: TLUiOverrides = {
-  // tldraw's text is Unframed's prompt and its frame is Unframed's group, everywhere they are named.
   translations: { en: { "tool.text": "Prompt", "tool.frame": "Group", "tool.comments": "Comment", "action.toggle-comments": "Show or hide comments" } },
   actions(editor, actions) {
     const redo = actions.redo;
@@ -77,9 +64,7 @@ export const overrides: TLUiOverrides = {
     actionKeys = new Set(Object.values(actions).flatMap((action) => bindings(action.kbd)));
     return actions;
   },
-  // tldraw works out its actions before its tools, so both sets of keys are known here.
   tools(editor, tools) {
-    // No Media tool (and no Cmd+U): Image and Video from Add, drop and paste bring files in.
     delete tools.asset;
     const taken = new Set([...actionKeys, ...Object.values(tools).flatMap((tool) => bindings(tool.kbd))]);
     const commentKbd = unframedBinding("c", taken);

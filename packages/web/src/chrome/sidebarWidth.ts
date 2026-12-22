@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { EngineConnection } from "../rpc/engine.ts";
 
-/** The preference keeps the agent rail's old key, so a width set before the sidebar carries over. */
 export const SIDEBAR_PREFS_KEY = "agent.rail";
 
 const readWidth = (value: unknown): number | undefined => {

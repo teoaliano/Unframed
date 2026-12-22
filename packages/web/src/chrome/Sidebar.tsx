@@ -21,7 +21,6 @@ const SECTIONS: ReadonlyArray<{ readonly id: SidebarSection; readonly label: str
   { id: "kit", label: "Design system", Icon: Palette },
 ];
 
-/** A panel's title row: its name, and the panel's own controls at the end. */
 export const SidebarHeader = ({ title, children }: { readonly title: ReactNode; readonly children?: ReactNode }) => (
   <header className="flex h-12 shrink-0 items-center gap-1 pr-2 pl-3.5">
     <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-medium text-(--sidebar-title)">{title}</h2>
@@ -35,11 +34,6 @@ const ICON_CLASS =
 const PANEL_CLASS =
   "pointer-events-auto absolute top-9 bottom-0 left-(--sidebar-rail-width) z-[590] box-border flex w-(--sidebar-panel-width) flex-col border-r border-(--sidebar-border) bg-(--sidebar-surface) font-sans [transform:none] opacity-100 [transition:transform_260ms_var(--ease-drawer),opacity_200ms_ease-out] data-[state=closed]:pointer-events-none data-[state=closed]:[transform:translateX(-100%)] data-[state=closed]:opacity-0 data-[state=closed]:[transition:transform_200ms_var(--ease-drawer),opacity_160ms_ease-out] motion-reduce:[transition:opacity_160ms_ease-out] motion-reduce:data-[state=closed]:[transform:none]";
 
-/**
- * The sidebar on the canvas: a column of section icons along the left edge, under the top
- * bar, and beside it the open section's panel. Agent, Library and Design system each register
- * their panel as a slot; a second click on an open section's icon closes it.
- */
 export const Sidebar = () => {
   const editor = useEditor();
   const engine = useEngine();
@@ -79,7 +73,6 @@ export const Sidebar = () => {
   }, [editor]);
   const Panel = shown === "pages" ? PagesPanel : shown === "agent" ? AgentPanel : shown === "library" ? LibraryPanel : shown === "kit" ? KitPanel : undefined;
   const label = SECTIONS.find((each) => each.id === shown)?.label;
-  // Beside tldraw's container, not in it, like the chat: its own panels would sit on top.
   const host = editor.getContainer().parentElement;
   const body = (
     <TooltipProvider delay={400}>

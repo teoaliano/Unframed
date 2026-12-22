@@ -3,11 +3,6 @@ import { createShapeId, type Editor, type TLShape, type TLTextShape } from "tldr
 import { pageBox } from "./facts.ts";
 import { textBoxOf } from "../canvas/shapes/textBox.tsx";
 
-/**
- * Copy as prompt (spec 05): a plain prompt with a text result's text, placed beside it by
- * result placement. It carries no result meta, so its own `@` tokens resolve like any
- * prompt's; the text result keeps saying what the model produced.
- */
 export const copyAsPrompt = (editor: Editor, shape: TLShape): void => {
   if (shape.type !== "text") return;
   const anchor = pageBox(editor, shape.id);

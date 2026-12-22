@@ -3,11 +3,9 @@ import { GENERATION_PROVIDER_IDS, isGenerationProvider, providerField, providerO
 import type { EngineConnection } from "../rpc/engine.ts";
 import type { PropValue, TrayValues } from "./mediumRegistry.ts";
 
-/** A medium's last-used values: the model (only when the person picked one) and the tray's props. */
 export interface LastUsed {
   readonly model?: string;
   readonly props: Readonly<Record<string, PropValue>>;
-  /** Spec 04: the share consent, stored beside the props; the tray holds it as one of them. */
   readonly shareLocalVideos?: boolean;
   readonly voice?: { readonly id: string; readonly name: string };
   readonly provider?: GenerationProvider;
@@ -16,7 +14,6 @@ export interface LastUsed {
 
 const keyOf = (medium: Medium) => `lastUsed.${medium}`;
 
-/** A stored value, or `undefined` for a missing or unreadable one. */
 const readLastUsed = (value: unknown): LastUsed | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
   const { model, props, shareLocalVideos, voice, provider, models } = value as { model?: unknown; props?: unknown; shareLocalVideos?: unknown; voice?: unknown; provider?: unknown; models?: unknown };
@@ -54,7 +51,6 @@ export const loadLastUsed = async (engine: EngineConnection, medium: Medium): Pr
   }
 };
 
-/** Written when a run is sent from the composer. */
 export const saveLastUsed = (engine: EngineConnection, medium: Medium, value: LastUsed): Promise<unknown> =>
   engine.call("preferences.set", { key: keyOf(medium), value }).catch(() => undefined);
 

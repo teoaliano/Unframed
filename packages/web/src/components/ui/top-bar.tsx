@@ -12,11 +12,8 @@ export type TopBarStatus = "running" | "finished" | "needs-you";
 
 export interface TopBarTab {
   readonly name: string;
-  /** The status mark after the name: a spinner while running, a check when finished, a dot when it waits for the person. */
   readonly status?: TopBarStatus | undefined;
-  /** The tooltip. Defaults to the name. */
   readonly title?: string | undefined;
-  /** The activity state a test or a style reads (`data-status`). Defaults to the status, else "none". */
   readonly state?: string | undefined;
   readonly pinned?: boolean | undefined;
   readonly label?: string | undefined;
@@ -46,58 +43,36 @@ const tabPlan = (tabs: ReadonlyArray<TopBarTab>, name: string): TabPlan => {
   return { unit: lane.find((unit) => unit[0] === name) ?? [name], lane };
 };
 
-/** A region's element props. The app passes its hook classes, refs and inline offsets here; the catalogue passes none. */
 export type TopBarRegion = Omit<ComponentPropsWithRef<"div">, "children"> & { readonly [attribute: `data-${string}`]: string | undefined };
 
 export interface TopBarProps {
-  /** macOS: window controls, then the logo, the tabs and Settings. Windows: the logo, Settings, the tabs, then the controls. */
   readonly platform: "macos" | "windows";
   readonly tabs: ReadonlyArray<TopBarTab>;
   readonly active: string | undefined;
   readonly logo: ReactNode;
   readonly settings: ReactNode;
-  /** The control after the last tab, the plus. */
   readonly newProject: ReactNode;
   readonly onActivate: (name: string) => void;
-  /** Absent leaves the tabs with no close button, no drag and no right-click menu. */
   readonly onClose?: (name: string) => void;
   readonly onCloseAll?: () => void;
   readonly onRename?: (name: string) => void;
   readonly onDelete?: (name: string) => void;
   readonly onCopyLink?: (name: string) => void;
-  /** Moves a dragged tab to position `to` in the order. */
   readonly onMove?: (name: string, to: number) => void;
   readonly onPin?: (name: string) => void;
   readonly onUnpin?: (name: string) => void;
   readonly regions?: {
-    /** The bar behind the three regions. */
     readonly frame?: TopBarRegion;
-    /** The start region: the window controls' space, the logo, and Settings on Windows. */
     readonly start?: TopBarRegion;
-    /** The tabs and the plus. */
     readonly tabs?: TopBarRegion;
-    /** The end region: Settings on macOS, the window controls' space on Windows. */
     readonly end?: TopBarRegion;
   };
-  /**
-   * "flow" lays the regions out in a row (the catalogue). "fixed" leaves them to their own fixed positions, which the app's
-   * DOM hooks give them (spec 01), so the regions are not made relative.
-   */
   readonly layout?: "flow" | "fixed" | undefined;
-  /**
-   * The window controls' space. "stand-ins" reserves it and draws placeholders (the catalogue). "space" reserves it and
-   * draws nothing: the app's controls are the window's own, drawn over that space. "none" leaves it out.
-   */
   readonly controls?: "stand-ins" | "space" | "none" | undefined;
 }
 
 export const TOP_BAR_HEIGHT = 36;
 
-/**
- * Window edge to the logo on macOS, as the start region's padding. The shell puts the traffic lights at x 12 (spec 17's
- * `trafficLightPosition`) and the group ends near x 72, so the logo starts 22 px after the green light. The shell's own
- * `padding-left` on `.unframed-chrome-left` (spec 01) replaces this padding rather than adding to it.
- */
 const LIGHTS_INSET = "ps-(--top-bar-logo-inset)";
 
 const DRAG = "[-webkit-app-region:drag]";

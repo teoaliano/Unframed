@@ -4,11 +4,6 @@ import { react, useEditor, useValue } from "tldraw";
 
 const positiveModulo = (value: number, by: number) => ((value % by) + by) % by;
 
-/**
- * The canvas background: the canvas colour with a dot at every grid point. The component
- * re-renders on zoom only; panning moves the dots by writing the background position
- * straight to the element.
- */
 export const DotGrid = () => {
   const editor = useEditor();
   const ref = useRef<HTMLDivElement>(null);
@@ -21,7 +16,6 @@ export const DotGrid = () => {
         const { x, y, z } = editor.getCamera();
         const element = ref.current;
         if (!element) return;
-        // Each dot sits in the middle of its tile, so the tiles start half a gap before a grid point.
         const left = positiveModulo(x * z - screenGap / 2, screenGap);
         const top = positiveModulo(y * z - screenGap / 2, screenGap);
         element.style.backgroundPosition = `${left}px ${top}px`;
@@ -29,7 +23,6 @@ export const DotGrid = () => {
     [editor, screenGap],
   );
 
-  // 1.1 px dots at every zoom, in the canvas dot token.
   return (
     <div
       ref={ref}

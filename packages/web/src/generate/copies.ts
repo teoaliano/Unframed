@@ -1,13 +1,6 @@
 import type { Editor, TLShape, TLShapeId } from "tldraw";
 import { resultMetaOf, runMarkerOf, unframedMetaOf } from "@unframed/contracts";
 
-/**
- * A copy never claims someone else's run: every shape this tab creates that carries a run
- * marker, a run error or an unfilled placeholder's result meta loses them, whether it came
- * from paste, duplicate or a paste from another project. The one exception is a shape this
- * tab deleted coming back under its own id, which is undo: it keeps its marker, and the
- * engine resolves it.
- */
 export const installCopyStripping = (editor: Editor): (() => void) => {
   const deleted = new Set<TLShapeId>();
   const stopDelete = editor.sideEffects.registerAfterDeleteHandler("shape", (shape, source) => {

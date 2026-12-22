@@ -9,7 +9,6 @@ import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 
-// First draft for design review (spec 13): three looks, three sizes, a status slot and two overflow modes.
 const tabsListVariants = cva("relative flex max-w-full items-center", {
   compoundVariants: [
     { fill: true, className: "h-full w-full gap-0" },
@@ -55,14 +54,12 @@ const tabsTabVariants = cva(
       },
       overflow: {
         scroll: "shrink-0",
-        // Fits its content from 96 px to 160 px and never goes below 96 px: the name truncates inside the tab, and the list clips at its edge.
         truncate: "min-w-24 max-w-40 shrink-0",
       },
       size: {
         sm: "h-6 gap-1 rounded-md px-2 text-xs",
         default: "h-7 gap-1.5 rounded-md px-2.5 text-sm",
         lg: "h-9 gap-2 rounded-md px-3 text-base",
-        // A tab in a crowded strip: the default height with less side padding, so a name gets the room.
         compact: "h-7 gap-1.5 rounded-md px-2 text-sm",
       },
       variant: {
@@ -80,7 +77,6 @@ type TabsVariant = "underline" | "pill" | "panel" | "sidebar";
 type TabsSize = "sm" | "default" | "lg" | "compact";
 type TabsOverflow = "scroll" | "truncate";
 
-/** What a list passes to its tabs, so a tab takes its look from the list it sits in. */
 const TabsContext = React.createContext<{ readonly variant: TabsVariant; readonly size: TabsSize; readonly overflow: TabsOverflow; readonly fill: boolean }>({
   fill: false,
   overflow: "scroll",
@@ -99,7 +95,6 @@ type TabsStatus = keyof typeof STATUS_LABELS;
 
 type TabsChange = NonNullable<TabsPrimitive.Root.Props["onValueChange"]>;
 
-// The root's change handler. The list calls it when a tab is clicked, so a tab needs no click listener of its own.
 const TabsChangeContext = React.createContext<TabsChange | undefined>(undefined);
 
 function Tabs({ className, onValueChange, ...props }: TabsPrimitive.Root.Props) {
@@ -122,7 +117,6 @@ function TabsList({
   const context = React.useMemo(() => ({ fill, overflow, size, variant }), [fill, overflow, size, variant]);
   const change = React.use(TabsChangeContext);
   const { onClick, ...rest } = props;
-  // One click handler for every tab in the list: a tab itself has none (see TabsTab).
   const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     onClick?.(event as never);
     const tab = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-tab-value]") : null;
@@ -159,20 +153,15 @@ const TabStatusIcon = ({ status }: { readonly status: TabsStatus | undefined }) 
 };
 
 interface TabsTabProps extends TabsPrimitive.Tab.Props {
-  /** A status icon after the label: a question bubble when it waits for the person, a spinner while running, a check or a warning when done. */
   readonly status?: TabsStatus;
-  /** Shows a close button, on the active tab only. `onClose` runs when it is pressed. */
   readonly closable?: boolean;
   readonly onClose?: () => void;
   readonly closeLabel?: string;
-  /** A thin divider after the tab, the full height of the tab, as a browser's tab strip has. */
   readonly divider?: boolean;
 }
 
 function TabsTab({ className, children, status, closable = false, onClose, closeLabel = "Close tab", divider = false, ...props }: TabsTabProps) {
   const { fill, overflow, size, variant } = React.use(TabsContext);
-  // The tab renders its own button without Base UI's onClick: React gives every element with an onClick prop a
-  // click listener, and the list handles the click instead (see TabsList).
   const tab = (
     <TabsPrimitive.Tab
       className={cn(
@@ -186,7 +175,6 @@ function TabsTab({ className, children, status, closable = false, onClose, close
       data-tab-value={typeof props.value === "string" ? props.value : undefined}
       render={(renderProps) => {
         const { onClick: _onClick, ...tabProps } = renderProps;
-        // The custom render drops the caller's data attributes, so they go on the button here.
         const dataProps = Object.fromEntries(Object.entries(props).filter(([key]) => key.startsWith("data-")));
         return <button type="button" {...tabProps} {...dataProps} />;
       }}
@@ -197,7 +185,6 @@ function TabsTab({ className, children, status, closable = false, onClose, close
     </TabsPrimitive.Tab>
   );
   if (!closable) return tab;
-  // The close button sits beside the tab, not inside it: a button cannot contain a button.
   return (
     <span data-slot="tabs-tab-group" className="relative inline-flex shrink-0">
       {tab}
@@ -228,5 +215,4 @@ function TabsPanel({ className, ...props }: TabsPrimitive.Panel.Props) {
 
 export { Tabs, TabsList, TabsTab, TabsPanel, TabsIndicator, TabStatusIcon, type TabsStatus };
 
-// The *Variants function is for components/ui modules only.
 export { tabsListVariants, tabsTabVariants };

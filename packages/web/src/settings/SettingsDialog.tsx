@@ -110,7 +110,6 @@ const listOf = (names: ReadonlyArray<string>): string =>
 
 type Banner = { readonly kind: "error"; readonly message: string } | { readonly kind: "saved" };
 
-/** Only what changed: the key when typed, a model or the folder when set and different, an agent field whenever different ('' clears it). */
 const patchOf = (draft: Draft, settings: Settings): SettingsPatch => {
   const patch: { -readonly [K in keyof SettingsPatch]: SettingsPatch[K] } = {};
   if (draft.key.trim() !== "") patch.key = draft.key.trim();
@@ -166,7 +165,6 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
   const resetRemovals = useRef(() => {});
   const [audioModelsProblem, setAudioModelsProblem] = useState<string>();
 
-  // Opening fills the draft from the settings (key field empty) and resets the paste reveal.
   useEffect(() => {
     if (!open) return;
     setDraft(draftOf(ui.current().settings));
@@ -180,7 +178,6 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
     else ui.clearVercelStatus();
   }, [open, ui]);
 
-  // A Connect click, and a reconnect that landed, clear the key draft and the banner.
   useEffect(() => {
     if (state.resets === 0) return;
     setDraft((current) => ({ ...current, key: "" }));
@@ -286,7 +283,6 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
     try {
       const next = await engine.call("settings.update", patch);
       ui.setSettings(next);
-      // The engine cancelled a pending connection; its next poll would report a lost one.
       if (patch.key !== undefined) ui.keyChosen();
       if (!hadKey && patch.key !== undefined) {
         showNotice(KEY_SAVED_MESSAGE, "info");
@@ -320,7 +316,6 @@ export const SettingsDialog = ({ ui }: { readonly ui: SettingsUi }) => {
       if (patch.claudePath !== undefined || patch.codexPath !== undefined || patch.claudeConfigDir !== undefined) checkProviders(false);
       if (patch.outputDir !== undefined) void activation.reopen();
     } catch (error) {
-      // Only a refused field leaves the attempt alone: the engine cancels it right after validation.
       if (patch.key !== undefined && !(error instanceof UnframedError && error.code === "bad_request")) ui.keyChosen();
       setBanner({ kind: "error", message: messageOf(error) });
     } finally {

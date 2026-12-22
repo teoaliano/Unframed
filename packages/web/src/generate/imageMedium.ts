@@ -25,7 +25,6 @@ import { runsOf, runsProp } from "./runsProp.tsx";
 
 export const NOTHING_TO_MAKE = "Nothing says what to make. Select a prompt, or type an instruction.";
 
-/** The tray's props as the request's image params: model-driven keys only, as strings. */
 export const imageParams = (props: TrayProps): ImageParams => {
   const params: Record<string, string> = {};
   for (const key of MODEL_DRIVEN_PROPS) {
@@ -35,13 +34,11 @@ export const imageParams = (props: TrayProps): ImageParams => {
   return params;
 };
 
-/** How many image slots a run sends: every one, over the cap included. */
 const imageSlots = (source: RunSource): number =>
   source.kind === "selection"
     ? source.composition.references.filter((slot) => slot.kind === "image").length
     : source.recipe.recipe.references.filter((ref) => ref.kind === "image").length;
 
-/** A run's prompt, its error and the rest of its request, from the live selection or a recipe. */
 export const planOf = (source: RunSource) => {
   if (source.kind === "selection") {
     const { composition } = source;
@@ -73,7 +70,6 @@ const send = async (input: SendInput): Promise<SendOutcome> => {
     instruction: plan.instruction,
     ...providerField(values.provider),
   };
-  // A fixed count sends that many identical outputs as one batch.
   const outputs = (references: RecipeRef[]) => Array.from({ length: runs }, () => ({ prompt: plan.prompt, references }));
   if (source.kind === "selection") {
     const references: RecipeRef[] = await referencesFor(editor, project, source.composition.references);
@@ -123,7 +119,6 @@ export const imageMedium: MediumDefinition = {
       ...(typeof props.quality === "string" ? { quality: props.quality } : {}),
       ...(typeof props.resolution === "string" ? { resolution: props.resolution } : {}),
     };
-    // Free prices one image, since nobody knows the count yet; a fixed count prices the batch.
     const runs = runsOf(props);
     const value = estimateImageRun({ endpoints: answer.endpoints, chosen, referenceImages: imageSlots(source), outputs: runs === "free" ? 1 : runs });
     if (value === null) return undefined;

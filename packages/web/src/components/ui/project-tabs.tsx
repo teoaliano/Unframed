@@ -12,7 +12,6 @@ type Change = NonNullable<TabsPrimitive.Root.Props["onValueChange"]>;
 
 const ChangeContext = React.createContext<Change | undefined>(undefined);
 
-/** The project tabs of the top bar (spec 17): their own pattern, not the kit's Tabs. */
 function ProjectTabs({ className, onValueChange, ...props }: TabsPrimitive.Root.Props) {
   return (
     <ChangeContext value={onValueChange}>
@@ -21,7 +20,6 @@ function ProjectTabs({ className, onValueChange, ...props }: TabsPrimitive.Root.
   );
 }
 
-/** The row of tabs, with a divider before the first tab. One click handler serves every tab, so a tab adds no listener. */
 function ProjectTabsList({ className, onClick, ...props }: TabsPrimitive.List.Props) {
   const change = React.use(ChangeContext);
   const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -46,10 +44,8 @@ interface ProjectTabProps extends TabsPrimitive.Tab.Props {
   readonly status?: TabsStatus;
   readonly onClose?: () => void;
   readonly closeLabel?: string;
-  /** The name the list's drag and menus find this tab by (`data-tab-item`). */
   readonly item?: string;
   readonly closable?: boolean;
-  /** "default" and "wide" tabs share the row evenly and shrink together to 96 px; "compact" keeps its own width. */
   readonly size?: "default" | "wide" | "compact";
 }
 
@@ -59,10 +55,6 @@ const GROUP_SIZE = {
   compact: "shrink-0",
 } as const;
 
-/**
- * One project: the full height of the bar, 160 px wide and shrinking with the others to 96 px, the name truncating, a divider after it, the bar's
- * bottom border under it, and the accent fill when active. Its 14 px close button sits 8 px from the right edge and shows on the active tab and on hover.
- */
 function ProjectTab({ className, children, status, onClose, closeLabel = "Close tab", item, closable = true, size = "default", ...props }: ProjectTabProps) {
   return (
     <span

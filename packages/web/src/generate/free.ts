@@ -1,10 +1,3 @@
-/**
- * Free (spec 05): the Runs value that takes its count from a list in the selection. The
- * pipeline mints the batch id, splits the list, repairs it with one text call when it is
- * not already a list, builds the batch with the domain's Free batch, and either sends it or
- * stages it for the final prompt dialog. Everything after the list text is in hand is the
- * one pure Free batch call, so what the dialog shows is what gets sent.
- */
 import { resultMetaOf, type GenerationProvider, type ImageParams, type RecipeRef } from "@unframed/contracts";
 import {
   providerField,
@@ -33,10 +26,8 @@ export const EMPTY_TEXT_RESULT = "The text result is empty. It lists what to gen
 export const EMPTY_PROMPT = "The prompt is empty. It lists what to generate.";
 export const NO_SECTIONS = "That list has no sections to run.";
 
-/** `b-<epochMs>`: a batch's id, minted by the web at send. */
 export const mintBatchId = (): string => `b-${Date.now()}`;
 
-/** What stops a Free send before anything is paid for. */
 export const freeBlockers = (source: RunSource): string[] => {
   if (source.kind !== "selection" || source.answersFor !== undefined) return [NO_FREE_SOURCE];
   const found = freeSource(source);
@@ -47,30 +38,23 @@ export const freeBlockers = (source: RunSource): string[] => {
   return [];
 };
 
-/** A batch between its repair call and its send: what the final prompt dialog edits and confirms. */
 export interface StagedFree {
   readonly project: string;
   readonly batchId: string;
   readonly sourceId: string;
-  /** The list as the pipeline has it: the repaired text when the repair was used, the source's otherwise. */
   readonly listText: string;
-  /** The list is the repair's answer, so Free batch reads it literally. */
   readonly repaired: boolean;
-  /** The box's text as typed. */
   readonly instruction: string;
   readonly repairNotes: ReadonlyArray<string>;
-  /** The repair call's cost, counted once in the batch. */
   readonly extraCost: number | undefined;
   readonly model: string | undefined;
   readonly params: ImageParams;
   readonly provider: GenerationProvider | undefined;
-  /** Composites and sketches already rendered and uploaded, by slot: one Generate writes each once. */
   readonly rendered: Map<string, RecipeRef>;
 }
 
 const staged = new WeakMap<Editor, Atom<StagedFree | undefined>>();
 
-/** The batch staged for the final prompt dialog, if any. It lives only in this tab. */
 export const stagedFree = (editor: Editor): Atom<StagedFree | undefined> => {
   let value = staged.get(editor);
   if (!value) {
@@ -82,7 +66,6 @@ export const stagedFree = (editor: Editor): Atom<StagedFree | undefined> => {
 
 const slotKey = (slot: Slot) => `${slot.kind}:${JSON.stringify(slot.source)}`;
 
-/** Renders and uploads the slots not rendered yet, and answers every slot's reference. */
 const renderSlots = async (editor: Editor, project: string, slots: ReadonlyArray<Slot>, rendered: Map<string, RecipeRef>): Promise<RecipeRef[]> => {
   const missing = slots.filter((slot, index) => !rendered.has(slotKey(slot)) && slots.findIndex((each) => slotKey(each) === slotKey(slot)) === index);
   const refs = await referencesFor(editor, project, missing);
@@ -90,7 +73,6 @@ const renderSlots = async (editor: Editor, project: string, slots: ReadonlyArray
   return slots.map((slot) => rendered.get(slotKey(slot))!);
 };
 
-/** The batch a list text makes against the canvas as it is now. */
 export const batchNow = (editor: Editor, stage: Pick<StagedFree, "sourceId" | "instruction" | "repaired">, listText: string): FreeBatch =>
   freeBatch({
     shapes: canvasShapes(editor),
@@ -101,7 +83,6 @@ export const batchNow = (editor: Editor, stage: Pick<StagedFree, "sourceId" | "i
     repaired: stage.repaired,
   });
 
-/** Sends a built batch as one image run with the staged batch id, its notes kept for the run report. */
 export const sendBatch = async (editor: Editor, engine: EngineConnection, stage: StagedFree, batch: FreeBatch): Promise<{ batchId: string }> => {
   if (batch.error !== undefined) throw new Error(batch.error);
   if (batch.runs.length === 0) throw new Error(NO_SECTIONS);
@@ -132,11 +113,6 @@ export const sendBatch = async (editor: Editor, engine: EngineConnection, stage:
   });
 };
 
-/**
- * The Free send: the list from the selection, one repair call when it holds fewer than two
- * sections, then the batch, sent or staged for the final prompt dialog (`"stay"`). `params`
- * are the image params the tray's props make.
- */
 export const sendFree = async ({ editor, engine, project, values, source }: SendInput, params: ImageParams): Promise<{ batchId: string } | "stay"> => {
   if (source.kind !== "selection") throw new Error(NO_FREE_SOURCE);
   const found = freeSource(source);

@@ -1,21 +1,14 @@
-/**
- * Makes an image's display previews off the main thread: WebP at longest side 512 and
- * 2048, never larger than the original, uploaded into the project's cache folder.
- */
 export interface PreviewRequest {
   readonly id: number;
   readonly project: string;
   readonly file: string;
   readonly sizes: ReadonlyArray<number>;
-  /** Only check that these existing previews decode, and answer the ones that do. */
   readonly check?: boolean;
 }
 
 export interface PreviewResult {
   readonly id: number;
-  /** The sizes now in the cache. */
   readonly made: number[];
-  /** The original's longest side, when it could be decoded. */
   readonly longest?: number;
   readonly error?: string;
 }
@@ -65,9 +58,7 @@ const check = async ({ id, project, file, sizes }: PreviewRequest): Promise<Prev
   return { id, made: sizes.filter((_, index) => good[index]) };
 };
 
-// One image made at a time: a board of large originals would otherwise decode them all at
-// once. Checks are small and skip the queue.
-let queue: Promise<unknown> = Promise.resolve();
+let makeQueue: Promise<unknown> = Promise.resolve();
 
 self.onmessage = (event: MessageEvent<PreviewRequest>) => {
   const run = () =>
@@ -76,5 +67,5 @@ self.onmessage = (event: MessageEvent<PreviewRequest>) => {
       (error: unknown) => self.postMessage({ id: event.data.id, made: [], error: String(error) } satisfies PreviewResult),
     );
   if (event.data.check) void run();
-  else queue = queue.then(run);
+  else makeQueue = makeQueue.then(run);
 };

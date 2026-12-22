@@ -1,9 +1,3 @@
-/**
- * Inserting a preset (spec 06): its files copied into this project, its content migrated
- * to the canvas's schema, fresh `@id`s with its own references following them, its group
- * centred on the view, then put on the page as one undo step with the group selected.
- * Nothing that reaches the room holds a `preset-file:` pointer, which the room refuses.
- */
 import {
   FEATURE_OFF_MESSAGES,
   flowInsert,
@@ -25,7 +19,6 @@ import { featureOn } from "../features.ts";
 import type { EngineConnection } from "../rpc/engine.ts";
 import { showError } from "../toasts.tsx";
 
-/** The content with tldraw's migrations applied, written in the canvas's own schema. */
 const migrated = (editor: Editor, content: PresetContent): PresetContent => {
   const records = [...content.shapes, ...content.assets, ...((content.bindings ?? []) as ReadonlyArray<{ id: string }>)] as unknown as TLRecord[];
   const result = editor.store.schema.migrateStoreSnapshot({
@@ -51,7 +44,6 @@ export const insertPreset = async (input: {
   readonly engine: EngineConnection;
   readonly project: string;
   readonly preset: Preset;
-  /** The app's default text model now: a system preset's recipe takes it. */
   readonly textModel: string | undefined;
 }): Promise<void> => {
   const { editor, engine, project } = input;

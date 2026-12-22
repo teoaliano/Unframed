@@ -23,6 +23,7 @@ import {
   type RuntimeMode,
 } from "@unframed/domain";
 import type { AdapterContext, ProviderAdapter, SessionStart, TitleInput, TurnInput } from "../adapter.ts";
+import type { RunEnvironment } from "../detection.ts";
 import { scanClaudeSkills } from "../claudeSkills.ts";
 import { MCP_SERVER_NAME } from "../mcp.ts";
 import { PermissionGate } from "../permissionGate.ts";
@@ -358,6 +359,10 @@ export const claudeAdapter = (context: AdapterContext): ProviderAdapter => {
       stop(chatId);
     },
     hasSession: (chatId: string) => sessions.has(chatId),
+    async invocableSkills(projectDir: string, environment: RunEnvironment) {
+      const skills = await scanClaudeSkills(environment.env, projectDir);
+      return skills.filter((skill) => skill.enabled && skill.userInvocable).map((skill) => skill.name);
+    },
     async stopAll() {
       for (const chatId of [...sessions.keys()]) stop(chatId);
     },

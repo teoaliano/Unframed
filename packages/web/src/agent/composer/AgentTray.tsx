@@ -65,7 +65,7 @@ import {
   type ChatDraft,
   type QueuedMessage,
 } from "../store.ts";
-import { latestCompletedTool, returnQueued, sendQueued } from "../queue.tsx";
+import { latestCompletedTool, returnQueued, sendQueued, steerSkills } from "../queue.tsx";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { Tip } from "../../chrome/ui.tsx";
@@ -761,7 +761,7 @@ export const AgentTray = ({ client, variant, chatId, newChatTags, beforeSend, on
       const current = client.thread(target);
       if (!planMode && current?.interactionMode === "plan") await client.dispatch({ type: "thread.interaction-mode.set", threadId: target, interactionMode: "default" });
       if (current?.latestTurn?.state === "running") {
-        if (followUpAction(followUp, invert) === "steer" && canSteer(current, message)) await sendMessage(client, target, outgoing, { steer: true });
+        if (followUpAction(followUp, invert) === "steer" && canSteer(current, message, steerSkills(client, current))) await sendMessage(client, target, outgoing, { steer: true });
         else client.enqueue(target, outgoing, latestCompletedTool(current), chipIds);
       } else if (target === chatId && compactsBeforeSend({ tokens: compactTokens, keepFullHistory: keepFull, text: message })) {
         await sendMessage(client, target, { text: "/compact", selection: [], attachments: [] });

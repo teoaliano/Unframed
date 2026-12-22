@@ -12,17 +12,20 @@ export const latestCompletedTool = (chat: Chat | undefined): string | null => {
   return latest?.id ?? null;
 };
 
-const isDue = (chat: Chat, message: QueuedMessage): boolean => {
+export const steerSkills = (client: ChatClient, chat: Chat): ReadonlyArray<string> =>
+  chat.modelSelection.provider === "outside" ? [] : (client.providers?.[chat.modelSelection.provider].skills ?? []).map((skill) => skill.name);
+
+const isDue = (client: ChatClient, chat: Chat, message: QueuedMessage): boolean => {
   if (openRequests(chat, "approval").length > 0 || openRequests(chat, "user-input").length > 0) return false;
   if (chat.latestTurn?.state !== "running") return true;
-  return canSteer(chat, message.message.text) && latestCompletedTool(chat) !== message.after;
+  return canSteer(chat, message.message.text, steerSkills(client, chat)) && latestCompletedTool(chat) !== message.after;
 };
 
 export const sendQueued = async (client: ChatClient, threadId: string, id: string): Promise<void> => {
   const item = client.queue(threadId).find((known) => known.id === id);
   if (!item || item.state === "sending") return;
   const chat = client.thread(threadId);
-  if (chat?.latestTurn?.state === "running" && !canSteer(chat, item.message.text)) return;
+  if (chat?.latestTurn?.state === "running" && !canSteer(chat, item.message.text, steerSkills(client, chat))) return;
   const boundary = latestCompletedTool(client.thread(threadId));
   client.updateQueue(threadId, (queue) => queue.map((known) => (known.id === id ? { ...known, state: "sending" } : { ...known, after: boundary })));
   try {
@@ -53,7 +56,7 @@ const ThreadQueueSender = ({ client, threadId }: { readonly client: ChatClient; 
   useEffect(() => {
     if (!chat || !head || queue.some((item) => item.state === "sending")) return;
     if (client.inFlight(threadId)) return;
-    if (isDue(chat, head)) void sendQueued(client, threadId, head.id);
+    if (isDue(client, chat, head)) void sendQueued(client, threadId, head.id);
   }, [client, threadId, chat, head, queue]);
   return null;
 };

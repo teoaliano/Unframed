@@ -38,10 +38,6 @@ const fetchList = (engine: EngineConnection, medium: Catalogue, provider: Genera
   return call;
 };
 
-/**
- * A catalogue: fetched each time a tray opens, with the last answer shown meanwhile.
- * `undefined` until the first answer of the session arrives.
- */
 export const useCatalogue = (engine: EngineConnection, medium: Catalogue, provider: GenerationProvider | undefined, ready = true): ModelsListAnswer | undefined => {
   const key = keyOf(medium, provider);
   const [answer, setAnswer] = useState(() => ({ key, list: lists.get(key) }));
@@ -62,7 +58,6 @@ export const useCatalogue = (engine: EngineConnection, medium: Catalogue, provid
   return answer.key === key ? answer.list : lists.get(key);
 };
 
-/** The last catalogue answer of the session, for actions that need a model's traits without a tray. */
 export const knownCatalogue = (medium: Catalogue, provider?: GenerationProvider): ModelsListAnswer | undefined => lists.get(keyOf(medium, provider));
 
 export const loadCatalogue = async (engine: EngineConnection, medium: Catalogue, provider?: GenerationProvider): Promise<ModelsListAnswer> => {
@@ -70,7 +65,6 @@ export const loadCatalogue = async (engine: EngineConnection, medium: Catalogue,
   return lists.get(key) ?? fetchList(engine, medium, provider);
 };
 
-/** The session's catalogue for a medium, fetched only when there is none yet: for surfaces that are not a tray (spec 06's recipe bar). */
 export const useKnownCatalogue = (engine: EngineConnection, medium: Catalogue, provider?: GenerationProvider): ModelsListAnswer | undefined => {
   const key = keyOf(medium, provider);
   const [answer, setAnswer] = useState<{ key: string; list: ModelsListAnswer } | undefined>(() => {
@@ -92,10 +86,6 @@ export const useKnownCatalogue = (engine: EngineConnection, medium: Catalogue, p
 
 const pricing = new Map<string, Promise<unknown>>();
 
-/**
- * The selected model's pricing, cached per medium and model for the session. A reply for a
- * model that is no longer selected is dropped.
- */
 export const usePricing = (engine: EngineConnection, definition: MediumDefinition, model: string | undefined): unknown => {
   const [answer, setAnswer] = useState<{ key: string; pricing: unknown }>();
   const key = model === undefined ? undefined : `${definition.medium}:${model}`;

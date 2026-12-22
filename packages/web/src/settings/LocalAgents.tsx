@@ -1,4 +1,3 @@
-/** The settings dialog's Local agents section (spec 10): provider statuses, command paths, the send shortcut, the follow-up choice and the chat layout. */
 import type { AgentProvider, ProviderStatus, ProviderStatuses } from "@unframed/contracts";
 import { CLAUDE_EFFORTS, defaultEffortOf, defaultModelOf, type AgentDefaults, type ChatLayout, type Effort, type SendShortcut } from "@unframed/domain";
 import { useId } from "react";
@@ -14,7 +13,6 @@ import { linkClass, SectionHeading } from "./fields.tsx";
 
 export const FOLLOW_UP_KEY = "agent.followUp";
 export const SEND_SHORTCUT_KEY = "agent.sendShortcut";
-/** Off unless set, as t3code ships it: plan mode, its toggle, `/plan`, `/default` and Shift+Tab (spec 08). */
 export const PLAN_MODE_KEY = "agent.planMode";
 export const CHAT_LAYOUT_KEY = "agent.chatLayout";
 export type FollowUp = "queue" | "steer";
@@ -39,7 +37,6 @@ const sendShortcuts = (): ReadonlyArray<{ readonly value: SendShortcut; readonly
   ];
 };
 
-/** What a status line says: `ready` with what is known about the sign-in, else the provider's own message. */
 export const statusText = (status: ProviderStatus): string => {
   if (status.status !== "ready") return status.message ?? status.status;
   const known = [status.version, status.auth?.plan, status.auth?.email].filter((part): part is string => typeof part === "string" && part !== "");

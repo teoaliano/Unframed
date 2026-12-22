@@ -59,7 +59,6 @@ function TooltipPopup({
   align?: TooltipPrimitive.Positioner.Props["align"];
   side?: TooltipPrimitive.Positioner.Props["side"];
   sideOffset?: TooltipPrimitive.Positioner.Props["sideOffset"];
-  /** `code` renders monospace content that breaks anywhere, for paths and commands. */
   variant?: "default" | "glass" | "code";
   anchor?: TooltipPrimitive.Positioner.Props["anchor"];
 }) {
@@ -81,7 +80,6 @@ function TooltipPopup({
               : variant === "code"
                 ? "border border-(--tooltip-code-border) bg-(--tooltip-code-surface) text-(--tooltip-code-foreground) not-dark:bg-clip-padding shadow-md shadow-(color:--tooltip-code-shadow)"
                 : "border border-(--tooltip-default-border) bg-(--tooltip-default-surface) text-(--tooltip-default-foreground) not-dark:bg-clip-padding shadow-md shadow-(color:--tooltip-default-shadow)",
-            // One wrap width for prose; code dumps get more room and break anywhere.
             variant === "code"
               ? "max-w-120 wrap-anywhere text-left font-mono text-2xs leading-relaxed"
               : "max-w-80 wrap-anywhere whitespace-normal leading-snug",

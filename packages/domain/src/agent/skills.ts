@@ -102,6 +102,9 @@ const SKILL_MENTION_PATTERN = new RegExp(`${SKILL_MENTION_SOURCE}${SKILL_TRAILIN
 
 export const hasSkillMention = (text: string): boolean => !text.matchAll(SKILL_MENTION_PATTERN).next().done;
 
+export const mentionsSkill = (text: string, names: ReadonlyArray<string>): boolean =>
+  names.length > 0 && [...text.matchAll(SKILL_MENTION_PATTERN)].some((match) => names.includes(match[2] ?? ""));
+
 const mentionable = (name: string): boolean => {
   const [mention] = `$${name}`.matchAll(SKILL_MENTION_PATTERN);
   return mention?.[2] === name;
@@ -192,27 +195,40 @@ export interface ClaudeSkillSettings {
   readonly syncedSkillsHidden: boolean;
 }
 
-export const mergeClaudeSkillSettings = (files: ReadonlyArray<unknown>, projectSettingsIndex?: number): ClaudeSkillSettings => {
+export type ClaudeSettingsScope = "user" | "project" | "local" | "managed";
+
+export interface ClaudeSettingsFile {
+  readonly scope: ClaudeSettingsScope;
+  readonly content: unknown;
+}
+
+const SKILL_OVERRIDE_VALUES: ReadonlySet<unknown> = new Set(["on", "name-only", "user-invocable-only", "off"]);
+
+const validSkillOverrides = (value: unknown): Readonly<Record<string, string>> | undefined => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value);
+  return entries.every(([, setting]) => SKILL_OVERRIDE_VALUES.has(setting)) ? (Object.fromEntries(entries) as Record<string, string>) : undefined;
+};
+
+export const mergeClaudeSkillSettings = (files: ReadonlyArray<ClaudeSettingsFile>): ClaudeSkillSettings => {
   const overrides: Record<string, string> = {};
   const enabledPlugins: Record<string, boolean> = {};
   let syncedPluginsHidden = false;
   let syncedSkillsHidden = false;
-  files.forEach((file, index) => {
-    if (typeof file !== "object" || file === null) return;
-    const record = file as { skillOverrides?: unknown; enabledPlugins?: unknown; syncClaudeAiPlugins?: unknown; syncClaudeAiSkills?: unknown };
-    if (typeof record.skillOverrides === "object" && record.skillOverrides !== null) {
-      for (const [name, value] of Object.entries(record.skillOverrides)) if (typeof value === "string") overrides[name] = value;
-    }
+  for (const { scope, content } of files) {
+    if (typeof content !== "object" || content === null) continue;
+    const record = content as { skillOverrides?: unknown; enabledPlugins?: unknown; syncClaudeAiPlugins?: unknown; syncClaudeAiSkills?: unknown };
+    Object.assign(overrides, validSkillOverrides(record.skillOverrides));
     if (typeof record.enabledPlugins === "object" && record.enabledPlugins !== null) {
       for (const [key, value] of Object.entries(record.enabledPlugins)) {
         if (typeof value === "boolean") enabledPlugins[key] = value;
         else delete enabledPlugins[key];
       }
     }
-    if (index === projectSettingsIndex) return;
+    if (scope === "project") continue;
     if (record.syncClaudeAiPlugins === false) syncedPluginsHidden = true;
     if (record.syncClaudeAiSkills === false) syncedSkillsHidden = true;
-  });
+  }
   return { overrides, enabledPlugins, syncedPluginsHidden, syncedSkillsHidden };
 };
 
@@ -251,20 +267,27 @@ const syncedPluginDirectoryName =(name: string): string => name.replace(/[<>:"|?
 
 const ACCOUNT_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-export const syncedBucket = (account: unknown, env: Readonly<Record<string, string | undefined>>): string | undefined => {
-  const oauth = account as { organizationUuid?: unknown; accountUuid?: unknown } | undefined;
-  const organization = env.CLAUDE_CODE_ORGANIZATION_UUID ?? (typeof oauth?.organizationUuid === "string" ? oauth.organizationUuid : undefined);
+export type SyncedAccountSource =
+  | { readonly kind: "signed-in"; readonly accountUuid: string | undefined }
+  | { readonly kind: "environment"; readonly accountUuid: string }
+  | { readonly kind: "unknown" };
+
+export const syncedAccountSource = (account: unknown, env: Readonly<Record<string, string | undefined>>): SyncedAccountSource => {
+  if (account !== undefined && account !== null && !env.CLAUDE_CODE_OAUTH_TOKEN) {
+    const accountUuid = (account as { accountUuid?: unknown }).accountUuid;
+    return { kind: "signed-in", accountUuid: typeof accountUuid === "string" && ACCOUNT_UUID.test(accountUuid) ? accountUuid : undefined };
+  }
   const envAccount = env.CLAUDE_CODE_ACCOUNT_UUID;
-  const accountId =
-    oauth !== undefined && !env.CLAUDE_CODE_OAUTH_TOKEN
-      ? typeof oauth.accountUuid === "string"
-        ? oauth.accountUuid
-        : undefined
-      : envAccount && ACCOUNT_UUID.test(envAccount)
-        ? envAccount
-        : "unbound";
-  if (!organization || !accountId || !ACCOUNT_UUID.test(organization) || (accountId !== "unbound" && !ACCOUNT_UUID.test(accountId))) return undefined;
-  return `${organization.toLowerCase()}_${accountId.toLowerCase()}`;
+  return envAccount !== undefined && ACCOUNT_UUID.test(envAccount) ? { kind: "environment", accountUuid: envAccount } : { kind: "unknown" };
+};
+
+export const syncedBucket = (account: unknown, env: Readonly<Record<string, string | undefined>>): string | undefined => {
+  const oauthOrganization = (account as { organizationUuid?: unknown } | undefined)?.organizationUuid;
+  const organization = env.CLAUDE_CODE_ORGANIZATION_UUID ?? (typeof oauthOrganization === "string" ? oauthOrganization : undefined);
+  const source = syncedAccountSource(account, env);
+  const accountId = source.kind === "unknown" ? "unbound" : source.accountUuid?.toLowerCase();
+  if (organization === undefined || !ACCOUNT_UUID.test(organization) || accountId === undefined) return undefined;
+  return `${organization.toLowerCase()}_${accountId}`;
 };
 
 export const syncedPluginFolder = (row: unknown): string | undefined => {

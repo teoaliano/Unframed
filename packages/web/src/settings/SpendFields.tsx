@@ -1,7 +1,3 @@
-/**
- * The spend limit fields of an outside connection (spec 14, "Spend limit"): an amount in US
- * dollars and a period, neither filled in by default. An empty amount is no limit.
- */
 import { spendLimitProblem, SPEND_PERIODS, type SpendPeriod } from "@unframed/domain";
 import type { SpendLimit } from "@unframed/contracts";
 import { useId } from "react";
@@ -12,7 +8,6 @@ export const SPEND_LIMIT_HINT = "Counts only the images, video and text this age
 
 export const PERIOD_LABELS: Record<SpendPeriod, string> = { day: "Per day", week: "Per week", month: "Per month", lifetime: "For its whole life" };
 
-/** The limit the fields say, or the sentence for what they cannot say (`null` limit: no limit). */
 export const parseSpendLimit = (amount: string, period: SpendPeriod | undefined): { readonly ok: true; readonly limit: SpendLimit | null } | { readonly ok: false; readonly message: string } => {
   const text = amount.trim();
   if (text === "") return { ok: true, limit: null };

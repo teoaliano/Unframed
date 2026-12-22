@@ -28,7 +28,6 @@ export const PROMPT_HUG_WIDTH = 320;
 export const PROMPT_MIN_WIDTH = 40;
 export const PROMPT_MIN_HEIGHT = 28;
 export const PROMPT_HINT = "Add text…";
-/** What a text result's placeholder says while its run is in flight (spec 05). */
 export const PROMPT_RUNNING = "Running…";
 
 const HINT_TEXT = toRichText(PROMPT_HINT);
@@ -49,12 +48,6 @@ const measure = (editor: Editor, shape: TLTextShape, dv: TextShapeUtilDisplayVal
     maxWidth,
   });
 
-/**
- * A prompt's box, in canvas units, whatever the zoom. Until it is sized by hand it hugs its
- * text (or its hint, when empty) up to 320 px of content, then wraps and grows downward;
- * widths round up so the last word never wraps. Once sized it keeps its width and wraps
- * inside it.
- */
 const promptBox = (editor: Editor, shape: TLTextShape, dv: TextShapeUtilDisplayValues): { width: number; height: number; textHeight?: number } => {
   const box = textBoxOf(shape);
   if (box) {
@@ -83,11 +76,6 @@ const boxCache = createComputedCache(
   { areRecordsEqual: (a, b) => a.props === b.props && metaOf(a).sized === metaOf(b).sized && metaOf(a).box?.h === metaOf(b).box?.h && metaOf(a).unframed?.design === metaOf(b).unframed?.design },
 );
 
-/**
- * The prompt: tldraw's text shape, bare on the canvas, with its `@id` above it. It is kept
- * when emptied, says "Add text…" while empty, and is never scaled by a resize: dragging an
- * edge or corner changes its width and pins that size.
- */
 export class PromptShapeUtil extends TextShapeUtil.configure({ getCustomDisplayValues: customValuesFor<TextShapeUtilDisplayValues>("text") }) {
   static override type = "text" as const;
 
@@ -131,7 +119,6 @@ export class PromptShapeUtil extends TextShapeUtil.configure({ getCustomDisplayV
             const { x, y } = scaleX < 0 ? Vec.Sub(newPoint, Vec.FromAngle(shape.rotation).mul(width)) : newPoint;
             return { id: shape.id, type: shape.type, x, y, props: { w: width, autoSize: false }, meta: pinned };
           })();
-    // tldraw types its own text resize narrowly; a prompt also writes meta.sized.
     return partial as ReturnType<TextShapeUtil["onResize"]>;
   }
 
@@ -158,7 +145,6 @@ const PromptShape = ({ shape, util }: { readonly shape: TLTextShape; readonly ut
   const isSelected = useValue("prompt selected", () => editor.getOnlySelectedShapeId() === shape.id, [editor, shape.id]);
   const empty = isEmptyPrompt(shape);
   const { ref } = metaOf(shape);
-  // A text result (spec 05) carries its cost on its line; its placeholder says the run is in flight.
   const result = resultMetaOf(shape);
   const running = empty && runMarkerOf(shape) !== undefined;
   const cost = result?.medium === "text" && result.cost !== null ? `${[costText(result.cost, result.listPrice), ...providerLabel(result.provider)].join(" · ")} · ` : "";
