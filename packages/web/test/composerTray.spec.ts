@@ -293,7 +293,7 @@ test("a first composer with nothing stored opens on the defaults", async ({ page
   }
 });
 
-test("+ add prop waits for the tray's values: it is not offered while the models load", async ({ page, generation }) => {
+const holdLastUsed = async (page: Page) => {
   const held: Array<() => void> = [];
   await page.routeWebSocket("**/ws", (socket) => {
     const server = socket.connectToServer();
@@ -312,15 +312,54 @@ test("+ add prop waits for the tray's values: it is not offered while the models
       socket.send(message);
     });
   });
+  return { waiting: () => held.length, release: () => held.splice(0).forEach((send) => send()) };
+};
+
+test("+ add prop waits for the tray's values: it is not offered while the models load", async ({ page, generation }) => {
+  const lastUsed = await holdLastUsed(page);
   await openCanvas(page, generation.engine);
   await clickShape(page, "shape:sample-subject");
   await toolbar(page).getByRole("button", { name: "Generate" }).click();
   await expect(composer(page)).toBeVisible();
-  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await expect.poll(lastUsed.waiting).toBeGreaterThan(0);
   await expect(tray(page).getByTestId("model-chip")).toHaveText("Loading models…");
   await expect(tray(page).getByRole("button", { name: "+ add prop" })).toHaveCount(0);
 
-  held.splice(0).forEach((send) => send());
+  lastUsed.release();
   await expect(tray(page).getByTestId("model-chip")).toHaveText("gpt-image-2");
   await expect(tray(page).getByRole("button", { name: "+ add prop" })).toBeVisible();
+});
+
+test("the send shortcut pressed while the models load sends once the tray is ready", async ({ page, generation }) => {
+  const lastUsed = await holdLastUsed(page);
+  await openCanvas(page, generation.engine);
+  await clickShape(page, "shape:sample-subject");
+  await toolbar(page).getByRole("button", { name: "Generate" }).click();
+  await expect.poll(lastUsed.waiting).toBeGreaterThan(0);
+  await expect(tray(page).getByTestId("model-chip")).toHaveText("Loading models…");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(composer(page)).toBeVisible();
+  expect(generation.requests.length).toBe(0);
+
+  lastUsed.release();
+  await expect(composer(page)).toHaveCount(0);
+  await expect.poll(() => generation.requests.length).toBe(1);
+});
+
+test("a send shortcut pressed while the models load is dropped when the medium changes before they are ready", async ({ page, generation }) => {
+  const lastUsed = await holdLastUsed(page);
+  await openCanvas(page, generation.engine);
+  await clickShape(page, "shape:sample-subject");
+  await toolbar(page).getByRole("button", { name: "Generate" }).click();
+  await expect.poll(lastUsed.waiting).toBeGreaterThan(0);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await composer(page).getByRole("radiogroup", { name: "Medium" }).getByRole("radio", { name: "text" }).click();
+  await expect(tray(page).getByTestId("model-chip")).not.toHaveText("Loading models…");
+  await composer(page).getByRole("radiogroup", { name: "Medium" }).getByRole("radio", { name: "image" }).click();
+  await expect.poll(lastUsed.waiting).toBe(2);
+  lastUsed.release();
+  await expect(tray(page).getByTestId("model-chip")).toHaveText("gpt-image-2");
+  await page.waitForTimeout(500);
+  await expect(composer(page)).toBeVisible();
+  expect(generation.requests.length).toBe(0);
 });

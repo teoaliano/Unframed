@@ -233,8 +233,28 @@ const editHeading = async (page: Page, size: string) => {
   await field.press("Enter");
 };
 
+const watchSaves = async (page: Page) => {
+  const answered: string[] = [];
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    const edits = new Set<string>();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame._tag === "Request" && frame.tag === "artifact.edit" && (frame.payload?.edits?.length ?? 0) > 0) edits.add(frame.id);
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame._tag === "Exit" && edits.has(frame.requestId)) answered.push(frame.requestId);
+      socket.send(message);
+    });
+  });
+  return answered;
+};
+
 for (const way of ["the project's tab", "Cmd+W", "another project's tab"] as const) {
   test(`leaving the editor by ${way} commits the pending edit`, async ({ page, agent }) => {
+    const saves = await watchSaves(page);
     await openCanvas(page, agent);
     await filledArtifact(agent, { id: "shape:landing", kind: "page", ref: "150", at: { x: -520, y: -40 }, size: { w: 400, h: 260 }, title: "Landing", html: BURST_PAGE });
     await expect(shapeOnScreen(page, "shape:landing")).toBeVisible();
@@ -253,6 +273,7 @@ for (const way of ["the project's tab", "Cmd+W", "another project's tab"] as con
     }
     if (way === "another project's tab") await page.getByRole("tab", { name: "beta", exact: true }).click();
     await expect(editor(page)).toHaveCount(0);
+    await expect.poll(() => saves.length).toBe(1);
     await expect.poll(() => fileOf(agent), { timeout: 1200 }).not.toBe(before);
   });
 }
@@ -312,17 +333,21 @@ test("leaving for another project while the timed save is in flight waits for it
   await expect.poll(() => fileOf(agent), { timeout: 4000 }).not.toBe(before);
 });
 
-test("a save the engine does not answer holds a switch at most two seconds, and lands when the project opens again", async ({ page, agent }) => {
+test("a save the engine does not answer holds a switch at most two seconds, and lands on the board once it answers, with its project closed", async ({ page, agent }) => {
   const hold = await holdEdits(page, "request");
   const before = await editedBoard(page, agent, ["beta"]);
   await page.getByRole("tab", { name: "beta", exact: true }).click();
   await expect(page.locator('[data-canvas-project="beta"] .tl-canvas')).toBeVisible({ timeout: 6000 });
   expect(hold.sent.length).toBe(1);
-  hold.release();
-  await page.waitForTimeout(1000);
   expect(await fileOf(agent)).toBe(before);
-  await page.getByRole("tab", { name: "default", exact: true }).click();
+  hold.release();
   await expect.poll(() => fileOf(agent), { timeout: 6000 }).not.toBe(before);
+  const landed = await fileOf(agent);
+  await page.reload();
+  await expect(page.locator('[data-canvas-project="beta"] .tl-canvas')).toBeVisible();
+  await page.getByRole("tab", { name: "default", exact: true }).click();
+  await expect(shapeOnScreen(page, "shape:landing")).toBeVisible();
+  expect(await fileOf(agent)).toBe(landed);
 });
 
 test("clicking one project and then another while the editor saves ends on the last one clicked", async ({ page, agent }) => {

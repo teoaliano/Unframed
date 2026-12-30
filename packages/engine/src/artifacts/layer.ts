@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import type { TLRecord } from "@tldraw/tlschema";
 import type { ArtifactFileChange, ArtifactImage, ArtifactSnapshot, ComponentPins as ComponentPinsItem, ComponentUpdate, DialSkip, MotionTimelineReading, OffTokenFound, RenderStatus, SourceEdit, SourceTreeElement } from "@unframed/contracts";
 import { UnframedError, unframedError } from "@unframed/contracts";
-import { projectSlug, shapeKind } from "@unframed/domain";
+import { dialsWith, projectSlug, shapeKind } from "@unframed/domain";
 import { motionTimeline } from "@unframed/domain/motion";
 import { prepareArtifactHtml } from "./artifactHtml.ts";
 import { artifactEditService } from "./editService.ts";
@@ -39,6 +39,7 @@ import { Shutdown } from "../shutdown.ts";
 const UPLOAD_LIMIT = 20 * 1_048_576;
 
 const PREPARE_ORIGIN: ChangeOrigin = { kind: "server", id: "artifact:prepare" };
+const LAND_ORIGIN: ChangeOrigin = { kind: "server", id: "artifact:edit" };
 
 export class Artifacts extends Context.Service<
   Artifacts,
@@ -63,6 +64,7 @@ export class Artifacts extends Context.Service<
     readonly sourceTree: (project: string, file: string) => Effect.Effect<{ ready: boolean; elements: SourceTreeElement[]; offTokens: OffTokenFound[] }, UnframedError>;
     readonly prepareEdit: (project: string, shapeId: string) => Effect.Effect<{ file: string }, UnframedError>;
     readonly edit: (project: string, shapeId: string, baseFile: string, edits: SourceEdit[]) => Effect.Effect<{ file: string; summary: string[] }, UnframedError>;
+    readonly landEdit: (project: string, shapeId: string, from: string, to: string, held: Readonly<Record<string, unknown>> | undefined) => Effect.Effect<{ file: string }, UnframedError>;
     readonly applyDials: (project: string, shapeId: string, baseFile: string, values: Readonly<Record<string, string | number | boolean>>) => Effect.Effect<{ file: string; written: string[]; skipped: DialSkip[] }, UnframedError>;
     readonly images: (project: string, originalNames: boolean) => Effect.Effect<{ images: ArtifactImage[] }, UnframedError>;
     readonly findChrome: () => Promise<string | undefined>;
@@ -153,10 +155,9 @@ export const artifactsLayer = Layer.effect(
       if (change.records.has(TLDOCUMENT_ID)) writeTokens(project, kitOf(room.read()));
     });
 
-    const edits = artifactEditService({
-      folder: (project) => media.folder(project),
-      read: (project) => run(rooms.read(project)),
-      swapFile: async (project, shapeId, from, to) => {
+    const moveFile =
+      (origin: ChangeOrigin) =>
+      async (project: string, shapeId: string, from: string, to: string, held?: Readonly<Record<string, unknown>>): Promise<string> => {
         let current = to;
         await run(
           rooms.applyWhen(
@@ -164,18 +165,24 @@ export const artifactsLayer = Layer.effect(
             (get) => {
               const record = get(shapeId);
               const shape = record?.typeName === "shape" ? record : undefined;
-              const file = shape === undefined ? undefined : (shape.props as { file?: unknown }).file;
-              if (shape === undefined || file !== from) {
-                current = typeof file === "string" ? file : from;
+              const props = shape?.props as { file?: unknown; dials?: Record<string, unknown> } | undefined;
+              if (shape === undefined || props?.file !== from) {
+                current = typeof props?.file === "string" ? props.file : from;
                 return undefined;
               }
-              return { put: [{ ...shape, props: { ...shape.props, file: to } } as TLRecord], remove: [] };
+              const dials = held === undefined ? {} : { dials: dialsWith(props.dials, held) };
+              return { put: [{ ...shape, props: { ...shape.props, file: to, ...dials } } as TLRecord], remove: [] };
             },
-            PREPARE_ORIGIN,
+            origin,
           ),
         );
         return current;
-      },
+      };
+    const edits = artifactEditService({
+      folder: (project) => media.folder(project),
+      read: (project) => run(rooms.read(project)),
+      swapFile: moveFile(PREPARE_ORIGIN),
+      landFile: moveFile(LAND_ORIGIN),
     });
     yield* rooms.afterCommit((project, change) => edits.committed(project, change));
     const fromEdits = <A>(attempt: () => Promise<A>): Effect.Effect<A, UnframedError> =>
@@ -344,6 +351,7 @@ export const artifactsLayer = Layer.effect(
       sourceTree: (project, file) => fromEdits(() => edits.sourceTree(project, file)),
       prepareEdit: (project, shapeId) => fromEdits(() => edits.prepareEdit(project, shapeId)),
       edit: (project, shapeId, baseFile, list) => fromEdits(() => edits.edit(project, shapeId, baseFile, list)),
+      landEdit: (project, shapeId, from, to, held) => fromEdits(() => edits.landEdit(project, shapeId, from, to, held)),
       applyDials: (project, shapeId, baseFile, values) => fromEdits(() => edits.applyDials(project, shapeId, baseFile, values)),
       images: (project, originalNames) => fromEdits(() => edits.images(project, originalNames)),
       findChrome: chrome,

@@ -20,7 +20,6 @@ import { EditorPage } from "../artifacts/EditorPage.tsx";
 import { useChatClient } from "../agent/store.ts";
 import { artifactsOf, previewPort } from "../artifacts/state.ts";
 import { watchComponentPins } from "../artifacts/componentPins.ts";
-import { applyLateSaves } from "../artifacts/editor/lateSaves.ts";
 import { watchEditorTabs } from "../artifacts/editorTabs.ts";
 import { watchFileChanges, watchSnapshots } from "../artifacts/snapshots.ts";
 import { installCopyStripping } from "../generate/copies.ts";
@@ -116,6 +115,7 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
   const store = useSync({ connect, assets, schema: canvasSchema() });
   const synced = store.status === "synced-remote" ? store.store : undefined;
   const doc = useMemo(() => (synced ? new CanvasDoc(synced) : undefined), [synced]);
+  useEffect(() => (synced ? socket.current?.watch(synced) : undefined), [synced]);
   useEffect(() => () => doc?.dispose(), [doc]);
 
   const tabs = useTabState(activation);
@@ -136,7 +136,6 @@ export const CanvasHost = ({ project, activation }: { readonly project: string; 
   useEffect(() => {
     if (!doc) return;
     artifactsOf(doc).project.set(project);
-    applyLateSaves(doc, project);
     return watchEditorTabs(doc, activation, project);
   }, [doc, activation, project]);
 

@@ -385,6 +385,7 @@ export const rpcHandlersLayer = UnframedRpcs.toLayer(
       "artifact.sourceTree": ({ project, file }) => artifacts.sourceTree(project, file),
       "artifact.prepareEdit": ({ project, shapeId }) => featureOn("element-editing", () => artifacts.prepareEdit(project, shapeId)),
       "artifact.edit": ({ project, shapeId, baseFile, edits }) => featureOn("element-editing", () => artifacts.edit(project, shapeId, baseFile, [...edits])),
+      "artifact.landEdit": ({ project, shapeId, from, to, dials }) => featureOn("element-editing", () => artifacts.landEdit(project, shapeId, from, to, dials)),
       "artifact.applyDials": ({ project, shapeId, baseFile, values }) => artifacts.applyDials(project, shapeId, baseFile, values),
       "artifact.images": ({ project, originalNames }) => artifacts.images(project, originalNames !== false),
       "legacyImport.status": ({ project }) => legacy.status(project),

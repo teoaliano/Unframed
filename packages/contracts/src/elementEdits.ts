@@ -98,6 +98,18 @@ export const ArtifactEdit = Rpc.make("artifact.edit", {
   error: UnframedError,
 });
 
+export const ArtifactLandEdit = Rpc.make("artifact.landEdit", {
+  payload: Schema.Struct({
+    project: Schema.String,
+    shapeId: Schema.String,
+    from: Schema.String,
+    to: Schema.String,
+    dials: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+  success: Schema.Struct({ file: Schema.String }),
+  error: UnframedError,
+});
+
 export const DialSkip = Schema.Struct({ path: Schema.String, reason: Schema.String });
 export type DialSkip = typeof DialSkip.Type;
 

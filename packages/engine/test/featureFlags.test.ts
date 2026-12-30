@@ -57,6 +57,7 @@ describe("UNFRAMED_FEATURES", () => {
     expect(await rpc.call("node.renders", { project, files: [] })).toEqual({ renders: {} });
     await expect(rpc.call("artifact.prepareEdit", { project, shapeId: "shape:p" })).rejects.toMatchObject(EDITING_OFF);
     await expect(rpc.call("artifact.edit", { project, shapeId: "shape:p", baseFile: "1-page.html", edits: [] })).rejects.toMatchObject(EDITING_OFF);
+    await expect(rpc.call("artifact.landEdit", { project, shapeId: "shape:p", from: "1-page.html", to: "2-page.html" })).rejects.toMatchObject(EDITING_OFF);
   });
 
   it("with native-app off, refuses every native call and never serves the device ports", async () => {

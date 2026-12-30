@@ -1,5 +1,7 @@
 import { expect, test } from "./fixtures.ts";
-import { openCanvas } from "./canvas.ts";
+import { openCanvas, roomShapes, shapeOnScreen } from "./canvas.ts";
+import { clickShape } from "./generation.ts";
+import { promptRecord, putRecords } from "./media.ts";
 import { platformOf } from "./platform.ts";
 
 const tabs = (page: import("@playwright/test").Page) => page.locator("[role=tab]");
@@ -44,6 +46,22 @@ test("a switch still happens within its two-second cap when the window stops dra
   });
   await page.getByRole("tab", { name: "beta", exact: true }).click();
   await expect(page.locator("[data-canvas-project='beta']")).toHaveCount(1, { timeout: 4000 });
+});
+
+test("a change made just before a switch reaches the board, though tldraw sends a lone person's changes once a second", async ({ page, engine }) => {
+  await openCanvas(page, engine, "default");
+  await openInTab(page, engine, "beta");
+  await page.getByRole("tab", { name: "default", exact: true }).click();
+  await putRecords(engine, [promptRecord("shape:note", "300", "Move me", { x: 0, y: 0 })]);
+  await expect(shapeOnScreen(page, "shape:note")).toBeVisible();
+  await clickShape(page, "shape:note");
+  const x = async () => (await roomShapes(engine, "default")).find((record) => record.id === "shape:note")?.x;
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect.poll(x).toBe(10);
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.getByRole("tab", { name: "beta", exact: true }).click();
+  await expect(page.locator("[data-canvas-project='beta'] .tl-canvas")).toBeVisible();
+  await expect.poll(x, { timeout: 4000 }).toBe(20);
 });
 
 test("Ctrl+Tab cycles the tabs; Cmd+1 and Cmd+9 jump to a tab and to the last", async ({ page, engine }) => {

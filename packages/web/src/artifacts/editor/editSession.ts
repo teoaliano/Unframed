@@ -21,7 +21,6 @@ import type { CanvasDoc } from "../../canvas/doc.ts";
 import type { EngineConnection } from "../../rpc/engine.ts";
 import { messageOf } from "../../agent/store.ts";
 import { expandShorthand } from "./expandShorthand.ts";
-import { keepLateSave } from "./lateSaves.ts";
 import { showError, showNotice } from "../../toasts.tsx";
 import type { EditMessage } from "../ArtifactFrame.tsx";
 import type { LiveTween } from "../timeline/rows.ts";
@@ -258,7 +257,8 @@ export const useEditSession = ({ doc, engine, project, shapeId, kind, file, lock
     try {
       const answer = await send(base, edits);
       if (doc.isDisposed) {
-        keepLateSave({ project, shapeId, kind, from: base, to: answer.file, held: dials.length > 0 ? { ...inFlight.current } : undefined });
+        const held = dials.length > 0 ? { dials: { ...inFlight.current } } : {};
+        await engine.call("artifact.landEdit", { project, shapeId, from: base, to: answer.file, ...held }).catch((error: unknown) => showError(messageOf(error)));
         return;
       }
       if (fileRef.current !== base) {
