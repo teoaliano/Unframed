@@ -74,6 +74,9 @@ export const UpNext = ({ client, chatId, running, editingId, editBlockedReason, 
               data-state={item.state}
               className={cn("group/queued relative flex w-full flex-col items-end gap-1", drag?.id === item.id && "opacity-50")}
               draggable={queue.length > 1 && !busy}
+              onPointerDownCapture={() => {
+                armed.current = null;
+              }}
               onDragStart={(event) => {
                 if (armed.current !== item.id) {
                   event.preventDefault();
